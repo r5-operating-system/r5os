@@ -236,6 +236,7 @@ test_waiting(Program& a, Program& b)
 }
 
 
+#ifndef R5_I915_SCREEN
 /* The computer goes off while a program draws. */
 static void
 test_rest(Program& a)
@@ -253,6 +254,7 @@ test_rest(Program& a)
 	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == ECANCELED);
 	leave(a);
 }
+#endif
 
 
 /* A buffer at a place where another one was, while a job still has that one. */
@@ -494,6 +496,76 @@ test_two_handles(Program& a)
 	tHostUser = user;
 	tHostArgs = args;
 }
+
+
+#ifdef R5_I915_SCREEN
+/*	app_server draws with the card into what the panel shows, and into a second
+	picture that comes on the panel with a flip. */
+static void
+test_pictures(Program& a)
+{
+	uid_t user = tHostUser;
+	const char* args = tHostArgs;
+	r5_gpu_scanout own = make<r5_gpu_scanout>();
+	own.which = R5_GPU_SCANOUT_MAIN;
+	go_on(a, 9);
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_NOT_ALLOWED);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_OK);
+	CHECK(own.width == INTEL_PANEL_WIDTH && own.height == INTEL_PANEL_HEIGHT
+		&& own.bytes_per_row >= own.width * 4 && own.handle != 0);
+
+	intel_card_picture_uncached(1);
+	uint32 there = intel_card_pixel(0, 0);
+	CHECK((there >> 16) != 0xdead);
+	put_command(a.command, 0, CARD_COUNT, 7, own.gpu_va, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	CHECK(intel_card_pixel(0, 0) == there * 3 + 7);
+
+	r5_gpu_scanout next = make<r5_gpu_scanout>();
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.width = own.width;
+	next.height = own.height;
+	next.bytes_per_row = own.bytes_per_row;
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_OK);
+	CHECK(next.gpu_va != own.gpu_va && next.display_offset != 0
+		&& next.display_offset != own.display_offset);
+	for (uint32 i = 0; i < 6; i++) {
+		// what the panel does not show gets the next picture
+		const bool second = i % 2 == 0;
+		const uint64 va = second ? next.gpu_va : own.gpu_va;
+		put_command(a.command, 0, CARD_COUNT, 100 + i, va, 0);
+		CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+		wait_for_last(a);
+		uint32 before = intel_card_pixel(0, 0);
+		CHECK(i915_flip(second ? next.display_offset : 0) == R5_CORE_OK);
+		CHECK(intel_card_pixel(0, 0) != before);
+		if (i == 0)
+			CHECK(intel_card_pixel(0, 0) == 100);
+	}
+	// what the processor writes there goes past the caches too
+	uint32* word = look_into(a, next.handle);
+	put_word(word, 4711);
+	CHECK(i915_flip(next.display_offset) == R5_CORE_OK);
+	CHECK(intel_card_pixel(0, 0) == 4711);
+	intel_card_picture_uncached(0);
+
+	// it goes while the panel shows it, and stays on the panel until the next one
+	free_buffer(a, next.handle);
+	CHECK(intel_card_pixel(0, 0) == 4711);
+	word = look_into(a, own.handle);
+	put_word(word, there);
+	CHECK(i915_flip(0) == R5_CORE_OK);
+	CHECK(intel_card_pixel(0, 0) == there);
+	i915_pointer();
+	free_buffer(a, own.handle);
+	leave(a);
+	tHostUser = user;
+	tHostArgs = args;
+}
+#endif
 
 
 /* A program whose jobs hang one after the other makes a new context each time and
@@ -874,6 +946,9 @@ i915_one_by_one(void)
 	Program server;
 	memset(&server, 0, sizeof(server));
 	test_two_handles(server);
+#ifdef R5_I915_SCREEN
+	test_pictures(server);
+#endif
 	stop();
 
 	start();
@@ -882,10 +957,13 @@ i915_one_by_one(void)
 	test_lost(a, b);
 	stop();
 
+#ifndef R5_I915_SCREEN
+	// with the screens i915.c does this as its last thing, power_off()
 	start();
 	memset(&a, 0, sizeof(a));
 	test_rest(a);
 	stop();
+#endif
 }
 
 

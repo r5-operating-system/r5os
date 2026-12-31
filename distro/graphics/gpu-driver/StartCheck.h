@@ -18,7 +18,8 @@
 	<driver>_screen_start	nor had the one before it: the last try
 
 	With the second one there the core stays off, until R5 or the firmware has
-	another version. Proof that the card does not work writes it at once.
+	another version. Proof that the card does not work writes it at once. So does a
+	start that is the only one by its settings, and there it stays.
 
 	StartWatch.cpp calls this, one call at a time. It has no part of the kernel in
 	it, for the test on a PC (scripts/test-gpu-start-check.cpp).
@@ -34,8 +35,9 @@ public:
 									const char* version, int64 boot);
 
 	// Before the start. B_NOT_ALLOWED: this start must leave the card alone.
-	// Another error: the files cannot be written.
-			status_t			Begin();
+	// Another error: the files cannot be written. "once": the next start leaves
+	// the card alone too, however good this one is.
+			status_t			Begin(bool once = false);
 	// Turned off by a person, so turning it on again is a new try.
 			void				Forget();
 	// The core did not get as far as the card.
@@ -89,6 +91,7 @@ private:
 			bool				fBegan;
 			// the files of this start: only one more try, or none
 			bool				fLastTry;
+			bool				fOnce;
 			bool				fWrong;
 			bool				fHangs;
 			bool				fChecking;

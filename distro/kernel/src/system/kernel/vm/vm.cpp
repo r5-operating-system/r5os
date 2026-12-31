@@ -3170,6 +3170,21 @@ r5_clone_direct_prepare(area_id sourceID, size_t sourceSize, void** cookie)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a protection gives a program more than \a area may ever have.
+	A protection_max of 0 means that there is no limit.
+*/
+static inline bool
+r5_exceeds_protection_max(const VMArea* area, uint32 protection)
+{
+	return area->protection_max != 0
+		&& (protection & B_USER_PROTECTION & ~area->protection_max) != 0;
+}
+// SPDX-SnippetEnd
+
+
 area_id
 vm_clone_area(team_id team, const char* name, void** address,
 	uint32 addressSpec, uint32 protection, uint32 mapping, area_id sourceID,
@@ -3209,6 +3224,14 @@ vm_clone_area(team_id team, const char* name, void** address,
 			&& (sourceArea->protection & B_CLONEABLE_AREA) == 0) {
 			return B_NOT_ALLOWED;
 		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The same for rights a team may not have in its own area (#6573).
+		if (!kernel && r5_exceeds_protection_max(sourceArea, protection))
+			return B_NOT_ALLOWED;
 		// SPDX-SnippetEnd
 
 		sourceArea->protection |= B_SHARED_AREA;
@@ -3297,9 +3320,11 @@ vm_clone_area(team_id team, const char* name, void** address,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The driver was told which rights the program has.
-	if (r5_is_driver_paged(sourceArea) && protectionMax != 0
-		&& (protection & B_USER_PROTECTION & ~protectionMax) != 0) {
+	// The driver was told which rights the program has. For any other area the
+	// limit binds programs only, but also in their own areas: a file opened for
+	// reading must not become writable through a clone of its mapping (#6573).
+	if ((!kernel || r5_is_driver_paged(sourceArea))
+		&& r5_exceeds_protection_max(sourceArea, protection)) {
 		return B_NOT_ALLOWED;
 	}
 	// SPDX-SnippetEnd

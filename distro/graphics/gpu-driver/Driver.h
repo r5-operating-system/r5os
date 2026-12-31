@@ -16,6 +16,10 @@
 #include "r5_core.h"
 
 struct drm_device;
+#ifdef R5_SCREEN_TEST
+struct r5_drm_screen;
+struct r5_screen_test;
+#endif
 
 
 struct gpu_driver_card {
@@ -51,6 +55,11 @@ struct gpu_driver_screen {
 	this driver. Start() and Stop() are about the core, and run in a thread of
 	their own.
 */
+/*	What take() says when another add-on for the same card is the one that the
+	settings chose. That is no failure, so nobody hears of it. */
+#define GPU_DRIVER_NOT_ITS_TURN		B_NAME_IN_USE
+
+
 struct gpu_driver_maker {
 	// The driver of the screen: its settings, and its name in the paths and in
 	// the log. A person sees one driver for the card.
@@ -59,6 +68,10 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
+	// How the files begin that say how a start went (StartCheck.h, VideoStart.h).
+	// Two add-ons for one card have the same name above; each keeps files of its own,
+	// or a bad start of one turns off the other
+	const char*			marks;
 	uint16				vendor;
 	const r5_core_ops*	ops;
 
@@ -79,6 +92,16 @@ struct gpu_driver_maker {
 	const gpu_driver_screen*	screen;
 	const char*			screen_node;
 	drm_device*			(*screen_device)(r5_core_card* core);
+
+	// Whether the card draws. A core with the screens may start without that, so
+	// that there is a picture. NULL: a core that started draws.
+	bool				(*draws)(r5_core_card* core);
+
+#ifdef R5_SCREEN_TEST
+	// What r5-screen-test asks of the card (ScreenTest.cpp).
+	int					(*measure)(r5_drm_screen* screen, uint32 connector,
+							uint32 op, r5_screen_test* test);
+#endif
 };
 
 extern const gpu_driver_maker kMaker;

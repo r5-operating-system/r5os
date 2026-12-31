@@ -15,5 +15,14 @@
 
 extern const gpu_driver_screen kScreen;
 
+#ifdef R5_SCREEN_TEST
+struct r5_drm_screen;
+/*!	Runs the function in the thread of the screens, and gives its answer. B_NO_INIT:
+	nobody uses the screens.
+*/
+status_t gpu_screen_run(status_t (*function)(r5_drm_screen* screen, void* data),
+	void* data);
+#endif
+
 
 #endif	// GPU_DRIVER_SCREEN_H
