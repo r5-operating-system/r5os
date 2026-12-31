@@ -88,13 +88,15 @@ Owner, 31 Dec 2026: the page of an app says on which systems it works, and R5 ca
 
 **Why.** The systems are close to each other and not the same. An old app that was built with gcc2 runs only on 32-bit Haiku, and R5 has only 64-bit versions. An app that uses the R5 kits needs R5. air/OS has calls of its own (owner); which ones was not looked into.
 
-**On the app's page** there is a card "Works on", under the heading of the app, with the four systems. The system of this computer comes first. Each has one of three answers, and a short reason:
+**On the app's page** it is one line, "Works on", in the list "Information" that is there already (the owner: compact, with small check marks). It has the four systems, R5 first, each with a small sign. The reason is in the tool tip.
 
-| Answer | When |
-|---|---|
-| Works | Somebody started this app on that system and used it. The card says who: we, or the maker |
-| Does not work | The check found the reason, or somebody tried it |
-| Not checked | Everything else. We never guess |
+| Sign | Answer | When |
+|---|---|---|
+| Green check mark | Works | Somebody started this app on that system and used it. The tool tip says who: we, or the maker |
+| Red cross | Does not work | The check found the reason, or somebody tried it |
+| Gray dash | Not checked | Everything else. We never guess |
+
+The three signs have different shapes, so nobody has to see the colours. A screen reader gets the answer in words.
 
 **What the check can find by itself.** It reads the package and the programs in it:
 
@@ -114,11 +116,11 @@ A missing library or call proves that an app does not work. When nothing is miss
 }
 ```
 
-An answer belongs to a version. With a new version of the app "Does not work" stays until the check finds nothing missing, and "Works" stays with the version that was tried, so the card says "Tried with version 1.2".
+An answer belongs to a version. With a new version of the app "Does not work" stays until the check finds nothing missing, and "Works" stays with the version that was tried, so the tool tip says "Tried with version 1.2".
 
 **What R5's store does with it.** An app that does not work in R5 can still be found. Its button is gray and says "Not for R5", with the reason. It is not on the front page and not in a category.
 
-**Apps from HaikuPorts** have no such answers. Their page shows the card only when we know something. The gray button works for them too, because the kind of processor is in every package.
+**Apps from HaikuPorts** have no such answers. Their page shows the line only when we know something. The gray button works for them too, because the kind of processor is in every package.
 
 **The names** of the other systems are in plain text, without their logos. They are named to help people, and nobody there checked or approved it. When a project wants to set the answers for its own system, it can: it gets the same screen for its own column.
 
