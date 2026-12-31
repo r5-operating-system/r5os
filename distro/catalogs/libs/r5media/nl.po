@@ -1,0 +1,57 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-libr5media\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Choose where to play this film."
+msgstr "Kies waar deze film moet spelen."
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Searching…"
+msgstr "Zoeken…"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Play"
+msgstr "Afspelen"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Choose where to play this song."
+msgstr "Kies waar dit nummer moet spelen."
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Sound only"
+msgstr "Alleen geluid"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Choose where to show this picture."
+msgstr "Kies waar deze afbeelding te zien moet zijn."
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "This computer"
+msgstr "Deze computer"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Play on"
+msgstr "Afspelen op"
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "Turn on the TV, and connect it to the same network as this computer."
+msgstr "Zet de tv aan en verbind hem met hetzelfde netwerk als deze computer."
+
+#, fuzzy
+msgctxt "libr5media: Play on"
+msgid "No devices found"
+msgstr "Geen apparaten gevonden"

@@ -38,6 +38,56 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **If you have a copy:** make a new clone. A pull from an old copy brings the two histories together.
 - **How this was tested:** each rewritten commit was compared with the one before it: 10,314 changed, none is missing, and `main` has the same files as before.
 
+## 2026-12-30 - Play a film, a song or a picture on a TV
+
+**What was missing.** R5 could send the sound of the computer to an AirPlay speaker, and nothing to a TV.
+
+**What changed.**
+
+- **MediaPlayer** has a button "Play on" beside the volume. The window finds the Chromecasts and TVs with Google TV in the home network. The film goes on there at the same place, and the controls, keys and menus of MediaPlayer work the TV. "This computer" brings it back.
+- **On the TV** the R5 pebble comes first, once for each connection, and then the film.
+- **When it goes wrong** a red note says why: the TV can't be reached, can't play the file, or something else plays on it. It offers Try again, Play here or Choose another device.
+- **ShowImage** has "Play on…" in the File menu.
+- **The Deskbar item of AirPlay is now "Play on".** It shows what the TV plays, with Pause and Stop, and below it where the sound of the computer goes. Its menu opens at once. Before, it searched for 0.9 seconds first, in the Deskbar itself.
+- **Settings, Discovery** also finds these devices.
+- **For programs:** the Cast Kit in `libr5media.so` (`<CastKit.h>`), `B_SUMMARY_ONE_LINE` for `BSummaryListView`, and three symbols: a TV, a computer and a speaker.
+
+**How it works.** The TV fetches the file itself. `cast_server` hands out that one open file, only to the address of the TV, under an address with 128 random bits, and only while it plays. It runs as the person, never as root, and quits when the TV is done. The code is our own; the field numbers of a message come from Open Screen (BSD-3-Clause). Google's SDK is not used.
+
+**Tested on a PC.** `scripts/test-cast-message.cpp` and `scripts/test-cast-file-server.cpp` (new, in `host-tests.py`), with 60 seconds of broken messages. The made-up TV `scripts/cast-test-receiver.py` with a small made-up sender. Every changed file was read by R5's compiler, without linking.
+
+**First run in QEMU (30 Dec).** The made-up TV was found, a picture from ShowImage reached it, the Deskbar showed it and Stop ended it. Three mistakes, repaired since:
+
+- MediaPlayer stopped at every start. It asked for glass after `Show()`, which unlocks the window, and `set_view_glass()` needs the lock. It now asks before `Show()`. The other calls run with the window locked.
+- The seek bar and the volume bar stood in an opaque box on the glass, because `BSlider::Draw()` fills the space around its bar. The two sliders leave that to app_server, as Writan's zoom slider does, and the ends of the bar blend with what is behind them.
+- The Deskbar item showed a time and Pause for a picture. It now has only the name and Stop (`BCastStatus::IsPicture()`).
+
+**Second run in QEMU (31 Dec), again with the made-up TV.** A film of ten minutes, pause, play, seek, volume, the Deskbar item with its time, Stop from the Deskbar (the film goes on here at the right place), a TV that goes away, a TV that refuses the file, Try again, the next film of the playlist, and `cast_server` killed. All worked, and the boxes around the sliders are gone. One mistake, repaired since:
+
+- Small dashes stayed in the volume slider where the knob had been. The round knob of R5 Modern is one pixel larger than `BSlider::ThumbFrame()` and has a shadow under it, and `BSlider::SetValue()` redrew only that frame. It now redraws two pixels more on each side. That is in `libbe`, so it holds for every slider with this knob. `BChannelSlider` always redraws everything.
+
+**Third run in QEMU (31 Dec, b164).** A film and a song in two windows, the lock, and the volume slider, which leaves no dashes now. All worked.
+
+**Independent review (31 Dec).** Repaired, tested on a PC and not run in R5 yet:
+
+- "Quieter" could make the TV very loud: until the film played, MediaPlayer took 1.0 for the TV's volume and counted from there. It now sends no volume and no mute before the TV has told its own (`BCastStatus::HasVolume()`), and shows the TV's volume as soon as it is known.
+- A file in a playlist that does not open ended the TV, and the next film started on the computer with sound. The TV now goes on with the next one. It stops when nothing follows.
+- The red note stayed when the film went on here with the space bar, the play button or the menu, and "Try again" then went back to the old place. The note now goes away, and "Try again" starts where the film is.
+- A TV that refuses a film after it began to load it left MediaPlayer on "Playing on" for ever. The made-up TV can do this too (`--fail late`).
+- An older status of the TV pulled the volume knob back while it was dragged. The slider now keeps its place under the hand, and `cast_server` skips what the TV said before it answered the last volume.
+
+**Catalogs.** MediaPlayer, ShowImage, `libr5media.so` and `cast_server` are new in `distro/catalogs`, in Dutch, German and French. Haiku's translations are kept. The new texts are drafts, marked "Needs editing", so they stay English until someone checks them. A text in a catalog may end in a space, such as "Error: ", so `scripts/check-pr-policy.py` lets that pass in a `.catkeys` file.
+
+**Limits.** Log out while a film plays on the TV was not tried in R5 yet, and no real TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
+
+## 2026-12-30 - Play on a Chromecast: research, plan and mockup
+
+**What was missing.** R5 can send the sound of the computer to an AirPlay speaker. It cannot play a film, song or picture on a Chromecast. The owner asked for that.
+
+**What changed.** Only documents: `docs/design/CHROMECAST.md` with how casting works, what R5 has and misses, the licences, Google's terms, the safety of a small file server on the home network, a plan in steps and a test plan. The mockup is `docs/design/chromecast-mockup/index.html`.
+
+**Limits.** No program code. No device was contacted. What a real device asks from the file server, and what Google's terms mean for a sender without its SDK, is open; the document says so.
+
 ## 2026-12-30 - Intel: a shader that writes to the screen's picture keeps out of the L3
 
 - **What the card showed (boot 61, the test of the entry below, #5649):** the picture that stays was right 8 of 8 times in every step of every way. The first frame after a copy was sometimes wrong, and only with the ways that write through the card's data port with the L3: compute as app_server does it 2 of 8, a piece of each row 1 of 8, a shader that writes 1 of 8. Together 4 of 24. With 3D, the blitter and the processor 0 of 24, and with the L3 off for that buffer 0 of 32.

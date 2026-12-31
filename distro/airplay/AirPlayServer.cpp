@@ -16,6 +16,7 @@
 #include "AirPlayLog.h"
 
 #include <Application.h>
+#include <Autolock.h>
 #include <Message.h>
 #include <Locker.h>
 #include <Looper.h>
@@ -23,6 +24,7 @@
 #include <NetworkRoster.h>
 #include <OS.h>
 #include <R5Admin.h>
+#include <String.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -71,6 +73,9 @@ struct Session {
 static Session gSession;
 static BLocker gSessionLock("airplay-session");
 static AirPlaySender gSender;
+// The address of the speaker that gets the sound. The sender thread writes it.
+static BLocker gSendHostLock("airplay-send-host");
+static BString gSendHost;
 static AirPlayClients gClients;
 // Whether this person's desktop is on the screen
 static int32 gVisible = 1;
@@ -720,13 +725,21 @@ public:
 				message->FindString("host", &host);
 				message->FindInt32("port", &port);
 				message->FindInt32("ipv4", &ipv4);
-				if (host != NULL && port > 0)
-					gSender.Start(host, (uint16)port, (uint32)ipv4);
+				if (host != NULL && port > 0) {
+					const status_t status = gSender.Start(host, (uint16)port,
+						(uint32)ipv4);
+					BAutolock _(gSendHostLock);
+					gSendHost = status == B_OK ? host : "";
+				}
 				break;
 			}
 			case kMsgAirPlayStopSend:
+			{
 				gSender.Stop();
+				BAutolock _(gSendHostLock);
+				gSendHost = "";
 				break;
+			}
 			default:
 				BLooper::MessageReceived(message);
 				break;
@@ -775,6 +788,15 @@ public:
 			case kMsgAirPlayStopSend:
 				fSender->PostMessage(message);
 				break;
+			case kMsgAirPlayGetStatus:
+			{
+				BMessage reply(B_REPLY);
+				BAutolock _(gSendHostLock);
+				if (gSender.IsSending() && !gSendHost.IsEmpty())
+					reply.AddString("host", gSendHost);
+				message->SendReply(&reply, (BHandler*)NULL, 0);
+				break;
+			}
 			default:
 				BApplication::MessageReceived(message);
 				break;

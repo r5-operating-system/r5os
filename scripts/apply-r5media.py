@@ -5,8 +5,9 @@
 distro/media/lib into the Haiku tree, its Jam SubInclude and the image
 lists. Copy only, no string patch of Haiku C++.
 
-- distro/media/lib (Jamfile, R5Media.*) -> src/libs/r5media, and
-  R5Media.h in headers/os/media: libr5media.so, both images
+- distro/media/lib -> src/libs/r5media, R5Media.h and CastKit.h in
+  headers/os/media, R5CastProtocol.h in headers/private/media:
+  libr5media.so, both images
 
 Runs after apply-storage.py, whose lines it follows.
 """
@@ -32,14 +33,19 @@ def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:
 def copy_sources() -> None:
     count = 0
     library = HAIKU / "src" / "libs" / "r5media"
-    for name in ("Jamfile", "R5Media.cpp", "R5Media.h"):
+    for name in ("Jamfile", "R5Media.cpp", "R5Media.h", "CastKit.cpp",
+            "CastKit.h", "CastRequest.cpp", "R5CastProtocol.h",
+            "libr5media.rdef"):
         if not (SRC / name).is_file():
             raise SystemExit(f"missing {SRC / name}")
         if copy_file(SRC / name, library / name):
             count += 1
-    if copy_file(SRC / "R5Media.h",
-            HAIKU / "headers" / "os" / "media" / "R5Media.h"):
-        count += 1
+    headers = HAIKU / "headers"
+    for name, folder in (("R5Media.h", headers / "os" / "media"),
+            ("CastKit.h", headers / "os" / "media"),
+            ("R5CastProtocol.h", headers / "private" / "media")):
+        if copy_file(SRC / name, folder / name):
+            count += 1
     print(f"copied {count} r5media files")
 
 

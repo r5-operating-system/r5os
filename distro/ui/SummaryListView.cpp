@@ -172,7 +172,9 @@ BSummaryListItem::Update(BView* owner, const BFont* font)
 	float line = line_height(be_plain_font->Size());
 	// Padding 5 above and below two lines, or 2 round one; then the
 	// 1 pixel line under the row.
-	if (list != NULL && list->RowLayout() == B_SUMMARY_COMPACT)
+	if (list != NULL && list->RowLayout() == B_SUMMARY_ONE_LINE)
+		SetHeight(std::max(roundf(30 * u), line + 1));
+	else if (list != NULL && list->RowLayout() == B_SUMMARY_COMPACT)
 		SetHeight(roundf(2 * u) * 2 + line + 1);
 	else
 		SetHeight(roundf(5 * u) * 2 + line * 2 + 1);
@@ -184,6 +186,10 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 {
 	(void)complete;
 	BSummaryListView* list = dynamic_cast<BSummaryListView*>(owner);
+	if (list != NULL && list->RowLayout() == B_SUMMARY_ONE_LINE) {
+		_DrawOneLine(owner, frame);
+		return;
+	}
 	bool compact = list != NULL && list->RowLayout() == B_SUMMARY_COMPACT;
 	int32 index = list != NULL ? list->IndexOf(this) : -1;
 	bool hot = list != NULL && index >= 0 && index == list->fHoverRow;
@@ -332,6 +338,59 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 	owner->SetHighColor(text);
 	owner->DrawString(summary.String(),
 		BPoint(summaryLeft, baseline(strong, second.top, second.bottom)));
+	owner->PopState();
+}
+
+
+void
+BSummaryListItem::_DrawOneLine(BView* owner, BRect frame)
+{
+	const bool selected = IsSelected();
+	const colors palette = list_colors();
+	const float u = unit();
+
+	owner->PushState();
+	owner->SetDrawingMode(B_OP_COPY);
+	const rgb_color fill = selected ? palette.accent : palette.background;
+	owner->SetHighColor(fill);
+	owner->FillRect(frame);
+	owner->SetLowColor(fill);
+	owner->SetDrawingMode(B_OP_OVER);
+
+	rgb_color text = selected ? make_color(255, 255, 255) : palette.text;
+	rgb_color quiet = selected ? mix_color(palette.accent, text, 217)
+		: palette.quiet;
+	if (!IsEnabled()) {
+		text = mix_color(fill, text, 110);
+		quiet = text;
+	}
+
+	const float side = roundf(16 * u);
+	float left = frame.left + roundf(12 * u);
+	const float right = frame.right - roundf(12 * u);
+	const BBitmap* icon = fDimmed ? fFaded : fIcon;
+	draw_icon(owner, icon, BPoint(left,
+		roundf((frame.top + frame.bottom - side) / 2)));
+	left += side + roundf(9 * u);
+
+	const BFont font(be_plain_font);
+	owner->SetFont(&font);
+	const float y = baseline(font, frame.top, frame.bottom);
+	float titleRight = right;
+	if (fDetail.Length() > 0) {
+		// The title is what people look for, so it keeps the larger part.
+		BString detail(fDetail);
+		font.TruncateString(&detail, B_TRUNCATE_END, (right - left) / 2);
+		const float detailLeft = right - font.StringWidth(detail.String()) + 1;
+		owner->SetHighColor(quiet);
+		owner->DrawString(detail.String(), BPoint(detailLeft, y));
+		titleRight = detailLeft - roundf(8 * u);
+	}
+	BString title(fTitle);
+	font.TruncateString(&title, B_TRUNCATE_END,
+		std::max(0.0f, titleRight - left));
+	owner->SetHighColor(text);
+	owner->DrawString(title.String(), BPoint(left, y));
 	owner->PopState();
 }
 

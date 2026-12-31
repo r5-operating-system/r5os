@@ -30,7 +30,7 @@ AddResources airplay_deskbar : AirPlayDeskbar.rdef ;
 
 Application airplay_deskbar :
 	AirPlayDeskbar.cpp
-	: be network bnetapi libr5ui.so libr5icons.so localestub
+	: be network bnetapi libr5ui.so libr5icons.so libr5media.so localestub
 		[ TargetLibstdc++ ]
 	;
 
