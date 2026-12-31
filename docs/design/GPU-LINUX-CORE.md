@@ -507,15 +507,15 @@ The goal is every AMD and Intel card (section 17). These tables say which driver
 | Rocket Lake | 12.0 | `i915` | L6 | No row | `anv` | The same | None |
 | Alder Lake-S, Raptor Lake-S | 12.0 | `i915` | L6 | No row | `anv` | Raptor Lake-S needs GuC. Alder Lake-S loads it only for HuC | None |
 | Alder Lake-P and -N, Raptor Lake-P | 12.0 | `i915` | L4 for three models, when a computer is there; the others L6 | Three rows | `anv` | Needs GuC | None |
-| DG1 | 12.10 | `i915` | L6 | No row | `anv` | Needs GuC | None |
-| Arc A series (DG2) | 12.55 | `i915` | L6 | No row | `anv` | Needs GuC | None |
+| DG1 | 12.10 | Not decided: section 18, "Arc A on `xe`" | L6 | No row | `anv` | Needs GuC | None |
+| Arc A series (DG2) | 12.55 | `xe` in R5 (the owner's choice, 31 Dec 2026); Linux takes `i915` | L6 | No row; `xe`'s own screen code, display 13 | `anv`, which calls it experimental with `xe` | Needs GuC. HuC only with `i915` | None |
 | Meteor Lake, Arrow Lake | 12.70 to 12.74 | `i915` | L6 | No row | `anv` | Needs GuC; a GSC file exists | None |
 | Lunar Lake | 20 | `xe` | L6 | No row; `xe`'s own screen code, display 20 | `anv`, through calls that R5 does not answer yet | Needs GuC. HuC and GSC exist | None |
 | Arc B series (Battlemage) | 20 | `xe` | L6 | No row; `xe`'s own screen code, display 14.1 | The same | Needs GuC. HuC exists | None |
 | Panther Lake, Wildcat Lake | 30 | `xe` | L6 | No row; `xe`'s own screen code, display 30 and 30.02 | The same | Needs GuC. HuC and GSC exist | None |
 | Nova Lake | 35 | `xe`; the model NVL-P only when it is told to | L6 | No row; `xe`'s own screen code, display 35 | `anv` refuses above version 30 | Needs GuC. GSC exists | None |
 
-- `xe` also has rows for Tiger Lake up to Arrow Lake, but takes those only when it is told to. So `i915` is the driver for them.
+- `xe` also has rows for Tiger Lake up to Arrow Lake, but takes those only when it is told to. So `i915` is the driver for them. R5 makes one exception, Arc A.
 - Data-centre cards without a screen are left out of the table. `xe` knows them.
 - What each family still needs before it can start is in section 18, "The families that are left".
 - "L4, when a computer is there": the split of section 5 fits the family, so what is left is a start on a real computer and what that shows.
@@ -702,6 +702,28 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 - **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, what `r5gpu` has that `radeon_hd` needs, and the test that compares the shell with R5's own core, until that test has something else to compare with.
 - **Software drawing stays** in every case.
 
+### Which cards it is on for
+
+**Decided (owner, 31 Dec 2026): a maker's driver is on by default on every card that it knows.** A test on one computer says little about another card, and an owner cannot test every card. So R5 looks at each start whether the card works (`gpu-linux-core/START-CHECKS.md`), and nobody sees that. When it does not work, the processor renders.
+
+This is not in the image yet. Now only the cards in `r5_gpu_maker.h` are on. The steps, in this order:
+
+1. The AMD test computer starts with AMD's driver on by default.
+2. The start checks run on that computer and on the Intel test computer: a good start, a start that is cut off twice, and a start without a monitor.
+3. `r5_gpu_maker.h` changes from a list of cards that are on to a list of cards that are not. The rule in `AGENTS.md` changes in the same pull request, with the owner's yes on the text.
+
+**Not on, also after step 3:**
+
+| Cards | Why | Until |
+|---|---|---|
+| Lunar Lake and Arc B | Seven faults in the chip that R5 can reach have no repair here. One can damage memory, and a check at the start does not see that (section 18) | The owner has chosen a way around them, and it is built |
+| The other cards of `xe`: Arc A, Panther Lake, Nova Lake | `intel_xe` is in no image | It is in the image, and one of them starts on a real computer |
+| Intel from before Broadwell | R5 does not build the Mesa driver they need, and no made-up card has started | Both are there |
+| Any other family that section 12 says is missing a piece, such as a row in `intel_extreme` | The card would have no picture, or no program could use it | That piece is there |
+| AMD from before GCN (2012) | `radeon` is not taken over | They stay with the processor |
+
+**R5's own driver for a card** leaves only after the maker's driver has worked on that card, on a real computer. A passed start check on somebody's computer is not enough for that.
+
 ### When
 
 The repository is made when the owner starts the proof, at L1. Not earlier: the proof may fail.
@@ -776,14 +798,16 @@ It is less work per card, not none: every family is started once on a real compu
 
 | Cards | What the row says | Driver in R5 |
 |---|---|---|
-| Tiger Lake, Rocket Lake, Alder Lake, Raptor Lake, DG1, Arc A, Meteor Lake, Arrow Lake | `require_force_probe`: only when it is told to | `i915` |
+| Tiger Lake, Rocket Lake, Alder Lake, Raptor Lake, Meteor Lake, Arrow Lake | `require_force_probe`: only when it is told to | `i915` |
+| Arc A (graphics 12.55, media 12.55) | The same. Memory of its own | `xe`: R5 tells it to, for the numbers in `INTEL_DG2_IDS`. "Arc A on `xe`" below |
+| DG1 (graphics 12.10) | The same. Memory of its own | None yet |
 | Lunar Lake (graphics 20.04, media 20) | Taken | `xe` |
 | Arc B, Battlemage (graphics 20.01 and 20.02, media 13.01) | Taken. Memory of its own | `xe` |
 | Panther Lake and Wildcat Lake (graphics 30) | Taken | `xe` |
 | Nova Lake S, U, H and HX (graphics 35) | Taken | `xe`, but Mesa does not know graphics 35 yet |
 | Nova Lake P, and the data-centre cards Ponte Vecchio and Crescent Island | Only when it is told to | None yet |
 
-So the two drivers never want the same card, as long as R5 keeps those defaults.
+So the two drivers never want the same card. R5's side of `i915` leaves every card with memory of its own alone, so an Arc A has one driver, too.
 
 **2. The licences.** Read per file by `scripts/linux-core.py`; `gpu-linux-core/xe-7.3.11.tsv` has every file. All but a few of `xe`'s own files carry the MIT text. The GPL ones are the walker through a page table (`xe_pt_walk`), the trace headers, and two about sensors and parts outside the chip (`xe_vsec`, `xe_amc`). R5 has its own text for the first two and answers "not there" for the others. The shared GPL files are the same as for `i915`. One case is harder: "The list of repairs" below.
 
@@ -805,12 +829,13 @@ The shared files that `xe` needs and `i915` does not are AMD's: the job schedule
 
 | Card | GuC, needed | HuC, for video | GSC, for protected content |
 |---|---|---|---|
+| Arc A | `i915/dg2_guc_70.bin` | None with `xe` | None |
 | Lunar Lake | `xe/lnl_guc_70.bin` | `xe/lnl_huc.bin` | `xe/lnl_gsc_1.bin` |
 | Arc B | `xe/bmg_guc_70.bin` | `xe/bmg_huc.bin` | None |
 | Panther Lake, Wildcat Lake | `xe/ptl_guc_70.bin` | `xe/ptl_huc.bin` | `xe/ptl_gsc_1.bin` |
 | Nova Lake | `xe/nvl_guc_70.bin` | None in the table | `xe/nvl_gsc_1.bin` |
 
-All of them are in the package `r5_intel_gpu_firmware` of the regular image already (`distro/gpu-firmware/firmware.tsv`), under `LICENSE.xe`, which allows passing them on unchanged. GSC needs another driver of Linux (`mei`) for films with protection, which R5 leaves out. On Lunar Lake its file has to be there all the same: without it `xe` does not start.
+All of them are in the package `r5_intel_gpu_firmware` of the regular image already (`distro/gpu-firmware/firmware.tsv`), under `LICENSE.xe`, and under `LICENSE.i915` for the one of Arc A. Both allow passing them on unchanged. GSC needs another driver of Linux (`mei`) for films with protection, which R5 leaves out. On Lunar Lake its file has to be there all the same: without it `xe` does not start.
 
 **6. Mesa and R5's interface.** `anv` speaks to `xe` with other calls than to `i915`: `src/intel/vulkan/xe/`, `src/intel/common/xe/` and `src/intel/dev/xe/` in Mesa. It asks what the card is (`DEVICE_QUERY`), makes buffers, makes an address space and says itself what goes where (`VM_BIND`), makes queues and gives them jobs (`EXEC`) that wait for sync objects and set them.
 
@@ -826,7 +851,7 @@ What was made in step L6d ("The road for Mesa" below):
 
 Answers that are "no", because `anv` then turns the feature off: memory of a program (`MAP_USERPTR`), counters (`OBSERVATION`), protected content (PXP). `anv` runs with only the engine for drawing: read in its code, it then has one kind of queue and needs no second one beside it.
 
-**7. Which computers.** None. The first needs one with Lunar Lake or Panther Lake, or a desktop computer with an Arc B card.
+**7. Which computers.** None. The first needs one with Lunar Lake or Panther Lake, or a desktop computer with an Arc A or Arc B card.
 
 **8. The older chips.** Below.
 
@@ -840,8 +865,8 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 |---|---|
 | The chips are known from a free source | 23, and 16010904313 for version 12 only |
 | On for all new chips because it does no harm there, only costs speed or power | 5 |
-| Off, because Lunar Lake and Arc B do not have it, or R5 never does what it is for | 12 |
-| **Open: off, and marked so in the file** | 11, and 16010904313 for version 20 |
+| Off, because Lunar Lake and Arc B do not have it, or R5 never does what it is for | 13 |
+| **Open: off, and marked so in the file** | 10, and 16010904313 for version 20 |
 
 **No real card is started while a repair is open for it.** On a PC it makes no difference.
 
@@ -852,27 +877,85 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 - **`i915`** names one with its chip (1508761755), and does the work of two others on all chips of version 12, without their number (1607983814 and 16010904313).
 - **Intel's own test programs** ([IGT](https://gitlab.freedesktop.org/drm/igt-gpu-tools), MIT, commit `62d92e8bc02e`) name two. One is only for counters. The other is 14026539277: a chip with that fault uses memory type 19, which version 20 and 30 do not have.
 - **`xe`'s own MIT files** settled most of the others: a comment beside the code, a table that lacks the function, or code that R5 never reaches.
-- **Intel's compute driver**, its media driver, `gmmlib` and its compiler: GitHub's search finds none of the numbers there. That is a search, not a reading.
+- **Intel's compute driver, media driver, `gmmlib` and compiler** were read on 31 Dec 2026, not only searched: `intel/compute-runtime` at `c2f99e23fcce`, `intel/media-driver` at `e3c1faa5148e`, `intel/gmmlib` at `9bb7b2c24ce5`, `intel/intel-graphics-compiler` at `0893000ab539`, all MIT. None of the twelve numbers is in them, with or without a prefix, also not in a comment. They do name about 120 other faults. What they say without a number settled one of the twelve (16029897822, below).
+- **Intel's notes with its firmware** (the history of `linux-firmware`, all commits for `i915` and `xe` since June 2023) say only which version came when. `LICENSE.xe` and `WHENCE` say nothing about faults either.
+- **The free headers of GuC's interface** (`abi/guc_klvs_abi.h`, `xe_guc_fwif.h`, MIT) give each request a name and a number, and no chip.
 
-**The twelve that are open for Lunar Lake and Arc B.** Ten of them are requests to GuC, the small processor that hands out the jobs. The name of the request is all that a free file says about them. The last column is what may happen on a chip that has the fault and does not get the repair. It is drawn from that name and from the code around it, not seen.
+**The twelve, sorted by what R5 can reach** (31 Dec 2026). R5 gives a program one queue on the engine that renders. It uses no video engine, no compute engine and no memory that comes in by a page fault. The card does sleep: `xe` lets GuC do that as soon as nobody renders. The firmware of today (GuC 70.83.0) knows all of these requests. The last column is what may happen on a chip that has the fault and does not get the repair. It is drawn from the names and from the code around them, not seen.
 
-| Repair | What it does | Without it |
+*Not on these chips:*
+
+| Repair | Why |
+|---|---|
+| 16029897822 | It is about a token of 64 bits that a job waits for. Intel's compute driver has that from version 35 on only (`availableSemaphore64` in `caps_xe3p.h`; off for Lunar Lake and Arc B). Its media driver has the old command under the new name for version 20, and in `xe`'s list for version 20 the token is one word. Off for good, and no longer open |
+
+*R5 does not come there today:*
+
+| Repair | What it is for | When R5 would come there |
 |---|---|---|
-| 14022293748, 22019794406 | Two resets of the drawing engine soon after each other | A second hang shortly after the first one may stop the whole card instead of one program |
-| 14022866841 | Wakes a part of the chip before GuC writes to it | A write gets lost, and what it was for does not happen; possibly a hang |
-| 13011645652 | Writes register `0xb04` again after sleep | Wrong behaviour after the card slept. It sleeps whenever nobody draws |
-| 16026007364 | Puts a register of the video side back after sleep | Video stops after the card slept. R5 has no video on these cards yet |
-| 16023683509 | Puts registers of the memory back after deep sleep | Wrong pictures or a hang after deep sleep |
-| 14020001231 | Turns some interrupts off while it goes to sleep | An interrupt at the wrong time; possibly a hang on the way to sleep |
-| 18024947630 | GuC asks whether a queue has moved | Something waits that is done already |
-| 16022287689 | Jobs of the compute engine are not stopped in the middle of a thread | Wrong results in computations. R5 gives no program the compute engine, so for now it cannot happen |
-| 22022079272 | GuC changes a request to forget a range of addresses | The card uses an old address. **This one can spoil memory** |
-| 16029897822 | GuC does not trust a register with a token of 64 bits | A wait that does not end. In `xe`'s list of saved registers for version 20 that token has 32 bits, so it is probably for later chips; not proven |
-| 16010904313 | Reads the clock of a job again after a switch | The clock is wrong, and a job is ended too early or too late |
+| 16022287689 | No stop in the middle of a thread for jobs of the compute engine | When a program gets the compute engine. Then wrong results in computations. Intel's compute driver does stop in the middle of a thread on both chips, so the case is real there |
+| 16026007364 | A register of the video side after sleep | When R5 has video on these cards. Then video may stop after the card slept |
+| 16023683509 | Registers that are lost in MC6. In `xe` that is the sleep of the video half (`MTL_MEDIA_MC6`, `gt1-mc`), not of the whole chip, as this document said before | The same as the one above |
+| 18024947630 | GuC looks itself whether a queue of page faults has moved | When R5 gives a program memory that comes in by a page fault (`FAULT_MODE`). A program with a wrong address may reach it today; then its job is ended by the clock instead of at once, and no other program notices |
+
+*R5 does come there:*
+
+| Repair | When | What it can do to a person | How R5 could go around it, without knowing the chip |
+|---|---|---|---|
+| **22022079272** | Every time a program gives memory back | **Damaged memory.** The card still uses an old address, so a job writes in memory that is somebody else's by now: a wrong picture, a program that stops, or a wrong file if it was about to be written | Never ask GuC to forget a range, always all addresses (`has_range_tlb_inval` off, a road that `xe` has for its older chips). It costs speed |
+| 14022866841 | GuC writes to a part of the chip that sleeps | A hang: a write gets lost, and what it was for does not happen | Let the card not sleep, see below |
+| 13011645652 | The card wakes up and register `0xb04` is wrong | A wrong picture or a hang, after a pause without rendering | The same |
+| 14020001231 | The card goes to sleep and an interrupt of Intel's own measuring comes | A hang on the way to sleep. R5 never turns that measuring on, so it is the least likely one | The same |
+| 14022293748, 22019794406 | A job hangs, and another one shortly after it | A hang of the whole card instead of one program. `xe` then resets the whole renderer; programs that had a job running lose it. If that fails, software rendering or a restart | Let GuC not reset one engine, but `xe` the whole renderer each time (`GLOBAL_POLICY_DISABLE_ENGINE_RESET`). It takes some seconds longer |
+| 16010904313 | A job goes on after another one had its turn | A hang that is seen too late, or a long job that is ended although it did nothing wrong. No damage. The repair writes only the lower half of the clock, and version 20 has a clock of 64 bits: probably it is not meant for these chips; not proven | Turn it on. It reads back what the card has just read itself, which does no harm on a good chip |
+
+**So nothing has to stay open for want of a list.** Four roads would make all seven harmless: forget all addresses each time; no sleep (`xe` does without it on Ponte Vecchio: `xe_guc_rc_disable()`, and no `xe_gt_idle_enable_pg()`); reset the whole renderer after a hang; and read the clock again. They cost speed after memory was given back, power when nobody renders, on a laptop time on the battery, and some seconds after a hang. **None is built: it is a choice of the owner**, and an answer from Intel would save those costs. No real card is started before one of the two is there.
 
 **Turning them all on is no way out.** GuC has an error for a request that it finds wrong, and then the card does not start.
 
-**Ways to close them.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice, and nothing has been sent.
+**Ways to close them for good.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice, and nothing has been sent.
+
+### Arc A on `xe`
+
+31 Dec 2026. Linux gives an Arc A card to `i915`. **R5 gives it to `xe`: the owner's choice**, because then one driver has both series of Arc cards, and one driver is easier to keep. `xe` in the shell also had memory on the card already, and the shell's side of `i915` has not. Nothing was found that makes it impossible or unsafe. **It runs on a made-up card on a PC. No real Arc A has run it, and it is off, like all of `intel_xe`.**
+
+R5 takes the numbers of the cards that people buy, for desktop computers and laptops (`INTEL_DG2_IDS`), not those for servers with the same chip (`INTEL_ATS_M_IDS`).
+
+**What Linux and Mesa say about it, and what is given up:**
+
+| | What it means for a person |
+|---|---|
+| `xe` takes the chip only when it is told to (`require_force_probe`), and says then that it is "not officially supported" in this version | Intel does not promise that it works. A fault that only this pair has is found later, or not at all. R5 has to test more itself |
+| Mesa writes "Support for this platform is experimental with Xe KMD, bug reports may be ignored" for every chip before version 20 (`intel_device_info.c`) | The same, for Vulkan |
+| No HuC: `xe` has no file for it for this chip (`xe_uc_fw.c`) | Some ways to make video files need it. R5 has no video on these cards yet. When it comes, that part has to be looked at again |
+| `xe` lacks six repairs that `i915` has for this chip | R5 has five of them now, below |
+| A repair for stopping an engine (22011802037) is in `xe` for its GuC half only, with a remark that more is to be done | A reset after a hang may fail more often; then the whole renderer is reset |
+| Mesa cannot turn one shortcut for depth off for a single job (`genX_cmd_draw.c`); it goes around it, or takes the slower way | Some speed |
+| No way to hand Mesa memory that the processor caches and the card does not look at | Some speed |
+
+**The repairs for 12.55.** Linux's tables of registers for `xe` (`xe_wa.c`, `xe_tuning.c`, `xe_reg_whitelist.c`, MIT) have nearly all that `i915` has for this chip. Those that ask a question in the code come from R5's own list. The ones that are open there for Lunar Lake and Arc B are nowhere in `i915`, which is what Linux runs on an Arc A. So **no repair that we know of is open for Arc A**; whether Linux's own list has one that only `xe` does, R5 cannot see. Six were in `i915` only:
+
+| Repair | What it does | Free source, all MIT | In R5 |
+|---|---|---|---|
+| 14010648519 | A bit in the register of the cache between memory and renderer | `i915/gt/intel_workarounds.c` | `r5_xe_wa.c` |
+| 16018031267, 16018063123 | The engine that copies takes turns in another way, and does one tiny copy each time that a context starts | `i915/gt/intel_workarounds.c`, `intel_lrc.c` | `r5_xe_wa.c`, `r5_xe_lrc.c` |
+| 16014892111 | A water mark for rendering, set each time that a context starts | `i915/gt/intel_lrc.c` | `r5_xe_lrc.c` |
+| 16013000631, only for the chip G11 | Forget the cache of programs each time that a context starts | `i915/gt/intel_lrc.c` | `r5_xe_lrc.c` |
+| 22011100796 | Reset the engines one by one before the whole renderer is reset | `i915/gt/intel_reset.c` | `r5_xe_gt.c` |
+| 14022698537 | Lets the card go to a deeper sleep (G8) with some processors | `i915/i915_driver.c` | **Not taken.** It saves power when nobody renders, and does nothing else. The card may use more power at rest |
+
+Two differences from `i915` are left. `i915` also stops the video part that two engines share before a reset; R5 has no video there. And the first context, with which `xe` starts the engine that copies, has no addresses, so it goes without the tiny copy.
+
+**What R5's side needed beside those:**
+
+- **Pieces of 64 KB.** This chip gives out its own memory in pieces of that size, and the picture of the firmware need not begin or end on one. R5 keeps the whole pieces, and does not start `xe` when the picture lies in another way.
+- **Other numbers for types of memory, a clock of 36 bits, and units that are counted per eight.** The R5 DRM library passes on what the kernel says; it refuses the flag "do not compress" as Linux does before version 20.
+
+- **A spare page behind empty addresses.** Mesa counts on it before version 20, and asks for it when it makes its address space. Without it Vulkan would not have started. A wrong write of a program goes nowhere then, and its job goes on; from version 20 on such a job ends.
+
+**The made-up Arc A** has one GT with eight engines, 1 GB of its own, and tables with pieces of 64 KB. All nine runs of the made-up Arc B pass on it, as the chip G10, and once by hand as G11. It checks that own memory is never mapped in smaller pieces, that five of the repairs above reach it, and that the tiny copy lands in its own place. It cannot show whether the repairs help, nor speed, sleep, the fan, or what Intel's firmware does.
+
+**DG1 is left out.** It is the one before Arc A, and few were sold, nearly all inside laptops and finished computers. `xe` would need other repairs there that only `i915` has: 16011227922 (addresses of 47 bits), 2207587034 (forgetting addresses), 22010465259 and 14012197797. It has no pieces of 64 KB and no compression by the hardware, so the made-up Arc A says nothing about it. It needs work of its own, when somebody has one.
 
 ### The road for Mesa
 
@@ -909,7 +992,7 @@ What `i915` needs for each, read in `i915_pci.c`, `gt/` and `gt/uc/intel_uc.c` o
 | Broadwell, Cherryview (8) | Yes, 48 and 32 bits | Execlists | `hasvk`, which is not built; for Cherryview also the sharing of the card |
 | Ice Lake, Elkhart Lake (11) | Yes; 36 bits for Elkhart Lake | Execlists | A card without a screen side: `intel_extreme` cannot share, or has no row. Step L4b solves it |
 | Rocket Lake, Alder Lake, Raptor Lake (12.0) | Yes | Execlists for Rocket Lake and Alder Lake-S; GuC for the others | The screen, as for Ice Lake. The start with GuC runs on a made-up Alder Lake-P since 31 Dec 2026 |
-| DG1, Arc A (12.10, 12.55) | Yes | GuC | Memory on the card: the shell's `i915` side makes every buffer in the computer's memory |
+| DG1 (12.10) | Yes | GuC | Memory on the card: the shell's `i915` side makes every buffer in the computer's memory. Arc A has that problem no longer, because it goes through `xe` ("Arc A on `xe`" above) |
 | Meteor Lake, Arrow Lake (12.70 to 12.74) | Yes | GuC, one for each GT | The screen from L4b. The start, and jobs on both GTs, run on a made-up Meteor Lake since 31 Dec 2026. Arrow Lake has the same row in `i915_pci.c` and was not tried by itself |
 
 Not looked up yet: every register that differs per old family, and what `crocus`, `hasvk` and `i915g` ask of R5's calls beyond the above.
@@ -927,11 +1010,11 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | L6e | The open repairs are closed | No line marked open for the chip that is started |
 | L6f | The first real card, the picture left to the firmware | The desktop is drawn by the card, for five minutes, and the computer switches off normally |
 | L6g | `i915`'s screen code for these chips, after L4b | As L4b |
-| L6h, on a PC done for Alder Lake-P and Meteor Lake on 31 Dec 2026 | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, then Ice Lake and 8 | On a PC: the shell's own tests on a made-up card. Then each starts on a real computer |
+| L6h, on a PC done for Alder Lake-P, Meteor Lake and Arc A on 31 Dec 2026 | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, through `xe`, then Ice Lake and 8 | On a PC: the shell's own tests on a made-up card. Then each starts on a real computer |
 
-L6f, L6g and the last part of L6h need a computer that R5 does not have. L6e needs a free source for the twelve repairs. What a PC can show of Arc A, Ice Lake and version 8 is not done.
+L6f, L6g and the last part of L6h need a computer that R5 does not have. L6e needs a free source for the seven repairs that R5 can reach, or the roads around them. What a PC can show of Ice Lake and version 8 is not done.
 
-**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs, and Arc B has one more: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, three with a part that does not answer, and for Arc B one where the processor sees a quarter of the memory. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
+**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs, and Arc A and Arc B have one more: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, three with a part that does not answer, and for the cards with memory of their own one where the processor sees a quarter of it. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
 
 **A card that is lost under `xe`** gave a read of freed memory once, on 30 Dec 2026. The causes were found on 31 Dec: a queue that ran again while it was being stopped, and a work queue in R5's layer that was freed too early. `CHANGELOG.md` has both.
 

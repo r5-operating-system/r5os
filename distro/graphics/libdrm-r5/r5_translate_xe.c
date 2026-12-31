@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The front end of the R5 DRM library for Intel's newest cards: graphics 20 and
- * later, which Intel's driver xe has (docs/design/GPU-LINUX-CORE.md, section 18).
+ * The front end of the R5 DRM library for the cards that Intel's driver xe has:
+ * graphics 20 and later, and Arc A (docs/design/GPU-LINUX-CORE.md, section 18).
  * It turns the calls that ANV makes to xe into calls of the R5 GPU interface
  * (r5_gpu.h). r5_translate.c sends every call of such a file here first. What this
  * file leaves (R5_DRM_PASS) is common to every vendor: VERSION, GET_CAP, SYNCOBJ_*,
@@ -389,7 +389,10 @@ r5_xe_query_clock(int fd, struct drm_xe_device_query *query)
 	uint32_t high = 0;
 	uint32_t low = 0;
 	uint32_t before;
+	uint32_t width = 64;
 	int tries = 0;
+	int status = 0;
+	r5_xe_file *file;
 
 	memset(&answer, 0, sizeof(answer));
 	if (query->size == 0)
@@ -403,6 +406,17 @@ r5_xe_query_clock(int fd, struct drm_xe_device_query *query)
 		|| answer.eci.engine_instance != 0 || answer.eci.gt_id != 0
 		|| r5_xe_clock(answer.clockid) == 0)
 		return r5_drm_fail(EINVAL);
+	pthread_mutex_lock(&sXeLock);
+	file = r5_xe_file_of(fd);
+	if (file == NULL)
+		status = r5_drm_fail(ENOMEM);
+	else if (r5_xe_info(fd, file) != 0)
+		status = -1;
+	else if (file->block->common.graphics_ver < 200)
+		width = 36;
+	pthread_mutex_unlock(&sXeLock);
+	if (status != 0)
+		return status;
 	if (r5_xe_read(fd, R5_GPU_INTEL_REG_TIMESTAMP_HI, &high) != 0)
 		return -1;
 	do {
@@ -416,7 +430,7 @@ r5_xe_query_clock(int fd, struct drm_xe_device_query *query)
 			return -1;
 	} while (high != before && tries++ < 2);
 	answer.engine_cycles = (uint64_t)high << 32 | low;
-	answer.width = 64;
+	answer.width = width;
 	return r5_xe_answer(query, &answer, sizeof(answer));
 }
 
@@ -494,6 +508,7 @@ r5_xe_gem_create(int fd, struct drm_xe_gem_create *create)
 	uint32_t regions = R5_XE_SYSTEM;
 	uint64_t alignment = R5_XE_PAGE;
 	int hidden = 0;
+	int older = 0;
 	int status = 0;
 
 	pthread_mutex_lock(&sXeLock);
@@ -504,6 +519,7 @@ r5_xe_gem_create(int fd, struct drm_xe_gem_create *create)
 		status = -1;
 	else {
 		alignment = file->block->min_alignment;
+		older = file->block->common.graphics_ver < 200;
 		if (file->info.vram_bytes != 0)
 			regions |= R5_XE_OWN;
 		hidden = file->block->visible_vram_bytes < file->info.vram_bytes;
@@ -528,6 +544,8 @@ r5_xe_gem_create(int fd, struct drm_xe_gem_create *create)
 	if ((create->flags & DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM) != 0
 		&& (create->placement & R5_XE_OWN) == 0)
 		return r5_drm_fail(EINVAL);
+	if (older && (create->flags & DRM_XE_GEM_CREATE_FLAG_NO_COMPRESSION) != 0)
+		return r5_drm_fail(EOPNOTSUPP);
 
 	memset(&bo, 0, sizeof(bo));
 	bo.size = (uint32_t)sizeof(bo);
@@ -658,8 +676,10 @@ r5_xe_vm_create(int fd, struct drm_xe_vm_create *create)
 	r5_gpu_ctx context;
 	int err = 0;
 
-	/* Without a spare page, as ANV asks from graphics 20 on. */
-	if (create->extensions != 0 || create->flags != 0
+	/* The spare page behind empty addresses comes with the card: before graphics 20
+	 * the kernel always has it, and ANV asks for it. From 20 on there is none. */
+	if (create->extensions != 0
+		|| (create->flags & ~DRM_XE_VM_CREATE_FLAG_SCRATCH_PAGE) != 0
 		|| create->reserved[0] != 0 || create->reserved[1] != 0)
 		return r5_drm_fail(EINVAL);
 	pthread_mutex_lock(&sXeLock);
@@ -670,6 +690,10 @@ r5_xe_vm_create(int fd, struct drm_xe_vm_create *create)
 		r5_xe_file_check(fd, file);
 		if (file->vm)
 			err = EBUSY;
+		else if (r5_xe_info(fd, file) != 0)
+			err = errno;
+		else if (create->flags != 0 && file->block->common.graphics_ver >= 200)
+			err = EINVAL;
 	}
 	if (err == 0) {
 		memset(&context, 0, sizeof(context));

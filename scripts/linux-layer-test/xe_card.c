@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * A made-up card for xe itself: enough of a Lunar Lake, or of an Arc B with memory
- * of its own, that Intel's own driver starts on it, unchanged. With I915_CARD it is
+ * A made-up card for xe itself: enough of a Lunar Lake, or of an Arc A or an Arc B
+ * with memory of its own, that Intel's own driver starts on it, unchanged. With I915_CARD it is
  * one for i915: an Alder Lake or a Meteor Lake (xe_card_i915.c).
  *
  * These cards have a small processor (the GuC) between the driver and the engines,
@@ -68,6 +68,8 @@
 #define TREE_DEVICE		0x800ull		/* in the tables of a program */
 #define TREE_LARGE		0x80ull
 #define TREE_NOTHING	0x200ull
+#define TREE_COMPACT	0x40ull			/* its table has 32 pages of 64 KB */
+#define TREE_64K		0x100ull		/* sixteen entries are one page */
 #define ADDRESS_BITS	0x3ffffffff000ull
 
 /* the second half of the card, for video, has the same registers again */
@@ -87,6 +89,10 @@
 #define FUSES_VIDEO		0x9140
 #define FUSES_COMPUTE	0x9144
 #define COMPRESSION_LOW	0x8800
+#define COMPRESSION_OLD	0x4910			/* of an Arc A */
+#define REPAIR_CACHE	0xb0b4
+#define REPAIR_WATER	0x26c0
+#define REPAIR_COPY		0x221d0
 #define INVALIDATE		0xb404
 #define FLUSH			0xb418
 #define SMALL_STATUS	0xc000
@@ -222,6 +228,18 @@ static const struct engine kXeEngines[] = {
 	{ "secret", 1, 5, 0, 0x11a000, 0, 31, IDENTITY_OF(4, 6) },
 };
 
+/* an Arc A has its engines for video in the same half */
+static const struct engine kArcAEngines[] = {
+	{ "render", 0, 0, 0, 0x002000, 0, 0, IDENTITY_OF(0, 0) },
+	{ "copy", 0, 3, 0, 0x022000, 0, 15, IDENTITY_OF(3, 0) },
+	{ "compute", 0, 4, 0, 0x01a000, 0, 4, IDENTITY_OF(5, 0) },
+	{ "compute 1", 0, 4, 1, 0x01c000, 0, 5, IDENTITY_OF(5, 1) },
+	{ "compute 2", 0, 4, 2, 0x01e000, 0, 6, IDENTITY_OF(5, 2) },
+	{ "compute 3", 0, 4, 3, 0x026000, 0, 7, IDENTITY_OF(5, 3) },
+	{ "video", 0, 1, 0, 0x1c0000, 1, 0, IDENTITY_OF(1, 0) },
+	{ "enhance", 0, 2, 0, 0x1c8000, 1, 31, IDENTITY_OF(2, 0) },
+};
+
 struct model {
 	unsigned short bridge, device;
 	const struct engine* engines;
@@ -240,6 +258,8 @@ static const struct model kLunarLake = { 0x6400, 0x64a0, kXeEngines,
 static const struct model kArcB = { 0x6400, 0xe20b, kXeEngines,
 	COUNT_OF(kXeEngines), 48, true, true, 0xdfc,
 	20u << 22 | 1 << 14 | 4, 13u << 22 | 1 << 14 | 4 };
+static const struct model kArcA = { 0x6400, 0x56a0, kArcAEngines,
+	COUNT_OF(kArcAEngines), 39, true, false, 0x130044, 0, 0 };
 static const struct model* sModel = &kLunarLake;
 #define kEngines	sModel->engines
 #define ENGINES		sModel->engineCount
@@ -269,6 +289,12 @@ static void* sHookData;
 static bool sHookRuns;
 #endif
 static bool sRings;
+#ifndef I915_CARD
+/* what an Arc A has to see: engines that are reset before all of it is, and commands
+   each time that a context starts */
+static bool sEnginesReset;
+static unsigned int sWaterMarks, sSmallCopies;
+#endif
 static int sMaps, sTables, sWrong;
 /* what a program reads of memory without contents */
 static __thread char tNothing[PAGE];
@@ -459,7 +485,28 @@ tree_place(struct context* context, uint64_t address, bool write)
 		}
 		if (shift == 12 || (shift <= 30 && (entry & TREE_LARGE) != 0))
 			break;
-		if (shift == 21 && sModel->top == 39 && (entry & TREE_DEVICE) != 0) {
+		if (shift == 21 && sHasMemory && (entry & TREE_COMPACT) != 0) {
+			place = (uint64_t*)memory_at((entry & ADDRESS_BITS)
+				+ (address >> 16 & 31) * 8, true);
+			if (place == NULL)
+				return NULL;
+			entry = __atomic_load_n(place, __ATOMIC_ACQUIRE);
+			shift = 16;
+			if ((entry & PRESENT) == 0) {
+				sCounts.faults++;
+				if (!sFaultsExpected)
+					wrong("a large page that a program does not have", address);
+				context->stuck = true;
+				return NULL;
+			}
+			if ((entry & TREE_NOTHING) != 0) {
+				memset(tNothing, 0, PAGE);
+				return tNothing + address % PAGE;
+			}
+			break;
+		}
+		if (shift == 21 && !sHasMemory && sModel->top == 39
+				&& (entry & TREE_DEVICE) != 0) {
 			/* its table has pages of 64 KB: one entry in sixteen counts */
 			table = entry & ADDRESS_BITS;
 			place = (uint64_t*)memory_at(table + (address >> 12 & 511 & ~15) * 8,
@@ -483,6 +530,9 @@ tree_place(struct context* context, uint64_t address, bool write)
 		context->stuck = true;
 		return NULL;
 	}
+	if (shift == 12 && sHasMemory && sModel->top == 39 && (entry & TREE_DEVICE) != 0
+			&& (entry & TREE_64K) == 0)
+		wrong("its own memory in pieces of 4 KB", address);
 	address = (entry & ADDRESS_BITS & ~((1ull << shift) - 1))
 		+ (address & ((1ull << shift) - 1));
 	if (write && (entry & TREE_DEVICE) != 0) {
@@ -872,6 +922,19 @@ half_written(int half, unsigned int offset, uint32_t value)
 	}
 	switch (offset) {
 		case RESET:
+#ifndef I915_CARD
+			if (sModel == &kArcA && (value & (1 << 0 | 1 << 3)) == 0) {
+				/* the engines that render and that copy, and not the rest */
+				sEnginesReset = (value & (1 << 1 | 1 << 2)) == (1 << 1 | 1 << 2);
+				set(base + offset, 0);
+				break;
+			}
+			if (sModel == &kArcA && (value & 1) != 0) {
+				if (!sEnginesReset)
+					wrong("all of it is reset before its engines are", value);
+				sEnginesReset = false;
+			}
+#endif
 			sCounts.resets++;
 			small_stops(&sSmall[half]);
 			set(base + offset, 0);
@@ -1529,6 +1592,17 @@ do_each_time(struct context* context, uint64_t at, unsigned int words)
 			word[i] = own_load(at + (done + i) * 4);
 		if (length_of(word[0]) == 1)
 			i = 1;
+#ifndef I915_CARD
+		if (word[0] >> 22 == (2 << 7 | 0x44)) {
+			/* it writes at the end of its own page and nowhere else */
+			if (tree_place(context, (uint64_t)word[5] << 32 | word[4], true)
+					!= own_place((at & ~(PAGE - 1)) + PAGE - 256))
+				wrong("a small copy goes astray", word[4]);
+			sSmallCopies++;
+		} else if (word[0] >> 23 == 0x22 && word[1] == REPAIR_WATER
+				&& word[2] == 0x3ff)
+			sWaterMarks++;
+#endif
 		do_command(context, word, &jump, &end);
 		if (jump != 0) {
 			wrong("a jump where none is allowed", at + done * 4);
@@ -1576,7 +1650,7 @@ do_turn(struct small* small, int number)
 		do_each_time(context, each & ~0x3fu, (each & 0x3f) * 16);
 	each = own_load(words + CONTEXT_EACH * 4);
 	if ((each & 1) != 0)
-		do_each_time(context, each & ~0xfffu, WORDS);
+		do_each_time(context, each & ~0xfffu, PAGE / 2 / 4);
 
 	for (turn = 0; turn < TURN && !context->stuck; turn++) {
 		uint64_t jump = 0;
@@ -1753,6 +1827,11 @@ read_firmware(const char* path, void** data, unsigned long* size)
 
 	snprintf(own, sizeof(own), "%s%s", getenv("FIRMWARE"), name);
 	file = fopen(own, "rb");
+	if (file == NULL) {
+		/* the files of an Arc A are in the folder of i915 */
+		snprintf(own, sizeof(own), "%s/../i915%s", getenv("FIRMWARE"), name);
+		file = fopen(own, "rb");
+	}
 	fprintf(stderr, "card: firmware%s: %s\n", name, file != NULL ? "yes" : "no");
 	if (file == NULL)
 		return -ENOENT;
@@ -1781,7 +1860,31 @@ xe_card_has_memory(void)
 {
 	const char* card = getenv("CARD");
 
-	return card != NULL && card[0] == 'b';
+	return card != NULL && (card[0] == 'a' || card[0] == 'b');
+}
+
+
+int
+xe_card_is_arc_a(void)
+{
+	const char* card = getenv("CARD");
+
+	return card != NULL && card[0] == 'a';
+}
+
+
+static const struct model*
+wanted(void)
+{
+	return xe_card_is_arc_a() ? &kArcA : xe_card_has_memory() ? &kArcB
+		: &kLunarLake;
+}
+
+
+unsigned int
+xe_card_device(void)
+{
+	return wanted()->device;
 }
 
 
@@ -1868,7 +1971,12 @@ set_up_registers(void)
 	set(FUSES_COMPUTE, 0xff);
 	set(FUSES_UNITS, 0xff);
 	set(FUSES_CACHE, 0x1 << 16 | 0xf);
-	set(video + FUSES_VIDEO, 0x1 << 16 | 0x1);
+	set((sModel->hasTwoHalves ? video : 0) + FUSES_VIDEO, 0x1 << 16 | 0x1);
+	if (sModel == &kArcA) {
+		/* 32 parts with sixteen units each; a bit is two of them */
+		set(FUSES_DRAW, 0xffffffff);
+		set(FUSES_COMPUTE, 0xffffffff);
+	}
 	set(CONTROL, 1 << 7);
 	small_stops(&sSmall[0]);
 	small_stops(&sSmall[1]);
@@ -1882,7 +1990,10 @@ set_up_registers(void)
 	if (sHasMemory) {
 		/* 1 GB of memory: for the driver, for compression, and set apart */
 		set(0x1083a0, (LARGE_WINDOW >> 30) << 8);
-		set(COMPRESSION_LOW, COMPRESSION | 1);
+		if (sModel == &kArcA)
+			set(COMPRESSION_OLD, COMPRESSION >> 16 << 8);
+		else
+			set(COMPRESSION_LOW, COMPRESSION | 1);
 		set(0x108100, ENTRIES);
 		set(0x1080c0, STOLEN);
 		set(0x1082c0, 3 << 7);
@@ -1922,7 +2033,8 @@ plug(const struct model* model)
 	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06000000;
 	*(uint32_t*)&sConfig[CARD][0x00] = (uint32_t)model->device << 16 | 0x8086;
 	*(uint32_t*)&sConfig[CARD][0x04] = 0x00100006;
-	*(uint32_t*)&sConfig[CARD][0x08] = 0x03000004;
+	/* the chip of an Arc A that was sold is C0 */
+	*(uint32_t*)&sConfig[CARD][0x08] = model == &kArcA ? 0x03000008 : 0x03000004;
 	*(uint32_t*)&sConfig[CARD][0x10] = (uint32_t)REGISTERS | 0x4;
 	*(uint32_t*)&sConfig[CARD][0x14] = REGISTERS >> 32;
 	*(uint32_t*)&sConfig[CARD][0x18] = (uint32_t)WINDOW | 0xc;
@@ -1952,7 +2064,7 @@ plug(const struct model* model)
 void
 xe_card_plug(void)
 {
-	plug(xe_card_has_memory() ? &kArcB : &kLunarLake);
+	plug(wanted());
 }
 
 
@@ -2025,6 +2137,19 @@ xe_card_show(void)
 	pthread_mutex_lock(&sLock);
 	if (!use_picture(false))
 		host_fail("the picture of the firmware is gone");
+#ifndef I915_CARD
+	if (sModel == &kArcA && sCounts.batches > 0) {
+		if ((get(REPAIR_CACHE) & 1 << 19) == 0)
+			host_fail("the repair of the cache is not there");
+		if ((get(REPAIR_COPY) & (3 << 27 | 3 << 11)) != (3 << 27 | 1 << 11))
+			host_fail("the repair of the engine that copies is not there");
+		if (sWaterMarks == 0)
+			host_fail("the repair of the water mark is not there");
+		/* the start of xe copies nothing, the jobs of programs do */
+		if (sCounts.own > 0 && sCounts.batches >= 40 && sSmallCopies == 0)
+			host_fail("the repair before each copy is not there");
+	}
+#endif
 	for (i = 0; i < CONTEXTS; i++) {
 		known += (sSmall[0].contexts[i].known ? 1 : 0)
 			+ (sSmall[1].contexts[i].known ? 1 : 0);

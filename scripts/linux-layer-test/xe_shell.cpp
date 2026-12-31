@@ -28,7 +28,8 @@ int r5_area_destroy(int area);
 }
 
 /* xe_library.cpp: what Mesa asks, on two files of the card */
-void xe_library(int first, int second, bool hasMemory);
+void xe_library(int first, int second, bool hasMemory, unsigned int device,
+	bool isArcA);
 /* and for that */
 void library_command(uint32* commands, uint32 slot, bool hang, uint32 number,
 	uint64 target);
@@ -85,7 +86,7 @@ test_places()
 	r5_gpu_info info = make<r5_gpu_info>();
 	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
 	CHECK(info.vendor == 0x8086);
-	CHECK(info.device == (xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK(info.device == xe_card_device());
 	CHECK((info.visible_vram_bytes != 0) == xe_card_has_memory());
 	CHECK(info.visible_vram_bytes <= info.vram_bytes);
 
@@ -211,10 +212,11 @@ test_window()
 	xe_card_count(&counts);
 	CHECK(counts.hidden >= 2);
 
-	// and one that a program looks into
+	// and one that a program looks into, as small as each card takes it
+	const uint64 kSmall = 64 << 10;
 	r5_gpu_bo bo = make<r5_gpu_bo>();
 	bo.domain = R5_GPU_DOMAIN_VRAM;
-	bo.bytes = B_PAGE_SIZE;
+	bo.bytes = kSmall;
 	CHECK(a.Call(R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
 	CHECK((bo.flags & R5_GPU_BO_NO_CPU) == 0);
 	CHECK(a.Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
@@ -224,7 +226,7 @@ test_window()
 	in.context = 1;
 	in.handle = bo.handle;
 	in.gpu_va = kFar + (1 << 20);
-	in.map_bytes = B_PAGE_SIZE;
+	in.map_bytes = kSmall;
 	CHECK(a.Call(R5_GPU_VA_MAP, &in, sizeof(in)) == B_OK);
 	put_command(a.command, 0, CARD_COUNT, 2, in.gpu_va, 0);
 	CHECK(a.Submit(0, 0, 4, 5) == B_OK);
@@ -380,7 +382,8 @@ xe_shell_library(void)
 	be_team(20);
 	CHECK(gCard->Open(&gOpen[0]) == B_OK);
 	CHECK(gCard->Open(&gOpen[1]) == B_OK);
-	xe_library(kFirstFile, kFirstFile + 1, xe_card_has_memory());
+	xe_library(kFirstFile, kFirstFile + 1, xe_card_has_memory(), xe_card_device(),
+		xe_card_is_arc_a());
 	for (int i = 0; i < 2; i++)
 		gCard->Free(gOpen[i]);
 	host_team_ends(20);
