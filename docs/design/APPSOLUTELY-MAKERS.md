@@ -181,7 +181,7 @@ The text for makers is `RULES.md` in `appsolutely-apps`, in the tone of the webs
 |---|---|---|
 | S1 | The rules, the repository with the template, and one example app that a maker can copy | Nothing |
 | S2 | The check, as a program that a maker can also run on their own computer | S1 |
-| S3 | The build, on a computer that is thrown away | "What S3 needs" below: a trial first |
+| S3 | The build, on a computer that is thrown away | #6609 and #6615, then a trial ("What S3 needs" below) |
 | S4 | The second source on the server, and in R5 | S3; needs a new version of R5 |
 | S5 | The page on the website and a chapter in R5Book, "Putting your app in Appsolutely" | S1, S2 |
 | S6 | Maker, "Report a problem" and "Works on" on an app's page, and the gray button | The owner's yes on the mockup |
@@ -193,9 +193,16 @@ Two or three apps of our own go through it first, from the request to the update
 
 ## What S3 needs
 
-Looked into on 31 Dec 2026. Nothing was built or tried.
+Looked into on 31 Dec 2026. Tried in R5 in QEMU the same day, build 10134.
 
-**Can it work?** Every part exists. Nobody was found who runs HaikuPorter in a virtual machine on GitHub, and nobody tried it with R5. So a trial comes first.
+**Building on R5 itself has to wait** for two repairs. Until both are in, `make`, a recipe and HaikuPorter can't work on R5, and `appsolutely-apps` stays private.
+
+- `haiku_devel` and `makefile_engine` can't be installed on R5 ([#6609](https://github.com/r5-operating-system/r5os/issues/6609)).
+- GCC crashes on R5 because of a fault in R5's runtime loader ([#6615](https://github.com/r5-operating-system/r5os/issues/6615)).
+
+The example app itself works: Tally was compiled in R5 by calling the parts of the compiler by hand, and it counts, resets and remembers its number. The tests of the check pass in R5 too.
+
+**Can it work?** Every part exists. Nobody was found who runs HaikuPorter in a virtual machine on GitHub, and nobody tried it with R5. So a trial comes first, after the two repairs.
 
 | Question | What is known | Source |
 |---|---|---|
@@ -204,8 +211,8 @@ Looked into on 31 Dec 2026. Nothing was built or tried.
 | How large is GitHub's computer? | 4 processors, 16 GB of memory, 14 GB of disk. Free for a public repository | GitHub's documentation, "GitHub-hosted runners" |
 | Is a virtual machine allowed? | It works, but GitHub calls it "not officially supported", at your own risk | The same documentation |
 | Licence of HaikuPorter | MIT | `LICENSE` in `haikuports/haikuporter`, commit `7c91303` |
-| How does it get into R5? | As the package `haikuporter` of HaikuPorts (1.5.0). It needs Python 3.12 or later | The HaikuPorts repository file; `pyproject.toml` |
-| Compiler and `make` | In the image already (the optional package Development) | `distro/UserBuildConfig` |
+| How does it get into R5? | As the package `haikuporter` of HaikuPorts (1.5.3). It needs Git and Python 3.14 | The HaikuPorts repository file of 31 Dec 2026 |
+| Compiler and `make` | Not active in the image. `gcc` and `make` come from HaikuPorts, `haiku_devel` and `makefile_engine` from nowhere yet | #6609 |
 
 **What it needs**
 
@@ -217,7 +224,7 @@ Looked into on 31 Dec 2026. Nothing was built or tried.
 
 **Not looked into:** how long an R5 image takes to start on GitHub, how long a build of a real app takes, whether HaikuPorter runs in R5 without changes, and what GitHub does when it stops virtual machines. If it does, the same steps can run on a computer that we rent.
 
-**First step of S3:** the lead builds Tally with HaikuPorter by hand in R5 in QEMU. That proves the recipe, and points 2 and 3.
+**First step of S3,** once #6609 and #6615 are in: the lead builds Tally with HaikuPorter by hand in R5 in QEMU. That proves the recipe, and points 2 and 3.
 
 ## Later
 
