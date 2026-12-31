@@ -16,7 +16,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 
 
 def insert_once(path: pathlib.Path, anchor: str, line: str, tag: str) -> None:

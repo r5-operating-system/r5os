@@ -23,10 +23,10 @@ are not touched:
      in the image; --again boots OUT/m13.image once more without a new
      copy, to see what that cache saves at the next start.
 Usage: scripts/qemu-m13-measure.py [OUT] [--smp N] [--image PATH] [--again]
-OUT defaults to /home/nickr/r5os/m13-measure. Other sessions jam the same
+OUT defaults to ~/r5os/m13-measure. Other sessions jam the same
 tree: --image takes a copy made while the build lock was still held, e.g.
   . scripts/build-lock.sh && scripts/build-locked.sh @image &&
-      cp <tree>/generated.x86_64/r5-os.image /home/nickr/r5os/m13.image
+      cp <tree>/generated.x86_64/r5-os.image ~/r5os/m13.image
 """
 
 import json
@@ -41,7 +41,7 @@ import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
-HAIKU = "/home/nickr/r5os/haiku"
+HAIKU = os.path.expanduser("~/r5os/haiku")
 IMAGE = HAIKU + "/generated.x86_64/r5-os.image"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
@@ -203,7 +203,7 @@ def main():
         i = args.index("--image")
         source = args[i + 1]
         del args[i:i + 2]
-    out = args[0] if args else "/home/nickr/r5os/m13-measure"
+    out = args[0] if args else os.path.expanduser("~/r5os/m13-measure")
     os.makedirs(out, exist_ok=True)
     image = os.path.join(out, "m13.image")
     serial = os.path.join(out, "serial.log")

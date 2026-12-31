@@ -195,7 +195,7 @@ On Windows, from the worktree, while the tree still holds A:
 
 ```
 py scripts\x1-channel.py publish
-py scripts\x1-channel.py plant /home/nickr/x1-qemu/a.img
+py scripts\x1-channel.py plant ~/x1-qemu/a.img
 py scripts\x1-channel.py serve
 ```
 
@@ -226,7 +226,7 @@ In WSL, after build A (before `make_gpt_disk()`):
 cp ~/x1-qemu/a.img ~/x1-qemu/rec.img
 ```
 
-On Windows: `py scripts\x1-channel.py plant /home/nickr/x1-qemu/a.img` (as before) and `py scripts\x1-channel.py plant-recovery /home/nickr/x1-qemu/rec.img`. Then in WSL the disk with three partitions (the same line as above, with `recovery=`):
+On Windows: `py scripts\x1-channel.py plant ~/x1-qemu/a.img` (as before) and `py scripts\x1-channel.py plant-recovery ~/x1-qemu/rec.img`. Then in WSL the disk with three partitions (the same line as above, with `recovery=`):
 
 ```
 python3 -c "import importlib.util as u; s=u.spec_from_file_location('st','qemu-stability-tests.py'); m=u.module_from_spec(s); s.loader.exec_module(m); m.make_gpt_disk('$HOME/x1-qemu/a.img','$HOME/x1-qemu/a-loader.efi','$HOME/x1-qemu/gpt.img',recovery='$HOME/x1-qemu/rec.img')"

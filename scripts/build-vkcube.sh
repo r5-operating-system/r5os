@@ -8,8 +8,8 @@
 # TEAPOT_ONLY=1 repacks only vulkanteapot and leaves vulkan_tools as it is.
 # Apache-2.0 for cube.c. The window file is MIT.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/mesa-build
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$HAIKU/generated.x86_64/cross-tools-x86_64/bin"
 CC="$BIN/x86_64-unknown-haiku-gcc"
@@ -59,7 +59,7 @@ cp -a "$REPO/distro/vulkan/include/vulkan/vulkan_r5.h" "$HEADERS/vulkan/vulkan_r
 "$CXX" -o "$STAGE/vkcube" "$STAGE/cube.o" "$STAGE/vkcube_r5.o" \
 	-L"$SYS/develop/lib" -lvulkan -lbe
 "$STRIP" "$STAGE/vkcube"
-if strings "$STAGE/vkcube" | grep -F -q /home/nickr; then
+if strings "$STAGE/vkcube" | grep -F -q $HOME; then
 	echo "vkcube contains a host path" >&2
 	exit 1
 fi
@@ -91,7 +91,7 @@ fi
 "$STRIP" "$STAGE/VulkanTeapot"
 "$RC" -o "$STAGE/VulkanTeapot.rsrc" "$TEA/VulkanTeapot.rdef"
 "$XRES" -o "$STAGE/VulkanTeapot" "$STAGE/VulkanTeapot.rsrc"
-if strings "$STAGE/VulkanTeapot" | grep -F -q /home/nickr; then
+if strings "$STAGE/VulkanTeapot" | grep -F -q $HOME; then
 	echo "VulkanTeapot contains a host path" >&2
 	exit 1
 fi
@@ -104,7 +104,7 @@ GLT="$REPO/distro/graphics/src/bin/r5-gl-test"
 "$CXX" -o "$STAGE/r5-gl-test" "$STAGE/r5-gl-test.o" "$STAGE/r5_pixels.o" \
 	-L"$SYS/lib" -lEGL -lGL -lbe
 "$STRIP" "$STAGE/r5-gl-test"
-if strings "$STAGE/r5-gl-test" | grep -F -q /home/nickr; then
+if strings "$STAGE/r5-gl-test" | grep -F -q $HOME; then
 	echo "r5-gl-test contains a host path" >&2
 	exit 1
 fi

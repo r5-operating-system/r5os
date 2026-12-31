@@ -2,9 +2,9 @@
 # Build mesa_devel-26.3.2-1: libglvnd link libraries plus Mesa 26 headers.
 # The Haiku build feature reads develop/lib/libGL.so and develop/headers/os/opengl.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
-SRC=/home/nickr/r5os/mesa-build
+SRC=$HOME/r5os/mesa-build
 OLD="$HAIKU/generated.x86_64/build_packages/mesa-22.0.5-3-x86_64/develop/headers"
 ROOT=/tmp/mesa-devel-root
 OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/mesa_devel-26.3.2-1-x86_64.hpkg"
