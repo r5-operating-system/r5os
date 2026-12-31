@@ -179,7 +179,7 @@ haiku-egl-render-node.patch
 # tried again. Needs the patch above.
 haiku-zink-async.patch
 # #3968: a window's visual is cleared before it is filled in; a leftover
-# number of samples made llvmpipe's threads crash.
+# number of samples made llvmpipe render it as multisample.
 haiku-egl-visual.patch
 EOF
 )

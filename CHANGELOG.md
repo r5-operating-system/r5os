@@ -12,13 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - OpenGL programs no longer crash on a bitmap's address (#3968)
+
+- **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card). It still did with Mesa 26.3.2-18, the repair in the entry below.
+- **Cause:** without a graphics card, Mesa renders an OpenGL window straight into a `BBitmap`. It asks for memory at a multiple of 64 bytes, and its generated code needs a multiple of 16. The app_server handed out bitmap memory to the byte (`ClientMemoryAllocator`), so where a bitmap began depended on the sizes of the bitmaps before it. In the report the four threads were at addresses inside `server_memory` that are a multiple of 8 and not of 16. Every OpenGL program could hit this.
+- **What changed:** the app_server rounds each block up to 64 bytes, so every bitmap in that memory begins at a multiple of 64. It costs at most 63 bytes for each bitmap.
+- **Limits:** a program that makes a `BBitmap` in an area of its own still chooses the address itself. Mesa does not do that.
+- **Tested:** the fault was repeated on Linux with Mesa 26.0.8's llvmpipe: with the window's memory moved by 4 or 8 bytes, its threads stop with a general protection fault at one address in generated code, as in the report; moved by 0, 16 or 32 bytes it renders. The changed file compiles with R5's compiler. Not built into an image and not run on R5 yet.
+
 ## 2026-12-31 - OpenGL windows no longer become multisample by accident (#3968)
 
-- **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card, twice out of two tries). llvmpipe's four threads stopped at one instruction.
-- **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. The other three fields are set. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample. The report has the threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample, and R5 has no multisample windows. This can hit every OpenGL program, not only a screen saver.
+- **Problem:** the first crash report of #3968 has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample. R5 has no multisample windows.
+- **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample.
 - **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18.
-- **Limits:** the crash is only gone with the package 26.3.2-18, which is not built or pinned yet. The faulting instruction is code that Mesa generated and was not decoded, so the link to the crash comes from the source, the built library and the report, not from a repeated crash.
-- **Tested:** the patched file compiles with R5's compiler, and the patch applies to the Mesa 26.3.2 source without fuzz, after the other patch of that file. No full Mesa build and no run yet.
+- **Mistake:** this was first named as the cause of the crash. It is a real fault, but it did not stop the crash; the entry above has the cause.
+- **Tested:** the lead's image with Mesa 26.3.2-18: the threads no longer go through the multisample functions, and Settings still crashed.
 
 ## 2026-12-31 - GLife shows its game again (#3968)
 

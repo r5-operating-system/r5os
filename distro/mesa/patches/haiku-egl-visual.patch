@@ -1,8 +1,8 @@
 hgl_get_st_visual() fills a struct that its three callers in egl_haiku.cpp
 keep on the stack. It never sets samples, and adds bits to a buffer_mask that
 nobody cleared. With a leftover samples above 1 the window counts as
-multisample while its textures have one sample, and llvmpipe's threads stop
-in the multisample rasterizer (#3968). Clear the struct first. R5.
+multisample while its textures have one sample, and llvmpipe's threads run
+the multisample rasterizer (#3968). Clear the struct first. R5.
 
 diff --git a/src/gallium/frontends/hgl/hgl.c b/src/gallium/frontends/hgl/hgl.c
 --- a/src/gallium/frontends/hgl/hgl.c
