@@ -76,13 +76,19 @@ public:
 			void				SetSubTitle(const char* text);
 			void				SetSubTitleMaxBottom(float bottom);
 
+			void				SetHDR(bool hdr);
+
 private:
 			void				_DrawBitmap(const BBitmap* bitmap);
 			void				_DrawSubtitle();
 			void				_AdoptGlobalSettings();
 			void				_SetOverlayMode(bool overlayMode);
 			void				_LayoutSubtitle();
-			void				_ShowSubtitleOnCard();
+			void				_ShowOverlayOnCard();
+
+			BRect				_HDRLabelFrame() const;
+			void				_MakeHDRLabel();
+			void				_UpdateHDRLabel();
 
 private:
 			BRect				fVideoFrame;
@@ -102,6 +108,12 @@ private:
 			bool				fHasSubtitle;
 			bool				fSubtitleChanged;
 
+			bool				fIsHDR;
+			bigtime_t			fHDRLabelEnd;
+			bool				fShowsHDRLabel;
+			BBitmap*			fHDRLabel;
+									// "HDR" at the top right of the film
+
 			// Settings values:
 			ListenerAdapter		fGlobalSettingsListener;
 			bool				fUseOverlays;
@@ -117,7 +129,7 @@ private:
 			int32				fDeviceCount;
 			BLocker				fSubtitleLock;
 									// The controller sets the text, the window
-									// the size.
+									// the size. For the label too.
 };
 // SPDX-SnippetEnd
 
