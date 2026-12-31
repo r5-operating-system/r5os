@@ -677,6 +677,13 @@ btrfs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not reached while btrfs is read-only. Before it can be written to:
+	// InitCheck() refuses this inode when nobody has the file open, because
+	// there is no vnode then to make a file cache for.
+	// SPDX-SnippetEnd
 	Inode inode(volume, id);
 	status = inode.InitCheck();
 	if (status != B_OK)

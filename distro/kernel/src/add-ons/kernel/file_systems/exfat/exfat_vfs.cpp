@@ -295,11 +295,17 @@ publish_new(Volume* volume, Inode* directory, const exfat_node* created,
 	}
 	status_t status = publish_vnode(volume->FSVolume(), id, inode,
 		&gExfatVnodeOps, inode->Mode(), 0);
-	if (status == B_OK)
-		inode->EnsureCache();
 	if (status != B_OK) {
 		delete inode;
 		return status;
+	}
+	inode->EnsureCache();
+	if (!inode->HasCaches()) {
+		// The caller takes the entry back.
+		volume->ForgetIno(id);
+		remove_vnode(volume->FSVolume(), id);
+		put_vnode(volume->FSVolume(), id);
+		return B_NO_MEMORY;
 	}
 	if (_cookie != NULL) {
 		file_cookie* cookie = new(std::nothrow) file_cookie;

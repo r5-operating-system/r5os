@@ -1764,8 +1764,15 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 			| INODE_LOGGED);
 
 		// links usually don't have a file cache attached - but we now need one
-		link->SetFileCache(file_cache_create(volume->ID(), link->ID(), 0));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		link->SetMap(file_map_create(volume->ID(), link->ID(), 0));
+		if (link->Map() != NULL)
+			link->SetFileCache(file_cache_create(volume->ID(), link->ID(), 0));
+		// SPDX-SnippetEnd
 
 		// The following call will have to write the inode back, so
 		// we don't have to do that here...
