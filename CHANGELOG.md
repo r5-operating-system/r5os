@@ -31,6 +31,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **No real card has run this.** R5 has no computer with one of these cards, and none of them is on the list of cards that start by themselves (`r5_gpu_maker.h`). This is the part of step L6h that a PC can show ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
 
+**The shared parts change for Comet Lake, too.** `r5_i915*.c`, `r5_work.c` and `r5_wait.c` are also in the driver `intel_gpu`, which is on by default on the card `8086:9b41`. This version of them has not started on a real card yet.
+
 **Intel's driver `i915`, on made-up cards:**
 
 - **Alder Lake-P.** A small processor on the card (GuC) hands out the jobs. The driver starts with it, runs jobs of several programs at once, ends a job that hangs, survives a card that is lost, and stops.
@@ -38,7 +40,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **The job behind a job that hung could still run.** R5 ends a job that takes longer than 10 seconds with `i915_request_cancel()`. When GuC reset that job at the same moment, Linux switched the context on again, and the next job of the program ran after all. The full test found it. With GuC, R5 now ends the whole context, as Linux does after a hang (`r5_i915_jobs.c`). Before: 13 failures in 192 hangs on the made-up Meteor Lake, with eight tests at once. After: none in 192.
 - **The first picture.** On Meteor Lake `i915` asks the card itself for the memory that the computer's firmware set apart, and the picture on the screen is in it. R5 keeps `i915` out of it.
 - **The third small processor (GSC) stays off.** It is for protected video, and only a reset of the whole card stops it. Without it the video part does not sleep as deep.
-- **A small loss of memory** at each stop without GSC: Linux forgets a work queue then. R5 frees it.
+- **A thread that stayed behind** on Meteor Lake and Arrow Lake: without GSC Linux forgets a work queue, and its thread sleeps in the code of the driver. After a start that fails the kernel unloads that code, and waking the thread would stop the whole system. R5 now ends the queue at every stop and after every start that fails, also an early one.
 - **Raptor Lake and Arrow Lake** go the same way in the code. They were not tried by themselves.
 
 **Intel's driver `xe`, three points of [#6402](https://github.com/r5-operating-system/r5os/issues/6402):**

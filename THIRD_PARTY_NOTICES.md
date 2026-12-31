@@ -420,7 +420,7 @@ No file under only the GPL, and none without a licence text, is read or copied. 
 
 Location: `distro/graphics/linux-layer/xe/r5_xe_wa.c`, `r5_xe_lrc.c` and `r5_xe_gt.c`.
 
-R5's own files. The blocks in SPDX snippets are the register numbers and commands of six repairs from Linux 7.3.11, `drivers/gpu/drm/i915/gt/` (`intel_workarounds.c`, `intel_lrc.c`, `intel_reset.c`, `intel_engine_cs.c`, `intel_engine_regs.h`, `intel_gt_regs.h`). Copyright 2014-2022 Intel Corporation. License: MIT. The snippets are MIT, like the files. They are part of the driver `intel_xe`, which is not in an image.
+R5's own files. The blocks in SPDX snippets are the register numbers and commands of five repairs from Linux 7.3.11, `drivers/gpu/drm/i915/gt/` (`intel_workarounds.c`, `intel_lrc.c`, `intel_reset.c`, `intel_engine_cs.c`, `intel_engine_regs.h`, `intel_gt_regs.h`). Copyright 2014-2022 Intel Corporation. License: MIT. The snippets are MIT, like the files. They are part of the driver `intel_xe`, which is not in an image.
 
 ### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
 

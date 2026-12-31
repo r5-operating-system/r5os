@@ -56,6 +56,7 @@ struct thread {
 
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
+static int sThreadsAlive;
 static int sLeaves;
 static __thread int tThread;
 static __thread bool tKilled;
@@ -762,6 +763,7 @@ lx_haiku_spawn(int (*entry)(void*), const char* name, int priority,
 	snprintf(thread->name, sizeof(thread->name), "%s", name);
 	sem_init(&thread->start, 0, 0);
 	check(pthread_create(&thread->handle, NULL, thread_main, thread), "spawn");
+	__atomic_add_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
 	return id;
 }
 
@@ -777,6 +779,14 @@ void
 lx_haiku_wait_for_thread(lx_thread_id thread)
 {
 	check(pthread_join(sThreads[thread].handle, NULL), "wait_for_thread");
+	__atomic_sub_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
+}
+
+
+int
+host_threads_left(void)
+{
+	return __atomic_load_n(&sThreadsAlive, __ATOMIC_SEQ_CST);
 }
 
 

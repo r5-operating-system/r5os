@@ -100,6 +100,7 @@ void
 shell_card_refuses_firmware(void)
 {
 	struct r5_core_card* card = NULL;
+	const int threads = host_threads_left();
 	int read;
 
 	CHECK(lx_layer_start() == 0);
@@ -114,6 +115,29 @@ shell_card_refuses_firmware(void)
 	CHECK(intel_card_kind()->hasSmall || intel_card_files_read() == read);
 	intel_card_unplug();
 	lx_layer_stop();
+	CHECK(host_threads_left() == threads);
+}
+
+
+/*	A start that ends before i915 has its interrupts: the place of the screen is not
+	in whole pages. Nothing of it stays, and the next start is good. */
+static void
+fail_early(void)
+{
+	struct r5_core_card* card = NULL;
+	const int threads = host_threads_left();
+
+	CHECK(lx_layer_start() == 0);
+	intel_card_plug(SCREEN, SCREEN_SIZE);
+	sHost.screen_bytes++;
+	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
+	CHECK(card == NULL);
+	sHost.screen_bytes--;
+	intel_card_unplug();
+	lx_layer_stop();
+	printk("i915: %d threads stay after a start that failed\n",
+		host_threads_left() - threads);
+	CHECK(host_threads_left() == threads);
 }
 
 
@@ -232,8 +256,12 @@ layer_test(int seconds, int rounds, int repeats)
 	/* a card without a cache in common is only for the start with video */
 	shell_card_video(!intel_card_kind()->hasCache, 0, INTEL_FILES_GOOD);
 	for (i = 0; i < 2; i++) {
+		const int threads = host_threads_left();
+
 		shell_card_start();
 		shell_card_end();
+		CHECK(host_threads_left() == threads);
+		fail_early();
 	}
 	i915_one_by_one();
 	i915_programs(seconds);
