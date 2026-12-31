@@ -123,7 +123,7 @@ is_on(uint64 picture)
 {
 	sHasPicture = picture != 0;
 	sPicture.physical_frame_buffer = picture;
-	return gpu_driver_has_default_card();
+	return gpu_driver_is_wanted();
 }
 
 

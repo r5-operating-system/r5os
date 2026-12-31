@@ -224,10 +224,13 @@ load_settings()
 		"gpu_app_server_fail", false, false);
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
-	// On by default (30 Dec 2026) on an AMD card of the release: that is a card
-	// that AMD's own driver has, the only one whose flips were seen on a card.
+	// On by default on a card of the release whose maker's own driver has the screens:
+	// AMD since 30 Dec 2026, Intel since 31 Dec. Both were seen on a card.
+	const bool screens = GPUNode::IsIntelWithScreens();
 	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip",
-		release_default() && GPUNode::IsAmd(), true);
+		release_default() && (GPUNode::IsAmd() || screens), true);
+	const bool scanout = get_driver_boolean_parameter(handle,
+		"gpu_compositor_scanout", release_default() && screens, true);
 	sMultiScanout = get_driver_boolean_parameter(handle, "gpu_multi_scanout",
 		false, true);
 	const bool refused = !get_driver_boolean_parameter(handle,
@@ -238,10 +241,11 @@ load_settings()
 	// CPU copy stays, and the compositor's scanout with it, which imports
 	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
 	// With the maker's own driver the compositor can still have both buffers: it
-	// copies with Vulkan, which works on every card. Only when a setting says so.
+	// copies with Vulkan, which works on every card. On by default where Intel's own
+	// driver has the screens; elsewhere only when a setting says so.
 	const bool copies = GPUNode::IsAmd() && is_graphics_9_3();
 	sShareOnly = !copies && !refused
-		&& GPUNode::NamedTrue("gpu_compositor_scanout") && is_makers_driver();
+		&& scanout && is_makers_driver();
 	if (sWant && !copies) {
 		sWant = false;
 		fprintf(stderr, "app_server: gpu copy not on %s: AMD graphics "

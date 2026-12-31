@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Intel's own driver has the screens too, by default
+
+- **What changed:** `intel_gpu_screen` is in the image, and on without a setting for every Intel card that `r5_gpu_maker.h` has on (owner, 31 Dec 2026). Intel's own driver then runs the built-in panel and the other screens, renders, and can let the card sleep. Until now `intel_extreme` had the screen there, with `intel_gpu` rendering beside it.
+- **`intel_extreme` stays** for the cards that are off, in safe mode, with `gpu false` or `gpu_maker_screen false`, when a card of another maker shows the firmware's picture, and for a card on which Intel's own driver did not pass the checks at the start. Then `intel_gpu` renders beside it, except in safe mode, with `gpu false` and on a card that is off. Nobody sees a message; the log says why.
+- **One driver has the card,** in whatever order the kernel loads the three. `intel_maker_screen.h` said "no" without a file of settings, and did not look for a card of another maker, while `intel_gpu_screen` itself does. With both on, a laptop whose picture is on another card would have had no driver at all for the Intel one. Both ask the same question now (`r5_gpu_picture.h`).
+- **On by default with it:** the compositor's copy goes straight into the picture of the screen, and with one screen each picture comes with a flip. On the test stick a setting turned these two on. `false` still turns one off. The other three settings of that stick were already the default for such a card, so Mesa stays as it is.
+- **Settings, Display** no longer says that the driver did not start when it only waits for a restart, as after a changed setting.
+- **Licences:** `LICENSES/Linux-graphics-core-Intel.txt` now covers the 905 files with the screen code, 360 more. All are under a free licence; the build checks that.
+- **Test stick:** `plant-m10-stick.sh hang` plants no setting for the driver any more, only `gpu_debug true`, so it tests what every R5 does. `intel-next extreme` gives one start to `intel_extreme` to compare, and `intel-next again` lets Intel's driver try again after a bad start.
+- **Seen on a real card before this change,** with settings: `8086:9b41`, the panel and an HDMI screen together, a smaller size and back, and four times the card's sleep.
+- **Limits:** when Intel's driver fails after it took the card, the screen can stay dark in that start. That can happen twice; from the third start on `intel_extreme` has the screen. Before this the picture stayed. When the disk is full, the firmware's picture stays in that start. There is no sound over HDMI and DisplayPort with this driver (#6461).
+- **Tested on a PC only:** @@TESTED@@
+- **Not tested:** an image with this, a start without any setting on a real card, and every Intel card except `8086:9b41`.
+
 ## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
 
 - **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.

@@ -16,7 +16,6 @@
 #include "r5_core.h"
 
 struct drm_device;
-struct pci_info;
 #ifdef R5_SCREEN_TEST
 struct r5_drm_screen;
 struct r5_screen_test;
@@ -143,9 +142,19 @@ status_t gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down,
 #endif
 
 // Tested.cpp
-/*!	Whether the picture of the computer's firmware is in the memory of this card. */
-bool gpu_driver_shows_picture(const pci_info& info);
-bool gpu_driver_has_default_card();
+//!	What the settings say about the core.
+enum gpu_driver_choice {
+	GPU_DRIVER_OFF,
+	GPU_DRIVER_ON,
+	GPU_DRIVER_BY_CARD		// nothing: r5_gpu_maker.h knows
+};
+
+bool gpu_driver_is_safe_mode();
+gpu_driver_choice gpu_driver_read_choice();
+/*!	Whether the core is on in this start, by the settings or for a card of this
+	computer.
+*/
+bool gpu_driver_is_wanted();
 
 
 #endif	// GPU_DRIVER_H

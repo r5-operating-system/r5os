@@ -229,6 +229,14 @@ HOST_TESTS = [
     ("scripts/test-gpu-maker.cpp", [
         "scripts/start-host",
         "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-intel-one-driver.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/linux-layer/i915",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-gpu-second-card.cpp", [
         "scripts/intel-host",
         "distro/graphics/gpu-shell",

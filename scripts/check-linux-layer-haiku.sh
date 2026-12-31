@@ -21,7 +21,7 @@
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
 # i915, of i915 with the screens (i915_screen), of amdgpu and of xe. CORES="amdgpu"
 # builds only that one.
-# The build of the system makes intel_gpu and amd_gpu with it as well
+# The build of the system makes intel_gpu, intel_gpu_screen and amd_gpu with it as well
 # (apply-gpu-maker.py and MakerDriver.jam), in two steps, so that a new kernel does
 # not compile the maker's files again. Both give the compiler of the same build in
 # R5_CC, one driver in CORES, and a file in R5_OBJECT:

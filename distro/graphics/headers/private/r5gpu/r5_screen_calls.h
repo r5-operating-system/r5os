@@ -21,6 +21,10 @@
 
 #define R5_SCREEN_VERSION			6u
 
+/* The node of Intel's cards in /dev; "_" and the place on the bus follow. app_server
+ * looks for it too. */
+#define R5_SCREEN_NODE_INTEL		"graphics/intel_gpu"
+
 /* B_DEVICE_OP_CODES_END (9999) + 0x6000; r5_gpu.h has the numbers from 0x5000 */
 #define R5_SCREEN_OP_BASE			34575u
 

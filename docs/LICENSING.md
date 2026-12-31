@@ -218,7 +218,7 @@ Issue #5254: R5 takes ideas and small pieces of code from the IPP Everywhere pri
 
 ### Linux graphics core, Intel (GPU Driver Kit), report of 28 Dec 2026
 
-Step L1 of `docs/design/GPU-LINUX-CORE.md`. This report was there before the first file. **Since 29 Dec 2026 the driver is in the image** (the owner said yes after a test stick): the build fetches Linux's files and makes `intel_gpu` from them. No file of Linux is in the repository.
+Step L1 of `docs/design/GPU-LINUX-CORE.md`. This report was there before the first file. **Since 29 Dec 2026 the driver is in the image** (the owner said yes after a test stick): the build fetches Linux's files and makes `intel_gpu` from them. **Since 31 Dec 2026 it also makes `intel_gpu_screen`,** the same with Intel's screen code; the licence check and the notices cover those files too. No file of Linux is in the repository.
 
 1. **Project and source.** Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz, sha256 `8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e`. For the replacements: FreeBSD `drm-kmod` `649a5d179fe9`, FreeBSD `linuxkpi` `48c2de450fcd`, OpenBSD `sys/dev/pci/drm` `755ec73e95b0`, and air/OS `linux-drm` `c3868fd` (only the directory `haiku/`).
 2. **Licences**, read per file by `scripts/linux-core.py`; the lists are in `docs/design/gpu-linux-core/`. Linux: only files under MIT, X11, ISC or BSD, or with one of those by choice next to the GPL. No GPL-only file, and no file without a licence text. The `drm-kmod` fence files are BSD-2-Clause, OpenBSD's `drm_managed.c` is in the public domain, air/OS's layer is MIT except `linux/string.h` (GPL-2.0, not used).
