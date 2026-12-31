@@ -18,12 +18,16 @@
 #include <StringView.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 LocationStringView::LocationStringView(const char* name, const char* text)
 	: WrappedStringView(name, text)
 {
 	fOriginalHighColor = HighColor();
 	fStyledAsLink = false;
 }
+// SPDX-SnippetEnd
 
 
 void

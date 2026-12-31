@@ -17,7 +17,6 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 class SeekSlider : public BAppearanceKit::BThinSlider {
-// SPDX-SnippetEnd
 public:
 								SeekSlider(const char* name, BMessage* message,
 									BMessage* hoverMessage, int32 minValue, int32 maxValue);
@@ -39,6 +38,7 @@ private:
 			bool				fTracking;
 			bigtime_t			fLastTrackTime;
 };
+// SPDX-SnippetEnd
 
 
 #endif	//SEEK_SLIDER_H

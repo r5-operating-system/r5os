@@ -340,6 +340,9 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	pos = (pos + 1) % 15;
 
 	BRect frame = Settings::Default()->AudioPlayerWindowFrame();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (frame.IsValid()) {
 		if (isFirstWindow) {
 			if (message == NULL) {
@@ -354,9 +357,6 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 		if (sNoVideoWidth == MIN_WIDTH)
 			sNoVideoWidth = frame.IntegerWidth();
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (!frame.IsValid()) {
 		// Room for the cover and a title beside it.
 		if (sNoVideoWidth == MIN_WIDTH)
@@ -644,6 +644,9 @@ MainWin::Zoom(BPoint /*position*/, float /*width*/, float /*height*/)
 void
 MainWin::DispatchMessage(BMessage* msg, BHandler* handler)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((msg->what == B_MOUSE_DOWN)
 		&& (handler == fBackground || handler == fVideoView
 			|| handler == fNowPlaying || handler == fControls)) {
@@ -661,6 +664,7 @@ MainWin::DispatchMessage(BMessage* msg, BHandler* handler)
 			|| handler == fNowPlaying)) {
 		_MouseUp(msg);
 	}
+	// SPDX-SnippetEnd
 
 	if ((msg->what == B_KEY_DOWN)
 		&& (handler == fBackground || handler == fVideoView)) {
@@ -2880,10 +2884,14 @@ MainWin::_ToggleFullscreen()
 	if (!fIsFullscreen && fController->IsCasting())
 		return;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!fHasVideo && !fIsFullscreen) {
 		printf("_ToggleFullscreen - ignoring, as we don't have a video\n");
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	fIsFullscreen = !fIsFullscreen;
 
@@ -2911,7 +2919,11 @@ MainWin::_ToggleFullscreen()
 
 	} else {
 		// switch back from full screen mode
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		_ShowFullscreenControls(false);
+		// SPDX-SnippetEnd
 
 		Hide();
 		// SPDX-SnippetBegin

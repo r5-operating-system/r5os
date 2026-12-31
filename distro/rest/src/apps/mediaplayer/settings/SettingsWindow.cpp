@@ -159,6 +159,9 @@ SettingsWindow::SettingsWindow(BRect frame)
 	BGroupLayout* playGroup;
 	BGroupLayout* controlsGroup;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.AddGroup(settingsLayout)
 			.SetInsets(B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING,
@@ -218,6 +221,7 @@ SettingsWindow::SettingsWindow(BRect frame)
 			.AddGlue()
 			.Add(cancelButton)
 			.Add(okButton);
+	// SPDX-SnippetEnd
 
 	startGroup->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	playGroup->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));

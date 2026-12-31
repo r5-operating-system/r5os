@@ -15,6 +15,9 @@
 /*static*/ Settings Settings::sGlobalInstance;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
 mpSettings::operator!=(const mpSettings& other) const
 {
@@ -34,6 +37,7 @@ mpSettings::operator!=(const mpSettings& other) const
 		|| filePanelFolder != other.filePanelFolder
 		|| audioPlayerWindowFrame != other.audioPlayerWindowFrame;
 }
+// SPDX-SnippetEnd
 
 
 Settings::Settings(const char* filename)

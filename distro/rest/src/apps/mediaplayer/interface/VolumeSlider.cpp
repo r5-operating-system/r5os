@@ -29,6 +29,9 @@ VolumeSlider::~VolumeSlider()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VolumeSlider::MouseMoved(BPoint where, uint32 transit,
 	const BMessage* dragMessage)
@@ -81,6 +84,7 @@ VolumeSlider::MouseMoved(BPoint where, uint32 transit,
 
 	BThinSlider::MouseMoved(where, transit, dragMessage);
 }
+// SPDX-SnippetEnd
 
 
 void

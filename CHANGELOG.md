@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The new MediaPlayer
+
+The owner's design of 18 November, with his choices of 31 December. The approved picture is `docs/design/mediaplayer-mockup/`.
+
+- **Controls:** one row of buttons of one size (previous, play, next, stop, and full screen with a film), the place in the file above them, the volume and "Play on" at the right. The time that has passed is at the left and what is left at the right; a click on that shows the whole length. The place and the volume are the new `BAppearanceKit::BThinSlider` (libr5ui). In a narrow window the peak meter goes first, then the volume gets shorter, then Stop goes.
+- **Music:** the cover, or the icon of the file, with the title and under it the artist and the kind of file. While a TV or speaker plays the song that line says where. A cover inside a song counted as a film: `AVFormatReader` now marks it (the bool `cover` in the metadata of the track), and a song with a cover opens as a song.
+- **Full screen:** the controls are a window of their own over the film (`FullScreenBar`), dark in every theme, on glass with a graphics card. It fades out after 3 seconds without the mouse, or after 6 when the mouse lies still on it. Before, the controls slid over the film as a part of the window.
+- **File info:** a card with the cover or icon, the name and the length; the place of the file wraps instead of being cut off; an HDR film says that it is shown as an ordinary picture.
+- **Peak meter:** off, with a checkbox in the settings. While it is off nothing listens to the sound.
+- **Threads:** the bar in full screen has a thread of its own. The player window only posts messages to it, and quits it before the playlist and the controller go. `MainApp` quits it first when the whole program quits, because a window that refuses to quit would stop that.
+- **Changed with it:** a song in a playlist leaves full screen, where nothing was to be seen. In full screen the window is not "always on top"; that comes back after it.
+- **The catalogs** were brought up to date by a script with the functions of `scripts/catalogs.py`, without a build. The next build's export has to give the same texts.
+- **Tested:** every changed file compiles with the cross compiler, by itself. **Not tested:** nothing of this has been linked, put in an image or seen on a screen yet: the glass over a film that the graphics card shows, the fade, covers, "Play on" with the new controls and quitting in full screen.
+
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
 - **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".

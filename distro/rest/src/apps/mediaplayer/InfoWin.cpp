@@ -14,7 +14,11 @@
 #include <stdio.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -54,7 +58,11 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define MIN_WIDTH 470
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -375,13 +383,13 @@ InfoWin::_UpdateFile()
 		const PlaylistItem* item = fController->Item();
 		media_file_format fileFormat;
 		status_t status = fController->GetFileFormatInfo(&fileFormat);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status == B_OK)
 			fContainerInfo->SetText(fileFormat.pretty_name);
 		else
 			fContainerInfo->SetText(strerror(status));
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		const FilePlaylistItem* file
 			= dynamic_cast<const FilePlaylistItem*>(item);
 		BPath path;
@@ -406,7 +414,11 @@ InfoWin::_UpdateFile()
 		fFilenameView->SetToolTip(info.String());
 	} else {
 		fFilenameView->SetText(B_TRANSLATE("<no media>"));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fPictureView->SetTo(NULL, NULL);
+		// SPDX-SnippetEnd
 		fContainerInfo->SetText("-");
 		fLocationInfo->SetText("-");
 		fLocationInfo->CheckAndSetStyleForLink();
@@ -477,7 +489,11 @@ InfoWin::_UpdateVideo()
 	_SetVisible(fVideoLabel, visible);
 	_SetVisible(fVideoFormatInfo, visible);
 	_SetVisible(fVideoConfigInfo, visible);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	_SetVisible(fHDRInfo, hdr);
+	// SPDX-SnippetEnd
 	_SetVisible(fDisplayModeLabel, visible);
 	_SetVisible(fDisplayModeInfo, visible);
 }

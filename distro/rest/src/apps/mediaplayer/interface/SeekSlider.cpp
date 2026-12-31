@@ -43,6 +43,9 @@ SeekSlider::Invoke(BMessage* message)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseDown(BPoint where)
 {
@@ -50,22 +53,27 @@ SeekSlider::MouseDown(BPoint where)
 		fTracking = true;
 	BThinSlider::MouseDown(where);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseUp(BPoint where)
 {
 	fTracking = false;
 	BThinSlider::MouseUp(where);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseMoved(BPoint point, uint32 transit, const BMessage* dragMessage)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// No time tooltip while files are dragged over the window: it is about
 	// the file playing now, not the ones being dropped
 	// (Haiku ticket 20309, R5 #3945).
@@ -75,9 +83,9 @@ SeekSlider::MouseMoved(BPoint point, uint32 transit, const BMessage* dragMessage
 		fHoverMessage->SetInt32("value", ValueForPoint(point));
 		BControl::Invoke(fHoverMessage);
 	}
-	// SPDX-SnippetEnd
 	BThinSlider::MouseMoved(point, transit, dragMessage);
 }
+// SPDX-SnippetEnd
 
 
 bool

@@ -17,6 +17,9 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class LocationStringView : public WrappedStringView {
 public:
 								LocationStringView(const char* name, const char* text);
@@ -39,6 +42,7 @@ private:
 			rgb_color			fOriginalHighColor;
 			bool				fStyledAsLink;
 };
+// SPDX-SnippetEnd
 
 
 #endif	// LOCATION_STRING_VIEW_H

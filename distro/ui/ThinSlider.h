@@ -12,20 +12,21 @@
 namespace BAppearanceKit {
 
 
-// A horizontal BSlider without a frame, for the place in a song or a film
-// and for the volume: a thin line, filled in the accent
-// (B_STATUS_BAR_COLOR) up to the value. Under the mouse, while it is dragged
-// and with the keyboard focus the line is thicker and has a round grip; the
-// view keeps its size. A click anywhere in the view goes there. Values,
-// messages, dragging and keys are those of BSlider. Labels, limit labels,
-// hash marks and bar colours are not drawn.
-//
-// It draws with alpha only, so on glass (set_view_glass()) the blur shows
-// around it. The line is dark on a light LowColor() and light on a dark one:
-// on a surface with a colour of its own, set the view and low colour after
-// the view is attached. BarFrame() lies half a grip inside the view at both
-// ends, so take that off the spacing to what stands beside it. 20 high at
-// font size 12; sizes follow the plain font. First user: MediaPlayer.
+/*!	A horizontal BSlider without a frame, for the place in a song or a film
+	and for the volume: a thin line, filled in the accent
+	(B_STATUS_BAR_COLOR) up to the value. Under the mouse, while it is dragged
+	and with the keyboard focus the line is thicker and has a round grip; the
+	view keeps its size. A click anywhere in the view goes there. Values,
+	messages, dragging and keys are those of BSlider. Labels, limit labels,
+	hash marks and bar colours are not drawn.
+
+	It draws with alpha only, so on glass, see set_view_glass(), the blur shows
+	around it. The line is dark on a light LowColor() and light on a dark one:
+	on a surface with a colour of its own, set the view and low colour after
+	the view is attached. BarFrame() lies half a grip inside the view at both
+	ends, so take that off the spacing to what stands beside it. 20 high at
+	font size 12; sizes follow the plain font. First user: MediaPlayer.
+*/
 class BThinSlider : public BSlider {
 public:
 								BThinSlider(const char* name,

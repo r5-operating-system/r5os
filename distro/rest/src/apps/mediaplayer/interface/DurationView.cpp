@@ -91,26 +91,26 @@ DurationView::MouseDown(BPoint where)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BSize
 DurationView::MinSize()
 {
 	BSize size;
 	char string[64];
 	duration_to_string(int32(fDuration / 1000000LL), string, sizeof(string));
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// The widest it gets, so the seek line keeps its place.
 	BString widest(string);
 	if (fMode != kTimeElapsed)
 		widest.Prepend(B_UTF8_MINUS);
 	size.width = ceilf(StringWidth(widest));
-// SPDX-SnippetEnd
 	font_height fontHeight;
 	GetFontHeight(&fontHeight);
 	size.height = ceilf(fontHeight.ascent) + ceilf(fontHeight.descent);
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
 }
+// SPDX-SnippetEnd
 
 
 BSize

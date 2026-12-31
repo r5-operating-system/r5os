@@ -20,7 +20,6 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 class VolumeSlider : public BAppearanceKit::BThinSlider {
-// SPDX-SnippetEnd
 public:
 								VolumeSlider(const char* name,
 									int32 minValue, int32 maxValue,
@@ -33,12 +32,8 @@ public:
 									const BMessage* dragMessage);
 
 	// VolumeSlider
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 			bool				IsTracking() const
 									{ return BSlider::IsTracking(); }
-	// SPDX-SnippetEnd
 			void				SetMuted(bool mute);
 			bool				IsMuted() const
 									{ return fMuted; }
@@ -54,5 +49,6 @@ private:
 			float				fMinSnap;
 			float				fMaxSnap;
 };
+// SPDX-SnippetEnd
 
 #endif	// VOLUME_SLIDER_H
