@@ -226,7 +226,10 @@ r5_machine_file "$ROOT/distro/mesa/haiku-cross.txt" "$machine/haiku-cross.txt"
 r5_machine_file "$ROOT/distro/mesa/native.ini" "$machine/native.ini"
 want=$(cat "$machine/haiku-cross.txt" "$machine/native.ini" \
 	| sha256sum | cut -d' ' -f1)
-if [ -d build-radv ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+# meson also keeps where they were. That can be a worktree that is gone.
+if [ -d build-radv ] && { [ "$(cat "$stamp" 2>/dev/null)" != "$want" ] \
+		|| ! grep -qF "'$machine/native.ini'" \
+			build-radv/meson-private/cmd_line.txt; }; then
 	echo "haiku-cross.txt or native.ini changed: build-radv is made again"
 	rm -rf build-radv
 fi
