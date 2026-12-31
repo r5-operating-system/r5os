@@ -197,6 +197,7 @@ FILES = (
     "src/servers/midi/Jamfile",
     "src/kits/midi2/MidiRoster.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.h",
+    "src/add-ons/kernel/drivers/midi/usb_midi/devlist.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi_parse.h",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi_velocity.h",
