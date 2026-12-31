@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The policy check looks only at a pull request's own commits
+
+**Problem.** A pull request that had merged `main` could fail on a commit that somebody else had put in `main`: #6493 failed on the long subject of #6582. The check took the base commit that GitHub sends with the event, and that can be older than what the pull request merged since.
+
+**What changed.** `.github/workflows/policy-checks.yml` asks for the newest commit of the base branch and compares with that.
+
+**Tested.** On GitHub, in the pull request of this change itself, and by comparing the commits that #6493 counted before and after.
+
 ## 2026-12-31 - Kernel: a clone of a read-only file mapping cannot be made writable
 
 - **Problem (#6573):** a program could open a file for reading only, map it, make a writable clone of that mapping with `clone_area()`, and change the file through the clone. `vm_clone_area()` compared the rights with the limit of the area (`protection_max`) only for an area of another program, and for areas that a driver fills. RenkuOS found this (GHSA-9j6h-2635-7qv3) and repaired it on 30 December; Haiku's code has the same gap.
