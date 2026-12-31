@@ -1,0 +1,117 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+     SPDX-License-Identifier: MIT -->
+<html lang="en"><meta charset="utf-8"><title>MediaPlayer (mockup)</title>
+<link rel="stylesheet" href="../tracker-window-mockup/tracker-window.css">
+<style>
+/* The window frame and the colours come from ../tracker-window-mockup/tracker-window.css. 1:1 at font size 12. */
+.d{--trk:rgba(255,255,255,.2);--err:#4a2b30;--errline:#8a4a52;--errink:#ffd9dc;--red:#ff5a5f}
+.l{--trk:rgba(20,20,20,.18);--err:#fdecec;--errline:#e3a5a8;--errink:#7c1d22;--red:#d7262b}
+.mo{--cr:8px}.r5{--cr:0}
+.win .body{position:relative;top:0;margin-top:32px;height:calc(100% - 32px)}
+.win .tab b{max-width:178px}
+.g{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;flex:none;display:block}
+.g .f{fill:currentColor}
+.menu .no{opacity:.4}
+/* the film: a made-up picture, black around it in every theme */
+.film{flex:1;background:#000;position:relative;overflow:hidden;min-height:0}
+.pic{background:radial-gradient(circle at 72% 34%,#ffe2a8 0 3.6%,transparent 3.8%),linear-gradient(#2b2350 0,#8c4a6b 38%,#f0935a 60%,#22314f 60.4%,#0e1a30 100%)}
+.hdr{position:absolute;right:12px;top:12px;height:20px;padding:2px 9px;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;font-weight:700}
+.film.tv{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#fff}
+.film.tv .g{width:56px;height:56px;stroke-width:1.1;margin-bottom:8px;opacity:.9}
+.film.tv b{font-size:15px;line-height:20px}.film.tv span{color:#b9c0cc}
+/* controls: seek line above, equal buttons below */
+.ctl{flex:none;padding:8px 12px 12px;background:var(--panel)}
+.glass .ctl,.glass .now{background:none}
+.seek,.keys{display:flex;align-items:center}
+.seek{height:20px;gap:10px;margin-bottom:6px}
+.time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.trk{position:relative;flex:1;height:4px;border-radius:2px;background:var(--trk)}
+.trk i{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;background:var(--accent)}
+.trk.over{height:8px;border-radius:4px}
+.trk u{position:absolute;top:-3px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.28)}
+.keys{gap:6px}
+.b{width:36px;height:28px;border:1px solid var(--ctlline);background:var(--ctl);border-radius:var(--rf);display:flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
+.b.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.sp{flex:1}.vol{width:84px;flex:none;margin:0 8px 0 4px}
+.peak{width:44px;display:flex;flex-direction:column;gap:3px;margin-right:8px;flex:none}
+.peak s{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--p),var(--trk) 0)}
+.dim{opacity:.4}
+/* what plays, for music */
+.now{flex:none;display:flex;align-items:center;gap:14px;padding:12px 12px 4px;background:var(--panel)}
+.now>div:last-child{min-width:0;flex:1}
+.now b,.now span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now b{font-size:15px;line-height:21px}.now span{color:var(--sub);line-height:18px}.glass .now span{color:color-mix(in srgb,var(--ink) 80%,transparent)}
+.art{width:84px;height:84px;flex:none;display:flex;align-items:center;justify-content:center}
+.art img{width:64px;height:64px}
+.art.cov,.icov{border-radius:var(--rk);background:radial-gradient(circle at 30% 74%,#ffd36e 0 15%,transparent 16%),linear-gradient(150deg,transparent 48%,#253a6b 48.5% 66%,#15234a 66.5%),linear-gradient(#e8644f,#f3a65f)}
+/* the red note (Play on) */
+.err{flex:none;margin:10px;padding:9px 12px;border:1px solid var(--errline);background:var(--err);color:var(--errink);border-radius:var(--cr);display:flex;align-items:center;gap:8px}
+.err div{flex:1}.err b{display:block}.btn{white-space:nowrap;color:var(--ink)}.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+/* full screen */
+.full{position:absolute;inset:0}
+.bar{position:absolute;left:24px;right:24px;bottom:24px;border:1px solid var(--edge);border-radius:var(--cr);background:var(--panel);color:var(--ink)}
+.fx .bar{box-shadow:0 5px 16px rgba(0,0,0,.34)}
+.glass .bar{background:var(--glass);backdrop-filter:blur(14px) saturate(1.2)}
+.bar .ctl{background:none}
+.full .hdr{right:16px;top:16px}
+/* File info: a plain panel, never glass */
+.info{flex:1;padding:12px;display:flex;flex-direction:column;gap:12px;background:var(--panel)}
+.card{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--field);background:var(--doc);border-radius:var(--cr)}
+.card img,.icov{width:48px;height:48px;flex:none}.card div{min-width:0}.card b{display:block;font-size:14px;line-height:19px;overflow-wrap:anywhere}.card span{color:var(--sub)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;padding:0 4px}.kv dt{text-align:right;color:var(--headink)}.kv dd{margin:0;overflow-wrap:anywhere}.kv .t{margin-top:7px}
+.kv a{color:var(--accent)}.d .kv a{color:#6db0f5}
+.glass .win.plain .body{background:var(--panel);backdrop-filter:none}
+.lab{position:absolute;color:#fff;font-weight:700;padding:3px 11px;border-radius:12px;background:rgba(15,23,42,.78);white-space:nowrap}
+</style>
+<div id="nav"></div><div id="root"></div>
+<script>
+// #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #music-r5-l-glass,shot      All names and pictures are made up.
+// New glyphs, on the 24 grid with the 1.6 pen of R5Icons: play, pause, previous, next, full screen, leave full screen.
+const v=(d,f)=>`<svg class="g" viewBox="0 0 24 24"><path ${f?'class="f"':""} d="${d}"/></svg>`;
+const AIR='<svg class="g" viewBox="0 0 24 24"><path d="M6 17H3V4H21V17H18"/><path class="f" d="M12 14.5L17 20.5H7Z"/></svg>';
+const VOL=v("M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM15 9.5Q17 12 15 14.5M17.8 7Q21.5 12 17.8 17"),MUTE=v("M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM15.5 9.5L20.5 14.5M20.5 9.5L15.5 14.5");
+const PLAY=v("M7.5 5L18.5 12L7.5 19Z"),PAUSE=v("M8.5 5.5V18.5M15.5 5.5V18.5"),STOP=v("M6 6H18V18H6Z"),PREV=v("M6 5.5V18.5M18 5.5V18.5L9 12Z"),NEXT=v("M18 5.5V18.5M6 5.5V18.5L15 12Z");
+const FULL=v("M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"),LEAVE=v("M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20");
+const DEV="Living room TV";
+const CASES={
+ music:["Music","With the cover from the file, and without one: the Haiku icon of the file type"],
+ film:["A film in a window","The mouse is over the seek line. The HDR label goes away after 4 seconds"],
+ full:["Full screen","The bar goes away after 3 seconds without the mouse, and the label with it"],
+ info:["File info","A film and a song. No glass here"],
+ tv:["Playing on the TV","The button is blue, the controls work the TV"],
+ gone:["The TV went away","The film is back here, paused at the same place"],
+ small:["Small and extra","The smallest window, muted, and the peak meter when it is turned on"]};
+const sq=z=>`<i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i>`+(z?`<i class="sq" style="left:226px;top:8px;width:9px;height:9px"></i><i class="sq" style="left:230px;top:12px;width:12px;height:12px"></i>`:"");
+const win=(x,y,w,h,t,inner,o={})=>`<div class="win new ${o.plain?"plain":""} ${o.inact?"inact":""}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="tab">${sq(!o.plain)}<b>${t}</b></div><div class="body"><div class="inner">${inner}</div></div></div>`;
+const menu=video=>`<div class="menu"><span>MediaPlayer</span><span>Audio</span><span class="${video?"":"no"}">Video</span><span>Attributes</span></div>`;
+const b=(g,on)=>`<span class="b ${on?"on":""}">${g}</span>`;
+function ctl(o){
+ const d=o.off?"dim":"";
+ return `<div class="ctl"><div class="seek ${d}"><span class="time">${o.t[0]}</span><div class="trk ${o.over?"over":""}"><i style="width:${o.pos}%"></i>${o.over?`<u style="left:${o.pos}%"></u>`:""}</div><span class="time">−${o.t[1]}</span></div>
+ <div class="keys"><span class="keys ${d}">${b(PREV)}${b(o.play?PAUSE:PLAY)}${b(NEXT)}${o.tiny?"":b(STOP)}</span>${o.video&&!o.full?b(FULL):""}<span class="sp"></span>
+ <span class="keys ${d}">${o.mute?MUTE:VOL}<div class="trk vol" ${o.tiny?'style="width:44px"':""}><i style="width:${o.mute?0:68}%"></i></div>${o.peak?'<div class="peak"><s style="--p:72%"></s><s style="--p:64%"></s></div>':""}</span>${b(AIR,o.on)}${o.full?b(LEAVE):""}</div></div>`;
+}
+const now=(cov,t,s)=>`<div class="now">${cov?'<div class="art cov"></div>':'<div class="art"><img src="../tracker/haiku-icons/audio.svg"></div>'}<div><b>${t}</b><span>${s}</span></div></div>`;
+const music=(x,y,w,cov,o={})=>win(x,y,w,238,o.file||"Slow tide.mp3",menu(0)+now(cov,o.title||"Slow tide",o.sub||"The Night Ferries · MP3")+ctl({t:["1:12","2:33"],pos:32,play:1,...o}),o);
+const T=["0:41:12","0:56:53"],film=(inner,o={})=>win(280,70,720,560,"Harbour lights.mp4",menu(1)+(o.err||"")+inner+ctl({t:T,pos:42,video:1,...o}),o);
+const kv=l=>`<dl class="kv">${l.map(([k,x,t])=>`<dt class="${t?"t":""}">${k}</dt><dd class="${t?"t":""}">${x}</dd>`).join("")}</dl>`;
+const SC={
+ music:()=>music(200,90,420,1)+music(660,90,420,0,{inact:1,file:"Voice memo 12.wav",title:"Voice memo 12",sub:"WAV",play:0,pos:0,t:["0:00","0:48"]})+music(200,400,420,1,{over:1})+music(660,400,420,1,{on:1,sub:`Playing on ${DEV}`}),
+ film:()=>film('<div class="film pic"><span class="hdr">HDR</span></div>',{over:1,play:1}),
+ full:()=>`<div class="full pic"><span class="hdr">HDR</span><div class="bar">${ctl({t:T,pos:42,video:1,full:1,play:1})}</div></div>`,
+ info:()=>win(150,110,470,396,"File info",`<div class="info"><div class="card"><img src="../tracker/haiku-icons/video.svg"><div><b>Harbour lights.mp4</b><span>Video · 1:38:05</span></div></div>${kv([["Container","QuickTime / MOV (FFmpeg)"],["Video","H.265 / HEVC (graphics card)",1],["","3840 × 2160, 23.976 fps"],["","HDR, shown as an ordinary picture"],["Display mode","Overlay"],["Audio","AAC (Advanced Audio Coding)",1],["","32 Bit Stereo, 48.000 kHz, 192 kb/s"],["Duration","1:38:05",1],["Location",'<a>/boot/home/users/nicky/Videos/Holiday by the sea/Harbour lights.mp4</a>',1],["Copyright","2026 Example Films",1]])}</div>`,{plain:1})
+  +win(660,110,470,272,"File info",`<div class="info"><div class="card"><div class="icov"></div><div><b>Slow tide.mp3</b><span>Audio · 3:45</span></div></div>${kv([["Container","MP3 (FFmpeg)"],["Audio","MP3 (MPEG audio layer 3)",1],["","32 Bit Stereo, 44.100 kHz, 320 kb/s"],["Duration","3:45",1],["Location",'<a>/boot/home/users/nicky/Music/Slow tide.mp3</a>',1]])}</div>`,{plain:1,inact:1}),
+ tv:()=>film(`<div class="film tv">${AIR}<b>Playing on ${DEV}</b><span>Harbour lights</span></div>`,{on:1,play:1}),
+ gone:()=>film('<div class="film pic"></div>',{err:`<div class="err"><div><b>${DEV} can't be reached</b>The film stopped at 0:41:12.</div><span class="btn">Play here</span><span class="btn acc">Try again</span></div>`}),
+ small:()=>music(180,130,300,1,{tiny:1,mute:1,title:"A very long song title that does not fit",sub:"The Night Ferries · MP3"})+music(560,130,520,1,{peak:1})
+};
+function show(){
+ const [k,shot]=(location.hash.slice(1)||"music-r5-l-glass").split(","),p=k.split("-"),[name,theme,mode,fx]=p;
+ document.body.className=shot?"shot":"";
+ root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${SC[name]()}<div class="cap" style="left:16px;top:14px">${CASES[name][0]} <span>${CASES[name][1]}. ${{r5:"R5",mo:"R5 Modern"}[theme]}, ${mode==="l"?"light":"dark"}, ${fx==="glass"?"glass":"without a graphics card"}</span></div></div>`;
+ const opt=(i,l)=>l.map(([x,t])=>{const q=[...p];q[i]=x;return `<button class="${p[i]===x?"on":""}" onclick="location.hash='${q.join("-")}'">${t}</button>`}).join("");
+ nav.innerHTML="<b>Case</b>"+opt(0,Object.keys(CASES).map(c=>[c,CASES[c][0]]))+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","No graphics card"]]);
+}
+onhashchange=show;show();
+</script></html>
