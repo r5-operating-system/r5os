@@ -63,8 +63,9 @@ public:
 			// False for a slot whose image was unloaded.
 			bool		IsPlaced() const
 							{ return fHasStaticOffset || fHasDynamicIndex; }
-			// The library's TLS image is mapped and relocated: a thread may
-			// copy it (Materialize()).
+			// The library's TLS image is mapped, and it is relocated with
+			// all images of the same load (relocate_dependencies()): a
+			// thread may copy it (Materialize()).
 			void		SetRelocated()	{ fRelocated = true; }
 			bool		IsRelocated() const	{ return fRelocated; }
 			// SPDX-SnippetEnd

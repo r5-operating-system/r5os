@@ -345,6 +345,52 @@ test_late_images()
 }
 
 
+static void*
+start_and_end(void*)
+{
+	start_thread();
+	end_thread();
+	return NULL;
+}
+
+
+static void
+test_same_load()
+{
+	// One dlopen() of two libraries: the second one has an initial-exec
+	// relocation to the data of the first one, which is large and was
+	// relocated before it (relocate_dependencies()).
+	start_thread();
+	load(200);
+	gProgramLoaded = true;
+	unsigned base = map_image(100000);
+	unsigned user = map_image(300);
+	CHECK(!is_static(base));
+
+	// a thread that starts now does not go past them
+	pthread_t thread;
+	pthread_create(&thread, NULL, start_and_end, NULL);
+	pthread_join(thread, NULL);
+
+	uint64 offset;
+	CHECK(r5_initial_exec_offset(base, 0, 0, &offset) == B_OK);
+	CHECK(is_static(base));
+	TLSBlockTemplates::Get().SetRelocated(base);
+	TLSBlockTemplates::Get().SetRelocated(user);
+	materialize_initial_exec_tls();
+
+	// The initial-exec code reads without a call.
+	char* data = sThreadPointer + offset;
+	CHECK(memcmp(data, sImage, kImageSize) == 0);
+	CHECK(data == (char*)get_tls_address(base, 0));
+	use_new(base, 100000, 7);
+	use_new(user, 300, 8);
+	use_again(base, 100000, 7);
+	end_thread();
+	CHECK(sAreas.empty());
+}
+
+
 static void
 test_alignment()
 {
@@ -561,6 +607,7 @@ main()
 	bool ok = run("images of a program", test_program_start);
 	ok &= run("a kernel without the room", test_old_kernel);
 	ok &= run("libraries loaded later", test_late_images);
+	ok &= run("two libraries in one load", test_same_load);
 	ok &= run("alignment", test_alignment);
 	ok &= run("load and unload", test_unload);
 	ok &= run("fork", test_fork);

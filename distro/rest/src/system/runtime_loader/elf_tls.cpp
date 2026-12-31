@@ -88,15 +88,6 @@ void
 TLSBlockTemplate::SetBaseAddress(addr_t baseAddress)
 {
 	fAddress = (void*)((addr_t)fAddress + baseAddress);
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-#if !defined(__x86_64__)
-	// x86_64 marks the image after its relocation (arch_relocate.cpp, R5);
-	// the other architectures have no such hook yet and keep the old point.
-	fRelocated = true;
-#endif
-	// SPDX-SnippetEnd
 }
 
 

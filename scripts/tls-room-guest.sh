@@ -8,7 +8,7 @@
 #
 #   scripts/build-stability-tests.sh BIN
 #   TRTEST_GUEST=scripts/tls-room-guest.sh \
-#   TRTEST_EXTRA=BIN/tls_room_test:BIN/libtlsroom_small.so:BIN/libtlsroom_big.so:BIN/libtlsroom_ie.so:BIN/libtlsroom_iebig.so:BIN/tls_leak_test:BIN/libtlsleak_a.so:BIN/libtlsleak_b.so:BIN/libtlsleak_big.so \
+#   TRTEST_EXTRA=BIN/tls_room_test:BIN/libtlsroom_small.so:BIN/libtlsroom_big.so:BIN/libtlsroom_ie.so:BIN/libtlsroom_iebig.so:BIN/libtlsroom_base.so:BIN/libtlsroom_user.so:BIN/tls_leak_test:BIN/libtlsleak_a.so:BIN/libtlsleak_b.so:BIN/libtlsleak_big.so \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # Every program runs without and with DISABLE_ASLR=1. If gcc is installed in

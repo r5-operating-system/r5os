@@ -113,7 +113,8 @@
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
 #   tls_room_test + libtlsroom_small.so + libtlsroom_big.so +
-#   libtlsroom_ie.so + libtlsroom_iebig.so
+#   libtlsroom_ie.so + libtlsroom_iebig.so + libtlsroom_base.so +
+#   libtlsroom_user.so
 #                                  every thread has room for thread-local
 #                                  data (GitHub #6615,
 #                                  scripts/tls-room-guest.sh)
@@ -171,6 +172,9 @@ tls_room_lib small -DDATA_SIZE=400
 tls_room_lib big -DDATA_SIZE=2097152
 tls_room_lib ie -DDATA_SIZE=20000 -DINITIAL_EXEC
 tls_room_lib iebig -DDATA_SIZE=2097152 -DINITIAL_EXEC
+tls_room_lib base -DDATA_SIZE=90000 -DSHARED_DATA=1
+tls_room_lib user -DDATA_SIZE=90000 -DSHARED_DATA=2 -DINITIAL_EXEC \
+	-Wl,--no-as-needed -L"$OUT" -ltlsroom_base -Wl,-rpath,'$ORIGIN'
 "$CXX" -O2 -Wall -o "$OUT/tls_room_test" \
 	"$WIN/distro/tests/libroot/tls_room_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/time_test" \

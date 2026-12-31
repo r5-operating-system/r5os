@@ -148,15 +148,5 @@ arch_relocate_image(image_t* rootImage, image_t* image,
 			return status;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Only now may another thread copy this image's TLS (elf_tls.cpp,
-	// Materialize()): its segments are mapped and relocated.
-	if (image->dso_tls_id != unsigned(-1))
-		TLSBlockTemplates::Get().SetRelocated(image->dso_tls_id);
-	materialize_initial_exec_tls();
-	// SPDX-SnippetEnd
-
 	return B_OK;
 }

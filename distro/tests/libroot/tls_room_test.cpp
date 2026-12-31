@@ -11,11 +11,13 @@
  *
  *	tls_room_test DIRECTORY [ROUNDS]
  *
- * DIRECTORY has the four libraries of tls_room_lib.cpp:
+ * DIRECTORY has the libraries of tls_room_lib.cpp:
  *	libtlsroom_small.so		400 bytes
  *	libtlsroom_big.so		2 MB, more than the static TLS block
  *	libtlsroom_ie.so		20000 bytes, initial-exec
  *	libtlsroom_iebig.so		2 MB, initial-exec: cannot be loaded
+ *	libtlsroom_base.so		90000 bytes, for the next one
+ *	libtlsroom_user.so		uses the data of libtlsroom_base.so, initial-exec
  *
  * Run it with and without DISABLE_ASLR=1 (scripts/tls-room-guest.sh).
  */
@@ -173,6 +175,29 @@ test_own_stack()
 
 
 // #pragma mark - loading
+
+
+static void
+test_same_load()
+{
+	// One dlopen() loads both. libtlsroom_base.so is relocated first, and is
+	// so large that it gets a block per thread if nobody asks for more.
+	char path[B_PATH_NAME_LENGTH];
+	library_path(path, sizeof(path), "user");
+	void* handle = dlopen(path, RTLD_NOW);
+	if (!check(handle != NULL, "two libraries", "one dlopen()")) {
+		printf("INFO %s\n", dlerror());
+		return;
+	}
+	tls_room_func first = (tls_room_func)dlsym(handle, "tls_room_first");
+	tls_room_func again = (tls_room_func)dlsym(handle,
+		"tls_room_shared_again");
+	if (!check(first != NULL && again != NULL, "two libraries",
+			"the functions"))
+		return;
+	check(first(90), "two libraries", "the data is new");
+	check(again(90), "two libraries", "both see the same data");
+}
 
 
 static void
@@ -338,6 +363,7 @@ main(int argc, char** argv)
 	pthread_create(&thread, NULL, other_thread, (void*)"other thread");
 	pthread_join(thread, NULL);
 	test_own_stack();
+	test_same_load();
 	test_no_room();
 	test_load_unload();
 	test_fork();

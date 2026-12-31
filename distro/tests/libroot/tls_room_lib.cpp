@@ -4,7 +4,10 @@
  *
  * The libraries of tls_room_test (GitHub #6615): one source, built with
  * -DDATA_SIZE=<bytes> and, for a library that can only work in the static TLS
- * block, -DINITIAL_EXEC. scripts/build-stability-tests.sh has the four.
+ * block, -DINITIAL_EXEC. scripts/build-stability-tests.sh has them all.
+ *
+ * -DSHARED_DATA=1 makes the library that has the data of the next one, and
+ * -DSHARED_DATA=2 the library that uses it, with initial-exec.
  */
 
 #include <string.h>
@@ -16,7 +19,21 @@
 #	define MODEL
 #endif
 
+#if SHARED_DATA == 1
+#	define sData tls_room_shared
+#	define tls_room_first tls_room_shared_first
+#	define tls_room_again tls_room_shared_again
+extern "C" {
+alignas(64) __thread char tls_room_shared[DATA_SIZE] = "tls room";
+}
+#elif SHARED_DATA == 2
+#	define sData tls_room_shared
+extern "C" {
+alignas(64) extern __thread char tls_room_shared[DATA_SIZE] MODEL;
+}
+#else
 alignas(64) static __thread char sData[DATA_SIZE] MODEL = "tls room";
+#endif
 
 
 // Whether this thread's data is as new. Then every page of it gets the mark.
