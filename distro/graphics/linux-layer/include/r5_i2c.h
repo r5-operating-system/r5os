@@ -79,11 +79,23 @@ struct i2c_adapter {
 /* Linux looks for sensors on such a bus */
 #define I2C_CLASS_HWMON		0x01
 
-/*	A bus that a driver makes with two wires, and drivers of chips on a bus:
-	only for screens and for sensors of cards from before 2012. */
+/*	A bus of two wires that the driver of the card pulls up and down itself
+	(linux/i2c-algo-bit.h). Only i915 with its screen code has "i2c_bit_algo"
+	(i915_screen/r5_i915_wires.c). */
 struct i2c_algo_bit_data {
-	int lx_unused;
+	void* data;
+	void (*setsda)(void* data, int up);
+	void (*setscl)(void* data, int up);
+	int (*getsda)(void* data);
+	int (*getscl)(void* data);
+	int (*pre_xfer)(struct i2c_adapter* bus);
+	void (*post_xfer)(struct i2c_adapter* bus);
+	int udelay;		/* half a turn of the clock, in microseconds */
+	int timeout;	/* how long the other side may stop the clock, in jiffies */
 };
+extern const struct i2c_algorithm i2c_bit_algo;
+
+/* drivers of chips on a bus, for sensors of cards from before 2012 */
 struct i2c_board_info {
 	char type[20];
 	u16 flags;

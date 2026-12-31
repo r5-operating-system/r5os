@@ -53,7 +53,7 @@ static thread_id sWatch = -1;
 static StartCheck*
 new_check()
 {
-	return new(std::nothrow) StartCheck(kMaker.name, kFolder, kFirmware,
+	return new(std::nothrow) StartCheck(kMaker.marks, kFolder, kFirmware,
 		B_COUNT_OF(kFirmware), kMaker.firmware, get_haiku_revision(),
 		rtc_boot_time());
 }
@@ -63,14 +63,14 @@ new_check()
 
 
 bool
-start_watch_begin(const gpu_driver_card& card, bool screen)
+start_watch_begin(const gpu_driver_card& card, bool screen, bool once)
 {
 	MutexLocker locker(sLock);
 	sCard = card;
 	atomic_set(&sCardOff, 0);
 	delete sCheck;
 	sCheck = new_check();
-	status_t status = sCheck != NULL ? sCheck->Begin() : B_NO_MEMORY;
+	status_t status = sCheck != NULL ? sCheck->Begin(once) : B_NO_MEMORY;
 	// Without a mark a dark screen would be dark at every start. A core that only
 	// renders cannot do that.
 	return status == B_OK || (status != B_NOT_ALLOWED && !screen);

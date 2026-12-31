@@ -107,7 +107,7 @@ Every line starts with `radeon_hd: screen:`.
 | `N bytes of the stack left after …` | Below 4096 it also says `TOO LITTLE`, and the thread needs a larger stack first |
 | `a program's call N left M bytes of the stack` | The same for the calls of programs, with `gpu_debug`: a job and an address change run on the stack of the program's own thread. N is the number of the call in `r5_gpu.h`, counted from `R5_GPU_GET_INFO`. Only a new lowest is written, so the last line counts |
 | `the card draws the pointer, 64x64` | The first image of the pointer was taken |
-| `the core refused the pointer: …` | At the first image app_server goes on and draws it itself. Later it is a move that was refused |
+| `the core refused the pointer: …` | At the first image app_server goes on and renders it itself. Later it is a move that was refused |
 | `the first flip: No error` | app_server's two pictures change places. Only with `amd-flips` or `amd-next flips` |
 | `the core refused N screens` | No picture; app_server goes on with the next driver |
 

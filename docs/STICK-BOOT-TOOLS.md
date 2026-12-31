@@ -10,6 +10,8 @@ The scripts in `distro/graphics/boot/` (`check`, `check.sh`, `boot-next`, `boot2
 
 `film-test` compares films decoded by the graphics card with those of the processor, `play-test` plays films in MediaPlayer (both for `docs/design/VIDEO-DECODE.md`), and `gpu-check` is the stick that asks whether a maker's own driver can be on by default: it hangs the card, and looks at the restart and the power off. The comment at the top of each script says how it is used.
 
+`plant-m10-stick.sh hang` with `INTEL_GPU_SCREEN` has `intel-next` too: Intel's own screen code for one start, after the starts of `gpu-check`. The card renders in that start (`intel-next screen`), or the processor does (`intel-next screen cpu`). With `intel-next streaks` the job `r5-screen-test.launch` runs `r5-screen-test` in that start, which measures by itself where streaks on the panel come from (#5649). See `distro/graphics/gpu-driver/README.md`, "Intel, with the screen". `check-pre-stick.py` runs it on paper.
+
 ## Where they come from
 
 The image installs them from source, like the rest of R5:

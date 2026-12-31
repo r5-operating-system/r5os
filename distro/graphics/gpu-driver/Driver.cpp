@@ -18,8 +18,8 @@
 	difference.
 	On AMD, R5's own driver and this one are never on one card: on a card where this one
 	is on without a setting R5's own never starts, and on any other take() fails while
-	R5's own is installed. When this one does not start, the processor draws, and Settings says
-	why (keep_result()).
+	R5's own is installed. When this one does not start, the processor renders, and Settings
+	says why (keep_result()).
 */
 
 
@@ -42,6 +42,9 @@
 #include <r5_start_calls.h>
 
 #include "Driver.h"
+#ifdef R5_SCREEN_TEST
+#	include "ScreenTest.h"
+#endif
 #include "Shell.h"
 #include "StartTrail.h"
 #include "StartWatch.h"
@@ -63,10 +66,16 @@ static Card* sCard;
 static bool sSensors;
 static bool sVideo;
 static bool sScreen;
+// the screens for this start only, on a test stick
+static bool sScreenOnce;
+static bool sDraws;
 static bool sPointer;
 static const char* sScreenNode;
 static bool sTrail;
-static const char* sDevices[4];
+static const char* sDevices[5];
+#ifdef R5_SCREEN_TEST
+static bool sScreenTest;
+#endif
 // the least that a program's call left of its stack, with "gpu_debug"
 static int32 sStackLeft = INT32_MAX;
 // less than this, and the next card may have too little
@@ -149,10 +158,16 @@ read_settings(R5Shell::Settings& settings)
 		true);
 	bool video = r5_gpu_maker_has_video(sFound.vendor, sFound.device);
 	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", video, true);
+	sScreenOnce = get_driver_boolean_parameter(handle, "gpu_maker_screen_once",
+		false, false);
 	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
 		"gpu_maker_screen", true, false);
 	sPointer = get_driver_boolean_parameter(handle, "hardware_cursor", true,
 		true);
+#ifdef R5_SCREEN_TEST
+	sScreenTest = get_driver_boolean_parameter(handle, "gpu_screen_test", false,
+		false);
+#endif
 	if (handle != NULL)
 		unload_driver_settings(handle);
 }
@@ -294,7 +309,7 @@ start_thread(void* /*data*/)
 {
 	if (sScreen && !kMaker.screen->can_be_used())
 		sScreen = false;
-	if (!start_watch_begin(sFound, sScreen))
+	if (!start_watch_begin(sFound, sScreen, sScreen && sScreenOnce))
 		return B_NOT_ALLOWED;
 	// Only now: a start that does not happen leaves the steps of the last one alone.
 	if (sTrail)
@@ -305,7 +320,7 @@ start_thread(void* /*data*/)
 	}
 
 	snprintf(sVideoMark, sizeof(sVideoMark),
-		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
+		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.marks);
 	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
 		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
@@ -317,7 +332,9 @@ start_thread(void* /*data*/)
 		: "R5: the core did not start\n");
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
-	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
+	sDraws = answer == R5_CORE_OK
+		&& (kMaker.draws == NULL || kMaker.draws(sCore));
+	if (sDraws || answer == R5_CORE_NOT_SUPPORTED)
 		videoStart.Done();
 	if (answer == R5_CORE_NOT_SUPPORTED)
 		start_watch_nothing_touched();
@@ -332,6 +349,10 @@ start_thread(void* /*data*/)
 void
 gpu_driver_start_is_good()
 {
+	// The card counts frames, but the panel can still be dark. So the log is kept for
+	// its whole minute.
+	if (sScreenOnce)
+		return;
 	if (sLogKept >= 0)
 		release_sem(sLogKept);
 }
@@ -454,6 +475,8 @@ status_t
 init_driver()
 {
 	status_t status = kMaker.take(&sFound);
+	if (status == GPU_DRIVER_NOT_ITS_TURN)
+		return B_NOT_ALLOWED;
 	if (status == B_OK && read_choice() != kOn
 		&& !r5_gpu_maker_is_default(sFound.vendor, sFound.device)) {
 		// another card of this computer is the one that is on
@@ -490,15 +513,25 @@ init_driver()
 	}
 	start_watch_ready();
 
-	sDevices[0] = kMaker.gpu_node;
-	int32 count = 1;
+	int32 count = 0;
+	if (sDraws)
+		sDevices[count++] = kMaker.gpu_node;
 	if (sSensors)
 		sDevices[count++] = kMaker.sensor_node;
 	if (sScreenNode != NULL)
 		sDevices[count++] = sScreenNode;
+#ifdef R5_SCREEN_TEST
+	if (sScreenNode != NULL && sScreenTest)
+		sDevices[count++] = kScreenTestNode;
+#endif
 	sDevices[count] = NULL;
-	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
-		sFound.vendor, sFound.device, kMaker.gpu_node);
+	if (sDraws) {
+		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
+			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
+	} else {
+		dprintf("%s: the engines of %04x:%04x do not run, programs render in "
+			"software\n", kMaker.name, sFound.vendor, sFound.device);
+	}
 	if (sScreenNode != NULL) {
 		dprintf("%s: the maker's core has the screens, /dev/%s\n", kMaker.name,
 			sScreenNode);
@@ -673,5 +706,9 @@ find_device(const char* name)
 		hooks = &sSensorHooks;
 	else if (sScreenNode != NULL && strcmp(name, sScreenNode) == 0)
 		hooks = kMaker.screen->hooks;
+#ifdef R5_SCREEN_TEST
+	else if (sScreenTest && strcmp(name, kScreenTestNode) == 0)
+		hooks = &gScreenTestHooks;
+#endif
 	return hooks;
 }

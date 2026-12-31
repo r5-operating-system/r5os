@@ -12,6 +12,8 @@
 #   LINUX_SRC=<Linux 7.3.11> FIRMWARE=<folder> scripts/test-linux-i915.sh \
 #	[seconds, default 5]
 # CARDS="comet alder" says which cards; without FIRMWARE it is only comet.
+# CORE=i915_screen is i915 with its screen code, and a made-up panel
+# (scripts/linux-layer-test/intel_card_screen.c). Only comet has that panel.
 # KINDS="memory" or "races" runs only one of the two. KEEP=<folder> only builds, and
 # leaves the programs there. WORK=<folder> keeps what was compiled, as in
 # test-linux-xe.sh, and ALL=1 compiles all of it again.
@@ -26,17 +28,27 @@ SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 : "${LINUX_SRC:?}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-OBJECTS="${WORK:-$OUT}/objects"
-mkdir -p "$OUT/linux" "$OUT/names" "$OBJECTS"
-CARDS="${CARDS:-comet${FIRMWARE:+ alder meteor}}"
+mkdir -p "$OUT/linux" "$OUT/names"
 
 source "$ROOT/scripts/linux-layer-files.sh"
-python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of i915)" \
+CORE="${CORE:-i915}"
+# the two kinds of i915 have other flags, so each keeps its own objects
+OBJECTS="${WORK:-$OUT}/objects"
+[ "$CORE" = i915 ] || { OBJECTS="$OBJECTS-screen" CARDS=comet; }
+CARDS="${CARDS:-comet${FIRMWARE:+ alder meteor}}"
+mkdir -p "$OBJECTS"
+CARD_FLAGS=()
+NO_SCREEN=("$LAYER"/no_screen/*.c)
+[ "$CORE" = i915 ] || { CARD_FLAGS=(-DR5_I915_SCREEN) NO_SCREEN=()
+	# R5's part of the screens is written for amdgpu's list too
+	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+		"$(list_of amdgpu)" "$OUT/linux"; }
+python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of "$CORE")" \
 	"$OUT/linux"
-core_tree i915
+core_tree "$CORE"
 cp "$FROM/i915_look.c" "$OUT/core/drivers/gpu/drm/i915/"
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}"
-	"$LAYER"/drm/*.c "$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
+	"$LAYER"/drm/*.c "${NO_SCREEN[@]}" "${CORE_FILES[@]}"
 	"$OUT/core/drivers/gpu/drm/i915/i915_look.c" "$FROM/i915.c")
 
 # the names of Linux's headers, as in scripts/test-linux-layer.sh
@@ -96,22 +108,23 @@ build()
 		objects+=("$object")
 		compile "$file" "$object" gcc "${flags[@]}" -Werror "${inc[@]}" \
 			-ffreestanding $(linux_flags "$file") $([ "$file" != "$FROM/i915.c" ] \
-				|| echo "${SHELL_INC[@]:1}" -I"$LAYER/i915")
+				|| echo "${SHELL_INC[@]:1}" -I"$LAYER/i915" -I"$LAYER/screen" \
+					"${CARD_FLAGS[@]}")
 	done
 	# other files are a part of these, so they are always compiled
 	rm -f "$out"/{i915_shell,intel_card,small_card}.o
 	compile "$FROM/i915_shell.cpp" "$out/i915_shell.o" \
 		g++ -std=c++17 -g -O1 -Wall -Wextra \
 		-Werror -Wno-unused-function -Wno-tsan -fno-omit-frame-pointer "$@" \
-		"${SHELL_INC[@]}"
+		"${SHELL_INC[@]}" "${CARD_FLAGS[@]}"
 	objects+=("$out/i915_shell.o")
 	for file in host host_user host_mmap; do
 		compile "$FROM/$file.c" "$out/$file.o" gcc "${flags[@]}" -Werror \
-			-I"$PORTED/include" -I"$LAYER/include"
+			-I"$PORTED/include" -I"$LAYER/include" "${CARD_FLAGS[@]}"
 		objects+=("$out/$file.o")
 	done
 	compile "$FROM/intel_card.c" "$out/intel_card.o" gcc "${flags[@]}" -Werror \
-		-I"$PORTED/include" -I"$LAYER/include"
+		-I"$PORTED/include" -I"$LAYER/include" "${CARD_FLAGS[@]}"
 	compile "$FROM/xe_card.c" "$out/small_card.o" gcc "${flags[@]}" -Werror \
 		-DI915_CARD -I"$PORTED/include" -I"$LAYER/include"
 	compile "$LAYER/haiku/r5_firmware_list.cpp" "$out/firmware_list.o" \
@@ -123,7 +136,8 @@ build()
 		[ -e "$object" ] || { echo "not compiled: $object"; exit 1; }
 	done
 	g++ "$@" "${objects[@]}" "$out/intel_card.o" -lpthread -o "$OUT/$kind"
-	g++ "$@" "${objects[@]}" "${small[@]}" -lpthread -o "$OUT/$kind-small"
+	[ "$CORE" != i915 ] || g++ "$@" "${objects[@]}" "${small[@]}" -lpthread \
+		-o "$OUT/$kind-small"
 	echo "${#objects[@]} files"
 }
 
@@ -145,7 +159,7 @@ if [ -z "${WORK:-}" ] || [ -n "${ALL:-}" ]; then
 		--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names"
 fi
 [ -z "${KEEP:-}" ] || { rm -rf "$KEEP"; mkdir -p "$KEEP"
-	for kind in ${KINDS:-memory races}; do cp "$OUT/$kind" "$OUT/$kind-small" "$KEEP"; done
+	for kind in ${KINDS:-memory races}; do cp "$OUT/$kind"* "$KEEP"; done
 	exit 0; }
 for card in $CARDS; do
 	for kind in ${KINDS:-memory races}; do

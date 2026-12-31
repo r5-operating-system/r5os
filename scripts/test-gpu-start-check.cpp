@@ -63,13 +63,13 @@ fresh()
 
 
 struct Start : StartCheck {
-	Start(bool newBoot = true)
+	Start(bool newBoot = true, bool once = false)
 		:
 		StartCheck("card", sFolder.c_str(), sFolders, 1, "maker", sVersion,
 			newBoot ? ++sBoot : sBoot)
 	{
 		sLog[0] = '\0';
-		status = Begin();
+		status = Begin(once);
 	}
 
 	// as on a card that is well
@@ -607,6 +607,51 @@ test_no_monitor_and_a_freeze()
 }
 
 
+/*	The settings ask for one start: whatever comes of it, the next one leaves the card
+	alone, until somebody removes the files. */
+static void
+test_only_once()
+{
+	for (int how = 0; how < 7; how++) {
+		fresh();
+		{
+			Start start(true, true);
+			CHECK(start.status == B_OK && is_there("screen_start"));
+			start.Picture(true);
+			if (how == 1)
+				start.Person();
+			else if (how == 2)
+				start.TimeIsUp();
+			else if (how == 3)
+				start.EndsInOrder();
+			else if (how == 4)
+				start.NothingTouched();
+			else if (how == 5) {
+				start.Link(false);
+				start.Link(true);
+			} else if (how == 6) {
+				start.Looked(false, false);
+				start.ScreensClosed();
+				start.CardRenders();
+			}
+			CHECK(start.IsOver() == (how != 0 && how != 5));
+			CHECK(is_there("screen_start"));
+			CHECK(is_there("start_try") == !start.IsOver());
+		}
+		{
+			// the same start of the computer
+			Start again(false, true);
+			CHECK(again.status == B_NOT_ALLOWED);
+		}
+		Start next(true, how % 2 == 0);
+		CHECK(next.status == B_NOT_ALLOWED && is_there("screen_start"));
+	}
+	fresh();
+	Start start;
+	CHECK(start.status == B_OK && !is_there("screen_start"));
+}
+
+
 static void
 test_two_cards()
 {
@@ -691,6 +736,7 @@ main()
 	test_dark_panel();
 	test_no_monitor();
 	test_no_monitor_and_a_freeze();
+	test_only_once();
 	test_two_cards();
 	test_full_disk();
 	test_no_place_to_write();
