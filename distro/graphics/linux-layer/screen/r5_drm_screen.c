@@ -73,6 +73,8 @@ struct r5_drm_screen {
 	struct drm_framebuffer* shown[R5_SCREEN_MAX_CONNECTORS];
 	u32 shownNumbers[R5_SCREEN_MAX_CONNECTORS];
 	struct drm_crtc* first;			/* of the last commit, or NULL */
+	/* smaller sizes in the commit that is described now (small_mode()) */
+	struct drm_display_mode small[R5_SCREEN_MAX_OUTPUTS];
 };
 
 /* a buffer of the part that draws */
@@ -179,6 +181,52 @@ to_r5_mode(const struct drm_display_mode* mode, struct r5_screen_mode* to)
 }
 
 
+/* the usual ones, the largest first */
+static const struct {
+	u16 width, height;
+} kSmallSizes[] = {
+	{ 2560, 1600 }, { 2560, 1440 }, { 1920, 1200 }, { 1920, 1080 }, { 1680, 1050 },
+	{ 1600, 1200 }, { 1600, 900 }, { 1440, 900 }, { 1280, 1024 }, { 1366, 768 },
+	{ 1280, 800 }, { 1280, 720 }, { 1024, 768 }, { 800, 600 }
+};
+
+
+/*	The mode for size "which" of kSmallSizes on a built-in panel. The panel has one
+	size, and i915 lists only that one; its panel fitter makes a smaller picture as
+	large as the panel, when a program asks for a size of its own at the panel's rate.
+	amdgpu does the same, and lists some itself. So this is the mode that the panel
+	prefers with another size in it, as amdgpu makes them. False: not on this screen, or
+	it has that size already. The caller has the lock of the connector's modes. */
+static bool
+small_mode(struct drm_connector* connector, u32 which,
+	struct drm_display_mode* mode)
+{
+	const struct drm_display_mode* own = list_first_entry_or_null(
+		&connector->modes, struct drm_display_mode, head);
+	const u16 width = kSmallSizes[which].width;
+	const u16 height = kSmallSizes[which].height;
+	const struct drm_display_mode* other;
+	struct r5_screen_mode usable;
+
+	if (type_of(connector) != TYPE_BUILT_IN || own == NULL
+			|| !to_r5_mode(own, &usable)
+			|| width > own->hdisplay || height > own->vdisplay)
+		return false;
+	list_for_each_entry(other, &connector->modes, head) {
+		if (other->hdisplay == width && other->vdisplay == height
+				&& to_r5_mode(other, &usable))
+			return false;
+	}
+	drm_mode_init(mode, own);
+	mode->type &= ~DRM_MODE_TYPE_PREFERRED;
+	mode->hdisplay = width;
+	mode->vdisplay = height;
+	drm_mode_set_name(mode);
+	drm_mode_set_crtcinfo(mode, 0);
+	return true;
+}
+
+
 int
 r5_drm_screen_detect(struct r5_drm_screen* screen,
 	struct r5_screen_connector* about)
@@ -186,7 +234,9 @@ r5_drm_screen_detect(struct r5_drm_screen* screen,
 	struct drm_device* device = screen->device;
 	struct drm_connector* connector;
 	const struct drm_display_mode* mode;
+	struct drm_display_mode small;
 	const u32 index = about->index;
+	u32 i;
 
 	memset(about, 0, sizeof(*about));
 	about->index = index;
@@ -208,6 +258,12 @@ r5_drm_screen_detect(struct r5_drm_screen* screen,
 			if (about->mode_count == R5_SCREEN_MAX_MODES)
 				break;
 			if (to_r5_mode(mode, &about->modes[about->mode_count]))
+				about->mode_count++;
+		}
+		for (i = 0; i < ARRAY_SIZE(kSmallSizes)
+				&& about->mode_count < R5_SCREEN_MAX_MODES; i++) {
+			if (small_mode(connector, i, &small)
+					&& to_r5_mode(&small, &about->modes[about->mode_count]))
 				about->mode_count++;
 		}
 		if (edid != NULL) {
@@ -631,16 +687,24 @@ r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number)
 /* #pragma mark - showing */
 
 
-/*	The mode of the connector itself, because it has more than R5 knows of it. */
+/*	The mode of the connector itself, because it has more than R5 knows of it. A smaller
+	size of a panel is made again, in "small". */
 static struct drm_display_mode*
-mode_of(struct drm_connector* connector, const struct r5_screen_mode* wanted)
+mode_of(struct drm_connector* connector, const struct r5_screen_mode* wanted,
+	struct drm_display_mode* small)
 {
 	struct drm_display_mode* mode;
 	struct r5_screen_mode is;
+	u32 i;
 
 	list_for_each_entry(mode, &connector->modes, head) {
 		if (to_r5_mode(mode, &is) && memcmp(&is, wanted, sizeof(is)) == 0)
 			return mode;
+	}
+	for (i = 0; i < ARRAY_SIZE(kSmallSizes); i++) {
+		if (small_mode(connector, i, small) && to_r5_mode(small, &is)
+				&& memcmp(&is, wanted, sizeof(is)) == 0)
+			return small;
 	}
 	return NULL;
 }
@@ -730,7 +794,7 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 			continue;
 		connectors[which] = connector;
 		set->fb = picture_for(screen, commit, sets, which);
-		set->mode = mode_of(connector, &output->mode);
+		set->mode = mode_of(connector, &output->mode, &screen->small[which]);
 		if (set->mode == NULL || set->fb == NULL
 				|| set->fb->width < set->mode->hdisplay
 				|| set->fb->height < set->mode->vdisplay)

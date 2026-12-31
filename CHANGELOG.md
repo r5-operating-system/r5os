@@ -26,6 +26,41 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** the pages of a disk image no longer count in the quota of all disks together. A write to an image waits for that image and for the disks, as before. A write to a disk never waits for an image. `docs/KERNEL.md`, "Writes that fail", has the rule.
 - **Why not a mark on the thread:** the page writer would then not wait for the disk at all, and a program that writes to the image as a raw disk would still wait for pages of the image. On ext2 and exFAT it keeps a lock meanwhile that the page writer of the image needs. So does any other write to an ext2 disk that has a mounted image on it. The new rule covers these, and the block cache, zeros and images inside images, because they all go through the same wait.
 - **Limits:** with several images mounted, each has its own quota of 3 s, and nothing limits them together except the disks below them. Swap is chosen at the start, before there are images, and counts as before. The behaviour with very little memory is not changed.
+# R5OS changelog (lokaal)
+
+<!-- changelog-archive: begin -->
+Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday), moved word for word by `scripts/changelog-archive.py`. Search there too (`grep -r <term> CHANGELOG.md docs/changelog/`).
+
+- [2026-W51](docs/changelog/2026-W51.md): 2026-12-14 to 2026-12-20, 155 entries
+- [2026-W50](docs/changelog/2026-W50.md): 2026-12-07 to 2026-12-13, 987 entries
+- [2026-W49](docs/changelog/2026-W49.md): 2026-11-30 to 2026-12-06, 116 entries
+- [2026-W48](docs/changelog/2026-W48.md): 2026-11-23 to 2026-11-29, 105 entries
+- [2026-W47](docs/changelog/2026-W47.md): 2026-11-16 to 2026-11-22, 239 entries
+- [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
+- [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
+<!-- changelog-archive: end -->
+
+## 2026-12-31 - All sizes and rates of a screen with the maker's driver
+
+Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. Settings showed one resolution for both.
+
+- **HDMI:** the driver found 38 modes, but the accelerant had room for 8. Linux puts the largest size first, so those 8 were all 1920x1080 at different rates. Now there is room for 128, with one entry for each size and rate (`r5_mode_list.h`). `r5_display_outputs.h` is shared, so `radeon_hd`'s Display Core and app_server have the larger list too. `radeon_hd` itself still reads only the detailed timings of a screen.
+- **Built-in panel:** it says one size, at two rates, and `i915` lists only that. `intel_extreme` also listed the usual smaller sizes, from Haiku's own table. `i915` takes a smaller size when a program asks for one: its panel fitter makes the picture as large as the panel. R5 now lists the usual sizes from 800x600 up that fit in the panel, with the panel's own size first. This is in the part that all makers share. `amdgpu` lists sizes up to 1920x1200 itself, without 1600x900 and 1366x768; those come with it now.
+- **Limits:** a size of another shape than the panel has black bars, as in Linux.
+- **Settings, Display:** 59.9 and 60 Hz counted as the same choice, so Apply stayed gray between them. They are two choices now.
+- **A mode that the card refuses on a second screen** took that screen off the desktop, and Undo in Settings did not bring it back. With the longer list that is easier to reach. The accelerant had already cleared the picture and forgotten which buffer was shown before the card answered. Now the screen keeps its mode, its picture and its place, and Settings says that the mode could not be set. Only when the old picture cannot come back either, the screen goes off. This holds for `radeon_hd` too.
+- **Main screen:** 1920x1080 at 50 and at 60 Hz have the same pixel clock, so 50 could give 60. The whole timing counts now.
+- **Settings, Display:** another size takes the nearest rate that it has. "60 Hz" could stay chosen for a size with only 59.9.
+- **Stick commands:** `intel-next` and `amd-next` remove the marks that a driver keeps of its last start. An administrator who is not root got "Operation not allowed", because Login had a list of names without them. Login now removes such a mark for an administrator, by its form and only to remove it (`MachineFiles.h`), and all marks go with one Yes. `check-pre-stick.py` ran these commands as root and missed it; it now also runs them as somebody who is not, `intel-next sleep` too, with Login's own rule.
+- **Tested on a PC only:** a list of 38 modes in Linux's order: the first 8 have one size, the whole list 14 (`scripts/test-r5-mode-list.cpp`). A refused mode, with the code of the accelerant and an engine that says no (`scripts/test-r5-screens.cpp`). DRM's own code with a made-up HDMI screen that says 44 modes, and with a panel of one size. `i915` itself, on the made-up card with a 1920x1200 panel (`CORE=i915_screen scripts/test-linux-i915.sh`): it takes all 11 smaller sizes, and sets its scaler to the size of the panel or, for another shape, to the largest that fits. `scripts/test-linux-amdgpu.sh`, the host tests, and a compile with R5's compiler.
+- **Not tested:** nothing ran in R5 or on a real card since the change. What app_server does after a refusal was compiled and read, not run. The smaller sizes of AMD's own driver were read in its source and tested only in the part that all makers share.
+
+## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
+
+- **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
+- **What changed:** the pages of a disk image no longer count in the quota of all disks together. A write to an image waits for that image and for the disks, as before. A write to a disk never waits for an image. `docs/KERNEL.md`, "Writes that fail", has the rule.
+- **Why not a mark on the thread:** the page writer would then not wait for the disk at all, and a program that writes to the image as a raw disk would still wait for pages of the image. On ext2 and exFAT it keeps a lock meanwhile that the page writer of the image needs. So does any other write to an ext2 disk that has a mounted image on it. The new rule covers these, and the block cache, zeros and images inside images, because they all go through the same wait.
+- **Limits:** with several images mounted, each has its own quota of 3 s, and nothing limits them together except the disks below them. Swap is chosen at the start, before there are images, and counts as before. The behaviour with very little memory is not changed.
 - **Tested on a PC:** `test-page-write-retry.cpp` has an image and its disk: with the old rule the image is never written once its pages need more than 5 s, with the new one it is. The changed files compile with R5's compiler. **In QEMU** on 31 Dec, together with the installer's hold on a partition (2 GB, 2 processors): the test with the copy that stopped two times out of two ran nine times. That copy went well every time, and eight times all 13 checks of the test passed. **Open:** once R5 stood still at another place, right after a disk was mounted after a restart. The cause is not known, and it has not come back in 400 mounts and 16 starts (#6599). A second test, on BFS and on exFAT, wrote 256 MB with `dd` to the raw image, formatted it, and wrote 1 GB to a volume in the image and 1 GB beside it on the same disk at the same time. After an unmount and a new mount all data was the same: 28 checks, 0 failed. `fsck.exfat` on a PC found the exFAT disk clean. That `dd` had `conv=notrunc`: without it, the file behind the image was cut off, which has its own repair (#6600). **Not tried:** ext2 below an image, a disk that fills up, or two images at once.
 
 ## 2026-12-31 - MediaPlayer says when a film is in HDR

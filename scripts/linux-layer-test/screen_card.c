@@ -76,6 +76,7 @@ struct socket {
 	struct drm_connector connector;
 	struct drm_encoder encoder;
 	bool isPlugged;
+	bool isTelevision;		/* it says many sizes and rates */
 	int width, height;
 	/* only the panel has one */
 	struct backlight_device* light;
@@ -454,6 +455,56 @@ make_edid(const struct socket* socket, u8* edid)
 }
 
 
+/* the same, and the usual sizes of old and new screens: as an ordinary HDMI screen */
+static void
+make_television(const struct socket* socket, u8* edid)
+{
+	/* width / 8 - 31, then the shape and the rate - 60 */
+	static const u8 kSizes[] = { 0xb3, 0x00, 0xa9, 0xc0, 0x95, 0x00, 0x81, 0x80,
+		0x81, 0xc0, 0xd1, 0xc0, 0x81, 0x00, 0x81, 0x8f };
+	/* the numbers that CTA-861 has for them; 5 and 20 are interlaced */
+	static const u8 kVideo[] = { 16, 31, 32, 33, 34, 63, 64, 4, 19, 5, 20, 2, 3, 17,
+		18, 1 };
+	u8* more = edid + EDID_LENGTH;
+	u8 sum = 0;
+	int i;
+
+	make_edid(socket, edid);
+	memset(edid + 35, 0xff, 2);
+	memcpy(edid + 38, kSizes, sizeof(kSizes));
+	edid[126] = 1;
+	for (i = 0; i < 127; i++)
+		sum += edid[i];
+	edid[127] = -sum;
+
+	memset(more, 0, EDID_LENGTH);
+	more[0] = 2;
+	more[1] = 3;
+	more[2] = 5 + sizeof(kVideo);
+	more[4] = 2 << 5 | sizeof(kVideo);
+	memcpy(more + 5, kVideo, sizeof(kVideo));
+	for (i = 0, sum = 0; i < 127; i++)
+		sum += more[i];
+	more[127] = -sum;
+}
+
+
+static int
+television_modes(struct drm_connector* connector)
+{
+	u8 raw[2 * EDID_LENGTH];
+	const struct drm_edid* edid;
+	int count;
+
+	make_television(to_socket(connector), raw);
+	edid = drm_edid_alloc(raw, sizeof(raw));
+	CHECK(drm_edid_connector_update(connector, edid) == 0);
+	count = drm_edid_connector_add_modes(connector);
+	drm_edid_free(edid);
+	return count;
+}
+
+
 static int
 socket_modes(struct drm_connector* connector)
 {
@@ -462,6 +513,8 @@ socket_modes(struct drm_connector* connector)
 	struct drm_display_mode* odd;
 	int count;
 
+	if (to_socket(connector)->isTelevision)
+		return television_modes(connector);
 	make_edid(to_socket(connector), raw);
 	edid = drm_edid_alloc(raw, sizeof(raw));
 	CHECK(drm_edid_connector_update(connector, edid) == 0);
@@ -814,6 +867,89 @@ test_what_is_there(struct r5_drm_screen* screen)
 	CHECK(r5_drm_screen_detect(screen, &sConnector) == R5_CORE_BAD_VALUE);
 	sConnector.index = ~0u;
 	CHECK(r5_drm_screen_detect(screen, &sConnector) == R5_CORE_BAD_VALUE);
+}
+
+
+/* how many modes of the last answer have this size */
+static int
+modes_of_size(int width, int height)
+{
+	int count = 0;
+	u32 i;
+
+	for (i = 0; i < sConnector.mode_count; i++) {
+		count += sConnector.modes[i].h_active == width
+			&& sConnector.modes[i].v_active == height;
+	}
+	return count;
+}
+
+
+/* DRM has the largest first, so the first few are all of one size */
+static void
+test_many_sizes(struct card* card, struct r5_drm_screen* screen)
+{
+	struct socket* socket = &card->sockets[0];
+	u32 i;
+
+	socket->isPlugged = socket->isTelevision = true;
+	detect(screen, 0);
+	printk("a screen with %u modes\n", sConnector.mode_count);
+	CHECK(sConnector.edid_size == 256 && sConnector.mode_count > 30
+		&& sConnector.mode_count < R5_SCREEN_MAX_MODES);
+	for (i = 0; i < 8; i++) {
+		CHECK(sConnector.modes[i].h_active == 1920
+			&& sConnector.modes[i].v_active == 1080);
+	}
+	CHECK(modes_of_size(1680, 1050) == 1 && modes_of_size(1600, 900) == 1);
+	CHECK(modes_of_size(1280, 720) >= 2 && modes_of_size(800, 600) >= 2);
+	/* only a built-in panel gets sizes that it does not say itself */
+	CHECK(modes_of_size(1366, 768) == 0);
+	socket->isPlugged = socket->isTelevision = false;
+	detect(screen, 0);
+}
+
+
+/* a panel says one size, and the card makes smaller ones as large as the panel */
+static void
+test_small_sizes(struct card* card, struct r5_drm_screen* screen)
+{
+	const struct r5_screen_mode own = detect(screen, 1);
+	struct r5_screen_buffer buffer = make_buffer(screen, 1920, 1200);
+	struct r5_screen_commit commit = { .count = 1 };
+	struct r5_screen_mode wrong;
+	u32 i, small = 0;
+
+	CHECK(own.h_active == 1920 && own.v_active == 1200);
+	CHECK(modes_of_size(1920, 1200) == 1);
+	CHECK(modes_of_size(1920, 1080) == 1 && modes_of_size(1600, 900) == 1);
+	CHECK(modes_of_size(1366, 768) == 1 && modes_of_size(1280, 720) == 1);
+	CHECK(modes_of_size(2560, 1440) == 0 && modes_of_size(2560, 1600) == 0);
+	commit.outputs[0].connector = 1;
+	commit.outputs[0].buffer = buffer.number;
+	for (i = 0; i < sConnector.mode_count; i++) {
+		const struct r5_screen_mode* mode = &sConnector.modes[i];
+
+		CHECK(mode->h_active <= 1920 && mode->v_active <= 1200);
+		commit.outputs[0].mode = *mode;
+		CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+		CHECK(card->pipes[0].on && card->pipes[0].shows == buffer.number);
+		CHECK(card->pipes[0].crtc.state->mode.hdisplay == mode->h_active
+			&& card->pipes[0].crtc.state->mode.vdisplay == mode->v_active);
+		/* what the panel gets stays the same */
+		small += mode->h_active < 1920 && mode->clock == own.clock
+			&& mode->h_total == own.h_total && mode->v_total == own.v_total;
+	}
+	CHECK(small >= 8);
+	/* not a size that it did not say */
+	wrong = own;
+	wrong.h_active = 1000;
+	commit.outputs[0].mode = wrong;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_BAD_VALUE);
+	commit.count = 0;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	drop_buffer(screen, &buffer);
+	card->pipes[0].modesets = 0;
 }
 
 
@@ -1719,6 +1855,8 @@ layer_test(int seconds, int rounds, int repeats)
 	card = card_plug();
 	CHECK(r5_drm_screen_open(card->drm, &screen) == R5_CORE_OK);
 	test_what_is_there(screen);
+	test_many_sizes(card, screen);
+	test_small_sizes(card, screen);
 	test_one_picture(card, screen);
 	test_more_screens(card, screen);
 	test_flips(card, screen);
