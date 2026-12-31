@@ -569,8 +569,8 @@ flush_locked(struct work_struct* work)
 	struct worker* self = this_worker();
 	struct worker* runner;
 
-	/* amdgpu stops an item that it never set up, all zeroes: as in Linux, there is
-	   nothing to wait for */
+	// amdgpu stops an item that it never set up, all zeroes: as in Linux, there
+	// is nothing to wait for
 	if (work->func == NULL)
 		return false;
 	runner = runner_of_locked(work);
