@@ -254,6 +254,12 @@ blank_thread(void*)
 static void
 start_blank_thread()
 {
+	// "display_retrace false": app_server then goes by the clock, as without this
+	if (r5_display_kernel_wait_blank(sNode, sMainInfo.index) != 0
+		&& errno == B_UNSUPPORTED) {
+		report("retrace: off");
+		return;
+	}
 	sRetraceSem = create_sem(0, "r5_screen retrace");
 	if (sRetraceSem < 0)
 		return;

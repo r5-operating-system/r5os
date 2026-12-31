@@ -62,6 +62,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Defaults.** Nothing changes: sleep and `gpu_maker_core` for AMD stay off.
 
+**What this changes for a card that is on by default** (`1002:15e7`, AMD's own driver), also with sleep off: a thread waits for the card's interrupt at every blank, so that interrupt stays on, and with one screen the compositor starts a picture at the blank and not by the clock. `display_retrace false` in the settings of `radeon_hd` turns that off. This has not run on a card yet.
+
 **Limits.** With two screens app_server still goes by the clock: it only waits for a blank when there is one screen. While a separate card sleeps in S0ix it keeps its power; what that costs is not measured.
 
 **Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.

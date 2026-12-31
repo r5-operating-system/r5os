@@ -105,7 +105,8 @@ struct r5_screen_output {
  * something else about itself. It costs nothing to ask. DETECT tells what it is. */
 
 /* WAIT_BLANK comes back at the start of the next blank of that screen: then the
- * picture of the last flip is there. An error when it shows nothing. */
+ * picture of the last flip is there. An error when it shows nothing, and always
+ * B_UNSUPPORTED with "display_retrace false" in the settings of the driver. */
 
 /* Shows these, and turns every other screen off. All or nothing. */
 struct r5_screen_commit {

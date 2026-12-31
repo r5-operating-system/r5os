@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <driver_settings.h>
 #include <graphic_driver.h>
 #include <KernelExport.h>
 
@@ -120,6 +121,8 @@ static uint32 sMoved;			// a bit for each connector
 static R5SleepGate sGate;
 // calls in wait_blank(), which do not have sLock
 static int32 sBlankWaits;
+// "display_retrace" of the settings
+static bool sBlanks;
 // The thread leaves the pointers alone. Only that thread uses these three.
 static bool sAsleep;
 static bool sMovedBefore;
@@ -681,6 +684,8 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 	if (atomic_get(&sRests) != 0)
 		return ECANCELED;
 	if (op == R5_SCREEN_WAIT_BLANK) {
+		if (!sBlanks)
+			return B_UNSUPPORTED;
 		uint32 connector;
 		if (user_memcpy(&connector, buffer, size) != B_OK)
 			return B_BAD_ADDRESS;
@@ -781,11 +786,25 @@ screen_can_be_used()
 }
 
 
+//!	The same word as for R5's own driver for AMD (docs/DISPLAY-CORE.md).
+static bool
+wants_blanks()
+{
+	void* settings = load_driver_settings(kMaker.name);
+	const bool wanted = get_driver_boolean_parameter(settings, "display_retrace",
+		true, true);
+	if (settings != NULL)
+		unload_driver_settings(settings);
+	return wanted;
+}
+
+
 static const char*
 screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 {
 	sCard = card;
 	sPointer = pointer;
+	sBlanks = wants_blanks();
 	sDevice = kMaker.screen_device(core);
 	sWorked = false;
 	atomic_set(&sRests, 0);
