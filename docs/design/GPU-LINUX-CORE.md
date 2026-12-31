@@ -419,7 +419,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L3 | The shell, on a PC first, with a made-up card under it | The same random calls get the same answers from R5's own core and from the shell; the boundary tests of section 3 pass; a program that ends or crashes leaves no file open (section 7) | 2 to 3 |
 | L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
 | | **The owner chose on 29 Dec 2026, after the first start of L4:** go on, for AMD too | | |
-| L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
+| L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4. The first part, the built-in panel with one picture, is built and passes on a PC with a made-up panel (29 Dec 2026). It has not run on a card |
 | L5 | AMD, with the screen in the core (section 6): the core without its screen code built on the layer of today; what a start needs, from the source; the floating point in the kernel; the screen part behind `R5Display.h`; then the AMD test computer. Off by default | As L4, and the picture: the built-in and an external screen, and back to `radeon_hd` with one setting | Not estimated yet |
 | L6 | Intel, the other cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)), after L4. First find out what Linux's `xe` needs, for Lunar Lake, the Arc B series and later; and what `i915` needs for the cards that the first step leaves out, new (Meteor Lake, Arrow Lake, the first Arc cards) and old. Then build it, in that order | The eight questions below are answered in section 18, with the steps; then each family starts on a real computer | Section 18 |
 | L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | See the steps in `gpu-linux-core/AMD-FAMILIES.md` |
@@ -715,7 +715,7 @@ This is not in the image yet. Now only the cards in `r5_gpu_maker.h` are on. The
 
 | Cards | Why | Until |
 |---|---|---|
-| Lunar Lake and Arc B | Seven faults in the chip that R5 can reach have no repair here. One can damage memory, and a check at the start does not see that (section 18) | The owner has chosen a way around them, and it is built |
+| Lunar Lake and Arc B | The way around seven faults in the chip is built, on the owner's choice, but it has run on no real card. One of the seven can damage memory. R5 has two guards against it and no proof that they are enough, and a check at the start does not see that fault (section 18) | A real card has shown that the way around holds, or Intel has said what the fault is; and `intel_xe` is in the image |
 | The other cards of `xe`: Arc A, Panther Lake, Nova Lake | `intel_xe` is in no image | It is in the image, and one of them starts on a real computer |
 | Intel from before Broadwell | R5 does not build the Mesa driver they need, and no made-up card has started | Both are there |
 | Any other family that section 12 says is missing a piece, such as a row in `intel_extreme` | The card would have no picture, or no program could use it | That piece is there |
@@ -862,12 +862,12 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 
 | | |
 |---|---|
-| The chips are known from a free source | 23, and 16010904313 for version 12 only |
-| On for all new chips because it does no harm there, only costs speed or power | 5 |
+| The chips are known from a free source | 23, and 16010904313 for version 12 |
+| On for all new chips because it does no harm there, only costs speed or power | 5, and 16010904313 for version 20 |
 | Off, because Lunar Lake and Arc B do not have it, or R5 never does what it is for | 13 |
-| **Open: off, and marked so in the file** | 10, and 16010904313 for version 20 |
+| **Open: off, and marked so in the file** | 10. R5 goes around six of them, see below; the other four it does not reach |
 
-**No real card is started while a repair is open for it.** On a PC it makes no difference.
+**No real card is on by default while a repair is open for it** or while the way around it has not been tested. On a PC it makes no difference.
 
 **What was looked at on 30 Dec 2026** for the 29 that were open then:
 
@@ -899,20 +899,62 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 
 *R5 does come there:*
 
-| Repair | When | What it can do to a person | How R5 could go around it, without knowing the chip |
+| Repair | When | What it can do to a person | How R5 goes around it, without knowing the chip |
 |---|---|---|---|
-| **22022079272** | Every time a program gives memory back | **Damaged memory.** The card still uses an old address, so a job writes in memory that is somebody else's by now: a wrong picture, a program that stops, or a wrong file if it was about to be written | Never ask GuC to forget a range, always all addresses (`has_range_tlb_inval` off, a road that `xe` has for its older chips). It costs speed |
-| 14022866841 | GuC writes to a part of the chip that sleeps | A hang: a write gets lost, and what it was for does not happen | Let the card not sleep, see below |
+| **22022079272** | Every time a program gives memory back | **Damaged memory.** The card still uses an old address, so a job writes in memory that is somebody else's by now: a wrong picture, a program that stops, or a wrong file if it was about to be written | Never ask GuC to forget a range, always all addresses (`has_range_tlb_inval` off, a road that `xe` has for its older chips). And the engine forgets them itself before each job |
+| 14022866841 | GuC writes to a part of the chip that sleeps | A hang: a write gets lost, and what it was for does not happen | The card does not sleep, see below |
 | 13011645652 | The card wakes up and register `0xb04` is wrong | A wrong picture or a hang, after a pause without rendering | The same |
 | 14020001231 | The card goes to sleep and an interrupt of Intel's own measuring comes | A hang on the way to sleep. R5 never turns that measuring on, so it is the least likely one | The same |
-| 14022293748, 22019794406 | A job hangs, and another one shortly after it | A hang of the whole card instead of one program. `xe` then resets the whole renderer; programs that had a job running lose it. If that fails, software rendering or a restart | Let GuC not reset one engine, but `xe` the whole renderer each time (`GLOBAL_POLICY_DISABLE_ENGINE_RESET`). It takes some seconds longer |
-| 16010904313 | A job goes on after another one had its turn | A hang that is seen too late, or a long job that is ended although it did nothing wrong. No damage. The repair writes only the lower half of the clock, and version 20 has a clock of 64 bits: probably it is not meant for these chips; not proven | Turn it on. It reads back what the card has just read itself, which does no harm on a good chip |
+| 14022293748, 22019794406 | A job hangs, and another one shortly after it | A hang of the whole card instead of one program. `xe` then resets the whole renderer; programs that had a job running lose it. If that fails, software rendering or a restart | GuC may not reset one engine (`GLOBAL_POLICY_DISABLE_ENGINE_RESET`); `xe` resets the whole renderer each time |
+| 16010904313 | A job goes on after another one had its turn | A hang that is seen too late, or a long job that is ended although it did nothing wrong. No damage. The repair writes only the lower half of the clock, and version 20 has a clock of 64 bits: probably it is not meant for these chips; not proven | It is on. It reads back what the card has just read itself, which does no harm on a good chip |
 
-**So nothing has to stay open for want of a list.** Four roads would make all seven harmless: forget all addresses each time; no sleep (`xe` does without it on Ponte Vecchio: `xe_guc_rc_disable()`, and no `xe_gt_idle_enable_pg()`); reset the whole renderer after a hang; and read the clock again. They cost speed after memory was given back, power when nobody renders, on a laptop time on the battery, and some seconds after a hang. **None is built: it is a choice of the owner**, and an answer from Intel would save those costs. No real card is started before one of the two is there.
+**The safe way around the seven, built on 31 Dec 2026 (the owner's choice).** Only for graphics 20.x, so Lunar Lake and Arc B; an Arc A keeps ranges, sleep and resets of one engine. The switch is `r5_xe_is_safe_way()` in `linux-layer/xe/r5_xe_safe.h`. Linux's files are unchanged. **None of it has run on a real card.** Why it covers each fault, from the code, and what the code cannot prove:
+
+*22022079272, the one that can damage memory.*
+
+- **What the fault is, nobody says.** `xe` asks GuC for the repair by a name, `REMAP_RANGED_TLB_INV` (`xe_guc_ads.c`), and that is all there is. R5 reads it as: a request to forget a range goes wrong.
+- **First guard: no such request.** All requests for the addresses of programs go through `send_tlb_inval_ppgtt()` in `xe_guc_tlb_inval.c`. With `has_range_tlb_inval` off it asks for all addresses and names no range. R5 turns that off for each half of the card before the first request (`r5_xe_guc_tlb_inval.c`). The requests for the card's own table never had a range.
+- **Second guard, without GuC.** The commands in front of every job of a program tell the engine to forget all addresses (`PIPE_CONTROL_TLB_INVALIDATE`, through `batch_invalidate_tlb`, set in `r5_xe.c`). So a job that starts after memory was given back cannot use an old address, even if GuC forgot nothing. A job that was running at that moment holds on to its memory until it is done.
+- **Not proven:** that the reading of the name is right; that GuC makes no request for a range by itself; and that these chips do "all addresses" well when it is asked in this way. The free headers have that request, but on version 20 Linux always names a range. The second guard does not depend on the first two.
+- **Left as in Linux, on every card of `xe`:** when GuC does not answer such a request in time, `xe` gives the memory free all the same (`xe_tlb_inval_fence_timeout()`). Then only the second guard is there.
+- **So the cover is likely, and not certain. The cards stay off.**
+
+*14022866841, 13011645652 and 14020001231, about sleep.* All three need a part of the card that goes to sleep or wakes up.
+
+- After each load of GuC, so at the start and after a reset, R5 takes sleep back from it and clears the two registers for it (`r5_xe_guc_rc.c`), as `xe` itself does on Ponte Vecchio. When that letter cannot be sent, the start fails and the processor renders. The register for sleep in parts always gets 0 (`r5_xe_gt_idle.c`, the only file of `xe` that writes these registers). Both halves of the card get this.
+- **Not proven:** that GuC and the computer's own firmware obey; no answer comes to that letter. Between the first load of GuC and that letter the card may sleep for moments when `xe` does not hold it awake. And a computer that sleeps is not covered: `intel_xe` takes no part in that yet.
+- 14020001231 also needs a measuring mode of Intel that R5 never turns on.
+
+*14022293748 and 22019794406, two resets of the engine that renders, soon after each other.*
+
+- GuC reads in its settings that it may not reset one engine (`r5_xe_guc_ads.c`), at every load. When a job hangs, `xe` asks GuC to take it off the engine, hears nothing for 5 seconds, and resets that whole half of the card. The driver itself never resets one engine on these cards.
+- **Who only waits keeps its queue.** A job that hangs keeps its engine until the reset, so the jobs behind it are too late as well. In `xe` the handler for late jobs and the reset stand in one row. A queue whose turn came between the hang and the reset was banned there and lost, although its job had never begun. Now it waits for the reset, which gives its jobs to the card again (`job_timed_out()` in `r5_xe_guc_submit.c`). A job that waits through three resets is given up, as in Linux.
+- **A job that had begun cannot begin again.** Its program loses its queue, but is told that it was innocent. Guilty is the job whose own time was up, or that GuC named. When a reset comes before the time of the job that hangs is up, that one is called innocent, too: nothing says then who it was.
+- The name of that setting speaks of a job that does not stop. It may not cover a wrong address of a program. So when GuC says that it did reset an engine, R5 resets the whole half right after it (`r5_xe_guc_submit.c`).
+- **Not proven:** that GuC obeys the setting, and that it cannot reset an engine twice before the driver has heard of the first time. What is left then is a hang and not damage: if the full reset fails, the card counts as lost and the processor renders.
+
+*16010904313, the clock.* The card reads its saved clock again at each start of a context, on every engine but the one for protected films (`xe_wa_oob.rules`). `xe` looks only at the lower half to see how long a job ran, and that is the half that is read again. **Not proven:** that version 20 has the fault. A very rare side effect: when the lower half runs over at that very moment, the whole clock jumps by about 223 seconds. The check for a hang does not see that, because it takes the difference of the lower halves.
+
+**What it costs.**
+
+| | In theory | On the made-up card |
+|---|---|---|
+| All addresses, each time | After memory is given back, every program looks its addresses up again in memory, not only the one that gave it back. The engine also does so before each job | In the run with six programs and an app_server: 74 requests on Lunar Lake and 60 on Arc B, none for a range, and 982 and 1139 jobs that forgot first. No time: the card has nothing to forget |
+| No sleep | More power when nobody renders, on a laptop less time on the battery, and more heat | Nothing can be measured |
+| The whole renderer after a hang | **Everything on that engine stands still for up to 10 seconds**, from the begin of the hang. With a reset of one engine that is about 0.65 seconds as soon as another program wants the engine (640 ms, `DRM_XE_PREEMPT_TIMEOUT`), and 5 seconds when nobody does. Any program whose job had begun, on any engine of that half, loses its queue. Jobs that had not begun are done after the reset | A job that hangs ends after 10.0 seconds. With the safe way switched off that is 5.0 on the same card, and 5.0 on the made-up Arc A. A program that wanted the engine one second after the hang began got it after 9.0 seconds, and kept its queue. After a wrong address the reset comes at once: the program heard of it after 12 to 16 ms, and after 6 ms the old way |
+| The clock | Three reads of memory at each start of a context | Seen at each start; no time was measured |
+
+The made-up card has no table of recent addresses, no sleep and no real speed. It shows that the driver keeps to the safe way, not that the way is safe or how slow it is. It calls it a fault when the driver asks for a range, lets the card sleep, resets a part of it, or starts a job of a program without forgetting first. With the safe way switched off in a copy, it reported a range, sleep, jobs that had not forgotten, a missing setting for the resets, and a clock that was not read again. A reset of one part did not happen there either: only GuC would do that, and it does not run here.
+
+**What a hang does to the desktop.** From the code of `app_server`, not run on such a card. It waits up to 15 seconds for the card (`kRunFenceLimit`, `kFenceLimit`), so one hang is a picture that stands still for up to 10 seconds, and then it goes on. If its own job had begun at the reset, it loses its queue. It then starts again on the card, once (`_RebuildShared()` in `Compositor.cpp`). After a second loss the processor renders the desktop until the next start of `app_server`. Two hangs in a row, or a wait of more than 15 seconds, count as a loss as well. So one program that hangs does not take the desktop with it, but one that does it again and again takes it off the card.
+
+**A proposal, not built: a shorter wait for GuC.** The 10 seconds are two times five. The first five are the time that a job may have the engine (`job_timeout_ms`). They stay: shorter would end jobs that are only slow. The second five `xe` waits for GuC to take the job off. That job has been given up by then, so a shorter wait does not end a slow job that would have lived. A job that lets go when it is asked is off within 640 ms. One second would bring the 10 seconds down to 6, and what the others wait after the first five from 5 to 1. The price: a job that would have let go between the first and the fifth second now costs a full reset, and with it the queues of the others whose jobs had begun. How long GuC needs on a real card is not known, so this is better decided after the first one.
+
+An answer from Intel, or a free list, would give the costs back.
 
 **Turning them all on is no way out.** GuC has an error for a request that it finds wrong, and then the card does not start.
 
-**Ways to close them for good.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice, and nothing has been sent.
+**Ways to close them for good.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice. On 31 Dec 2026 the owner chose not to ask Intel yet, so nothing has been sent.
 
 ### Arc A on `xe`
 
@@ -1006,12 +1048,12 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | L6b, done on 30 Dec 2026 | `xe` starts in a program on a PC, on a made-up Lunar Lake card: one job, a stop, and a clean "no" when a part does not answer. Then a made-up Arc B card | The test says so, also with the check of the memory |
 | L6c, done on 30 Dec 2026 | `xe` under the shell, in an add-on of its own, `intel_xe`, off by default. Not in the one for `i915`: both cores have Intel's screen code, with the same names, so they cannot be in one file. It links against Haiku's kernel | The shell's own tests on the made-up cards |
 | L6d, the library done on 30 Dec 2026; Mesa compiled, not run | The Intel block, `r5_translate_xe.c`, and `anv` on it | `anv`'s calls get their answers on the made-up card. Open: `anv` itself, which needs new packages of libdrm and Mesa. Drawing needs a real card |
-| L6e | The open repairs are closed | No line marked open for the chip that is started |
+| L6e, the way around built on 31 Dec 2026 | The open repairs are closed, or R5 goes around them | On a PC: the made-up card sees no step off the safe way. Then a real card |
 | L6f | The first real card, the picture left to the firmware | The desktop is drawn by the card, for five minutes, and the computer switches off normally |
 | L6g | `i915`'s screen code for these chips, after L4b | As L4b |
 | L6h, on a PC done for Alder Lake-P, Meteor Lake and Arc A on 31 Dec 2026 | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, through `xe`, then Ice Lake and 8 | On a PC: the shell's own tests on a made-up card. Then each starts on a real computer |
 
-L6f, L6g and the last part of L6h need a computer that R5 does not have. L6e needs a free source for the seven repairs that R5 can reach, or the roads around them. What a PC can show of Ice Lake and version 8 is not done.
+L6f, L6g and the last part of L6h need a computer that R5 does not have. The roads around the seven repairs that R5 can reach (L6e) are built; whether they hold only a card can show. What a PC can show of Ice Lake and version 8 is not done.
 
 **The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs, and Arc A and Arc B have one more: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, three with a part that does not answer, and for the cards with memory of their own one where the processor sees a quarter of it. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
 

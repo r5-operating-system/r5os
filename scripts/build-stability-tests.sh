@@ -112,6 +112,9 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   clone_rights_test              a clone of a read-only file mapping
+#                                  does not become writable (GitHub #6573,
+#                                  scripts/clone-rights-guest.sh)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -258,6 +261,8 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/clone_rights_test" \
+	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \

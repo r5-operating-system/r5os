@@ -70,7 +70,7 @@ The same calls get the same answers, except here:
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
-**A picture for the screen** (`SCANOUT_BO`) comes from the core, when the core has the screen (`scanout()` in `r5_core.h`). The shell checks that app_server asks, counts the buffer like every other and gives it an address. `i915` has no screen here, so it answers `B_NOT_SUPPORTED`.
+**A picture for the screen** (`SCANOUT_BO`) comes from the core, when the core has the screen (`scanout()` in `r5_core.h`). The shell checks that app_server asks, counts the buffer like every other and gives it an address. `amd_gpu` and `intel_gpu_screen` have it. `intel_gpu` leaves the screen to `intel_extreme`, so it answers `B_NOT_SUPPORTED`.
 
 Left out for now: sleeping and waking up, and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
 

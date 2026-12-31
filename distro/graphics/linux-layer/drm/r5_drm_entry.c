@@ -132,8 +132,10 @@ drm_sysfs_connector_remove(struct drm_connector* connector)
 void
 drm_sysfs_hotplug_event(struct drm_device* device)
 {
-	if (device->lx_screens_changed != NULL)
-		device->lx_screens_changed(device);
+	void (*changed)(struct drm_device*) = READ_ONCE(device->lx_screens_changed);
+
+	if (changed != NULL)
+		changed(device);
 }
 
 

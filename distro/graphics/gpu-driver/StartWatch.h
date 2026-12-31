@@ -19,8 +19,8 @@ struct r5_screen_connector;
 	marked with "any thread", which start one. */
 
 /*	Before the core starts. False: this start must leave the card alone. "screen": the
-	core has the screens. */
-bool start_watch_begin(const gpu_driver_card& card, bool screen);
+	core has the screens. "once": only in this start, whatever comes of it. */
+bool start_watch_begin(const gpu_driver_card& card, bool screen, bool once);
 /*	the core did not get as far as the card */
 void start_watch_nothing_touched();
 /*	The driver works, and the three minutes begin. After the shutdown hook of the

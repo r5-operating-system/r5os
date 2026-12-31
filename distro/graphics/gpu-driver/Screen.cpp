@@ -32,6 +32,9 @@
 
 #include "r5_drm_screen.h"
 #include "r5_screen_calls.h"
+#ifdef R5_SCREEN_TEST
+#	include "ScreenTest.h"
+#endif
 #include "Shell.h"
 #include "StartTrail.h"
 #include "StartWatch.h"
@@ -59,6 +62,12 @@ struct Job {
 		r5_screen_cursor		cursor;
 		uint32					changes;
 		r5_screen_brightness	brightness;
+#ifdef R5_SCREEN_TEST
+		struct {
+			status_t			(*function)(r5_drm_screen* screen, void* data);
+			void*				data;
+		}						call;
+#endif
 	};
 	status_t					result;
 };
@@ -67,6 +76,9 @@ struct Job {
 static const uint32 kClose = 0;
 // the same when no screen was opened
 static const uint32 kNothing = 1;
+#ifdef R5_SCREEN_TEST
+static const uint32 kCall = 2;
+#endif
 
 static drm_device* sDevice;
 static gpu_driver_card sCard;
@@ -214,6 +226,10 @@ commit(const r5_screen_commit& what)
 static int
 move_pointer(const r5_screen_cursor& cursor)
 {
+#ifdef R5_SCREEN_TEST
+	if (screen_test_keeps_pointer(cursor))
+		return R5_CORE_OK;
+#endif
 	int answer = r5_drm_screen_cursor(sScreen, &cursor);
 	note_stack("the pointer");
 	if (answer == R5_CORE_OK) {
@@ -258,6 +274,15 @@ do_job(Job* job)
 	int answer = R5_CORE_BAD_VALUE;
 
 	lx_haiku_stack_fill();
+#ifdef R5_SCREEN_TEST
+	if (job->op == kCall)
+		return job->call.function(sScreen, job->call.data);
+	if (job->op == R5_SCREEN_FLIP && screen_test_keeps_flip(job->flip))
+		return B_OK;
+	if (job->op == R5_SCREEN_COMMIT || job->op == R5_SCREEN_BUFFER_DELETE
+		|| job->op == kClose)
+		screen_test_end(sScreen);
+#endif
 	switch (job->op) {
 		case R5_SCREEN_GET_INFO:
 			answer = R5_CORE_OK;
@@ -291,6 +316,10 @@ do_job(Job* job)
 			sMoved = 0;
 			mutex_unlock(&sMoveLock);
 			answer = commit(job->commit);
+#ifdef R5_SCREEN_TEST
+			if (answer == R5_CORE_OK)
+				screen_test_saw(job->commit);
+#endif
 			break;
 		case R5_SCREEN_FLIP:
 			answer = r5_drm_screen_flip(sScreen, job->flip.connector,
@@ -331,7 +360,19 @@ work_thread(void* /*data*/)
 {
 	const bool entered = lx_task_enter() == 0;
 	bool goesOn = true;
-	while (goesOn && acquire_sem(sWork) == B_OK) {
+	while (goesOn) {
+#ifdef R5_SCREEN_TEST
+		status_t status = acquire_sem_etc(sWork, 1, B_RELATIVE_TIMEOUT,
+			screen_test_wait());
+		if (status == B_TIMED_OUT || status == B_WOULD_BLOCK) {
+			screen_test_end(sScreen);
+			continue;
+		}
+#else
+		status_t status = acquire_sem(sWork);
+#endif
+		if (status != B_OK)
+			break;
 		Job* job = atomic_pointer_get_and_set(&sJob, (Job*)NULL);
 		if (job != NULL) {
 			goesOn = job->op != kClose && job->op != kNothing;
@@ -401,6 +442,30 @@ run_job(Job* job, bigtime_t end = B_INFINITE_TIMEOUT)
 	} while (status == B_INTERRUPTED);
 	return status == B_TIMED_OUT ? status : job->result;
 }
+
+
+#ifdef R5_SCREEN_TEST
+status_t
+gpu_screen_run(status_t (*function)(r5_drm_screen* screen, void* data), void* data)
+{
+	Job* job = new(std::nothrow) Job;
+	if (job == NULL)
+		return B_NO_MEMORY;
+	job->op = kCall;
+	job->call.function = function;
+	job->call.data = data;
+	MutexLocker locker(sLock);
+	status_t status = B_NO_INIT;
+	// at rest its thread is gone
+	if (sScreen != NULL && atomic_get(&sRests) == 0)
+		status = run_job(job);
+	locker.Unlock();
+	delete job;
+	return status;
+}
+
+
+#endif
 
 
 /*!	The last place counts; the ones before it are never shown. */

@@ -46,6 +46,10 @@ system/settings/kernel/drivers/intel_extreme_start_try	intel-start-try
 system/settings/kernel/drivers/radeon_hd_video_start	radeon-video-start
 system/settings/kernel/drivers/intel_extreme_screen_start	intel-screen-start
 system/settings/kernel/drivers/intel_extreme_video_start	intel-video-start
+system/settings/kernel/drivers/intel_extreme_screen_start_try	intel-screen-start-try
+system/settings/kernel/drivers/intel_extreme_screen_screen_start	intel-screen-screen-start
+system/settings/kernel/drivers/intel_extreme_screen_video_start	intel-screen-video-start
+system/var/log/intel_extreme-maker-failed	intel-maker-failed
 system/settings/packages	packages-settings
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
 # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
@@ -87,4 +91,5 @@ home/users/user/r5-hardware.txt	r5-hardware.txt
 home/r5-amd64-check.txt	r5-amd64-check.txt
 home/users/user/r5-amd64-check.txt	r5-amd64-check.txt
 system/settings/kernel/drivers/kernel	kernel-settings
+system/var/log/r5-screen-test.txt	r5-screen-test.txt
 )R5"

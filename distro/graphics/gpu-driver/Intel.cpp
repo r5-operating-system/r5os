@@ -15,6 +15,7 @@
 #include <KernelExport.h>
 
 #include <intel_extreme_share.h>
+#include <intel_maker_screen.h>
 
 #include "Driver.h"
 #include "r5_i915.h"
@@ -61,6 +62,10 @@ interrupts_on(void* /*cookie*/)
 static status_t
 intel_take(gpu_driver_card* _card)
 {
+	// There is nothing to share then.
+	if (intel_card_is_for_screen_driver())
+		return GPU_DRIVER_NOT_ITS_TURN;
+
 	status_t status = get_module(INTEL_EXTREME_SHARE_MODULE_NAME,
 		(module_info**)&sShare);
 	if (status != B_OK)
@@ -111,6 +116,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
+	"intel_extreme",
 	0x8086,
 	&kI915Core,
 	intel_take,
@@ -118,6 +124,7 @@ const gpu_driver_maker kMaker = {
 	intel_start,
 	r5_i915_stop,
 	r5_i915_rest,
+	NULL,
 	NULL,
 	NULL,
 	NULL
