@@ -77,7 +77,7 @@ const DEV="Living room TV";
 const CASES={
  music:["Music","With the cover from the file, and without one: the Haiku icon of the file type"],
  film:["A film in a window","The mouse is over the seek line. The HDR label goes away after 4 seconds"],
- full:["Full screen","The bar goes away after 3 seconds without the mouse, and the label with it"],
+ full:["Full screen","The bar is dark in every theme, and goes away after 3 seconds without the mouse"],
  info:["File info","A film and a song. No glass here"],
  tv:["Playing on the TV","The button is blue, the controls work the TV"],
  gone:["The TV went away","The film is back here, paused at the same place"],
@@ -99,7 +99,7 @@ const kv=l=>`<dl class="kv">${l.map(([k,x,t])=>`<dt class="${t?"t":""}">${k}</dt
 const SC={
  music:()=>music(200,90,420,1)+music(660,90,420,0,{inact:1,file:"Voice memo 12.wav",title:"Voice memo 12",sub:"WAV",play:0,pos:0,t:["0:00","0:48"]})+music(200,400,420,1,{over:1})+music(660,400,420,1,{on:1,sub:`Playing on ${DEV}`}),
  film:()=>film('<div class="film pic"><span class="hdr">HDR</span></div>',{over:1,play:1}),
- full:()=>`<div class="full pic"><span class="hdr">HDR</span><div class="bar">${ctl({t:T,pos:42,video:1,full:1,play:1})}</div></div>`,
+ full:()=>`<div class="full pic"><span class="hdr">HDR</span><div class="bar d">${ctl({t:T,pos:42,video:1,full:1,play:1})}</div></div>`,
  info:()=>win(150,110,470,396,"File info",`<div class="info"><div class="card"><img src="../tracker/haiku-icons/video.svg"><div><b>Harbour lights.mp4</b><span>Video · 1:38:05</span></div></div>${kv([["Container","QuickTime / MOV (FFmpeg)"],["Video","H.265 / HEVC (graphics card)",1],["","3840 × 2160, 23.976 fps"],["","HDR, shown as an ordinary picture"],["Display mode","Overlay"],["Audio","AAC (Advanced Audio Coding)",1],["","32 Bit Stereo, 48.000 kHz, 192 kb/s"],["Duration","1:38:05",1],["Location",'<a>/boot/home/users/nicky/Videos/Holiday by the sea/Harbour lights.mp4</a>',1],["Copyright","2026 Example Films",1]])}</div>`,{plain:1})
   +win(660,110,470,272,"File info",`<div class="info"><div class="card"><div class="icov"></div><div><b>Slow tide.mp3</b><span>Audio · 3:45</span></div></div>${kv([["Container","MP3 (FFmpeg)"],["Audio","MP3 (MPEG audio layer 3)",1],["","32 Bit Stereo, 44.100 kHz, 320 kb/s"],["Duration","3:45",1],["Location",'<a>/boot/home/users/nicky/Music/Slow tide.mp3</a>',1]])}</div>`,{plain:1,inact:1}),
  tv:()=>film(`<div class="film tv">${AIR}<b>Playing on ${DEV}</b><span>Harbour lights</span></div>`,{on:1,play:1}),
