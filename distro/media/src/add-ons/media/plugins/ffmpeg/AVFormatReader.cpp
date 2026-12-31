@@ -1340,6 +1340,9 @@ AVFormatReader::Stream::GetMetaData(BMessage* data)
 		|| fStream->codecpar->color_trc == AVCOL_TRC_ARIB_STD_B67) {
 		data->AddBool("hdr", true);
 	}
+	// The cover of a song: one picture, not a film.
+	if ((fStream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
+		data->AddBool("cover", true);
 	// SPDX-SnippetEnd
 
 	avdictionary_to_message(fStream->metadata, data);

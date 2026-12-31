@@ -6,50 +6,38 @@
 #define SEEK_SLIDER_H
 
 
-#include <Slider.h>
-#include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ThinSlider.h>
+// SPDX-SnippetEnd
 
 
-class SeekSlider : public BSlider {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class SeekSlider : public BAppearanceKit::BThinSlider {
+// SPDX-SnippetEnd
 public:
 								SeekSlider(const char* name, BMessage* message,
 									BMessage* hoverMessage, int32 minValue, int32 maxValue);
 
 	virtual						~SeekSlider();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	virtual	void				Draw(BRect updateRect);
-// SPDX-SnippetEnd
 	// BSlider interface
 	virtual	status_t			Invoke(BMessage* message);
-	virtual BRect				ThumbFrame() const;
-	virtual void				DrawBar();
-	virtual	void				DrawThumb();
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				MouseUp(BPoint where);
 	virtual	void				MouseMoved(BPoint point, uint32 transit,
 									const BMessage* dragMessage);
-	virtual	void				GetPreferredSize(float* _width,
-									float* _height);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-
 	// SeekSlider
 			bool				IsTracking() const;
-			void				SetDisabledString(const char* string);
-
-			void				SetSymbolScale(float scale);
 
 private:
 			BMessage*			fHoverMessage;
 
 			bool				fTracking;
 			bigtime_t			fLastTrackTime;
-
-			BString				fDisabledString;
-			float				fScale;
 };
 
 

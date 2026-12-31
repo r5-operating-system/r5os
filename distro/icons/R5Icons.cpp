@@ -1061,6 +1061,53 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_arc(view, space, 12, 7, 0.6f, 0, 360);
 			break;
 
+		case R5_GLYPH_PLAY:
+		{
+			glyph_pen(view, space, 1.6f);
+			const float points[6] = { 7.5f, 5, 18.5f, 12, 7.5f, 19 };
+			glyph_polygon(view, space, points, 3, true);
+			break;
+		}
+
+		case R5_GLYPH_PAUSE:
+			glyph_pen(view, space, 1.6f);
+			glyph_line(view, space, 8.5f, 5.5f, 8.5f, 18.5f);
+			glyph_line(view, space, 15.5f, 5.5f, 15.5f, 18.5f);
+			break;
+
+		case R5_GLYPH_PREVIOUS:
+		case R5_GLYPH_NEXT:
+		{
+			glyph_pen(view, space, 1.6f);
+			const bool next = which == R5_GLYPH_NEXT;
+			const float bar = next ? 18 : 6;
+			const float points[6] = { 24 - bar, 5.5f, 24 - bar, 18.5f,
+				next ? 15.0f : 9.0f, 12 };
+			glyph_line(view, space, bar, 5.5f, bar, 18.5f);
+			glyph_polygon(view, space, points, 3, true);
+			break;
+		}
+
+		case R5_GLYPH_FULL_SCREEN:
+		case R5_GLYPH_LEAVE_FULL_SCREEN:
+		{
+			// Four corners: to the outside, or back to the middle.
+			glyph_pen(view, space, 1.6f);
+			const bool leave = which == R5_GLYPH_LEAVE_FULL_SCREEN;
+			const float corner = leave ? 9 : 4;
+			const float end = leave ? 4 : 9;
+			for (int32 i = 0; i < 4; i++) {
+				const bool right = (i & 1) != 0;
+				const bool bottom = (i & 2) != 0;
+				const float x = right ? 24 - corner : corner;
+				const float y = bottom ? 24 - corner : corner;
+				const float points[6] = { x, bottom ? 24 - end : end, x, y,
+					right ? 24 - end : end, y };
+				glyph_polygon(view, space, points, 3, false);
+			}
+			break;
+		}
+
 		default:
 			break;
 	}

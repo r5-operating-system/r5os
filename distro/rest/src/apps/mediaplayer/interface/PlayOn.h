@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * What a player window shows for "Play on" (docs/design/CHROMECAST.md): the
- * button beside the controls, the picture where the film was, and the red
- * note when the TV stops.
+ * picture where the film was, and the red note when the TV stops. The button
+ * is one of the TransportControlGroup.
  */
 #ifndef PLAY_ON_H
 #define PLAY_ON_H
@@ -19,26 +19,6 @@ namespace BAppearanceKit {
 	class BAccentButton;
 	class BNote;
 }
-
-
-class PlayOnButton : public BButton {
-public:
-								PlayOnButton(BMessage* message);
-
-	virtual	void				Draw(BRect updateRect);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-			// The TV plays: the button is blue.
-			void				SetPlaysElsewhere(bool elsewhere);
-			// Full screen has larger controls.
-			void				SetScale(float scale);
-
-private:
-			bool				fPlaysElsewhere;
-			float				fScale;
-};
 
 
 /*!	Lies over the film area while the film plays somewhere else. */

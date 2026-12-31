@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-MediaPlayer	571221350
+1	english	x-vnd.Haiku-MediaPlayer	2388402258
 Remove Entry into Trash	MediaPlayer-RemovePLItemsCmd		Remove Entry into Trash
 Close	MediaPlayer-PlaylistWindow		Close
 Volume of background clips	MediaPlayer-SettingsWindow		Volume of background clips
@@ -41,7 +41,6 @@ It appears the media server is not running.\nWould you like to start it ?	MediaP
 Location	MediaPlayer-InfoWin		Location
 Opening '%s'.	MediaPlayer-Main		Opening '%s'.
 Medium	MediaPlayer-SettingsWindow		Medium
-Play on	MediaPlayer-PlayOn		Play on
 Play mode	MediaPlayer-SettingsWindow		Play mode
 Playlist	MediaPlayer-PlaylistWindow		Playlist
 %d Bit	MediaPlayer-InfoWin		%d Bit
@@ -173,3 +172,17 @@ Playing a video	MediaPlayer-Main		Playing a video
 400% scale	MediaPlayer-Main		400% scale
 h	MediaPlayer-InfoWin	Hours	h
 OK	MediaPlayer-PlaylistWindow		OK
+Previous	MediaPlayer-Controls		Previous
+Next	MediaPlayer-Controls		Next
+Rewind	MediaPlayer-Controls		Rewind
+Forward	MediaPlayer-Controls		Forward
+Play	MediaPlayer-Controls		Play
+Pause	MediaPlayer-Controls		Pause
+Stop	MediaPlayer-Controls		Stop
+Full screen	MediaPlayer-Controls		Full screen
+Leave full screen	MediaPlayer-Controls		Leave full screen
+Mute	MediaPlayer-Controls		Mute
+Unmute	MediaPlayer-Controls		Unmute
+Play on	MediaPlayer-Controls		Play on
+Show peak meter	MediaPlayer-SettingsWindow		Show peak meter
+HDR, shown as an ordinary picture	MediaPlayer-InfoWin		HDR, shown as an ordinary picture

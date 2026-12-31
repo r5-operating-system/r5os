@@ -217,7 +217,16 @@ enum r5_glyph {
 	// is R5_GLYPH_AIRPLAY.
 	R5_GLYPH_TV = 59,
 	R5_GLYPH_COMPUTER = 60,
-	R5_GLYPH_SPEAKER = 61
+	R5_GLYPH_SPEAKER = 61,
+	// The buttons of a player (docs/design/mediaplayer-mockup): play and
+	// pause, the previous and the next one, full screen and back. Stop is
+	// R5_GLYPH_SQUARE.
+	R5_GLYPH_PLAY = 62,
+	R5_GLYPH_PAUSE = 63,
+	R5_GLYPH_PREVIOUS = 64,
+	R5_GLYPH_NEXT = 65,
+	R5_GLYPH_FULL_SCREEN = 66,
+	R5_GLYPH_LEAVE_FULL_SCREEN = 67
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

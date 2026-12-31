@@ -97,6 +97,8 @@ FILES = (
     "OverlayScrollBar.h",
     "OverlayScrollView.cpp",
     "OverlayScrollView.h",
+    "ThinSlider.cpp",
+    "ThinSlider.h",
 )
 
 
@@ -134,7 +136,8 @@ def apply_r5ui(haiku: pathlib.Path | None = None) -> None:
             "ToolButton.h", "SettingsWindow.h", "AboutPanel.h",
             "SourceListView.h", "SummaryListView.h", "ChromeView.h",
             "RichTextView.h", "FormatBar.h", "OverlayScrollBar.h",
-            "OverlayScrollView.h", "FirstStartWindow.h"):
+            "OverlayScrollView.h", "FirstStartWindow.h",
+            "ThinSlider.h"):
         shutil.copy2(SRC / name, headers / name)
         print(f"copied {name} into the public headers")
 

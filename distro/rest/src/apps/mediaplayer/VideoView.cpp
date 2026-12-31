@@ -229,6 +229,22 @@ VideoView::Pulse()
 	if (!fIsFullscreen || !fIsPlaying)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The bar with the controls is a window of its own, so this view does not
+	// hear of the mouse there.
+	{
+		BPoint place;
+		uint32 pressed;
+		if (get_mouse(&place, &pressed) == B_OK && place != fLastPlace) {
+			fLastPlace = place;
+			fLastMouseMove = system_time();
+			fSendHideCounter = 0;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	bigtime_t now = system_time();
 	if (now - fLastMouseMove > 1500000) {
 		fLastMouseMove = now;
@@ -239,16 +255,20 @@ VideoView::Pulse()
 			// Hide the full screen controls (and the mouse pointer)
 			// after a while
 			if (fFullscreenControlsVisible || fFirstPulseAfterFullscreen) {
-				if (fSendHideCounter == 0 || fSendHideCounter == 3) {
-					// Send after 1.5s and after 4.5s
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				fSendHideCounter++;
+				if (fSendHideCounter == 2 || fSendHideCounter == 4) {
+					// Send after 3 s, and after 6 s also when the mouse
+					// lies still on the controls
 					BMessage message(M_HIDE_FULL_SCREEN_CONTROLS);
-					message.AddPoint("where", where);
-					if (fSendHideCounter > 0)
+					if (fSendHideCounter == 4)
 						message.AddBool("force", true);
 					Window()->PostMessage(&message, Window());
+					fFirstPulseAfterFullscreen = false;
 				}
-				fSendHideCounter++;
-				fFirstPulseAfterFullscreen = false;
+				// SPDX-SnippetEnd
 			}
 
 			// Take care of disabling the screen saver

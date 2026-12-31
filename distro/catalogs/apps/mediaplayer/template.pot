@@ -169,10 +169,6 @@ msgctxt "MediaPlayer-SettingsWindow"
 msgid "Medium"
 msgstr ""
 
-msgctxt "MediaPlayer-PlayOn"
-msgid "Play on"
-msgstr ""
-
 msgctxt "MediaPlayer-SettingsWindow"
 msgid "Play mode"
 msgstr ""
@@ -698,4 +694,60 @@ msgstr ""
 
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Previous"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Next"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Rewind"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Forward"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Pause"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Stop"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Full screen"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Leave full screen"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Mute"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Unmute"
+msgstr ""
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play on"
+msgstr ""
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Show peak meter"
+msgstr ""
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "HDR, shown as an ordinary picture"
 msgstr ""

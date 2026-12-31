@@ -101,6 +101,12 @@ private:
 			bool				fFirstPulseAfterFullscreen;
 			uint8				fSendHideCounter;
 			bigtime_t			fLastMouseMove;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BPoint				fLastPlace;
+				// of the mouse, on the screen
+// SPDX-SnippetEnd
 
 			SubtitleBitmap*		fSubtitleBitmap;
 			BRect				fSubtitleFrame;

@@ -51,7 +51,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Bitmap.h>
 #include <ChromeView.h>
+#include <Path.h>
 #include <R5CastProtocol.h>
 #include <R5UI.h>
 #include <WindowEffects.h>
@@ -74,8 +76,12 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "CoverLoader.h"
+#include "FullScreenBar.h"
+#include "NowPlayingView.h"
 #include "PlaybackState.h"
 #include "PlayOn.h"
+#include "TransportButton.h"
 // SPDX-SnippetEnd
 
 
@@ -130,10 +136,7 @@ enum {
 
 	M_SET_PLAYLIST_POSITION,
 
-	M_FILE_DELETE,
-
-	M_SLIDE_CONTROLS,
-	M_FINISH_SLIDING_CONTROLS
+	M_FILE_DELETE
 };
 
 
@@ -324,6 +327,10 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	fCastView = NULL;
 	fCastNote = NULL;
 	fCastNoteHeight = 0;
+	fNowPlaying = NULL;
+	fFullScreenBar = NULL;
+	fShowPeakMeter = false;
+	fEnabledButtons = 0;
 	// SPDX-SnippetEnd
 	// Handle window position and size depending on whether this is the
 	// first window or not. Use the window size from the window that was
@@ -346,9 +353,17 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 		}
 		if (sNoVideoWidth == MIN_WIDTH)
 			sNoVideoWidth = frame.IntegerWidth();
-	} else if (sNoVideoWidth > MIN_WIDTH) {
+	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!frame.IsValid()) {
+		// Room for the cover and a title beside it.
+		if (sNoVideoWidth == MIN_WIDTH)
+			sNoVideoWidth = (int)player_pixels(420) - 1;
 		ResizeTo(sNoVideoWidth, Bounds().Height());
 	}
+	// SPDX-SnippetEnd
 	fNoVideoWidth = sNoVideoWidth;
 
 	BRect rect = Bounds();
@@ -381,20 +396,31 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	// controls
 	rect = BRect(0, fMenuBarHeight + 11, fBackground->Bounds().right,
 		fBackground->Bounds().bottom);
-	fControls = new ControllerView(rect, fController, fPlaylist);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNowPlaying = new NowPlayingView;
+	fNowPlayingHeight = (int)NowPlayingView::Height();
+	fNowPlaying->SetMessage(kDisabledSeekMessage);
+	fBackground->AddChild(fNowPlaying);
+
+	fControls = new ControllerView(rect, fController, fPlaylist,
+		BMessenger(this));
 	fBackground->AddChild(fControls);
-	fControls->ResizeToPreferred();
-	fControlsHeight = (int)fControls->Frame().Height() + 1;
-	fControlsWidth = (int)fControls->Frame().Width() + 1;
+	_UpdateControlsSize();
+	fControls->ResizeTo(rect.Width(), fControlsHeight - 1);
 	fControls->SetResizingMode(B_FOLLOW_BOTTOM | B_FOLLOW_LEFT_RIGHT);
-	fControls->SetDisabledString(kDisabledSeekMessage);
+	// SPDX-SnippetEnd
 
 	fPlaylist->AddListener(fPlaylistObserver);
 	fController->SetVideoView(fVideoView);
 	fController->AddListener(fControllerObserver);
-	PeakView* peakView = fControls->GetPeakView();
-	peakView->SetPeakNotificationWhat(MSG_PEAK_NOTIFICATION);
-	fController->SetPeakListener(peakView);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It listens when the settings say so: _UpdatePeakMeter().
+	fControls->GetPeakView()->SetPeakNotificationWhat(MSG_PEAK_NOTIFICATION);
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -480,6 +506,13 @@ MainWin::~MainWin()
 	fController->SetVideoView(NULL);
 	// SPDX-SnippetEnd
 	fController->Unlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It uses the playlist and the controller. Not with the lock of the
+	// controller, which its thread may want before it ends.
+	QuitFullScreenBar();
+	// SPDX-SnippetEnd
 
 	// give the views a chance to detach from any notifiers
 	// before we delete them
@@ -538,6 +571,10 @@ MainWin::FrameResized(float newWidth, float newHeight)
 	// SPDX-License-Identifier: MIT
 	const int noteHeight = min_c(fCastNoteHeight, max_c(maxVideoHeight, 0));
 	maxVideoHeight -= noteHeight;
+	// Sound alone has what plays there in place of a film.
+	const bool nowPlaying = !fHasVideo && !fIsFullscreen;
+	if (nowPlaying)
+		maxVideoHeight = max_c(maxVideoHeight - fNowPlayingHeight, 0);
 	// SPDX-SnippetEnd
 	ASSERT(maxVideoHeight >= 0);
 
@@ -562,6 +599,14 @@ MainWin::FrameResized(float newWidth, float newHeight)
 		fCastNote->ResizeTo(newWidth, noteHeight - 1);
 		y += noteHeight;
 	}
+	if (nowPlaying) {
+		fNowPlaying->MoveTo(0, y);
+		fNowPlaying->ResizeTo(newWidth, fNowPlayingHeight - 1);
+		if (fNowPlaying->IsHidden(fNowPlaying))
+			fNowPlaying->Show();
+		y += fNowPlayingHeight;
+	} else if (!fNowPlaying->IsHidden(fNowPlaying))
+		fNowPlaying->Hide();
 	// SPDX-SnippetEnd
 
 	if (maxVideoHeight == 0) {
@@ -601,18 +646,19 @@ MainWin::DispatchMessage(BMessage* msg, BHandler* handler)
 {
 	if ((msg->what == B_MOUSE_DOWN)
 		&& (handler == fBackground || handler == fVideoView
-			|| handler == fControls)) {
+			|| handler == fNowPlaying || handler == fControls)) {
 		_MouseDown(msg, dynamic_cast<BView*>(handler));
 	}
 
 	if ((msg->what == B_MOUSE_MOVED)
 		&& (handler == fBackground || handler == fVideoView
-			|| handler == fControls)) {
+			|| handler == fNowPlaying || handler == fControls)) {
 		_MouseMoved(msg, dynamic_cast<BView*>(handler));
 	}
 
 	if ((msg->what == B_MOUSE_UP)
-		&& (handler == fBackground || handler == fVideoView)) {
+		&& (handler == fBackground || handler == fVideoView
+			|| handler == fNowPlaying)) {
 		_MouseUp(msg);
 	}
 
@@ -647,6 +693,12 @@ MainWin::MessageReceived(BMessage* msg)
 		// SPDX-License-Identifier: MIT
 		case M_PLAY_ON:
 			_ChooseCastDevice();
+			break;
+		case M_FULL_SCREEN:
+			_ToggleFullscreen();
+			break;
+		case MSG_COVER_LOADED:
+			_CoverLoaded(msg);
 			break;
 		case M_CAST_CHOSEN:
 			_CastDeviceChosen(msg);
@@ -1025,10 +1077,11 @@ MainWin::MessageReceived(BMessage* msg)
 				"to be media files."), B_TRANSLATE("OK"));
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 			alert->Go();
-			fControls->SetDisabledString(kDisabledSeekMessage);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			if (!fHasFile)
+				fNowPlaying->SetMessage(kDisabledSeekMessage);
 			// A player started for files that are not media files has not
 			// been shown yet. Close it, so MediaPlayer does not keep running
 			// without a window (Haiku ticket 8843, R5 #812).
@@ -1365,58 +1418,27 @@ MainWin::MessageReceived(BMessage* msg)
 			_AdoptGlobalSettings();
 			break;
 
-		case M_SLIDE_CONTROLS:
-		{
-			float offset;
-			if (msg->FindFloat("offset", &offset) == B_OK) {
-				fControls->MoveBy(0, offset);
-				fVideoView->SetSubTitleMaxBottom(fControls->Frame().top - 1);
-				UpdateIfNeeded();
-				snooze(15000);
-			}
-			break;
-		}
-		case M_FINISH_SLIDING_CONTROLS:
-		{
-			float offset;
-			bool show;
-			if (msg->FindFloat("offset", &offset) == B_OK
-				&& msg->FindBool("show", &show) == B_OK) {
-				if (show) {
-					fControls->MoveTo(fControls->Frame().left, offset);
-					fVideoView->SetSubTitleMaxBottom(offset - 1);
-				} else {
-					fVideoView->SetSubTitleMaxBottom(
-						fVideoView->Bounds().bottom);
-					fControls->RemoveSelf();
-					fControls->MoveTo(fVideoView->Frame().left,
-						fVideoView->Frame().bottom + 1);
-					fBackground->AddChild(fControls);
-					fControls->SetSymbolScale(1.0f);
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-					// SPDX-License-Identifier: MIT
-					_SetGlass();
-					// SPDX-SnippetEnd
-					while (!fControls->IsHidden())
-						fControls->Hide();
-				}
-			}
-			break;
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		case M_HIDE_FULL_SCREEN_CONTROLS:
 			if (fIsFullscreen) {
-				BPoint videoViewWhere;
-				if (msg->FindPoint("where", &videoViewWhere) == B_OK) {
-					if (msg->FindBool("force")
-						|| !fControls->Frame().Contains(videoViewWhere)) {
-						_ShowFullscreenControls(false);
-						// hide the mouse cursor until the user moves it
-						be_app->ObscureCursor();
-					}
+				// Not while the mouse is on the bar, unless it has lain
+				// still there as well. The bar is a window of its own.
+				BPoint where;
+				uint32 buttons;
+				if (get_mouse(&where, &buttons) == B_OK
+					&& (msg->GetBool("force", false)
+						|| !fShowsFullscreenControls
+						|| !FullScreenBar::FrameOver(Frame(),
+							_FullScreenScale()).Contains(where))) {
+					_ShowFullscreenControls(false);
+					// hide the mouse cursor until the user moves it
+					be_app->ObscureCursor();
 				}
 			}
 			break;
+		// SPDX-SnippetEnd
 
 		case M_SET_RATING:
 		{
@@ -1524,7 +1546,12 @@ MainWin::OpenPlaylistItem(const PlaylistItemRef& item)
 	} else {
 		BString string;
 		string.SetToFormat(B_TRANSLATE("Opening '%s'."), item->Name().String());
-		fControls->SetDisabledString(string.String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!fHasFile)
+			fNowPlaying->SetMessage(string);
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1821,7 +1848,11 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 			alert->Go();
-			fControls->SetDisabledString(kDisabledSeekMessage);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fNowPlaying->SetMessage(kDisabledSeekMessage);
+			// SPDX-SnippetEnd
 		} else {
 			// Just go to the next file and don't bother user (yet)
 			// SPDX-SnippetBegin
@@ -1847,13 +1878,19 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 		// SPDX-SnippetEnd
 	} else {
 		fHasFile = true;
-		fHasVideo = fController->VideoTrackCount() != 0;
 		fHasAudio = fController->AudioTrackCount() != 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fHasVideo = has_film(fController);
+		// SPDX-SnippetEnd
 		SetTitle(item->Name().String());
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		_HideCastNote();
+		if (!fHasVideo)
+			_ShowNowPlaying(item);
 		// SPDX-SnippetEnd
 
 		if (fInitialSeekPosition < 0) {
@@ -1913,6 +1950,22 @@ MainWin::_SetupWindow()
 		fHeightAspect = 1;
 	}
 	_UpdateControlsEnabledStatus();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Sound alone has no full screen, and always shows its controls.
+	if (fHasFile && !fHasVideo) {
+		if (fIsFullscreen)
+			_ToggleFullscreen();
+		if (fNoInterface) {
+			fNoInterface = false;
+			SetLook(B_TITLED_WINDOW_LOOK);
+			_MarkItem(fFileMenu, M_TOGGLE_NO_INTERFACE, false);
+		}
+	}
+	fControls->SetFullScreenButton(fHasVideo, false);
+	_UpdateControlsSize();
+	// SPDX-SnippetEnd
 
 	// Adopt the size and window layout if necessary
 	if (previousSourceWidth != fSourceWidth
@@ -2236,6 +2289,14 @@ void
 MainWin::_UpdateAudioChannelCount(int32 audioTrackIndex)
 {
 	fControls->SetAudioChannelCount(fController->AudioTrackChannelCount());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFullScreenBar != NULL) {
+		fFullScreenBar->SetAudioChannelCount(
+			fController->AudioTrackChannelCount());
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2253,6 +2314,8 @@ MainWin::_GetMinimumWindowSize(int& width, int& height) const
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	height += fCastNoteHeight;
+	if (!fHasVideo)
+		height += fNowPlayingHeight;
 	// SPDX-SnippetEnd
 }
 
@@ -2284,8 +2347,13 @@ MainWin::_SetWindowSizeLimits()
 	int minWidth;
 	int minHeight;
 	_GetMinimumWindowSize(minWidth, minHeight);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// In full screen the next film may still be opening.
 	SetSizeLimits(minWidth - 1, 32000, minHeight - 1,
-		fHasVideo ? 32000 : minHeight - 1);
+		fHasVideo || fIsFullscreen ? 32000 : minHeight - 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2812,7 +2880,7 @@ MainWin::_ToggleFullscreen()
 	if (!fIsFullscreen && fController->IsCasting())
 		return;
 	// SPDX-SnippetEnd
-	if (!fHasVideo) {
+	if (!fHasVideo && !fIsFullscreen) {
 		printf("_ToggleFullscreen - ignoring, as we don't have a video\n");
 		return;
 	}
@@ -2830,21 +2898,47 @@ MainWin::_ToggleFullscreen()
 		BRect rect(screen.Frame());
 
 		Hide();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The bar with the controls stays above a normal window only.
+		if (fAlwaysOnTop)
+			SetFeel(B_NORMAL_WINDOW_FEEL);
+		// SPDX-SnippetEnd
 		MoveTo(rect.left, rect.top);
 		ResizeTo(rect.Width(), rect.Height());
 		Show();
 
 	} else {
 		// switch back from full screen mode
-		_ShowFullscreenControls(false, false);
+		_ShowFullscreenControls(false);
 
 		Hide();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fAlwaysOnTop)
+			SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+		// SPDX-SnippetEnd
 		MoveTo(fSavedFrame.left, fSavedFrame.top);
 		ResizeTo(fSavedFrame.Width(), fSavedFrame.Height());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!fHasVideo) {
+			_SetWindowSizeLimits();
+			_ResizeWindow(100, true, true);
+		}
+		// SPDX-SnippetEnd
 		Show();
 	}
 
 	fVideoView->SetFullscreen(fIsFullscreen);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_UpdatePeakMeter();
+	// SPDX-SnippetEnd
 
 	_MarkItem(fFileMenu, M_TOGGLE_FULLSCREEN, fIsFullscreen);
 
@@ -2855,7 +2949,15 @@ void
 MainWin::_ToggleAlwaysOnTop()
 {
 	fAlwaysOnTop = !fAlwaysOnTop;
-	SetFeel(fAlwaysOnTop ? B_FLOATING_ALL_WINDOW_FEEL : B_NORMAL_WINDOW_FEEL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// In full screen when it is left: see _ToggleFullscreen().
+	if (!fIsFullscreen) {
+		SetFeel(fAlwaysOnTop ? B_FLOATING_ALL_WINDOW_FEEL
+			: B_NORMAL_WINDOW_FEEL);
+	}
+	// SPDX-SnippetEnd
 
 	_MarkItem(fFileMenu, M_TOGGLE_ALWAYS_ON_TOP, fAlwaysOnTop);
 }
@@ -2916,62 +3018,161 @@ MainWin::_ShowIfNeeded()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The bar is a window above this one, which fades in and out. The first time
+	in full screen makes it.
+*/
 void
-MainWin::_ShowFullscreenControls(bool show, bool animate)
+MainWin::_ShowFullscreenControls(bool show)
 {
 	if (fShowsFullscreenControls == show)
 		return;
+
+	if (show && fFullScreenBar == NULL) {
+		fFullScreenBar = new FullScreenBar(this, fController, fPlaylist,
+			fControls->IsMuted());
+		fFullScreenBar->SetEnabledButtons(fEnabledButtons);
+		fFullScreenBar->SetAudioChannelCount(
+			fController->AudioTrackChannelCount());
+		_UpdatePeakMeter();
+	}
 
 	fShowsFullscreenControls = show;
 	fVideoView->SetFullscreenControlsVisible(show);
 
 	if (show) {
-		fControls->RemoveSelf();
-		fControls->MoveTo(fVideoView->Bounds().left,
-			fVideoView->Bounds().bottom + 1);
-		fVideoView->AddChild(fControls);
-		if (fScaleFullscreenControls)
-			fControls->SetSymbolScale(1.5f);
-
-		while (fControls->IsHidden())
-			fControls->Show();
-	}
-
-	if (animate) {
-		// Slide the controls into view. We need to do this with
-		// messages, otherwise we block the video playback for the
-		// time of the animation.
-		const float kAnimationOffsets[] = { 0.05, 0.2, 0.5, 0.2, 0.05 };
-		const int32 steps = sizeof(kAnimationOffsets) / sizeof(float);
-		float height = fControls->Bounds().Height();
-		float moveDist = show ? -height : height;
-		float originalY = fControls->Frame().top;
-		for (int32 i = 0; i < steps; i++) {
-			BMessage message(M_SLIDE_CONTROLS);
-			message.AddFloat("offset",
-				floorf(moveDist * kAnimationOffsets[i]));
-			PostMessage(&message, this);
-		}
-		BMessage finalMessage(M_FINISH_SLIDING_CONTROLS);
-		finalMessage.AddFloat("offset", originalY + moveDist);
-		finalMessage.AddBool("show", show);
-		PostMessage(&finalMessage, this);
-	} else if (!show) {
-		fControls->RemoveSelf();
-		fControls->MoveTo(fVideoView->Frame().left,
-			fVideoView->Frame().bottom + 1);
-		fBackground->AddChild(fControls);
-		fControls->SetSymbolScale(1.0f);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		_SetGlass();
-		// SPDX-SnippetEnd
-
-		while (!fControls->IsHidden())
-			fControls->Hide();
+		const float scale = _FullScreenScale();
+		fFullScreenBar->ShowOver(Frame(), scale);
+		// The subtitles make room.
+		fVideoView->SetSubTitleMaxBottom(
+			FullScreenBar::FrameOver(Bounds(), scale).top - 1);
+	} else {
+		fFullScreenBar->Leave();
+		fVideoView->SetSubTitleMaxBottom(fVideoView->Bounds().bottom);
 	}
 }
+
+
+/*!	The next time it is needed a new one is made. */
+void
+MainWin::QuitFullScreenBar()
+{
+	if (fFullScreenBar == NULL)
+		return;
+	if (fShowsFullscreenControls)
+		_ShowFullscreenControls(false);
+	// It is no listener from here on.
+	fController->SetPeakListener(NULL);
+	if (fFullScreenBar->Lock())
+		fFullScreenBar->Quit();
+	fFullScreenBar = NULL;
+}
+
+
+float
+MainWin::_FullScreenScale() const
+{
+	return fScaleFullscreenControls ? 1.5f : 1.0f;
+}
+
+
+/*!	The height of the controls, and the smallest width they fit in. */
+void
+MainWin::_UpdateControlsSize()
+{
+	float width;
+	float height;
+	fControls->GetPreferredSize(&width, &height);
+	fControlsWidth = (int)width + 1;
+	fControlsHeight = (int)height + 1;
+}
+
+
+/*!	The meter listens to the sound only while it is shown: here, or on the bar
+	in full screen.
+*/
+void
+MainWin::_UpdatePeakMeter()
+{
+	fControls->SetPeakViewShown(fShowPeakMeter);
+	if (fFullScreenBar != NULL)
+		fFullScreenBar->SetPeakViewShown(fShowPeakMeter);
+	BHandler* listener = NULL;
+	if (fShowPeakMeter) {
+		listener = fIsFullscreen && fFullScreenBar != NULL
+			? fFullScreenBar->PeakListener() : fControls->GetPeakView();
+	}
+	fController->SetPeakListener(listener);
+}
+
+
+/*!	The title and the artist as the file has them, or else its name, and what
+	kind of file it is.
+*/
+void
+MainWin::_ShowNowPlaying(const PlaylistItemRef& item)
+{
+	BMessage metaData;
+	BMessage trackData;
+	{
+		BAutolock _(fController);
+		fController->GetMetaData(&metaData);
+		// Ogg has them with the sound.
+		fController->GetAudioMetaData(fController->CurrentAudioTrack(),
+			&trackData);
+	}
+	const BString name(item->Name());
+	const int32 dot = name.FindLast('.');
+	BString kind;
+	BString title(metaData.GetString("title",
+		trackData.GetString("title", "")));
+	const FilePlaylistItem* file
+		= dynamic_cast<const FilePlaylistItem*>(item.Get());
+	if (file != NULL && dot > 0 && name.Length() - dot <= 6)
+		name.CopyInto(kind, dot + 1, name.Length() - dot - 1);
+	if (title.IsEmpty()) {
+		title = name;
+		if (!kind.IsEmpty())
+			title.Truncate(dot);
+	}
+	kind.ToUpper();
+
+	BString line(metaData.GetString("artist",
+		trackData.GetString("artist", "")));
+	if (!line.IsEmpty() && !kind.IsEmpty())
+		line << " \xc2\xb7 ";
+	line << kind;
+
+	BPath path;
+	if (file != NULL)
+		path.SetTo(&file->Ref());
+	fNowPlaying->SetTo(title, line, path.Path());
+	if (file != NULL)
+		load_cover(file->Ref(), &file->ImageRef(), BMessenger(this));
+}
+
+
+void
+MainWin::_CoverLoaded(BMessage* message)
+{
+	entry_ref ref;
+	entry_ref current;
+	BMessage archive;
+	// Another song may be open by now.
+	if (fHasVideo || !fHasFile || !_GetCastRef(current)
+		|| message->FindRef("ref", &ref) != B_OK || ref != current
+		|| message->FindMessage("cover", &archive) != B_OK) {
+		return;
+	}
+	BBitmap* cover = new BBitmap(&archive);
+	if (cover->InitCheck() == B_OK)
+		fNowPlaying->SetCover(cover);
+	else
+		delete cover;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -3142,6 +3343,9 @@ MainWin::_UpdateControlsEnabledStatus()
 	entry_ref ref;
 	if (fHasFile && _GetCastRef(ref))
 		enabledButtons |= PLAY_ON_ENABLED;
+	// The film is on the TV: there is nothing to make larger here.
+	if (fHasVideo && !fController->IsCasting())
+		enabledButtons |= FULL_SCREEN_ENABLED;
 	// SPDX-SnippetEnd
 
 	BAutolock _(fPlaylist);
@@ -3153,6 +3357,13 @@ MainWin::_UpdateControlsEnabledStatus()
 		enabledButtons |= SKIP_FORWARD_ENABLED;
 
 	fControls->SetEnabled(enabledButtons);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fEnabledButtons = enabledButtons;
+	if (fFullScreenBar != NULL)
+		fFullScreenBar->SetEnabledButtons(enabledButtons);
+	// SPDX-SnippetEnd
 
 	fNoInterfaceMenuItem->SetEnabled(fHasVideo);
 	fAttributesMenu->SetEnabled(fHasAudio || fHasVideo);
@@ -3230,6 +3441,12 @@ MainWin::_AdoptGlobalSettings()
 	fLoopMovies = settings.loopMovie;
 	fLoopSounds = settings.loopSound;
 	fScaleFullscreenControls = settings.scaleFullscreenControls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fShowPeakMeter = settings.showPeakMeter;
+	_UpdatePeakMeter();
+	// SPDX-SnippetEnd
 }
 
 
@@ -3381,6 +3598,7 @@ MainWin::_CastFrom(bigtime_t position)
 	fCastSession = session;
 	fControls->SetPlaysElsewhere(true);
 	_ShowCastView();
+	_UpdateControlsEnabledStatus();
 	_UpdateScreenHold(fController->PlaybackState());
 	fCastPlayer.StartWatching(BMessenger(this));
 }
@@ -3450,6 +3668,8 @@ MainWin::_EndCasting()
 		delete fCastView;
 		fCastView = NULL;
 	}
+	fNowPlaying->SetNote("");
+	_UpdateControlsEnabledStatus();
 	fVideoView->Invalidate();
 }
 
@@ -3514,21 +3734,21 @@ MainWin::_ShowCastView()
 	}
 	BString headline(B_TRANSLATE("Playing on %device%"));
 	headline.ReplaceFirst("%device%", fCastDevice.Name());
+	fNowPlaying->SetNote(headline);
 	const PlaylistItem* item = fController->Item();
 	fCastView->SetText(headline, item != NULL ? item->Name().String() : "");
 }
 
 
-/*!	The menu bar and the controls let the background through, the film does
-	not. A view that moves to another parent has to ask again; over a film in
-	full screen the controls are plain.
+/*!	The menu bar, what plays and the controls let the background through, the
+	film does not.
 */
 void
 MainWin::_SetGlass()
 {
 	BAppearanceKit::set_window_glass(this, true);
 	BAppearanceKit::set_chrome_glass(fMenuBar, true);
-	if (fControls->Parent() == fBackground)
-		BAppearanceKit::set_chrome_glass(fControls, true);
+	BAppearanceKit::set_chrome_glass(fNowPlaying, true);
+	BAppearanceKit::set_chrome_glass(fControls, true);
 }
 // SPDX-SnippetEnd
