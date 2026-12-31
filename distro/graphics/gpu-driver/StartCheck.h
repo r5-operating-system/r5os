@@ -21,6 +21,8 @@
 	another version. Proof that the card does not work writes it at once. So does a
 	start that is the only one by its settings, and there it stays.
 
+	Both files are about one card: with another one they count for nothing.
+
 	StartWatch.cpp calls this, one call at a time. It has no part of the kernel in
 	it, for the test on a PC (scripts/test-gpu-start-check.cpp).
 */
@@ -30,6 +32,7 @@ public:
 	// another number for each start of the computer. All text must stay
 	// where it is.
 								StartCheck(const char* driver, const char* folder,
+									uint16 vendor, uint16 device,
 									const char* const* firmware,
 									int32 firmwareCount, const char* maker,
 									const char* version, int64 boot);
@@ -79,6 +82,8 @@ private:
 									size_t size) const;
 
 			const char*			fDriver;
+			uint16				fVendor;
+			uint16				fDevice;
 			const char* const*	fFirmware;
 			int32				fFirmwareCount;
 			const char*			fMaker;

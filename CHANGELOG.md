@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
+
+- **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.
+- **On:** AMD from GCN 1 (2012) to RDNA 4. Of Intel: Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Ice Lake, Jasper Lake, Tiger Lake and two models of Alder Lake-P, where `intel_extreme` can show the picture.
+- **Off:** AMD before GCN, its compute cards and the first Cyan Skillfish; Intel before Skylake, DG1, everything for `xe` (Arc, Lunar Lake and later), and every Intel card that `intel_extreme` or `intel_gart` has no row for.
+- **The list is not typed by hand:** `scripts/gpu-cards.py` writes `r5_gpu_cards.h` from the makers' own tables, and the build of the image stops when the two differ.
+- **Video** is on for those Intel cards, and on AMD from VCN 2 on. Elsewhere the processor decodes.
+- **Two cards:** of two AMD cards `amd_gpu` takes the one that shows the firmware's picture, not the first on the bus. When a card of another maker shows it, as in a laptop with an Intel processor and a small AMD chip, the AMD card is not used. `gpu_maker_core true` still turns it on.
+- **A bad start counts for that card only:** the files that remember it now have the number of the card. Before, a stick that failed in one computer kept the driver off in the next one, and so did a new card in the place of a bad one.
+- **Broxton, Gemini Lake and Jasper Lake** also start without video. They were refused without it, so one bad start with video would have turned off the driver; now they get two tries like the others.
+- **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. An AMD card that fails after its driver took the screens leaves the screen dark until the computer is switched off. That can happen in two starts; from the third on the picture of the computer's firmware is there, in one size, and the processor renders. On Intel the picture stays. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
+- **Tested on a PC only:** a card of every family, on and off (95 cases); a start that is cut off twice, and the mark of another card; a second card of another maker; the driver `intel_extreme` on a model of a card. Both makers' drivers compile and link against Haiku's kernel, and `radeon_hd` compiles. The made-up cards still start: three of Intel, of which Meteor Lake now also without video, and 43 of 43 starts of AMD, with sleep. Not in an image, not in QEMU and not on a real computer yet. No Ice Lake, Broxton, Gemini Lake or Jasper Lake has started with `i915`, also not a made-up one.
 ## 2026-12-31 - All sizes and rates of a screen with the maker's driver
 
 Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. Settings showed one resolution for both.

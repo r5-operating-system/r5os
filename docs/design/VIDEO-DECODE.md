@@ -208,7 +208,7 @@ RADV already works this way: it asks the kernel for the engine and its firmware 
 
 ### Which chips the glue takes
 
-`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. So is Meteor Lake, since 31 Dec 2026. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Cherryview and separate cards are refused.
+`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. It also takes Broxton, Gemini Lake and Meteor Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Until 31 Dec 2026 it did so only with video on. Then one bad start with video, which turns video off, would have turned off the card as well. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Cherryview and separate cards are refused.
 
 ## 5. The recording of Linux
 

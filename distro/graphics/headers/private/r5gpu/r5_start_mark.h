@@ -8,7 +8,8 @@
 
 /*!	What is in the file that a driver leaves on the disk before a start that can go
 	wrong (VideoStart.h of the GPU drivers): the versions of R5 and of the maker's
-	firmware. While both are the same, that start is not tried again. Everybody who
+	firmware, and which card it was. While all three are the same, that start is not
+	tried again. A disk that goes to another computer, or a new card, begins again. Everybody who
 	looks at such a file asks here, so that all of them say the same. For drivers.
 */
 
@@ -71,9 +72,11 @@ r5_firmware_sum(const char* const* folders, int32 folderCount, const char* maker
 
 static inline void
 r5_start_mark_text(char text[R5_START_MARK_SIZE], const char* version,
-	const char* const* folders, int32 folderCount, const char* maker)
+	uint16 vendor, uint16 device, const char* const* folders, int32 folderCount,
+	const char* maker)
 {
-	snprintf(text, R5_START_MARK_SIZE, "R5 %s\nfirmware %016llx\n", version,
+	snprintf(text, R5_START_MARK_SIZE, "R5 %s\ncard %04x:%04x\nfirmware %016llx\n",
+		version, vendor, device,
 		(unsigned long long)r5_firmware_sum(folders, folderCount, maker));
 }
 
