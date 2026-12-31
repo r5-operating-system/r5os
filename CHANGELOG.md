@@ -12,6 +12,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how a film or game that fills an HDR screen can get that screen in HDR, with one way of working for all AMD and Intel cards, more than one screen, the ways back to an ordinary picture, what programs get, the steps with their risks, and four choices for the owner. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
 - **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.
