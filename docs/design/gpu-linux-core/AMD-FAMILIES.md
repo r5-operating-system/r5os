@@ -215,5 +215,5 @@ A tester with such a card can do it with the same stick as the one for step L5.
 | L7.4 | A first start of RDNA 2 on a real card, then RDNA 3 | A card or a tester |
 | L7.5 | app_server's copies on GFX 10 to 12, tested on those cards. The commands are worked out (section 5), the code is not written | The same cards |
 | L7.6 | GCN 4, RDNA 4, Raven, Strix, GCN 2 and 1, as computers come | The same |
-| L7.7 | On by default for every family, guarded by the checks at each start (`START-CHECKS.md`). The order is in section 16 of `../GPU-LINUX-CORE.md` | The test stick for Barcelo, and the owner's yes on the rule in `AGENTS.md` |
+| L7.7 | On by default for every family, guarded by the checks at each start (`START-CHECKS.md`). Built on 31 Dec 2026; section 16 of `../GPU-LINUX-CORE.md` has the cards that are not on | A real computer of each family. Only Barcelo has run |
 | L7.8 | `radeon`: not taken over, see section 2 | Decided by the owner, 30 Dec 2026 |

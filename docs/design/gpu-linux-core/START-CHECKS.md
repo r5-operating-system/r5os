@@ -27,7 +27,7 @@ Off means: the processor renders, and the reason is in the syslog. The card is t
 
 ## The marks
 
-`StartCheck` keeps two small files next to the settings of the driver. Both have the versions of R5 and of the firmware (`r5_start_mark.h`).
+`StartCheck` keeps two small files next to the settings of the driver. Both have the versions of R5 and of the firmware, and the number of the card (`r5_start_mark.h`). A mark of another card counts for nothing: a stick goes from one computer to the next, and a bad card can be replaced.
 
 - `<driver>_start_try` is written before the core starts. It is still there at the next start only when this one did not pass.
 - `<driver>_screen_start` is written as well when that file was there already. It says "do not try again". It is the file that AMD's driver had, so everything that reads or removes it keeps working.
@@ -47,7 +47,34 @@ When does a start pass? Never after a wrong picture, a hang or a bad link, or wh
 - the computer restarted or went off in order;
 - the core runs, app_server found no connector with a screen, and the card rendered the test picture, or a desktop is there that the processor or another card renders. Nobody can see anything then, so such a computer is switched off with the button, and that must not count. Without a screen app_server gives the screens back before the test picture. The mark stays until that picture is done, so a card that freezes the computer in it is not tried at every start. This rule does not hold for a card with a built-in panel that was not found.
 
+## What a person loses when a card does not pass
+
+There is one way for every card that AMD's driver is on for (owner, 31 Dec 2026): AMD's driver, and when it does not pass, the processor renders on the picture of the computer's firmware, from the third start on. `radeon_hd` never takes such a card, also not for the screen alone. It stays for the cards from before GCN.
+
+- **GCN 1 and 2** (2012 to 2015): the choice of resolution, which `radeon_hd` did give there. The picture has the one size that the firmware chose, until a new version of R5 or of the firmware tries again.
+- **Newer AMD cards:** nothing of that kind. `radeon_hd` gave them the firmware's picture too, except on `0x15e7`, where it had modes of its own.
+- **Intel:** no resolution. `intel_extreme` keeps the screen, and only the rendering goes to the processor.
+
+### What a person sees in a bad start
+
+This is about AMD, where the core has the screens too. On Intel `intel_extreme` keeps the picture in every start.
+
+| Start | What happens | The screen |
+|---|---|---|
+| 1 | The core starts and fails | It depends on how far it came. Before `amdgpu` takes the screens, for example when a firmware file is missing: the firmware's picture stays, and the processor renders. After that: **dark, until the computer is switched off** |
+| 2 | The last try. Video is off now when start 1 failed with it. When the fault was in there, this start is good | As start 1 |
+| 3 and later | The core does not start | The firmware's picture; the processor renders |
+
+A start in which the core runs and the card renders a wrong picture is not dark: the core keeps the screens and the processor renders.
+
+**Why the picture does not come back in the same start** (read in Linux 7.3.11 on 31 Dec 2026, not tried on a card):
+
+- **Testing the engines before the screens** would need another order in `amdgpu`, which R5 does not change. The cards that it finds by reading them (Vega and newer) start their screens before the engines (`amdgpu_discovery_set_ip_blocks()`). The older ones test the engines first (`si.c`, `cik.c`, `vi.c`). There a dead engine can leave the firmware's picture on; nobody has seen that.
+- **Keeping the screens without the engines,** as `i915` can, is not possible for most faults: when an engine does not answer its first test, `amdgpu` ends its whole start (`amdgpu_device_ip_hw_init_phase2()`). What is left is the later test with a job. When no engine that copies passes that one, `amdgpu` still fills and moves the pictures for the screen with that engine, and on a card with more than one of them opening the card runs into a NULL pointer. So R5 stops the core there as well.
+
 ## Two cards
+
+Which cards get a driver at all is in section 16 of `../GPU-LINUX-CORE.md`: an AMD card is left alone when a card of another maker shows the firmware's picture. This is about two that both run.
 
 app_server renders with one card and shows its pictures on one card. The other gets no picture, and nothing says that it is bad: it passes after three minutes or at a restart. What app_server says about the test picture has the number of the card that Vulkan rendered with, and every driver gets it, so a wrong picture never turns off the other card. Two cards with the same number cannot be told apart. Which card app_server takes first for the screens was not looked into, and the rules above do not depend on it.
 
