@@ -58,6 +58,7 @@
 #include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
+#include <NetServer.h>
 #include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -699,15 +700,18 @@ apply_disabled(const char* name, bool disabled)
 }
 
 
-// The Disable button of the Network program.
+// The Disable button of the Network program. net_server does it, because the
+// kernel lets only root do it. On, it also removes "disabled" from the file.
 static status_t
 apply_up(const char* name, bool up)
 {
-	BNetworkInterface interface(name);
-	uint32 flags = interface.Flags();
-	if (((flags & IFF_UP) != 0) == up)
-		return B_OK;
-	return interface.SetFlags(up ? flags | IFF_UP : flags & ~IFF_UP);
+	BMessage request(kMsgSetInterfaceUp);
+	request.AddString("device", name);
+	request.AddBool("up", up);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kNetServerSignature), &request,
+		&reply);
+	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
 }
 
 
@@ -2219,9 +2223,10 @@ status_t
 ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 {
 	status_t status = B_OK;
-	if (from.disabled != to.disabled)
+	const bool enable = from.disabled && !to.disabled && to.up;
+	if (from.disabled != to.disabled && !enable)
 		status = apply_disabled(to.name, to.disabled);
-	if (status == B_OK && from.up != to.up)
+	if (status == B_OK && (enable || from.up != to.up))
 		status = apply_up(to.name, to.up);
 	if (status == B_OK && from.ipv4 != to.ipv4)
 		status = apply_address(to.name, AF_INET, to.ipv4);

@@ -140,6 +140,10 @@ private:
 // SPDX-SnippetCopyrightText: 2026 Alan Shearer
 // SPDX-License-Identifier: MIT
 			status_t			_ConfigureSavedInterface(BMessage& interface);
+			status_t			_ConfigureDevice(const char* path,
+									const BNetworkSettings& settings);
+			status_t			_SetInterfaceUp(const char* name, bool up);
+			void				_EndLending(const char* borrower);
 			bool				_ConfigureDevices(const char* path,
 									BStringList& devicesAlreadyConfigured,
 									BMessage* suggestedInterface = NULL);
@@ -199,6 +203,8 @@ private:
 // SPDX-License-Identifier: MIT
 			BString				fLentInterface;
 				// missing at boot, another device got its settings
+			BString				fBorrower;
+				// that other device
 // SPDX-SnippetEnd
 };
 
@@ -312,6 +318,7 @@ is_network_change(uint32 what)
 		case kMsgAutoJoinNetwork:
 		case kMsgAddPersistentNetwork:
 		case kMsgRemovePersistentNetwork:
+		case kMsgSetInterfaceUp:
 			return true;
 		default:
 			return false;
@@ -353,7 +360,9 @@ strip_network_secrets(BMessage& reply)
 	  (also the guest, owner's choice of 24 Nov 2026), or an administrator;
 	- save or remove a network: an administrator (group admin, or the lock
 	  opened);
-	- addresses, DNS servers, auto join: uid 0 or the lock opened;
+	- turn a Wi-Fi card on or off: an administrator, as for a saved network;
+	- turn another card on or off, addresses, DNS servers, auto join: uid 0 or
+	  the lock opened;
 	- reading saved networks: everybody, the passwords only for an
 	  administrator.
 */
@@ -383,6 +392,12 @@ NetServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		case kMsgConfigureResolver:
 		case kMsgAutoJoinNetwork:
 			allowed = r5_admin_sender_elevated(sender);
+			break;
+		case kMsgSetInterfaceUp:
+			allowed = r5_admin_sender_elevated(sender)
+				|| (r5_admin_sender_allowed(sender)
+					&& BNetworkDevice(request->GetString("device", ""))
+						.IsWireless());
 			break;
 		case kMsgGetPersistentNetwork:
 			allowed = true;
@@ -467,8 +482,34 @@ NetServer::MessageReceived(BMessage* message)
 		{
 			BStringList devicesSet;
 			_ConfigureInterfacesFromSettings(devicesSet);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// it has settings of its own now
+			if (devicesSet.HasString(fBorrower))
+				_EndLending(fBorrower);
+// SPDX-SnippetEnd
 			break;
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgSetInterfaceUp:
+		{
+			const char* device;
+			bool up;
+			status_t status = B_BAD_VALUE;
+			if (message->FindString("device", &device) == B_OK
+				&& message->FindBool("up", &up) == B_OK)
+				status = _SetInterfaceUp(device, up);
+
+			BMessage reply(B_REPLY);
+			reply.AddInt32("status", status);
+			message->SendReply(&reply);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case BNetworkSettings::kMsgServiceSettingsUpdated:
 		{
@@ -1431,6 +1472,81 @@ NetServer::_ConfigureSavedInterface(BMessage& interface)
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Configures the device \a path as \a settings say, or with the defaults
+	when there is nothing for it.
+*/
+status_t
+NetServer::_ConfigureDevice(const char* path, const BNetworkSettings& settings)
+{
+	BMessage interface;
+	if (settings.GetInterface(path, interface) == B_OK) {
+		bool disabled = interface.GetBool("disabled", false);
+		if (disabled || (interface.HasMessage("address")
+				&& fLentInterface != path)) {
+			status_t status = _ConfigureSavedInterface(interface);
+			if (disabled || status == B_OK)
+				return status;
+		}
+	} else if (fBorrower == path
+		&& settings.GetInterface(fLentInterface, interface) == B_OK
+		&& interface.SetString("device", path) == B_OK
+		&& _ConfigureInterface(interface) == B_OK) {
+		// it was only off, and still has the settings of the missing device
+		return B_OK;
+	}
+
+	// There are no saved addresses, they could not be set, or they may be
+	// in use by the device that got them at boot
+	return _ConfigureDevice(path);
+}
+
+
+/*!	The switch of a network card in Settings. Turning a card off lasts until
+	net_server starts again; turning it on also ends "disabled" in the file.
+*/
+status_t
+NetServer::_SetInterfaceUp(const char* name, bool up)
+{
+	BNetworkInterface interface(name);
+	if (!interface.Exists())
+		return B_ENTRY_NOT_FOUND;
+	if (!up)
+		return _DisableInterface(name);
+
+	// Read the file again: fSettings may not have heard of the last change.
+	BNetworkSettings settings;
+	BMessage saved;
+	if (settings.GetInterface(name, saved) == B_OK
+		&& saved.GetBool("disabled", false)) {
+		saved.RemoveName("disabled");
+		status_t status = settings.AddInterface(saved);
+		if (status != B_OK)
+			return status;
+	} else if ((interface.Flags() & IFF_UP) != 0)
+		return B_OK;
+
+	return _ConfigureDevice(name, settings);
+}
+
+
+/*!	\a borrower no longer uses the settings of the device that was missing at
+	boot: that one gets them when it is plugged in.
+*/
+void
+NetServer::_EndLending(const char* borrower)
+{
+	if (fBorrower != borrower)
+		return;
+	fBorrower = "";
+	fLentInterface = "";
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*! \brief Traverses the device tree starting from \a startPath, and configures
@@ -1579,6 +1695,7 @@ NetServer::_BringUpInterfaces()
 			missingDevice.HasString("device") ? &missingDevice : NULL)) {
 		// another device than the missing one got its settings
 		fLentInterface = missingName;
+		fBorrower = missingDevice.GetString("device", "");
 	}
 // SPDX-SnippetEnd
 }
@@ -1718,23 +1835,12 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 Alan Shearer
 // SPDX-License-Identifier: MIT
-	if (opcode == B_ENTRY_CREATED) {
-		BMessage interface;
-		if (fSettings.GetInterface(path, interface) == B_OK) {
-			bool disabled = interface.GetBool("disabled", false);
-			if (disabled || (interface.HasMessage("address")
-					&& fLentInterface != path)) {
-				status_t status = _ConfigureSavedInterface(interface);
-				if (disabled || status == B_OK)
-					return status;
-			}
-		}
-
-		// There are no saved addresses, they could not be set, or they may be
-		// in use by the device that got them at boot
-		_ConfigureDevice(path);
-	} else
+	if (opcode == B_ENTRY_CREATED)
+		_ConfigureDevice(path, fSettings);
+	else {
 		_RemoveInterface(path);
+		_EndLending(path);
+	}
 // SPDX-SnippetEnd
 
 	return B_OK;

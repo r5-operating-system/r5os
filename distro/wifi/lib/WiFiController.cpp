@@ -1360,7 +1360,7 @@ WiFiController::_Join(BMessage* message)
 		return;
 	}
 	if ((interface.Flags() & IFF_UP) == 0)
-		interface.SetFlags(interface.Flags() | IFF_UP);
+		_SetInterfaceUp(true);
 
 	if (secured && !fJoinHasPassword && saved == NULL) {
 		// Without a password, the supplicant would pop up its own dialog.
@@ -1509,8 +1509,7 @@ WiFiController::_SetPower(bool on)
 	if (fDevice.IsEmpty() || !interface.Exists())
 		return;
 
-	uint32 flags = interface.Flags();
-	if (on == ((flags & IFF_UP) != 0)) {
+	if (on == ((interface.Flags() & IFF_UP) != 0)) {
 		_Update(false);
 		return;
 	}
@@ -1522,8 +1521,7 @@ WiFiController::_SetPower(bool on)
 			_Leave();
 	}
 
-	status_t status = interface.SetFlags(on ? flags | IFF_UP
-		: flags & ~IFF_UP);
+	status_t status = _SetInterfaceUp(on);
 	WiFiDebugLog(fComponent, "turning %s %s: %s", fDevice.String(),
 		on ? "on" : "off", strerror(status));
 
@@ -1535,6 +1533,21 @@ WiFiController::_SetPower(bool on)
 		_StartScan("turned on");
 	}
 	_Update(false);
+}
+
+
+/*!	net_server does it, because the kernel lets only root do it. On, it also
+	ends "disabled" in the settings, and starts DHCP.
+*/
+status_t
+WiFiController::_SetInterfaceUp(bool up)
+{
+	BMessage request(kMsgSetInterfaceUp);
+	request.AddString("device", fDevice);
+	request.AddBool("up", up);
+	BMessage reply;
+	status_t status = _SendToNetServer(request, reply, kNetServerReplyTimeout);
+	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
 }
 
 

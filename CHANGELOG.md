@@ -21,9 +21,12 @@ RenkuOS found two faults in how net_server reads the saved settings (#6580). Nei
 - **Settings, Connections:** turning a card on removes the "off" from the file, and Revert puts it back. Without that, a card that is really off could not be turned on for good. Changing the address of a card used to drop "off" and the listed networks from the file; Settings and the Network program keep them.
 - **Found on the way:** when a card is gone, its settings go to another card. Every driver has a folder of its own, and the search went on in the next one, so two cards could get the same fixed address. Now one does.
 - **Found on the way:** the list of what a "network" line in `interfaces` may hold had no end mark, so the reader went on into other memory.
+- **The switch of a card (found in review):** the Wi-Fi page could not turn on a card that is "disabled" in the file. It only set the card's "up" flag: no address was asked for, and the "disabled" stayed. The kernel also lets only root set that flag (`Interface::Control()`), and Settings runs as the signed-in person, so by the code this switch and the one on Connections could not work at all. That was not tried on a computer. Both now ask net_server (`kMsgSetInterfaceUp`). It takes "disabled" out of the file and sets the card up as saved. For a Wi-Fi card the person must be an administrator, as for saving a network. For other cards the lock must be open, as before.
+- **A lost card that comes back** kept the defaults until a restart when its settings had gone to another card. net_server now forgets that as soon as the other card is unplugged or has settings of its own.
 - **Not changed:** turning a card off in Settings still lasts until R5 stops. It is not written to the file.
+- **Limits:** a standard account cannot turn Wi-Fi on or off. When the lost card comes back while the other card still uses its settings, it gets the defaults, and any later change of the `interfaces` file gives it its own settings too, so both then have the same address.
 - **Test:** `scripts/net-disabled-root.sh`, with two cards (`TRTEST_NIC2` of `scripts/qemu-tracker-cleanup.py`).
-- **Tested:** the changed files compile with R5's compiler. **Not tested:** nothing ran in R5 yet. The listed networks need a computer with Wi-Fi, because QEMU has none. The switch in Settings and a card that is plugged in have no test.
+- **Tested:** the changed files compile with R5's compiler. **Not tested:** nothing ran in R5 yet. The listed networks need a computer with Wi-Fi, because QEMU has none. The switches in Settings and a card that is plugged in have no test.
 
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
