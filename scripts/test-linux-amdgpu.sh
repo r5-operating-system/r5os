@@ -107,7 +107,8 @@ for file in "${FILES[@]}"; do
 		$(linux_flags "$file") "${extra[@]}"
 done
 for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_bios_old \
-		amd_bonaire amd_polaris amd_navi21 amd_navi31 amd_navi48; do
+		amd_verde amd_bonaire amd_polaris amd_navi10 amd_navi21 amd_navi31 \
+		amd_strix amd_navi48; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
 		-I"$PORTED/include" -I"$LAYER/include" \
 		-idirafter "$OUT/core/drivers/gpu/drm/amd/include"
@@ -135,6 +136,8 @@ leak:smu_early_init
 leak:amdgpu_cgs_create_device
 leak:smu_v14_0_init_smc_tables
 leak:smu7_register_irq_handlers
+leak:smu9_register_irq_handlers
+leak:amdgpu_irq_add_domain
 END
 # amdgpu gives up before a file that is missing, and keeps the ones it has read
 { cat "$OUT/known"; echo leak:amdgpu_ucode_request
@@ -161,10 +164,17 @@ run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
 # two rings that copy, where Linux runs into a NULL pointer
 run bonaire-no-copies "KIND=bonaire NO_COPIES=1" &
 wait
+run verde KIND=verde & run vega10 KIND=vega10 &
+run navi10 KIND=navi10 & run strix KIND=strix &
+wait
+run verde-rest "KIND=verde REST=1" & run vega10-rest "KIND=vega10 REST=1" &
+run navi10-rest "KIND=navi10 REST=1" & run strix-rest "KIND=strix REST=1" &
+wait
 failed=0
 for kind in all no-screen rest broken video no-engine no-file no-copies raven navi21 navi31 navi48 \
 		raven-rest navi21-rest navi31-rest navi48-rest bonaire bonaire-rest polaris \
-		polaris-rest bonaire-no-copies; do
+		polaris-rest bonaire-no-copies verde verde-rest vega10 vega10-rest navi10 \
+		navi10-rest strix strix-rest; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

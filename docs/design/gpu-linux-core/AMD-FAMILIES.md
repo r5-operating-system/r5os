@@ -3,7 +3,7 @@
 
 # Every AMD family: the answers of step L7
 
-This answers the six questions of "What L7 finds out first" in `../GPU-LINUX-CORE.md` ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)). It was read on 30 Dec 2026 in Linux 7.3.11, Mesa 26.3.2 and linux-firmware 20261224. Only files with a free licence were opened. "Not looked up" means just that.
+This answers the six questions of "What L7 finds out first" in `../GPU-LINUX-CORE.md` ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)). It was read on 30 and 31 Dec 2026 in Linux 7.3.11, Mesa 26.3.2 and linux-firmware 20261224. Only files with a free licence were opened. "Not looked up" means just that.
 
 **Of the cards in this document R5 has started one, `0x15e7` of the Renoir family (30 Dec 2026, `AMD-START.md`). The others only ran on the PC, with a made-up card, or not at all.** A family counts as supported only after a start on a real computer.
 
@@ -11,7 +11,7 @@ Files of `amdgpu` are in `drivers/gpu/drm/amd/amdgpu/`, files of `radeon` in `dr
 
 ## In short
 
-1. One driver, `amdgpu`, covers every card from GCN 1 (2012) on. All its families are now in R5's build. Seven kinds start and stop on the PC, and a small program draws on each.
+1. One driver, `amdgpu`, covers every card from GCN 1 (2012) on. All its families are now in R5's build. Eleven kinds start and stop on the PC, at least one of every generation with a screen up to RDNA 4, and the jobs of a small program come to an end on each.
 2. The firmware for all of them is in the image already, in the package `r5_amd_gpu_firmware`. Nothing has to be added, except for four new chips whose files AMD has not published yet.
 3. `radeon`, for the cards before GCN, is not taken over (the owner, 30 Dec 2026). Those cards, from before 2012, keep the picture they have now, and the processor draws. Section 2 says why.
 4. What is missing now is computers. R5 has one with an AMD card.
@@ -22,24 +22,25 @@ Which card is which comes from two places. Cards before Vega and a few Vega card
 
 | Family | Chips | Drawing (GFX) | Screens | Video | Mesa | On the PC | What is missing |
 |---|---|---|---|---|---|---|---|
-| GCN 1 | Tahiti, Pitcairn, Verde, Oland, Hainan | 6 | DCE 6; Hainan has none | UVD, VCE 1 | `radv` | Compiled only | A made-up card, a computer |
+| GCN 1 | Tahiti, Pitcairn, Verde, Oland, Hainan | 6 | DCE 6; Hainan has none | UVD, VCE 1 | `radv` | **Starts** (Verde) | A computer |
 | GCN 2 | Bonaire, Hawaii, Kaveri, Kabini, Mullins | 7 | DCE 8 | UVD, VCE 2 | `radv` | **Starts** (Bonaire) | A computer |
 | GCN 3 and 4 | Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris 10 to 12, Vega M | 8 | DCE 10, 11, 11.2; Topaz has none | UVD, VCE 3 | `radv` | **Starts** (Polaris 10) | A computer |
-| Vega 10, 12, 20 | The same | 9.0, 9.2, 9.4 | DCE 12 | UVD 7, VCE 4 | `radv` | Compiled only | A made-up card, a computer |
+| Vega 10, 12, 20 | The same | 9.0, 9.2, 9.4 | DCE 12 | UVD 7, VCE 4 | `radv` | **Starts** (Vega 10) | A computer |
 | Raven, Raven 2, Picasso | The same | 9.1, 9.2.2 | DCN 1.0, 1.01 | VCN 1 | `radv` | **Starts** (Raven) | A computer |
-| **Renoir and like it** | Renoir, Lucienne, Cezanne, Barcelo | 9.3 | DCN 2.1 | VCN 2.2 | `radv` | **Starts** | The start of step L5 |
-| RDNA 1 | Navi 10, 12, 14, Cyan Skillfish | 10.1 | DCN 2.0, 2.01 | VCN 2.0 | `radv` | Compiled only | A made-up card, a computer |
+| **Renoir and like it** | Renoir, Lucienne, Cezanne, Barcelo | 9.3 | DCN 2.1 | VCN 2.2 | `radv` | **Starts**; `0x15e7` on a real card too | Another card than `0x15e7` |
+| RDNA 1 | Navi 10, 12, 14, Cyan Skillfish | 10.1 | DCN 2.0, 2.01 | VCN 2.0 | `radv` | **Starts** (Navi 10) | A computer |
 | RDNA 2 | Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | 10.3 | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | VCN 3 | `radv` | **Starts** (Navi 21) | A computer |
 | RDNA 3 | Navi 31 to 33, Phoenix | 11.0 | DCN 3.14, 3.2, 3.21 | VCN 4 | `radv` | **Starts** (Navi 31) | A computer |
-| RDNA 3.5 | Strix, Strix Halo, Krackan | 11.5 | DCN 3.5, 3.51, 3.6 | VCN 4.0.5, 4.0.6 | `radv` | Compiled only | A made-up card, a computer; firmware for 11.5.4 and 11.5.6 |
-| Graphics 11.7 | Not named in the source | 11.7 | DCN 4.2 by its number; not looked up on a card | VCN 5.3 by its number | `radv` | Compiled only | The same as above, but its firmware is there |
+| RDNA 3.5 | Strix, Strix Halo, Krackan | 11.5 | DCN 3.5, 3.51, 3.6 | VCN 4.0.5, 4.0.6 | `radv` | **Starts** (Strix) | A computer; firmware for 11.5.4 and 11.5.6 |
+| Graphics 11.7 | Not named in the source | 11.7 | DCN 4.2 by its number; not looked up on a card | VCN 5.3 by its number | `radv` | Compiled only | A made-up card, a computer. Its firmware is there |
 | RDNA 4 | Radeon 9060 and 9070 | 12.0 | DCN 4.01 | VCN 5.0 | `radv` | **Starts** (Navi 48) | A computer |
 | Graphics 12.1 | Not named in the source | 12.1 | None expected: its file asks no firmware for drawing (`gfx_v12_1.c`) | Not looked up | `radv` knows it | Compiled only | Left out, as the other compute cards are. Its firmware is not published |
 
 - DCN 6.0 is in `amdgpu_discovery.c` too. Which chip has it is not looked up.
-- **MES.** From GFX 11 on a small processor on the card shares out the work (`mes_v11_0.c`, `mes_v12_0.c`). It starts on the PC for Navi 31 and Navi 48.
+- **MES.** From GFX 11 on a small processor on the card shares out the work (`mes_v11_0.c`, `mes_v12_0.c`). It starts on the PC for Navi 31, Strix and Navi 48.
 - **Queues of a program's own** ("user queues") exist from GFX 11 on, and Mesa uses them only when `AMD_USERQ` is set and the driver says version 3.65 or later (`ac_gpu_info.c`). R5 says 3.59, so programs use the ordinary way. Nothing is needed for them now.
-- **"Starts" on the PC** means: `amdgpu` starts, tests its rings, and stops or comes to rest. A program gets memory inside and outside the window of the card, puts one buffer at two addresses, reads a register, and its jobs come to an end. The made-up card reads no tables of programs and draws nothing.
+- **"Starts" on the PC** means: `amdgpu` starts, tests its rings, and stops or comes to rest. A program gets memory inside and outside the window of the card, puts one buffer at two addresses, reads a register, and its jobs come to an end. The made-up card reads no tables of programs and renders nothing.
+- **What the made-up cards leave out.** GCN 1, Vega 10 and Navi 10 start without their part for video. The video BIOS is that of the test computer with other tables, and the power firmware only answers. Strix has places for its registers that R5 chose, because a real one brings its own list. So a passed start says that R5's side is complete for `amdgpu`, and nothing about the picture, the clocks or the fan of a real card.
 
 ### What the starts found, and what was repaired
 
@@ -53,6 +54,9 @@ Which card is which comes from two places. Cards before Vega and a few Vega card
 | The counters for streamout (`OA`) were refused | GFX 11 | They are passed on |
 | "Do not cache this" was dropped without a word | All; Mesa asks for it from GFX 10 on | Done from GFX 10 on. On GFX 9 nothing changed, because of the test computer; one line in [#6402](https://github.com/r5-operating-system/r5os/issues/6402) |
 | A card whose rings that copy answer but do no job counted as started | All. Every job of a program failed; with two such rings the kernel ran into a NULL pointer (seen on the PC, GCN 2) | The start waits for `amdgpu`'s own test and fails, and the processor draws |
+| R5's layer waited for ever for a piece of work that `amdgpu` never set up | GCN 1 only: with the power part off (`amdgpu_dpm=0`), stopping the driver hung | Nothing is there to wait for, so the layer goes on, as Linux does. A check in the test of the layer (`promises.c`) |
+
+The last one came from the start of GCN 1 on 31 Dec 2026. Vega 10, RDNA 1 and Strix found no fault in R5's own code. On every stop of Strix, `amdgpu` itself forgets a block of 48 bytes (`ih_v6_1.c` never calls `amdgpu_irq_remove_domain()`); Linux's files stay as they are.
 
 ## 2. `radeon`
 
@@ -99,7 +103,7 @@ It is no large list. The layer is not what stands in the way.
 
 **`amdgpu`.** Linux 7.3 takes it for both unless it is told otherwise (`amdgpu_support_enabled()` in `amdgpu_drv.c`; `support_by_default` is true for each of the ten chips). The help text of the CIK option in `amdgpu/Kconfig` still says that the APUs of GCN 2 use `radeon`; the code does not do that. RADV works only on `amdgpu`, so with `radeon` there would be no Vulkan. R5 then has one driver and one library for all cards from 2012 on.
 
-Limits of these two: GCN 1 has other packets for copying and no doorbells, and no made-up card shows that yet. RADV turns its compute queues off on GFX 6 (`radv_physical_device.c`); R5 offers none on any card.
+Limits of these two: GCN 1 has other packets for copying and no doorbells. The made-up Verde plays both, and `amdgpu`'s copies and jobs come through. RADV turns its compute queues off on GFX 6 (`radv_physical_device.c`); R5 offers none on any card.
 
 ## 4. Firmware
 
@@ -158,10 +162,32 @@ The AMD block of `r5_gpu.h` has the same contents as Linux's own answer about a 
 
 RADV in the image is already built for all of them (`amd_family.h`, GFX 6 to 12). Not done yet, for every family:
 
-- **app_server copies with the card on GFX 9.3 only.** Elsewhere the processor copies, which is slower and shows a right picture. Each generation needs its own copy commands, or a way through Vulkan.
+- **app_server copies with the card on GFX 9.3 only.** Elsewhere the processor copies, which is slower and shows a right picture. The section below has the commands of the others.
 - **Compute rings** are not offered. RADV uses the ring for drawing instead.
-- **Video** is step V in `../VIDEO-DECODE.md`: VCN 2 to 5 are prepared and off by default, UVD and VCN 1 get no jobs.
+- **Video** is step V in `../VIDEO-DECODE.md`: VCN 2.2 decoded ten of ten test films right on the test computer (30 Dec 2026). The other VCN from 2 on are prepared, all of it is off by default, and UVD and VCN 1 get no jobs.
 - **Laptops with two graphics chips.** The BIOS of a second chip is looked for in the ACPI table `VFCT`, in the card's memory and in its ROM. The ACPI method `ATRM` is not asked for. Switching a chip off is not there.
+
+### The copy commands of GFX 10, 11 and 12
+
+Read on 31 Dec 2026 in files with the MIT text: Mesa 26.3.2 (`radv_cp_dma.c`, `si_cp_dma.c`, `ac_gpu_info.c`, and the tables of packets for GFX 11 and 12) and Linux (`sdma_v4_0.c` to `sdma_v7_0.c`).
+
+app_server copies with one packet on the ring for drawing, `DMA_DATA` (0x50): `0xc0055000`, a word of choices, the source, the target, and the length (`r5_copy_bands_pm4()` in `GPUCopyBands.h`). **From GFX 7 to 12 it is the same packet with the words in the same order.** The choices and the limits differ:
+
+| | GFX 9 (R5 today) | GFX 10 | GFX 11 | GFX 12 |
+|---|---|---|---|---|
+| Source and target in the word of choices | 0, straight to memory | 0 exists; Mesa takes 3, through the L2 cache | The same as 10 | 3 only. It then means the large cache (MALL), and Mesa's note says it must always be set |
+| Longest piece | 26 bits in the packet; R5 takes at most 0x1fffff bytes | 26 bits | **32,767 bytes in Mesa, rounded down to 32**: longer ones go wrong on some chips | The same limit as 11 |
+| How long something stays in a cache | Two bits, 0 in R5 | The same place | The same place | The bits have another meaning |
+
+What that means for R5:
+
+- **GFX 10** needs no other packet. With choice 3 the L2 cache has to be written back before the screen or the processor reads, with the longer `ACQUIRE_MEM` of GFX 10.
+- **GFX 11 and 12** need shorter pieces. A row of more than 8,191 pixels does not fit in one, so the function that divides a copy has to cut a row too. It does not do that now.
+- **GFX 12** also needs choice 3.
+- GFX 6 has another packet, `CP_DMA` (0x41).
+- The rings that only copy (SDMA) have a linear copy of 7 words that is the same from 4.0 to 6.0. On 7.0 (GFX 12) it has an eighth word, for compressed memory. R5 offers those rings to no program, so that would be a new call.
+
+**Not written, on purpose.** The made-up card would carry out the packet by the same reading that wrote it. It has no caches, and whether a copy is seen by the screen is the question here: on the test computer the wrong choice wrote nothing at all, without an error. So a pass on the PC would prove nothing. It belongs with the first start of such a card (L7.4). Until then `is_graphics_9_3()` in `GPUCopy.cpp` keeps it off, and the processor copies.
 
 ## 6. Computers
 
@@ -184,10 +210,10 @@ A tester with such a card can do it with the same stick as the one for step L5.
 | | What | Needs |
 |---|---|---|
 | L7.1 | The repairs above, and seven kinds on the PC | Done, 30 Dec 2026 |
-| L7.2 | The start of step L5 on the test computer. Nothing after this before that works | The owner's stick |
-| L7.3 | A made-up GCN 1, Vega 10 (DCE 12), RDNA 1 and Strix | A PC |
+| L7.2 | The start of step L5 on the test computer | Done, 30 Dec 2026 (`AMD-START.md`) |
+| L7.3 | A made-up GCN 1, Vega 10 (DCE 12), RDNA 1 and Strix | Done, 31 Dec 2026 |
 | L7.4 | A first start of RDNA 2 on a real card, then RDNA 3 | A card or a tester |
-| L7.5 | app_server's copies on GFX 10 to 12, tested on those cards | The same cards |
+| L7.5 | app_server's copies on GFX 10 to 12, tested on those cards. The commands are worked out (section 5), the code is not written | The same cards |
 | L7.6 | GCN 4, RDNA 4, Raven, Strix, GCN 2 and 1, as computers come | The same |
 | L7.7 | Per family: on by default, by the table of tested cards (`r5_gpu_maker.h`), after a passed start | The owner's yes |
 | L7.8 | `radeon`: not taken over, see section 2 | Decided by the owner, 30 Dec 2026 |
