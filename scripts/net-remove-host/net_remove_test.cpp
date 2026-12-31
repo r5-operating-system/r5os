@@ -4,8 +4,8 @@
  *
  * Removes network interfaces while multicast groups, routes and other callers
  * still know them (#6621). Started by scripts/test-net-remove.sh, which links
- * R5's real interfaces.cpp, datalink.cpp, routes.cpp, IPv4, IPv6 and NDP with
- * the small replacements in this file. It runs on Linux.
+ * R5's real interfaces.cpp, datalink.cpp, routes.cpp, IPv4, IPv6, ARP and
+ * NDP with the small replacements in this file. It runs on Linux.
  *
  * - Freed memory is filled with 0xdf and never used again. A pointer that is
  *   read from it cannot be followed, and what is written to it is found at the
@@ -33,6 +33,8 @@
 #include <net_socket.h>
 #include <net_stack.h>
 
+#include <generic_syscall.h>
+
 #include "device_interfaces.h"
 #include "domains.h"
 #include "interfaces.h"
@@ -53,6 +55,8 @@ extern net_datalink_module_info gNetDatalinkModule;
 extern module_dependency ipv4_dependencies[];
 extern module_dependency ipv6_dependencies[];
 extern module_dependency ndp_dependencies[];
+extern module_dependency arp_dependencies[];
+extern module_info* arp_modules[];
 
 net_stack_interface_module_info gNetStackInterfaceModule;
 
@@ -305,6 +309,9 @@ int add_debugger_command(const char*, debugger_command_hook, const char*)
 int remove_debugger_command(const char*, debugger_command_hook) { return 0; }
 status_t get_module(const char*, module_info**) { return B_OK; }
 status_t put_module(const char*) { return B_OK; }
+status_t register_generic_syscall(const char*, syscall_hook, uint32, uint32)
+	{ return B_OK; }
+status_t unregister_generic_syscall(const char*, uint32) { return B_OK; }
 unsigned int secure_random_value() { return 4; }
 
 
@@ -518,6 +525,13 @@ add_handler(net_device* _device, int32 type)
 
 
 static status_t
+add_plain_handler(net_device* device, int32 type, net_receive_func, void*)
+{
+	return add_handler(device, type);
+}
+
+
+static status_t
 add_domain_handler(net_device* device, int32 type, net_domain*)
 {
 	return add_handler(device, type);
@@ -578,13 +592,12 @@ get_domain_datalink_protocols(Interface* interface, net_domain* domain)
 {
 	domain_datalink* datalink = interface->DomainDatalink(domain->family);
 	net_datalink_protocol_module_info* infos[2] = {
-		&gIPv6DataLinkModule, &gDatalinkInterfaceProtocolModule};
-	int32 first = domain->family == AF_INET6 ? 0 : 1;
-	if (first == 1 && add_handler(interface->device, AF_INET) != B_OK)
-		return B_ERROR;
+		domain->family == AF_INET6 ? &gIPv6DataLinkModule
+			: (net_datalink_protocol_module_info*)arp_modules[0],
+		&gDatalinkInterfaceProtocolModule};
 
 	net_datalink_protocol* last = NULL;
-	for (int32 i = first; i < 2; i++) {
+	for (int32 i = 0; i < 2; i++) {
 		net_datalink_protocol* protocol;
 		status_t status = infos[i]->init_protocol(interface, domain, &protocol);
 		if (status != B_OK)
@@ -614,8 +627,6 @@ put_domain_datalink_protocols(Interface* interface, net_domain* domain)
 		protocol->module->uninit_protocol(protocol);
 		protocol = next;
 	}
-	if (domain->family == AF_INET)
-		remove_handler(interface->device, AF_INET);
 	return B_OK;
 }
 
@@ -642,6 +653,8 @@ test_init_timer(net_timer* timer, net_timer_func hook, void* data)
 }
 
 
+static net_buffer* test_no_buffer(size_t) { return NULL; }
+	// ARP does not announce the address then
 static void test_set_timer(net_timer*, bigtime_t) {}
 static bool test_cancel_timer(net_timer*) { return true; }
 static status_t test_wait_for_timer(net_timer*) { return B_OK; }
@@ -676,12 +689,14 @@ start()
 	sDeviceModule.remove_multicast = device_remove_multicast;
 	sDeviceModule.control = device_control;
 	gNetStackInterfaceModule.info.name = "interface";
+	sBuffers.create = test_no_buffer;
 
 	sStack.register_domain = test_register_domain;
 	sStack.get_domain = get_domain;
 	sStack.register_domain_protocols = test_register_protocols;
 	sStack.register_domain_receiving_protocol = test_register_receiving;
 	sStack.register_domain_device_handler = add_domain_handler;
+	sStack.register_device_handler = add_plain_handler;
 	sStack.unregister_device_handler = remove_handler;
 	sStack.init_timer = test_init_timer;
 	sStack.set_timer = test_set_timer;
@@ -696,8 +711,10 @@ start()
 	fill_dependencies(ipv4_dependencies);
 	fill_dependencies(ipv6_dependencies);
 	fill_dependencies(ndp_dependencies);
+	fill_dependencies(arp_dependencies);
 	if (gIPv4Module.info.std_ops(B_MODULE_INIT) != B_OK
 		|| gIPv6Module.info.std_ops(B_MODULE_INIT) != B_OK
+		|| arp_modules[0]->std_ops(B_MODULE_INIT) != B_OK
 		|| gIPv6DataLinkModule.info.std_ops(B_MODULE_INIT) != B_OK)
 		fatal("did not start", "a protocol");
 }
@@ -1007,6 +1024,48 @@ test_never_up()
 }
 
 
+static int32
+count_handlers(const char* name)
+{
+	Interface* interface = get_interface(get_domain(AF_INET), name);
+	if (interface == NULL)
+		return -1;
+	int32 count = static_cast<Device*>(interface->device)->handlerCount;
+	interface->ReleaseReference();
+	return count;
+}
+
+
+/*!	A connection is open, or a packet was not read yet: both have a reference
+	to an address of the card, for as long as they want.
+*/
+static void
+test_still_used(int family)
+{
+	const char* name = "/dev/net/f/0";
+	add_card(name, 50);
+	int32 handlers = count_handlers(name);
+	sockaddr_storage storage;
+	set_address(storage, family, 50);
+	InterfaceAddress* used = get_interface_address((sockaddr*)&storage);
+	if (used == NULL)
+		fatal("no address", name);
+
+	int32 gone = sDevicesGone;
+	remove_card(name);
+	check(sDevicesGone == gone, family == AF_INET
+		? "an IPv4 address in use keeps the old interface"
+		: "an IPv6 address in use keeps the old interface");
+	check(add_card(name, 51) == B_OK, "the card can be added again meanwhile");
+	check(count_handlers(name) == handlers, "it receives packets");
+	used->ReleaseReference();
+	check(count_handlers(name) == handlers,
+		"also after the old interface is gone");
+	remove_card(name);
+	check(sDevicesGone == gone + 1, "and it can be removed");
+}
+
+
 /*!	Without an argument all tests run. The name of one runs that alone, to see
 	what each of them does with older code.
 */
@@ -1030,6 +1089,10 @@ main(int argc, char** argv)
 		test_direct_route();
 	if (all || strcmp(only, "down") == 0)
 		test_never_up();
+	if (all || strcmp(only, "used") == 0) {
+		test_still_used(AF_INET);
+		test_still_used(AF_INET6);
+	}
 	check(freed_memory_is_untouched(), "nothing writes to freed memory");
 	check(lock_order_is_right("IPv4 multicast groups"),
 		"the IPv4 multicast lock is taken in one order");

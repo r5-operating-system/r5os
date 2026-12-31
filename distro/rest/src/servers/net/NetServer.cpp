@@ -837,8 +837,13 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 
 		status_t status = roster.AddInterface(interface);
 		if (status != B_OK) {
-			fprintf(stderr, "%s: Could not add interface: %s\n",
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// not to stderr, which nobody sees
+			syslog(LOG_ERR, "net_server: could not add %s: %s\n",
 				interface.Name(), strerror(status));
+			// SPDX-SnippetEnd
 			return status;
 		}
 	}

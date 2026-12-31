@@ -1202,6 +1202,14 @@ Interface::CreateDomainDatalinkIfNeeded(net_domain* domain)
 	if (fDatalinkTable.Lookup(domain->family) != NULL)
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The protocols let go of the device only once, see remove_interface().
+	if (IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	TRACE("Interface %p: create domain datalink for domain %p\n", this, domain);
 
 	domain_datalink* datalink = new(std::nothrow) domain_datalink;
@@ -1560,14 +1568,18 @@ remove_interface(Interface* interface, bool notify)
 	interface->WentDown();
 		// SetDown() leaves the routes of an interface that was not up
 	interface->RemoveAddresses();
-
-	locker.Lock();
-	sInterfaces.Remove(interface);
-	locker.Unlock();
+		// This locks the interface: after it, no thread is still creating a
+		// domain datalink, and none will.
 
 	// Leaving the groups in SetDown() does not work for NDP, as the interface
 	// is busy then, and sockets can have joined others.
 	notify_interface_listeners(interface);
+
+	// Only now, so that no interface with the same name can be added while
+	// this one still has the handlers of the device.
+	locker.Lock();
+	sInterfaces.Remove(interface);
+	locker.Unlock();
 
 	if (notify)
 		notify_interface_removed(interface);

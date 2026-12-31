@@ -88,13 +88,17 @@ typedef struct net_address_listener {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Protocols that keep a pointer to an interface without a reference (the
-	multicast groups) can register a listener to learn when an interface is
-	being removed. interface_removed() is called once for each interface, while
-	the interface still exists. When it returns, the protocol must not have
-	any pointer to the interface left. It is called without the interface list
-	lock and the interface's lock. No multicast group can be joined on the
-	interface any more: net_datalink_module_info::join_multicast() refuses it.
+/*!	Protocols can register a listener to learn when an interface is being
+	removed. interface_removed() is called once for each interface, while the
+	interface still exists, and before another one can be added for the same
+	device. When it returns, the protocol must not have
+
+	- a pointer to the interface without a reference (the multicast groups),
+	- a handler at the device of the interface (ARP and NDP).
+
+	It is called without the interface list lock and the interface's lock. No
+	multicast group can be joined on the interface any more, and it gets no
+	new datalink protocols.
 */
 typedef struct net_interface_listener {
 	struct list_link link;

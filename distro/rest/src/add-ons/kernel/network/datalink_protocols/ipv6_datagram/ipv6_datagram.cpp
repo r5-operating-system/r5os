@@ -54,7 +54,27 @@
 struct ipv6_datalink_protocol : net_datalink_protocol {
 	sockaddr_dl	hardware_address;
 	in6_addr	local_address;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool		detached;
+		// the interface was removed, and the device may have another one
+	DoublyLinkedListLink<ipv6_datalink_protocol> link;
+	// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+typedef DoublyLinkedList<ipv6_datalink_protocol,
+	DoublyLinkedListMemberGetLink<ipv6_datalink_protocol,
+		&ipv6_datalink_protocol::link> > ProtocolList;
+
+static mutex sProtocolsLock;
+static ProtocolList sProtocols;
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
 
 
 static void ndp_timer(struct net_timer* timer, void* data);
@@ -405,6 +425,33 @@ ndp_entry::ScheduleRemoval()
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the device free for a new interface, see arp_interface_removed(). */
+static void
+ndp_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker locker(sProtocolsLock);
+	ProtocolList::Iterator iterator = sProtocols.GetIterator();
+	while (ipv6_datalink_protocol* protocol = iterator.Next()) {
+		if (protocol->interface != interface)
+			continue;
+
+		iterator.Remove();
+		protocol->detached = true;
+		locker.Unlock();
+
+		// Not with the lock: this waits for a packet that is being received.
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+		return;
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 ndp_init()
 {
@@ -438,6 +485,14 @@ ndp_init()
 		return B_NO_MEMORY;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&sProtocolsLock, "ndp protocols");
+	sInterfaceListener.interface_removed = ndp_interface_removed;
+	sStackModule->add_interface_listener(&sInterfaceListener);
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -445,6 +500,13 @@ ndp_init()
 static status_t
 ndp_uninit()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sStackModule->remove_interface_listener(&sInterfaceListener);
+	mutex_destroy(&sProtocolsLock);
+	// SPDX-SnippetEnd
+
 	if (sIPv6Protocol)
 		sIPv6Module->uninit_protocol(sIPv6Protocol);
 
@@ -1152,6 +1214,16 @@ ipv6_datalink_init(net_interface* interface, net_domain* domain,
 
 	memset(&protocol->hardware_address, 0, sizeof(sockaddr_dl));
 	memset(&protocol->local_address, 0, sizeof(in6_addr));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	protocol->interface = interface;
+		// for ndp_interface_removed()
+	protocol->detached = false;
+	MutexLocker locker(sProtocolsLock);
+	sProtocols.Add(protocol);
+	locker.Unlock();
+	// SPDX-SnippetEnd
 	*_protocol = protocol;
 	return B_OK;
 }
@@ -1198,8 +1270,19 @@ ipv6_datalink_uninit(net_datalink_protocol* protocol)
 	ndp_remove_protocol_entries(protocol);
 	// SPDX-SnippetEnd
 
-	sStackModule->unregister_device_handler(protocol->interface->device,
-		B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ipv6_datalink_protocol* ndpProtocol = (ipv6_datalink_protocol*)protocol;
+	if (!ndpProtocol->detached) {
+		// Otherwise the handler may already be that of a new interface.
+		MutexLocker locker(sProtocolsLock);
+		sProtocols.Remove(ndpProtocol);
+		locker.Unlock();
+		sStackModule->unregister_device_handler(protocol->interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+	}
+	// SPDX-SnippetEnd
 
 	delete protocol;
  	return B_OK;

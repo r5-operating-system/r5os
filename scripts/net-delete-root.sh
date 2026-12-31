@@ -85,6 +85,9 @@ for pause in 3 3 3 3 3 3 1 1; do
 	if [ $result -ne 0 ]; then
 		ifconfig 2>&1 | info
 		ps net_server 2>&1 | info
+		# why the kernel refused a card, and when mDNS joined its groups
+		grep "could not add\|mdns: joined" /boot/system/var/log/syslog \
+			2> /dev/null | tail -n 12 | info
 	fi
 done
 finish

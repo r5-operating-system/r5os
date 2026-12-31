@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Removes network interfaces while sockets still have multicast groups on them
-# (#6621): R5's real interface, routing, IPv4, IPv6 and NDP code, on Linux. In
-# WSL, about 20 seconds, no image needed; it uses R5's compiler and the Haiku
+# (#6621): R5's real interface, routing, IPv4, IPv6, ARP and NDP code, on
+# Linux. In WSL, about 20 seconds, no image needed; it uses R5's compiler and the Haiku
 # headers of the build tree, which it only reads:
 #
 #   scripts/test-net-remove.sh
@@ -13,7 +13,7 @@
 # from before #6621, which stops with a memory fault, as R5 did:
 #
 #   SOURCE=/path/to/older/tree OLD=1 scripts/test-net-remove.sh \
-#     ipv6 ipv4 twice route down
+#     ipv6 ipv4 twice route down used
 #
 # The names run one part of the test each, so that one fault does not hide the
 # next.
@@ -86,6 +86,7 @@ done
 # shellcheck disable=SC2086
 start ndp "$(pick datalink_protocols/ipv6_datagram/ipv6_datagram.cpp)" $v6 \
 	-iquote "$old/datalink_protocols/ipv6_datagram"
+start arp "$(pick datalink_protocols/arp/arp.cpp)"
 start stack-reference "$haiku/src/kits/support/Referenceable.cpp"
 start test "$root/scripts/net-remove-host/net_remove_test.cpp"
 for pid in $pids; do
@@ -98,7 +99,8 @@ addon() {
 	modules=$2
 	shift 2
 	ld -r --force-group-allocation -o "$out/$name.all" "$@"
-	objcopy --redefine-sym module_dependencies="_dependencies_$name" "$out/$name.all"
+	objcopy --redefine-sym module_dependencies="_dependencies_$name" \
+		--redefine-sym modules="_modules_$name" "$out/$name.all"
 	keep=
 	for module in $modules "_dependencies_$name"; do
 		keep="$keep --keep-global-symbol=$module"
@@ -109,16 +111,18 @@ addon() {
 addon ipv4 "gIPv4Module" "$out"/v4-*.o
 addon ipv6 "gIPv6Module" "$out"/v6-*.o
 addon ndp "gIPv6DataLinkModule" "$out/ndp.o"
+addon arp "_modules_arp" "$out/arp.o"
 ld -r --force-group-allocation -o "$out/stack.part" "$out"/stack-*.o
 
-for part in ipv4 ipv6 ndp stack; do
+for part in ipv4 ipv6 ndp arp stack; do
 	objcopy --redefine-sym malloc=test_malloc --redefine-sym free=test_free \
 		--redefine-sym realloc=test_realloc \
 		--redefine-sym geteuid=test_geteuid \
 		--redefine-sym debugger=test_debugger "$out/$part.part"
 done
-for part in ipv4 ipv6 ndp; do
-	objcopy --redefine-sym "${part}_dependencies=_dependencies_$part" "$out/test.o"
+for part in ipv4 ipv6 ndp arp; do
+	objcopy --redefine-sym "${part}_dependencies=_dependencies_$part" \
+		--redefine-sym "${part}_modules=_modules_$part" "$out/test.o"
 done
 
 # What the test never reaches is not there, and has the address 0.
