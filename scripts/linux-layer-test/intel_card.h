@@ -48,6 +48,11 @@ int intel_card_mapped(void);
 void intel_card_owner(void (*hook)(unsigned int master));
 /* the same driver lets the next interrupt come */
 void intel_card_interrupts_on(void);
+/*	Around sleep. While the card is away nobody may touch it. With "lost" it had no
+	power: its registers are as after a start, and nothing is in its table but the
+	screen's part, when another driver has the screen and puts it there. */
+void intel_card_away(void);
+void intel_card_back(int lost);
 /* from now on, or no longer, a reset is asked for and never done */
 void intel_card_ignore_resets(int ignore);
 /* no engine has anything to do any more, or was told to stop */

@@ -100,6 +100,9 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t sThread;
 static bool sQuit;
 static struct queue sQueues[QUEUES];
+/* the queues that the kernel made, and the rings that copy */
+static struct queue* sKernel[4][4][8];
+static struct queue* sCopies[4];
 static uint32_t sBank[4][8][8][HQD_WORDS];
 static int sMaps, sTables;
 static void (*sHook)(void*);
@@ -1376,7 +1379,6 @@ look_at_video(const struct video_ring* ring)
 static void
 look_for_queues(void)
 {
-	static struct queue* sKernel[4][4][8];
 	uint32_t* bank;
 	int me, pipe, queue, i;
 	struct queue* place;
@@ -1443,7 +1445,6 @@ look_at_queue(struct queue* queue)
 static void
 look_at_rings(void)
 {
-	static struct queue* sCopies[4];
 	uint32_t control;
 	struct queue* draw = &sQueues[0];
 	struct queue* copy;
@@ -1665,36 +1666,10 @@ bios_table(const char* name, unsigned int number)
 /* #pragma mark - for the test */
 
 
-void
-amd_card_plug(void)
+static void
+first_registers(void)
 {
 	unsigned int i;
-
-	sKind = amd_kind_get();
-	fprintf(stderr, "card: %s (%#x)\n", sKind->name, sKind->id);
-	memset(sConfig, 0, sizeof(sConfig));
-	*(uint32_t*)&sConfig[BRIDGE][0x00] = 0x16351022;
-	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06040000;
-	sConfig[BRIDGE][0x0e] = 1;
-	sConfig[BRIDGE][0x19] = 4;
-	*(uint32_t*)&sConfig[CARD][0x00] = sKind->id << 16 | 0x1002;
-	*(uint32_t*)&sConfig[CARD][0x04] = 0x00100007;
-	*(uint32_t*)&sConfig[CARD][0x08] = 0x03000000 | sKind->revision;
-	*(uint32_t*)&sConfig[CARD][0x2c] = 0x8a31103c;
-	sConfig[CARD][0x34] = 0xa0;
-	*(uint32_t*)&sConfig[CARD][0xa0] = 0x00800005;
-	sConfig[CARD][0x3c] = 11;
-
-	sVideo = mmap(NULL, VIDEO_SIZE, PROT_READ | PROT_WRITE,
-		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	sDoorbells = mmap(NULL, DOORBELLS_SIZE, PROT_READ | PROT_WRITE,
-		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	sRegisters = mmap(NULL, sKind->registers_size, PROT_READ | PROT_WRITE,
-		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	if (sVideo == MAP_FAILED || sDoorbells == MAP_FAILED || sRegisters == MAP_FAILED)
-		abort();
-	if (sKind->parts != NULL)
-		write_table();
 
 	sRegisters[MEMSIZE] = VIDEO_SIZE >> 20;
 	sRegisters[C2P(33)] = 0x80000000;
@@ -1723,6 +1698,39 @@ amd_card_plug(void)
 	*far_register(0x3b10028) = 1;
 	if (sKind->old)
 		*far_register(0xc0000004) = 0x10080;	/* RCU_UC_EVENTS: it can be loaded */
+}
+
+
+void
+amd_card_plug(void)
+{
+	sKind = amd_kind_get();
+	fprintf(stderr, "card: %s (%#x)\n", sKind->name, sKind->id);
+	memset(sConfig, 0, sizeof(sConfig));
+	*(uint32_t*)&sConfig[BRIDGE][0x00] = 0x16351022;
+	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06040000;
+	sConfig[BRIDGE][0x0e] = 1;
+	sConfig[BRIDGE][0x19] = 4;
+	*(uint32_t*)&sConfig[CARD][0x00] = sKind->id << 16 | 0x1002;
+	*(uint32_t*)&sConfig[CARD][0x04] = 0x00100007;
+	*(uint32_t*)&sConfig[CARD][0x08] = 0x03000000 | sKind->revision;
+	*(uint32_t*)&sConfig[CARD][0x2c] = 0x8a31103c;
+	sConfig[CARD][0x34] = 0xa0;
+	*(uint32_t*)&sConfig[CARD][0xa0] = 0x00800005;
+	sConfig[CARD][0x3c] = 11;
+
+	sVideo = mmap(NULL, VIDEO_SIZE, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	sDoorbells = mmap(NULL, DOORBELLS_SIZE, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	sRegisters = mmap(NULL, sKind->registers_size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	if (sVideo == MAP_FAILED || sDoorbells == MAP_FAILED || sRegisters == MAP_FAILED)
+		abort();
+	if (sKind->parts != NULL)
+		write_table();
+
+	first_registers();
 
 	gHostIsNoGuest = true;
 	gHostAcpiTable = bios_table;
@@ -1755,6 +1763,56 @@ amd_card_show(void)
 		"the power firmware, %d packets, %d copies, %d for the screens, %d jobs of programs\n",
 		sCounts.security, sCounts.power, sCounts.packets, sCounts.copies,
 		sCounts.screen, sCounts.jobs);
+}
+
+
+int
+amd_card_sleeps(void)
+{
+	const char* sleep = getenv("SLEEP");
+
+	return sleep == NULL ? 0 : atoi(sleep);
+}
+
+
+bool
+amd_card_can_sleep(bool idle)
+{
+	/* r5_amdgpu_stays_awake(): the Vega in a processor only in S0ix */
+	return sKind->own_memory || idle;
+}
+
+
+bool
+amd_card_is_reset(void)
+{
+	return sKind->own_memory;
+}
+
+
+void
+amd_card_forgets(bool memory)
+{
+	pthread_mutex_lock(&sLock);
+	memset(sRegisters, 0, sKind->registers_size);
+	memset(sBank, 0, sizeof(sBank));
+	memset(sQueues, 0, sizeof(sQueues));
+	memset(sKernel, 0, sizeof(sKernel));
+	memset(sCopies, 0, sizeof(sCopies));
+	memset(sVideoEnd, 0, sizeof(sVideoEnd));
+	memset(sDoorbells, 0, DOORBELLS_SIZE);
+	memset(sFar, 0, sizeof(sFar));
+	sFarCount = 0;
+	sStarting = 0;
+	sPspWords = 0;
+	/* the memory of a processor's graphics is the computer's, and stays */
+	if (sKind->own_memory && memory) {
+		madvise(sVideo, VIDEO_SIZE, MADV_DONTNEED);
+		if (sKind->parts != NULL)
+			write_table();
+	}
+	first_registers();
+	pthread_mutex_unlock(&sLock);
 }
 
 
