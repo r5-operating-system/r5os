@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-31 - The new MediaPlayer
 
-The owner's design of 18 November, with his choices of 31 December. The approved picture is `docs/design/mediaplayer-mockup/`.
+The owner's design of 18 November, with the choices of 31 December. The approved picture is `docs/design/mediaplayer-mockup/`.
 
 - **Controls:** one row of buttons of one size (previous, play, next, stop, and full screen with a film), the place in the file above them, the volume and "Play on" at the right. The time that has passed is at the left and what is left at the right; a click on that shows the whole length. The place and the volume are the new `BAppearanceKit::BThinSlider` (libr5ui). In a narrow window the peak meter goes first, then the volume gets shorter, then Stop goes.
 - **Music:** the cover, or the icon of the file, with the title and under it the artist and the kind of file. While a TV or speaker plays the song that line says where. A cover inside a song counted as a film: `AVFormatReader` now marks it (the bool `cover` in the metadata of the track), and a song with a cover opens as a song: the player leaves covers, the poster in a film and a picture beside a song out of the video tracks (`MediaFileTrackSupplier`), so nothing decodes them as a film. Before, it always took the first video track, also when that was a poster.
@@ -25,6 +25,20 @@ The owner's design of 18 November, with his choices of 31 December. The approved
 - **Changed with it:** a song in a playlist leaves full screen, where nothing was to be seen. In full screen the window is not "always on top"; that comes back after it.
 - **The catalogs** were brought up to date by a script with the functions of `scripts/catalogs.py`, without a build. The next build's export has to give the same texts.
 - **Tested:** every changed file compiles with the cross compiler, by itself. **Not tested:** nothing of this has been linked, put in an image or seen on a screen yet: the glass over a film that the graphics card shows, the fade, covers, "Play on" with the new controls and quitting in full screen.
+
+## 2026-12-31 - Appsolutely: the check for apps from other makers
+
+- **What it does:** nothing for people who use R5 yet. A maker who wants to put an app in Appsolutely gets a program that says what is wrong with the app's folder, which file, and how to repair it. GitHub will run the same program for a pull request.
+- **Where:** in the local repository `appsolutely-apps`, which is not public: `check/check.py`, its tests, the workflow, `docs/recipe.md`, and clearer steps in the README. The owner decides when it becomes public.
+- **Here:** `scripts/appsolutely-names.py` writes the list of names that are taken, about 20,000, from HaikuPorts, R5's own apps and R5's programs and libraries. `docs/design/APPSOLUTELY-MAKERS.md` says how the check works and what the build on GitHub (S3) needs.
+- **Limits:** the check reads a recipe as text, so a person reads every line that is more than `NAME="text"`. A pull request can change the workflow for its own run; the person who merges looks at the list of changed files.
+- **Tested on a PC:** 57 tests with good and bad submissions pass on Windows (Python 3.15; the two tests with links and pipes can't run there) and in WSL (Python 3.14, all of them), in about 10 seconds. One real download from GitHub went well. The commands of the workflow ran on a merge commit on this computer. **In R5 in QEMU,** build 10134: the 57 tests pass in 7 seconds, and the example app Tally counts, resets and remembers its number. It was compiled by calling the parts of the compiler by hand. **Open:** `make`, the recipe and HaikuPorter cannot work on R5 until #6609 (two packages that cannot be installed) and #6615 (the compiler crashes) are repaired. The repository stays private until then. **Not tested:** the workflow on GitHub, and a package that HaikuPorter made.
+
+## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
+
+- `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
+- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
+- Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
 
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
