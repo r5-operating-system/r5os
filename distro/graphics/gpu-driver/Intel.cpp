@@ -62,9 +62,8 @@ interrupts_on(void* /*cookie*/)
 static status_t
 intel_take(gpu_driver_card* _card)
 {
-	// Then intel_gpu_screen has the card, and there is nothing to share.
-	if (intel_driver_is_loaded(INTEL_SCREEN_DRIVER)
-		|| intel_maker_screen_is_wanted())
+	// There is nothing to share then.
+	if (intel_card_is_for_screen_driver())
 		return GPU_DRIVER_NOT_ITS_TURN;
 
 	status_t status = get_module(INTEL_EXTREME_SHARE_MODULE_NAME,
@@ -117,6 +116,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
+	"intel_extreme_video_start",
 	0x8086,
 	&kI915Core,
 	intel_take,

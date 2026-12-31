@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
+
+- **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
+- **What changed:** each add-on has its own mark (`video_mark` in `gpu_driver_maker`); the one of `intel_gpu_screen` is `intel_extreme_screen_video_start`. And from the moment that `i915` gets the card with the screens, a semaphore of the kernel keeps the other two away until the computer starts again. A card that `i915` refuses by its number is free at once (`intel_maker_screen.h`).
+- **Limits:** in a start that failed the screen can stay black, as before; the next start is with `intel_extreme`.
+- **Tested on a PC:** `test-intel-share.cpp` asks the question with and without the semaphore, and the drivers compile and link against Haiku's kernel. Not tested on a computer.
+
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 
 - **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.

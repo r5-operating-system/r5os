@@ -394,8 +394,7 @@ init_hardware(void)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (status == B_OK && (intel_driver_is_loaded(INTEL_SCREEN_DRIVER)
-			|| intel_maker_screen_is_wanted())) {
+	if (status == B_OK && intel_card_is_for_screen_driver()) {
 		dprintf(DEVICE_NAME ": the card is for Intel's own driver, "
 			INTEL_SCREEN_DRIVER "\n");
 		return B_NOT_ALLOWED;

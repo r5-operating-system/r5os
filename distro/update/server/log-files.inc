@@ -44,6 +44,7 @@ system/settings/kernel/drivers/radeon_hd_screen_start	radeon-screen-start
 system/settings/kernel/drivers/radeon_hd_video_start	radeon-video-start
 system/settings/kernel/drivers/intel_extreme_screen_start	intel-screen-start
 system/settings/kernel/drivers/intel_extreme_video_start	intel-video-start
+system/settings/kernel/drivers/intel_extreme_screen_video_start	intel-screen-video-start
 system/var/log/intel_extreme-maker-failed	intel-maker-failed
 system/settings/packages	packages-settings
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
