@@ -202,7 +202,29 @@ The path of `amd-flips`, read in the source on 30 Dec 2026. It ran on a card the
 
 **Good lines in the log:** `gpu compositor on radv`, `scanout through vulkan 1920x1080`, `page flip on`, `the first flip: No error`. `amd-next` shows them.
 
-## The stick
+## The default, and its stick
+
+Since 30 Dec 2026 `amd_gpu` is in the image and `0x15e7` is on in `r5_gpu_maker.h`. Which driver then has a card is in `distro/graphics/gpu-driver/README.md`, "AMD".
+
+**To make the stick,** after an image from this repository: `PLAY=FOLDER scripts/plant-m10-stick.sh amd-default`, with the films of `scripts/make-play-films.sh`. `check-pre-stick.py` then also looks whether nothing of an earlier stick is left.
+
+**On the stick:** start, open Terminal, type `amd-check`, and do what the last line says. Two starts. The answers are in `~/m10/amd`.
+
+**Compared with `radeon_hd` on this card,** read in the code on 30 Dec 2026:
+
+| | `radeon_hd` | `amd_gpu` |
+|---|---|---|
+| More screens, cable in and out, screens off, brightness | Yes | The same code in the accelerant; not tried on a card yet |
+| The moment for a new picture (retrace) | From the place of the beam | None: the clock. With one screen the flips make up for it; with two a moving window can tear |
+| Clocks and power of the card | Those of the firmware, mostly | AMD's own |
+| Sleep of the whole computer | Yes, off by default | Refused, with the reason |
+| Sound over HDMI | No | No |
+| The kernel's debugger on the screen | Yes | Yes |
+| Text at an early failure | In the firmware's picture | The same until the core takes the screen; then black until the next start |
+
+**What of `radeon_hd` can go later,** in a change of its own after the archive: with `0x15e7` gone from it, no card uses its GPU side without a setting. That is `r5_gpu.cpp`, `gfx9_k12.cpp`, `r5_smu12.cpp`, `r5_s0ix_regs.h`, the shared `r5gpu/` core, the `gfx9_*` stages in the accelerant with their firmware, and Display Core (`r5_display_core.cpp`, `distro/display/amd`). Three more chips of the family (`0x1636`, `0x1638`, `0x164c`) can still turn it on with a setting, so they have to be on in the table first, or give that up. **Every other AMD card** still needs the rest: the device table, mode setting with the video BIOS (DCE), the sensors, and the firmware's picture on DCN. `radeon_hd` also has the cards from before GCN, which `amdgpu` does not know.
+
+## The stick with switches
 
 The first one gave the black screen above, and the second a picture (boot 63). The third had the desktop rendered by the card with page flips, and that worked (boot 64, `CHANGELOG.md`): `plant-m10-stick.sh amd-flips` in step 2.
 

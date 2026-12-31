@@ -19,7 +19,10 @@ taken()
 }
 
 mapfile -t LINUX_FILES < <(taken i915 shared)
-mapfile -t LINUX_HEADERS < <(taken i915 header)
+# where the names of headers are looked up; those of AMD's own code come with the core
+mapfile -t LINUX_HEADERS < <(for driver in ${CORES:-i915}; do
+	taken "$driver" header
+done | grep -v /drivers/gpu/drm/amd/ | sort -u)
 
 I915="$LINUX_SRC/drivers/gpu/drm/i915"
 
