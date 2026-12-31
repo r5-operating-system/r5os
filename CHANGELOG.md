@@ -29,6 +29,14 @@ FAT, exFAT, btrfs, UDF and ISO 9660 were looked at for the same mistake. FAT and
 
 **Tested.** Compiled only, plus the BFS host tests (`scripts/quality/host-tests.py --only bfs`), which pass; those do not run `bfs_io()` itself. `scripts/bfs-attr-mapped-root.sh` with `bfs_attr_mapped_test` is ready for QEMU and has not run yet.
 
+## 2026-12-31 - Settings, Display: a second screen gets its own sizes
+
+- **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".
+- **Cause:** `AS_GET_MODE_LIST` in app_server read the id of the screen and did not use it. It always gave the modes of the main screen, so Settings offered the panel's modes for the HDMI screen, which refused them. The comment in Haiku's code says "TODO: use this screen id"; Haiku has one screen. This is the same with every graphics driver.
+- **What changed:** the list of modes, `BScreen::ProposeMode()` and `BScreen::GetPixelClockLimits()` ask the screen that the program means. The name of the graphics card, the timing constraints, the retrace semaphore and the power state still come from the main screen.
+- **Also:** `R5OutputHWInterface` made its list with `malloc()`, and app_server frees it with `delete[]`. It uses `new[]` now, as the main screen does.
+- **Tested:** in QEMU with R5's made-up second screen: the first screen offers 1280x800 and the second 1280x720, each its own. Not tested yet: choosing a size on a real HDMI screen.
+
 ## 2026-12-31 - OpenGL programs no longer crash on a bitmap's address (#3968)
 
 - **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card). It still did with Mesa 26.3.2-18, the repair in the entry below.
