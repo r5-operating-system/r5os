@@ -40,6 +40,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** With GuC a job that hangs is ended after about 12 seconds on the made-up cards. When the card is lost, `i915` does not know whose job it was, so every program hears that it was not its own. The registers that R5's screen driver shares with `i915` on these cards, and Intel's real firmware, need a real card.
 
+## 2026-12-31 - Four more kinds of AMD cards start on the PC
+
+**What changed.** AMD's own driver now also starts on a made-up GCN 1 (Verde), Vega 10, RDNA 1 (Navi 10) and RDNA 3.5 (Strix). With the seven from 30 December that makes eleven kinds. Each one starts, tests its rings, runs the jobs of a program, comes to rest and stops. This is step L7.3 of `docs/design/gpu-linux-core/AMD-FAMILIES.md`. Nobody has started a real card of these four, and nothing is on by default because of this.
+
+**One fault in R5's layer.** On GCN 1 the driver hung when it stopped. `amdgpu` waits there for a piece of work that it never set up when the power part is off, and `flush_work()` in `r5_work.c` waited for ever. Such a piece of work now counts as finished, with one line in the log the first time; a cancel already did that. `promises.c` checks it. The other three found nothing in R5's own code.
+
+**The made-up card.** It plays GCN 1's own packets for copying, compute rings without a doorbell, registers in the second window, the messages of the newer power firmware (14.0), and the table of clocks that DCN 3.5 asks for.
+
+**app_server's copies on GFX 10 to 12 (L7.5)** are worked out on paper in the same document, section 5. It is the same packet as on GFX 9, with other choices for the caches, and pieces of at most 32,736 bytes from GFX 11 on. The code is not written: a made-up card has no caches and cannot show whether the screen gets the copy. The processor keeps copying on those cards.
+
+**How this was tested.** On a PC, without an image and without a real card. The driver made 29 starts on the eleven kinds, and each kind also came to rest. The tests of the layer, the screen part, i915 and xe passed, and all the drivers link against Haiku's kernel.
+
+**Limits.** GCN 1, Vega 10 and Navi 10 start without their part for video. The video BIOS is that of a test computer with other tables. The picture, the clocks and the fan need a real card.
+
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 
 - **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
