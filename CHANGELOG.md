@@ -12,14 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-31 - GLife shows its game again, and OpenGL windows start with a cleared visual (#3968)
+## 2026-12-31 - GLife shows its game again (#3968)
 
-- **Problem:** the preview of the GLife screen saver was only white. And Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card, twice out of two tries). Upstream ticket: Haiku #20340.
-- **Two causes.** White: `GLifeView` had a `Draw()` of its own with OpenGL calls. Since libglvnd, `BGLView::Draw()` is what puts a finished frame in the window, so GLife's replaced it and no frame was ever shown. Crash: Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample. The report has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample, and R5 has no multisample windows. This can hit every OpenGL program, not only GLife.
-- **What changed:** GLife's function is now `_DrawFrame()` and no longer replaces `BGLView`'s. The angle and the step count start at 0; they had whatever was in memory. The view is black until the first frame. `distro/mesa/patches/haiku-egl-visual.patch` clears the struct in Mesa.
-- **Also checked:** Flurry and Gravity do not replace `Draw()`, and glut calls `BGLView`'s from its own. The places that stop a screen saver (the runner, the Settings page, `screen_blanker`) wait for the thread before they delete the view, and unload the add-on last. Nothing changed there.
-- **Limits:** the crash is only gone with a new Mesa package, after 26.3.2-17. The faulting instruction itself is code that Mesa generated and was not decoded, so the link from the leftover value to the crash comes from the source, the built library and the report, not from a repeated crash.
-- **Tested:** the changed GLife files and the patched Mesa file compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. The patch applies to the Mesa 26.3.2 source without fuzz, after the other patch of that file. Not built into an image and not run yet.
+- **Problem:** the preview of the GLife screen saver was only white (QEMU, no graphics card). Upstream ticket: Haiku #20340.
+- **Cause:** `GLifeView` had a `Draw()` of its own with OpenGL calls. Since libglvnd, `BGLView::Draw()` is what puts a finished frame in the window, so GLife's replaced it and no frame was ever shown.
+- **What changed:** GLife's function is now `_DrawFrame()` and no longer replaces `BGLView`'s. The angle and the step count start at 0; they had whatever was in memory. The view is black until the first frame.
+- **Also checked:** every class in the tree that is a `BGLView`. Flurry, Gravity, GLTeapot and Haiku3D do not replace `Draw()`, and glut calls `BGLView`'s from its own. The places that stop a screen saver (the runner, the Settings page, `screen_blanker`) wait for the thread before they delete the view, and unload the add-on last. Nothing changed there.
+- **Tested:** the changed files compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. Not built into an image and not run yet.
 
 ## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
 

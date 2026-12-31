@@ -178,9 +178,6 @@ haiku-egl-render-node.patch
 # flush per frame (gpu_zink_async), and a zero-copy share that stopped is
 # tried again. Needs the patch above.
 haiku-zink-async.patch
-# #3968: a window's visual is cleared before it is filled in; a leftover
-# number of samples made llvmpipe's threads crash.
-haiku-egl-visual.patch
 EOF
 )
 
