@@ -17,6 +17,8 @@
 
 #include <edid.h>
 
+#include "r5_mode_list.h"
+
 
 struct r5_display* sDisplay;
 bool sHardwareCursor;
@@ -72,15 +74,8 @@ output_take_edid(core_output& output, const r5_display_connector_info& info)
 	output.modeCount = 0;
 	if (!output.connected)
 		return;
-	r5_display_mode modes[16];
-	uint32 count = r5_screens_modes(output, modes, B_COUNT_OF(modes));
-	for (uint32 i = 0; i < count
-			&& output.modeCount < R5_DISPLAY_OUTPUT_MAX_MODES; i++) {
-		// app_server's screens are progressive.
-		if ((modes[i].flags & R5_DISPLAY_MODE_INTERLACED) != 0)
-			continue;
-		output.modes[output.modeCount++] = modes[i];
-	}
+	output.modeCount = r5_mode_list_tidy(output.modes,
+		r5_screens_modes(output, output.modes, B_COUNT_OF(output.modes)));
 }
 
 
@@ -288,7 +283,8 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 	uint64 bytes = (uint64)bytesPerRow * height;
 	// VRAM from the pool is not given back; the buffer of an output is
 	// kept for a later mode of the same size or smaller.
-	if (output.cpu == NULL || output.bufferBytes < bytes) {
+	const bool needsLarger = output.cpu == NULL || output.bufferBytes < bytes;
+	if (needsLarger && (output.spareCpu == NULL || output.spareBytes < bytes)) {
 		uint64 offset = 0;
 		uint8* cpu = NULL;
 		status_t status = r5_screens_memory(bytes, 64 * 1024, &offset, &cpu);
@@ -298,15 +294,28 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 			outputs_unlock();
 			return B_NO_MEMORY;
 		}
-		output.cpu = cpu;
-		output.bufferBytes = bytes;
-		output.ownAddress = sFbStart + offset;
+		output.spareCpu = cpu;
+		output.spareBytes = bytes;
+		output.spareAddress = sFbStart + offset;
 	}
-	memset(output.cpu, 0, bytes);
+
+	// All of what is shown now, with the address of a flip and app_server's
+	// buffer: when the engine refuses the mode, it stays.
+	const core_output previous = output;
+	if (needsLarger) {
+		output.cpu = output.spareCpu;
+		output.bufferBytes = output.spareBytes;
+		output.ownAddress = output.spareAddress;
+		output.spareCpu = NULL;
+		output.spareBytes = 0;
+	}
 	// A new mode shows the output's own buffer again (flip_hook).
 	output.buffer.gpuAddress = output.ownAddress;
-
-	core_output previous = output;
+	// A picture that is on the screen is cleared after the engine accepted.
+	const bool isShown = (previous.active || previous.mirrored)
+		&& previous.buffer.gpuAddress == output.ownAddress;
+	if (!isShown)
+		memset(output.cpu, 0, bytes);
 	output.mode = *wanted;
 	output.buffer.width = width;
 	output.buffer.height = height;
@@ -319,14 +328,18 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		output.buffer.gpuAddress);
 	status_t status = B_OK;
 	if (outputs_commit() != 0) {
-		// Back to what was shown before.
-		output.mode = previous.mode;
-		output.buffer = previous.buffer;
-		output.active = previous.active;
-		output.mirrored = previous.mirrored;
-		outputs_commit();
+		// Back to what was shown before. app_server asks with
+		// R5_GET_DISPLAY_OUTPUT whether the screen is still on.
+		output = previous;
+		if (outputs_commit() != 0 && (output.active || output.mirrored)) {
+			output.active = false;
+			output.mirrored = false;
+			outputs_commit();
+		}
 		status = B_ERROR;
 	} else {
+		if (isShown)
+			memset(output.cpu, 0, bytes);
 		buffer->bits = output.cpu;
 		buffer->bytesPerRow = bytesPerRow;
 		buffer->width = width;
