@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 #
 # Cross build of the R5 libdrm 2.4.134 (the R5 DRM library, #5248) into
-# /home/nickr/r5os/r5-sysroot (R5_SYSROOT), where build-radv.sh and
+# ~/r5os/r5-sysroot (R5_SYSROOT), where build-radv.sh and
 # scripts/build-gpu-packages.py take it. Run it before build-radv.sh whenever
 # distro/graphics/libdrm-r5 or the R5 GPU interface header changed.
 #
@@ -28,7 +28,7 @@ MESON="python3 $R5_MESA_TOOLS/meson-1.7.0/meson.py"
 export PATH=$R5_MESA_TOOLS:$R5_MESA_TOOLS/bin:/usr/bin:/bin
 
 if [ "${R5_BUILD_LOCK:-}" != none ] && [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
-	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}
+	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-$HOME/r5os/.r5-build.lock}
 	exec 9>>"$R5_BUILD_LOCK_FILE"
 	if ! flock -n 9; then
 		echo "build-libdrm: the WSL Haiku tree is busy:" \

@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 # The folders, as in distro/mesa/r5-build-paths.sh.
-SYSROOT = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot"))
-BUILD = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+SYSROOT = Path(os.environ.get("R5_SYSROOT", Path.home() / "r5os/r5-sysroot"))
+BUILD = (Path(os.environ.get("R5_MESA_BUILD", Path.home() / "r5os/mesa-build"))
     / "mesa-26.3.2/build-radv")
 LIBS = [
     SYSROOT / "lib/libdrm.so.2",

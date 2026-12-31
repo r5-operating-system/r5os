@@ -17,9 +17,9 @@
 # from root, at Sign in, for a disc mounted last time) is not checked; any
 # hand-over line in the syslog is noted.
 #
-#   wsl bash scripts/make-iso-test.sh /home/nickr/r5os/iso-test-5433
+#   wsl bash scripts/make-iso-test.sh ~/r5os/iso-test-5433
 #   TRTEST_GUEST=scripts/disc-owner-5433-guest.sh \
-#   TRTEST_CDROM=/home/nickr/r5os/iso-test-5433/iso-test.iso \
+#   TRTEST_CDROM=~/r5os/iso-test-5433/iso-test.iso \
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # The result is the line "trtest: 5433 PASS" or "trtest: 5433 FAIL"; every

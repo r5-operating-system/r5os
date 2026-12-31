@@ -14,7 +14,7 @@ With `gpu_debug true` in the GPU driver's settings, `distro/app_server/skia/Pipe
 scripts/anv-replay-wsl.sh generated/boot-5625u-55/r5-gpu/pipelines/run-1
 ```
 
-The first run builds libdrm 2.4.134 and Mesa 26.3.2 for Linux (ANV and the intel_noop drm-shim) in `/home/nickr/r5os/mesa-build/linux-anv`. That takes a few minutes; later runs only replay. The drm-shim acts as the device of the dump (`INTEL_STUB_GPU_DEVICE_ID`, 0x9b41 on the X1 Carbon Gen 8). ANV's disk cache is off. One line per pipeline:
+The first run builds libdrm 2.4.134 and Mesa 26.3.2 for Linux (ANV and the intel_noop drm-shim) in `~/r5os/mesa-build/linux-anv`. That takes a few minutes; later runs only replay. The drm-shim acts as the device of the dump (`INTEL_STUB_GPU_DEVICE_ID`, 0x9b41 on the X1 Carbon Gen 8). ANV's disk cache is off. One line per pipeline:
 
 ```
 pipeline-3-0.txt: linux 41.2 ms (cpu 41.0 ms); R5 8197.0 ms (cpu 8193.0, kernel 1463.0); stages 0x1:3.1 ms 0x10:37.9 ms

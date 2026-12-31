@@ -17,21 +17,20 @@
 #                  libglvnd, the Vulkan loader)
 #   R5_SYSROOT     the R5 DRM library's install prefix
 #   R5_SRC_THIRD   the libdrm tarball and its tree
-R5_HAIKU=${R5_HAIKU:-/home/nickr/r5os/haiku}
-R5_MESA_TOOLS=${R5_MESA_TOOLS:-/home/nickr/r5os/mesa-build}
-R5_MESA_BUILD=${R5_MESA_BUILD:-/home/nickr/r5os/mesa-build}
-R5_SYSROOT=${R5_SYSROOT:-/home/nickr/r5os/r5-sysroot}
-R5_SRC_THIRD=${R5_SRC_THIRD:-/home/nickr/r5os/src-third}
+R5_HAIKU=${R5_HAIKU:-$HOME/r5os/haiku}
+R5_MESA_TOOLS=${R5_MESA_TOOLS:-$HOME/r5os/mesa-build}
+R5_MESA_BUILD=${R5_MESA_BUILD:-$HOME/r5os/mesa-build}
+R5_SYSROOT=${R5_SYSROOT:-$HOME/r5os/r5-sysroot}
+R5_SRC_THIRD=${R5_SRC_THIRD:-$HOME/r5os/src-third}
 export R5_HAIKU R5_MESA_TOOLS R5_MESA_BUILD R5_SYSROOT R5_SRC_THIRD
 
-# The meson machine files name the shared folders. r5_machine_file writes a
-# copy with the folders above; with the defaults it is the same text.
+# The meson machine files name these folders with @R5_HAIKU@ and so on.
+# r5_machine_file writes a copy with the real ones.
 r5_machine_file() {
 	sed -e 's/\r$//' \
-		-e 's#/home/nickr/r5os/mesa-build/sysroot#@R5_MESA_BUILD@/sysroot#g' \
-		-e "s#/home/nickr/r5os/mesa-build#$R5_MESA_TOOLS#g" \
 		-e "s#@R5_MESA_BUILD@#$R5_MESA_BUILD#g" \
-		-e "s#/home/nickr/r5os/haiku#$R5_HAIKU#g" \
-		-e "s#/home/nickr/r5os/r5-sysroot#$R5_SYSROOT#g" \
+		-e "s#@R5_MESA_TOOLS@#$R5_MESA_TOOLS#g" \
+		-e "s#@R5_HAIKU@#$R5_HAIKU#g" \
+		-e "s#@R5_SYSROOT@#$R5_SYSROOT#g" \
 		"$1" > "$2"
 }

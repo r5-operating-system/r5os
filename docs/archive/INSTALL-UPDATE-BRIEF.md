@@ -8,7 +8,7 @@ Owner's go to write this brief: 23 Nov 2026. Design and every choice: `docs/desi
 
 1. Read `AGENTS.md` in full. Reply with the rules that bind this task: licensing (MIT for R5 code, SPDX snippets, GPL stays GPL), native source in `distro/`, no new calls in `libbe`, the Settings window rules, the LibR5 rules, build with `scripts/build-locked.sh` from your own worktree, ask before a push, a PR or a stick.
 2. Read `docs/LIBR5.md`, `docs/APPEARANCE-KIT.md`, `docs/SETTINGS.md`, R5Book (`docs/r5book/`), and one existing Settings page (`distro/settings/PowerModule.cpp`). Use what exists before writing anything new.
-3. Look in this order for each part: the R5 libraries; Haiku (`haiku/src/apps/installer`, `haiku/src/apps/softwareupdater`, `haiku/src/kits/package`, `haiku/src/system/boot/loader`); then air/OS (local clone `C:\Users\nickr\Projects\airos-haiku`: `src/apps/installer`, `docs/airos/INSTALLER.md`, `src/system/kernel/fs/vfs_boot.cpp:164`, `src/apps/systemupdater`, MIT).
+3. Look in this order for each part: the R5 libraries; Haiku (`haiku/src/apps/installer`, `haiku/src/apps/softwareupdater`, `haiku/src/kits/package`, `haiku/src/system/boot/loader`); then air/OS (local clone `%USERPROFILE%\Projects\airos-haiku`: `src/apps/installer`, `docs/airos/INSTALLER.md`, `src/system/kernel/fs/vfs_boot.cpp:164`, `src/apps/systemupdater`, MIT).
 4. Work in your own worktree from `origin/main`. Do step 0 and stop.
 
 ## Fixed already
