@@ -124,6 +124,7 @@ model_is_ice_lake()
 static uint32
 model_pending(uint32 imr)
 {
+	MODEL_LOCK;
 	if (imr == 0x44464 && model_is_ice_lake()
 		&& (gModel.registers[kPsrImr + 4] & ~gModel.registers[kPsrImr]) != 0)
 		gModel.registers[imr + 4] |= (1u << 19) & ~gModel.registers[imr];
@@ -134,6 +135,7 @@ model_pending(uint32 imr)
 static uint32
 model_master8()
 {
+	MODEL_LOCK;
 	uint32 bits = gModel.registers[0x44200] & 0x80000000;
 	for (const model_bank& bank : kModelBanks) {
 		if (gModel.gen11 && bank.gt)
@@ -148,6 +150,7 @@ model_master8()
 static uint32
 model_master11()
 {
+	MODEL_LOCK;
 	uint32 bits = gModel.registers[0x190010] & 0x80000000;
 	if (gModel.registers[0x190018] != 0)
 		bits |= 1;
