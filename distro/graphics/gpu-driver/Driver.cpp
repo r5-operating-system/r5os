@@ -522,7 +522,9 @@ gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down, bigtime_t* _u
 	*_up = system_time() - start;
 	return status == B_OK && sCard->IsLost() ? B_ERROR : status;
 }
-#endif
+
+
+#endif	// R5_SCREEN_TEST
 
 
 static void
