@@ -54,7 +54,7 @@ Which card is which comes from two places. Cards before Vega and a few Vega card
 | The counters for streamout (`OA`) were refused | GFX 11 | They are passed on |
 | "Do not cache this" was dropped without a word | All; Mesa asks for it from GFX 10 on | Done from GFX 10 on. On GFX 9 nothing changed, because of the test computer; one line in [#6402](https://github.com/r5-operating-system/r5os/issues/6402) |
 | A card whose rings that copy answer but do no job counted as started | All. Every job of a program failed; with two such rings the kernel ran into a NULL pointer (seen on the PC, GCN 2) | The start waits for `amdgpu`'s own test and fails, and the processor draws |
-| R5's layer waited for ever for a piece of work that `amdgpu` never set up | GCN 1 only: with the power part off (`amdgpu_dpm=0`), stopping the driver hung | Nothing is there to wait for, so the layer goes on, as Linux does. A check in the test of the layer (`promises.c`) |
+| R5's layer waited for ever for a piece of work that `amdgpu` never set up | GCN 1 only: with the power part off (`amdgpu_dpm=0`), stopping the driver hung | Nothing is there to wait for, so the layer goes on, as Linux does, and says it once in the log. A check in the test of the layer (`promises.c`) |
 
 The last one came from the start of GCN 1 on 31 Dec 2026. Vega 10, RDNA 1 and Strix found no fault in R5's own code. On every stop of Strix, `amdgpu` itself forgets a block of 48 bytes (`ih_v6_1.c` never calls `amdgpu_irq_remove_domain()`); Linux's files stay as they are.
 
@@ -176,13 +176,13 @@ app_server copies with one packet on the ring for drawing, `DMA_DATA` (0x50): `0
 | | GFX 9 (R5 today) | GFX 10 | GFX 11 | GFX 12 |
 |---|---|---|---|---|
 | Source and target in the word of choices | 0, straight to memory | 0 exists; Mesa takes 3, through the L2 cache | The same as 10 | 3 only. It then means the large cache (MALL), and Mesa's note says it must always be set |
-| Longest piece | 26 bits in the packet; R5 takes at most 0x1fffff bytes | 26 bits | **32,767 bytes in Mesa, rounded down to 32**: longer ones go wrong on some chips | The same limit as 11 |
+| Longest piece | 26 bits in the packet; R5 takes at most 0x1fffff bytes | 26 bits | **32,736 bytes in Mesa** (32,767 rounded down to 32): longer ones go wrong on some chips | The same limit as 11 |
 | How long something stays in a cache | Two bits, 0 in R5 | The same place | The same place | The bits have another meaning |
 
 What that means for R5:
 
 - **GFX 10** needs no other packet. With choice 3 the L2 cache has to be written back before the screen or the processor reads, with the longer `ACQUIRE_MEM` of GFX 10.
-- **GFX 11 and 12** need shorter pieces. A row of more than 8,191 pixels does not fit in one, so the function that divides a copy has to cut a row too. It does not do that now.
+- **GFX 11 and 12** need shorter pieces. A row of more than 8,184 pixels (of four bytes) does not fit in one, so the function that divides a copy has to cut a row too. It does not do that now.
 - **GFX 12** also needs choice 3.
 - GFX 6 has another packet, `CP_DMA` (0x41).
 - The rings that only copy (SDMA) have a linear copy of 7 words that is the same from 4.0 to 6.0. On 7.0 (GFX 12) it has an eighth word, for compressed memory. R5 offers those rings to no program, so that would be a new call.

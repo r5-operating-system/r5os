@@ -136,12 +136,17 @@ leak:smu_early_init
 leak:amdgpu_cgs_create_device
 leak:smu_v14_0_init_smc_tables
 leak:smu7_register_irq_handlers
-leak:smu9_register_irq_handlers
-leak:amdgpu_irq_add_domain
 END
 # amdgpu gives up before a file that is missing, and keeps the ones it has read
 { cat "$OUT/known"; echo leak:amdgpu_ucode_request
 	echo leak:amdgpu_gfx_rlc_init_microcode; } > "$OUT/known-no-file"
+# what only these kinds of cards forget
+for name in vega10 vega10-rest; do
+	{ cat "$OUT/known"; echo leak:smu9_register_irq_handlers; } > "$OUT/known-$name"
+done
+for name in strix strix-rest; do
+	{ cat "$OUT/known"; echo leak:amdgpu_irq_add_domain; } > "$OUT/known-$name"
+done
 run() {
 	local known="$OUT/known-$1"
 	[ -e "$known" ] || known="$OUT/known"
