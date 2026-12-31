@@ -225,7 +225,10 @@ static void
 use_again(unsigned dso, size_t size, char mark)
 {
 	char* data = (char*)get_tls_address(dso, 0);
-	CHECK(data != NULL && data[0] == mark && data[size / 2] == mark
+	CHECK(data != NULL);
+	if (data == NULL)
+		return;
+	CHECK(data[0] == mark && data[size / 2] == mark
 		&& data[size - 1] == mark);
 	CHECK(get_tls_address(dso, size - 1) == data + size - 1);
 }

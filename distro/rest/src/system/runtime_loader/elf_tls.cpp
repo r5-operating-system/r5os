@@ -203,10 +203,12 @@ add_dynamic_block(unsigned dso, uint64 index)
 
 	if (index >= count) {
 		uint32 newCount = std::max((uint32)index + 1, count * 2);
-		blocks = (DynamicBlocks*)realloc(blocks, sizeof(DynamicBlocks)
-			+ (newCount - 1) * sizeof(DynamicBlock));
-		if (blocks == NULL)
+		// without memory, the thread keeps the old one
+		DynamicBlocks* newBlocks = (DynamicBlocks*)realloc(blocks,
+			sizeof(DynamicBlocks) + (newCount - 1) * sizeof(DynamicBlock));
+		if (newBlocks == NULL)
 			return NULL;
+		blocks = newBlocks;
 		for (uint32 i = count; i < newCount; i++) {
 			blocks->blocks[i].data = NULL;
 			blocks->blocks[i].memory = NULL;

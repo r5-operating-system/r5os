@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-31 - Programs that use thread-local data no longer crash when there is no room behind the stack (#6615)
 
-gcc crashed on R5, and so did other programs that were started with `DISABLE_ASLR=1`.
+gcc crashed on R5, and so did other programs that were started with `DISABLE_ASLR=1`, also a small one like `env`.
 
 - **Cause:** the runtime loader keeps the thread-local data of programs and libraries behind the stack of each thread. It made the memory area of the stack larger for that. With `DISABLE_ASLR=1`, which gcc sets for its compiler, the commpage is right behind the main stack, so that failed. The loader then still gave out an address there, where no memory was.
 - **Room from the start:** the kernel now gives every thread 1 MB of address space for this data when it makes the thread. Only the pages that are used take memory. Nothing has to grow any more.
