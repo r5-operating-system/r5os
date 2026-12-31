@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The Intel share test no longer fails now and then
+
+**Problem.** `scripts/test-intel-share.cpp` sometimes failed on GitHub with a memory leak, also for changes that have nothing to do with Intel (#6582). The made-up card keeps its registers in a map. An interrupt handler that is installed looks at them, and that did not take the card's lock, while the test does this from several threads.
+
+**What changed.** The three functions in `scripts/intel-host/driver_model.h` that look which interrupt waits now take that lock. The driver is not changed.
+
+**Tested.** On a PC, with AddressSanitizer: 18 runs pass, six at a time. How often it failed there before was not measured.
+
 ## 2026-12-31 - The compile check no longer picks an old test program by its name
 
 **Problem.** The compile check of #6493 failed on `WidthBufferTest`, an old test program of Haiku that has nothing to do with the change. The change has a new file `ScreenTest.cpp`, and Haiku has a test program with that name. The check looked only at the name and compiled the whole folder of that test.
