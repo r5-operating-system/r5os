@@ -227,6 +227,7 @@ private:
 			void				_Leave();
 			void				_Forget(const char* name);
 			void				_SetPower(bool on);
+			status_t			_SetInterfaceUp(bool up);
 			void				_AutoJoin();
 			void				_FinishJoin(status_t status,
 									const char* error, bool keyFailed = false);

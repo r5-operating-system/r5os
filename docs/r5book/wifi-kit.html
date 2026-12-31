@@ -112,7 +112,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 				<tr><th>kMsgWiFiJoin</th><td><code class="inline">"name"</code>, <code class="inline">"password"</code>, <code class="inline">"remember"</code> (bool, default true), <code class="inline">"authentication"</code> (uint32).</td></tr>
 				<tr><th>kMsgWiFiLeave</th><td>Leave the current network.</td></tr>
 				<tr><th>kMsgWiFiForget</th><td><code class="inline">"name"</code>: forget a saved network and its password.</td></tr>
-				<tr><th>kMsgWiFiSetPower</th><td><code class="inline">"on"</code> (bool).</td></tr>
+				<tr><th>kMsgWiFiSetPower</th><td><code class="inline">"on"</code> (bool). An administrator only, since 31 Dec 2026: net_server does it.</td></tr>
 				<tr><th>kMsgWiFiSelectDevice</th><td><code class="inline">"device"</code>: use another adapter.</td></tr>
 				<tr><th>kMsgWiFiRefresh</th><td>Send the state again.</td></tr>
 			</table>
