@@ -1644,11 +1644,22 @@ vm_map_cache(VMAddressSpace* addressSpace, VMCache* cache, off_t offset,
 	if (mapping == REGION_PRIVATE_MAP) {
 		VMCache* newCache;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The two caches are merged once nobody else uses the source. That
+		// only works for two of the same kind, so the copy of memory that is
+		// not swappable (a locked area) is not swappable either.
+		const bool swappable
+			= dynamic_cast<VMAnonymousNoSwapCache*>(cache) == NULL;
+
 		// create an anonymous cache
 		status = VMCacheFactory::CreateAnonymousCache(newCache,
 			(protection & B_STACK_AREA) != 0
 				|| (protection & B_OVERCOMMITTING_AREA) != 0, 0,
-			cache->GuardSize() / B_PAGE_SIZE, true, VM_PRIORITY_USER);
+			cache->GuardSize() / B_PAGE_SIZE, swappable, VM_PRIORITY_USER);
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			goto err1;
 
@@ -3194,8 +3205,12 @@ vm_clone_area(team_id team, const char* name, void** address,
 	if (status != B_OK)
 		return status;
 
-	// Check whether the source area exists and is cloneable. If so, mark it
-	// B_SHARED_AREA, so that we don't get problems with copy-on-write.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Check whether the source area exists and is cloneable. It is marked as
+	// shared at the end, when nothing can fail any more.
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -3205,7 +3220,11 @@ vm_clone_area(team_id team, const char* name, void** address,
 	uint32 sourceWiring = 0;
 	// SPDX-SnippetEnd
 	{
-		AddressSpaceWriteLocker locker;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		AddressSpaceReadLocker locker;
+		// SPDX-SnippetEnd
 		VMArea* sourceArea;
 		status = locker.SetFromArea(sourceID, sourceArea);
 		if (status != B_OK)
@@ -3234,7 +3253,6 @@ vm_clone_area(team_id team, const char* name, void** address,
 			return B_NOT_ALLOWED;
 		// SPDX-SnippetEnd
 
-		sourceArea->protection |= B_SHARED_AREA;
 		protection |= B_SHARED_AREA;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -3587,6 +3605,19 @@ vm_clone_area(team_id team, const char* name, void** address,
 	}
 
 	newArea->cache_type = sourceArea->cache_type;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Mark the source as shared, so that fork() does not copy it. Only now: a
+	// clone that failed must not leave the mark behind, or the next fork()
+	// would share memory that it has to copy (#6574). Our read lock on the
+	// address space keeps out everyone who changes the protection with the
+	// write lock. The lock of the cache, held since before the area was
+	// mapped, keeps out another clone and fork(), which reads the mark under
+	// it.
+	sourceArea->protection |= B_SHARED_AREA;
+	// SPDX-SnippetEnd
 	return newArea->id;
 }
 
@@ -8041,8 +8072,16 @@ transfer_area(area_id id, void** _address, uint32 addressSpec, team_id target,
 
 	area_id clonedArea = vm_clone_area(target, info.name, _address,
 		addressSpec, info.protection, REGION_NO_PRIVATE_MAP, id, kernel);
-	if (clonedArea < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (clonedArea < 0) {
+		// The area stays here, and others may clone it only if they could.
+		if (!kernel)
+			vm_set_area_protection(id, info.protection, kernel);
 		return clonedArea;
+	}
+	// SPDX-SnippetEnd
 
 	status = vm_delete_area(info.team, id, kernel);
 	if (status != B_OK) {
@@ -8285,6 +8324,14 @@ _user_transfer_area(area_id area, void** userAddress, uint32 addressSpec,
 		|| user_memcpy(&address, userAddress, sizeof(address)) < B_OK)
 		return B_BAD_ADDRESS;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Find out now if we can't return the address: afterwards the area is gone.
+	if (user_memcpy(userAddress, &address, sizeof(address)) < B_OK)
+		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
+
 	area_id newArea = transfer_area(area, &address, addressSpec, target, false);
 	if (newArea < B_OK)
 		return newArea;
@@ -8317,6 +8364,15 @@ _user_clone_area(const char* userName, void** userAddress, uint32 addressSpec,
 		|| user_strlcpy(name, userName, sizeof(name)) < B_OK
 		|| user_memcpy(&address, userAddress, sizeof(address)) < B_OK)
 		return B_BAD_ADDRESS;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+	// SPDX-License-Identifier: MIT
+	// Find out now if we can't return the address: once the area has been
+	// cloned, it stays marked as shared.
+	if (user_memcpy(userAddress, &address, sizeof(address)) < B_OK)
+		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
 
 	area_id clonedArea = vm_clone_area(VMAddressSpace::CurrentID(), name,
 		&address, addressSpec, protection, REGION_NO_PRIVATE_MAP, sourceArea,
