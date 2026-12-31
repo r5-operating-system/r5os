@@ -946,7 +946,7 @@ What only a real card can show, beside pictures, speed and the faults of the chi
 
 - **The screen's side of the interrupt.** R5's driver of the screen owns the first register of it, and `intel_extreme` does not know a card with two GTs.
 - **Intel's firmware itself.** The made-up card checks which files are asked for and answers the letters. It runs none of it.
-- **How long a hang takes.** On the made-up cards 12.5 to 20 seconds on the engine that renders, because Linux gives a job there 7.5 seconds to make room.
+- **How long a hang takes.** About 12 seconds on the made-up cards: R5 ends a job that ran longer than 10 seconds, and looks once a second. With GuC it ends the whole context (`intel_context_ban()`), not only the job. `i915_request_cancel()` switches the context on again after it waited, also when GuC reset the same job meanwhile, and then the job behind it ran.
 - **Whose job it was when the card is lost.** With GuC `i915` does not know, so every program hears that it was not the one.
 
 **Mesa on Meteor Lake is not done.** The R5 DRM library (`r5_translate_i915.c`) still says "no" to three things that exist from version 12.70 on: a type of memory per buffer (`SET_PAT`), which parts are for geometry (`GEOMETRY_SUBSLICES`), and Intel's table of facts (`HWCONFIG_BLOB`). What `anv` does without them was not looked up. Alder Lake is asked like Tiger Lake. Mesa ran on neither.

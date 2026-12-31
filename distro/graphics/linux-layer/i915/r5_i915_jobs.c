@@ -183,6 +183,27 @@ is_behind(const struct r5_core_card* card, struct r5_core_fence* fence)
 }
 
 
+/*	Ends a job that ran too long. The processor on the card that hands out the jobs
+	may end the same job by itself at that moment. i915_request_cancel() then switches
+	the context on again, and a later job of it runs. So with that processor the
+	context ends, as after a hang; the program has to make a new one anyway. */
+static void
+end_job(struct i915_gem_context* program, struct i915_request* request)
+{
+	struct intel_context* context = request->context;
+
+	if (!intel_uc_uses_guc_submission(&context->engine->gt->uc)) {
+		i915_request_cancel(request, -EINTR);
+		return;
+	}
+	if (!i915_request_set_error_once(request, -EINTR))
+		return;
+	/* before the jobs behind it end: i915_fence_state() looks at it */
+	atomic_inc(&program->guilty_count);
+	intel_context_ban(context, request);
+}
+
+
 /*	Once a second while there are jobs. i915 knows how long each context was on an
 	engine, and its jobs run one after the other. A job that lets nobody go first is
 	not for this: i915 finds that by itself. */
@@ -191,6 +212,7 @@ i915_watch_jobs(struct work_struct* work)
 {
 	struct r5_core_card* card = container_of(work, struct r5_core_card,
 		watch.work);
+	struct i915_gem_context* program = NULL;
 	struct i915_request* tooLong = NULL;
 	struct r5_core_fence* fence;
 	bool more = false;
@@ -208,8 +230,10 @@ i915_watch_jobs(struct work_struct* work)
 		if (!i915_request_completed(request) && !is_behind(card, fence)
 				&& runs_too_long(fence, request->context) && tooLong == NULL
 				&& READ_ONCE(request->fence.error) == 0
-				&& kref_get_unless_zero(&request->context->ref))
+				&& kref_get_unless_zero(&request->context->ref)) {
 			tooLong = i915_request_get(request);
+			program = i915_gem_context_get(fence->context);
+		}
 		rcu_read_unlock();
 	}
 	if (more && !card->resting)
@@ -220,8 +244,9 @@ i915_watch_jobs(struct work_struct* work)
 		struct intel_context* context = tooLong->context;
 
 		if (!i915_request_completed(tooLong))
-			i915_request_cancel(tooLong, -EINTR);
+			end_job(program, tooLong);
 		i915_request_put(tooLong);
+		i915_gem_context_put(program);
 		intel_context_put(context);
 	}
 }

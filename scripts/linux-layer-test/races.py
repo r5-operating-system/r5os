@@ -57,6 +57,9 @@ KNOWN = {
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),
 	("rb_link_node", "reuse_idle_barrier"),
+	# which engine has a job of a context that closes: looked up with RCU, and each job
+	# is held before it is asked
+	("__r5_list_unlink", "active_engine"),
 	# with the small processor (GuC): whether its firmware runs, asked while the reset
 	# of the card says that it does not
 	("intel_uc_fw_change_status", "__intel_uc_fw_status"),
@@ -73,6 +76,9 @@ KNOWN = {
 # i915 writes or reads a piece of memory at once, and the made-up card has it before or
 # after that. A letter to the card says when, and the sanitizer does not know of that
 CARD = {"intel_timeline_reset_seqno", "shmem_read_to_iosys_map"}
+# the same for the test's program: it writes a word, and then gives the job that reads
+# it. The count at the end of a chain is wrong when the card was early
+PROGRAM = "use_word_as"
 STATE = re.compile(r"(set|clr|init|incr|decr)_(context|sched)_")
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
@@ -104,6 +110,8 @@ def passes(pair):
 		return True
 	if any(side[0] and side[3] == "store" for side in pair) \
 			and any(side[3] in CARD for side in pair):
+		return True
+	if writer[3] == PROGRAM and reader[0] and reader[3] == "load":
 		return True
 	# the word with how far a context is with the small processor: changed with its
 	# lock, and some questions about it are asked without

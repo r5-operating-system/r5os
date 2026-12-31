@@ -385,13 +385,14 @@ end_context(struct small* small, struct engine_state* state)
 	count_time(context);
 	if (sIgnoreResets) {
 		/*	The engine does not come back. The small processor says so, and that
-			is the last thing it does; the job keeps the engine. */
+			is the last thing that the card does, both halves of it; the job keeps
+			the engine. */
 		const uint32_t which[3] = { context->engine->class,
 			context->engine->place, 0 };
 
 		send(small, 0, EVENT | LETTER_NO_RESET, which, 3);
 		sBroken = XE_CARD_NO_ANSWER;
-		small->on = false;
+		sSmall[0].on = sSmall[1].on = false;
 		return;
 	}
 	context->enabled = context->rung = false;

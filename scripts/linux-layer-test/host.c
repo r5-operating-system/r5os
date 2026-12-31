@@ -1121,7 +1121,7 @@ none:
 
 found:
 	memset(sUsed + first, 1, count);
-	sFramesUsed += count;
+	__atomic_add_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 	for (i = 0; i < count * PAGE; i++) {
 		if ((unsigned char)sRamBase[first * PAGE + i] != kFree) {
@@ -1150,7 +1150,7 @@ lx_haiku_frames_free(unsigned long frame, unsigned long count)
 			host_fail("a page is freed with a type of its own");
 		sUsed[frame + i] = 0;
 	}
-	sFramesUsed -= count;
+	__atomic_sub_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 }
 
