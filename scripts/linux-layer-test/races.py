@@ -69,9 +69,15 @@ KNOWN = {
 	("__release_guc_id", "guc_id_pressure"),
 	# whether its interrupts are wanted: who says "no" waits for the one that runs
 	("gen11_disable_guc_interrupts", "guc_irq_handler"),
+	# the same word, asked by the work after that interrupt, when the driver stops
+	("gen11_disable_guc_interrupts", "ct_try_receive_message"),
 	# the mark that somebody was woken: must_wait_woken() looks at it again after it
 	# slept, and r5_wait.c sets it in one piece
 	("woken_wake_function", "must_wait_woken"),
+	# the driver stops, and says that GuC may not be written to, while the last buffer
+	# goes and the card has to forget its address. The stop resets the card, and that
+	# forgets all of them. Neither side is marked in Linux. Seen once, on 31 Dec 2026
+	("intel_guc_ct_sanitize", "intel_guc_ct_send"),
 }
 # i915 writes or reads a piece of memory at once, and the made-up card has it before or
 # after that. A letter to the card says when, and the sanitizer does not know of that
@@ -79,6 +85,10 @@ CARD = {"intel_timeline_reset_seqno", "shmem_read_to_iosys_map"}
 # the same for the test's program: it writes a word, and then gives the job that reads
 # it. The count at the end of a chain is wrong when the card was early
 PROGRAM = "use_word_as"
+# and for the pages of a new buffer: they are emptied, a program gets them, and then the
+# card reads there. Only in this order: a page that is emptied after the card looked at
+# it may have been somebody else's
+EMPTIED = "lx_haiku_pages_alloc"
 STATE = re.compile(r"(set|clr|init|incr|decr)_(context|sched)_")
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
@@ -91,9 +101,10 @@ def sides(report):
 		match = SIDE.match(line)
 		if match is None:
 			continue
-		# not memset() of the sanitizer, but who called it
+		# not memset() of the sanitizer or of a header of the PC, but who called it
 		frame = next((FRAME.match(below) for below in lines[i + 1:i + 5]
-			if "/sanitizer_common" not in below), None)
+			if "/sanitizer_common" not in below
+			and "/string_fortified.h" not in below), None)
 		found.append((match[1] != "", match[2].lower() == "write",
 			int(match[3]), frame[1] if frame else "?",
 			frame[2] if frame else "?"))
@@ -110,6 +121,8 @@ def passes(pair):
 		return True
 	if any(side[0] and side[3] == "store" for side in pair) \
 			and any(side[3] in CARD for side in pair):
+		return True
+	if pair[0][0] and pair[0][3] == "load" and pair[1][1] and pair[1][3] == EMPTIED:
 		return True
 	if writer[3] == PROGRAM and reader[0] and reader[3] == "load":
 		return True

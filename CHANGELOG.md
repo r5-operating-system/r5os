@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Intel's Arc A cards start in a test on a PC, off by default
+
+**No real card has run this.** R5 has no computer with an Arc card, and the driver `intel_xe` is not in the image ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**Arc A goes through Intel's driver `xe`,** the one for Arc B and Lunar Lake, by the owner's choice. Linux itself takes `i915` for it and has `xe` for this chip as an experiment only. What that gives up is in `docs/design/GPU-LINUX-CORE.md`, section 18, "Arc A on `xe`".
+
+- **Repairs for faults in the chip.** `xe` lacks six that `i915` has. Five are in R5 now (`r5_xe_wa.c`, `r5_xe_lrc.c`, `r5_xe_gt.c`). The sixth only saves power at rest, and is left out.
+- **Memory in pieces of 64 KB.** The picture that the computer's firmware left stays on the screen on such a card, too.
+- **R5's library for Mesa** gives the answers that belong to the older version: a clock of 36 bits, other numbers for types of memory, no "do not compress", and a spare page behind empty addresses, without which Vulkan would not start there.
+- **Not taken:** DG1, the card before Arc A, and the cards for servers with the same chip.
+
+**The open repairs for Lunar Lake and Arc B are sorted.** Intel's compute driver, media driver, `gmmlib` and compiler were read, and the history of the firmware. None has one of the twelve numbers. One repair is not for these chips, four are for things that R5 does not do yet, and seven R5 can reach. Section 18 says what each may do to a person: one can damage memory, most of the others can hang the card. It also has four ways around them. None is built; no real card starts before that is decided.
+
+**Tested.** Only on a PC, with made-up cards under the unchanged Linux drivers, on 31 December 2026. `test-linux-xe.sh`: 26 runs on Lunar Lake, Arc A and Arc B passed; on the Arc A 40 jobs, a job that hangs, six programs at once, a card that is lost, Mesa's calls, and memory that the processor does not see. The nine runs of Arc A were also done once as its smaller chip (G11), before the spare page was there. `test-linux-amdgpu.sh`, `test-linux-layer.sh`, `test-linux-screen.sh` and `check-linux-layer-haiku.sh` passed. In `test-linux-i915.sh` every program passed, but the thread check, run twice, reported three races that it did not know, each once. Two are in Linux as it is, while `i915` stops: a word that says whether GuC may be used is changed and read without a mark. In the third the made-up card reads a page that was just emptied. None is from this change. All three are on the list in `races.py` now, with the reason. The list was tried on what those runs had written, and the runs were not repeated for the last one. Not tested: an image, QEMU, Mesa itself, or a real card.
+
 ## 2026-12-31 - Intel's newer cards start in a test on a PC, off by default
 
 **No real card has run this.** R5 has no computer with one of these cards, and none of them is on the list of cards that start by themselves (`r5_gpu_maker.h`). This is the part of step L6h that a PC can show ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
