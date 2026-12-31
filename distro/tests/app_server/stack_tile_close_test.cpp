@@ -15,6 +15,7 @@
  *             go to that group
  *   moved     a window goes from one stack to another and closes; the first
  *             stack must not have it any more
+ *   saved     a group is restored from a message that names a window twice
  *
  * After each step app_server has to answer. Every result is a line
  * "trtest: 6576 PASS|FAIL <what>".
@@ -29,9 +30,13 @@
 
 #include <Application.h>
 #include <InterfaceDefs.h>
+#include <Message.h>
 #include <OS.h>
 #include <Window.h>
 
+#include <DesktopLink.h>
+#include <ServerProtocol.h>
+#include <StackAndTilePrivate.h>
 #include <WindowStack.h>
 
 
@@ -143,6 +148,58 @@ check_answer(const char* step)
 }
 
 
+/*!	Asks app_server for the groups on the screen. There is one. */
+static status_t
+save_group(BMessage& group)
+{
+	BPrivate::DesktopLink link;
+	link.StartMessage(AS_TALK_TO_DESKTOP_LISTENER);
+	link.Attach<port_id>(link.ReceiverPort());
+	link.Attach<int32>(BPrivate::kMagicSATIdentifier);
+	link.Attach<int32>(BPrivate::kSaveAllGroups);
+
+	int32 code;
+	int32 size;
+	if (link.FlushWithReply(code) != B_OK || code != B_OK
+		|| link.Read<int32>(&size) != B_OK || size <= 0 || size > 65536)
+		return B_ERROR;
+
+	char* buffer = (char*)malloc(size);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	BMessage groups;
+	status_t status = link.Read(buffer, size);
+	if (status == B_OK)
+		status = groups.Unflatten(buffer, size);
+	free(buffer);
+	return status == B_OK ? groups.FindMessage("group", &group) : status;
+}
+
+
+static status_t
+restore_group(const BMessage& group)
+{
+	const ssize_t size = group.FlattenedSize();
+	char* buffer = (char*)malloc(size);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	status_t status = group.Flatten(buffer, size);
+	int32 code = B_ERROR;
+	if (status == B_OK) {
+		BPrivate::DesktopLink link;
+		link.StartMessage(AS_TALK_TO_DESKTOP_LISTENER);
+		link.Attach<port_id>(link.ReceiverPort());
+		link.Attach<int32>(BPrivate::kMagicSATIdentifier);
+		link.Attach<int32>(BPrivate::kRestoreGroup);
+		link.Attach<int32>(size);
+		link.Attach(buffer, size);
+		status = link.FlushWithReply(code);
+	}
+	free(buffer);
+	return status == B_OK ? code : status;
+}
+
+
 static int32
 test_thread(void*)
 {
@@ -246,6 +303,33 @@ test_thread(void*)
 	other->Activate();
 	snooze(500000);
 	check_answer("a window that went to another stack closes");
+	close_window(other);
+	close_window(place);
+
+	sStep = "saved";
+	place = open_window("First", 100, 120);
+	other = open_window("Second", 600, 160);
+	BMessage group;
+	BMessage area;
+	int64 first = 0;
+	int64 last = 0;
+	bool saved = BWindowStack(place).AddWindow(other) == B_OK
+		&& save_group(group) == B_OK
+		&& group.FindMessage("area", &area) == B_OK
+		&& area.FindInt64("window", 0, &first) == B_OK
+		&& area.FindInt64("window", 1, &last) == B_OK;
+	if (saved) {
+		area.RemoveName("window");
+		area.AddInt64("window", first);
+		area.AddInt64("window", first);
+		area.AddInt64("window", last);
+		group.ReplaceMessage("area", &area);
+		saved = restore_group(group) == B_OK;
+	}
+	count = BWindowStack(place).CountWindows();
+	say("6576 %s a saved group with a window twice (%d in the stack)",
+		saved && count == 2 ? "PASS" : "FAIL", (int)count);
+	check_answer("after the saved group");
 	close_window(other);
 	close_window(place);
 

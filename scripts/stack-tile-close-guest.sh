@@ -10,7 +10,7 @@
 #   TRTEST_EXTRA=BIN/stack_tile_close_test \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
-# It runs as the signed-in person and takes about three minutes. Good: eight
+# It runs as the signed-in person and takes about three minutes. Good: ten
 # lines "trtest: 6576 PASS", no FAIL, and "trtest: done" as the last line.
 # When the first line says that a window did not stack, the keys or the mouse
 # did not work and the other results say nothing.

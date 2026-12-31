@@ -24,6 +24,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Changed.** A group forgets its active window when that leaves, as in Haiku. All places to snap to are forgotten when a window leaves its group, when a window closes and when the drag ends. If another window closed, the search for a place runs again and the drag goes on. A window that enters a group first leaves the one it was in. `GroupIterator` skips a window for which there was no memory.
 
+A window that is to come after itself in a stack is refused (found in review). The search for its place never ended, and app_server stopped. A saved group that names the same window twice in a row got there; that entry is skipped now.
+
 One part is not as in Haiku. There, the dragged window snaps at the moment that any window closes, and is made active. When the closed window is the dragged one, `Desktop::ActivateWindow()` puts it back into the lists of windows, just before it is deleted. R5 does not snap then.
 
 The files `SATGroup.cpp`, `SATWindow.cpp`, `SATWindow.h`, `StackAndTile.h`, `Stacking.h` and `Tiling.h` are now in `distro/rest`.

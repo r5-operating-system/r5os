@@ -897,6 +897,10 @@ SATGroup::AddWindow(SATWindow* window, WindowArea* area, SATWindow* after)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The search for the place of "after" would never end.
+	if (after == window)
+		return false;
+
 	// It leaves the place it had. That one would keep the window in its lists,
 	// also after the window is closed.
 	BReference<WindowArea> areaRef(area);
@@ -1102,6 +1106,14 @@ SATGroup::RestoreGroup(const BMessage& archive, StackAndTile* sat)
 			SATWindow* window = sat->FindSATWindow(windowId);
 			if (!window)
 				continue;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the same id twice in a row
+			if (window == prevWindow)
+				continue;
+// SPDX-SnippetEnd
 
 			if (prevWindow == NULL) {
 				if (!group->AddWindow(window, left, top, right, bottom))

@@ -283,7 +283,7 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/stack_tile_close_test" \
-	-I"$HAIKU/headers/private/interface" \
+	-I"$HAIKU/headers/private/app" -I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/stack_tile_close_test.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
