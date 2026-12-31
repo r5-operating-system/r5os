@@ -701,6 +701,28 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 - **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, what `r5gpu` has that `radeon_hd` needs, and the test that compares the shell with R5's own core, until that test has something else to compare with.
 - **Software drawing stays** in every case.
 
+### Which cards it is on for
+
+**Decided (owner, 31 Dec 2026): a maker's driver is on by default on every card that it knows.** A test on one computer says little about another card, and an owner cannot test every card. So R5 looks at each start whether the card works (`gpu-linux-core/START-CHECKS.md`), and nobody sees that. When it does not work, the processor renders.
+
+This is not in the image yet. Now only the cards in `r5_gpu_maker.h` are on. The steps, in this order:
+
+1. The AMD test computer starts with AMD's driver on by default.
+2. The start checks run on that computer and on the Intel test computer: a good start, a start that is cut off twice, and a start without a monitor.
+3. `r5_gpu_maker.h` changes from a list of cards that are on to a list of cards that are not. The rule in `AGENTS.md` changes in the same pull request, with the owner's yes on the text.
+
+**Not on, also after step 3:**
+
+| Cards | Why | Until |
+|---|---|---|
+| Lunar Lake and Arc B | Seven faults in the chip that R5 can reach have no repair here. One can damage memory, and a check at the start does not see that (section 18) | The owner has chosen a way around them, and it is built |
+| The other cards of `xe`: Arc A, Panther Lake, Nova Lake | `intel_xe` is in no image | It is in the image, and one of them starts on a real computer |
+| Intel from before Broadwell | R5 does not build the Mesa driver they need, and no made-up card has started | Both are there |
+| Any other family that section 12 says is missing a piece, such as a row in `intel_extreme` | The card would have no picture, or no program could use it | That piece is there |
+| AMD from before GCN (2012) | `radeon` is not taken over | They stay with the processor |
+
+**R5's own driver for a card** leaves only after the maker's driver has worked on that card, on a real computer. A passed start check on somebody's computer is not enough for that.
+
 ### When
 
 The repository is made when the owner starts the proof, at L1. Not earlier: the proof may fail.
