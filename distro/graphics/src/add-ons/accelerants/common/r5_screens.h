@@ -56,6 +56,11 @@ struct core_output {
 	// The address of this output's own buffer (cpu); buffer.gpuAddress
 	// differs from it while app_server shows a GPU buffer there (flip_hook)
 	uint64				ownAddress;
+	// A larger buffer for a mode that the engine refused: for the next one
+	// that needs it, because memory is not given back
+	uint8*				spareCpu;
+	uint64				spareBytes;
+	uint64				spareAddress;
 	bool				flipLogged;
 	// Where app_server put this output on the desktop (the hardware
 	// pointer, R5_DISPLAY_CURSOR_PLACES); placed false: no pointer on it

@@ -36,6 +36,8 @@
 #define CLOCK_4			0x46060
 #define CLOCKS_LOCKED	0x6c060
 #define SIZE_ALL_Y		0x6f00c		/* of the panel's own transcoder */
+#define SCALER_CONTROL	0x68180		/* the first of pipe A */
+#define SCALER_SIZE		0x68174
 #define SCAN_LINE		0x70000
 /* FBC and PSR, 1 and 2, of the built-in panel */
 #define SMALLER_COPY	0x43208
@@ -632,6 +634,18 @@ intel_card_pointer(int* _x, int* _y, int* _side)
 		value = *(const volatile unsigned int*)first;
 	pthread_mutex_unlock(&sLock);
 	return value;
+}
+
+
+unsigned int
+intel_card_scales(void)
+{
+	unsigned int size;
+
+	pthread_mutex_lock(&sLock);
+	size = (get(SCALER_CONTROL) & BIT(31)) != 0 ? get(SCALER_SIZE) : 0;
+	pthread_mutex_unlock(&sLock);
+	return size;
 }
 
 

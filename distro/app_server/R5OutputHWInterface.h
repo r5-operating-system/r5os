@@ -106,6 +106,7 @@ private:
 			void				_Poll();
 			void				_FreeRetiredScanouts();
 			bool				_ReadInfo();
+			bool				_StillShown() const;
 			bool				_IsListed(const display_mode& mode) const;
 
 
