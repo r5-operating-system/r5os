@@ -22,7 +22,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Licence:** R5's own code, MIT. FFmpeg 8's own conversion (LGPL-2.1-or-later) was measured and not taken: 7.5 to 9 s of processor time before a film starts, and FFmpeg 6 does not have it.
 - **Limits:** no HDR on an HDR screen yet. The information for each scene of HDR10+ and Dolby Vision is not read, and Dolby Vision profile 5 still has wrong colors. Between the places of the table a color can be a little off; the numbers are in `docs/FFMPEG.md`, "HDR films".
 - **Found on the way, repaired:** `scripts/test-media-encoder.sh` did not compile since #6516, because its stand-ins for Haiku's headers lacked what that change uses.
-- **Tested on a PC only:** `scripts/test-hdr-colors.cpp` compares the table with the formulas and the fast code with the plain code. `scripts/test-media-encoder.sh` ran with FFmpeg 8.1.4 (also with video decoding on Vulkan, by the processor) and with 6.1.5: 36 kinds of HDR picture were at most 1 of 255 apart between the two roads, at most 3 off FFmpeg's own curves, and an ordinary film had exactly the numbers of libswscale. **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+- **Tested on a PC only:** `scripts/test-hdr-colors.cpp` compares the table with the formulas and the fast code with the plain code. `scripts/test-media-encoder.sh` ran with FFmpeg 8.1.4 (also with video decoding on Vulkan, by the processor) and with 6.1.5: 36 kinds of HDR picture were at most 1 of 255 apart between the two roads, at most 3 off FFmpeg's own curves, and an ordinary film had exactly the numbers of libswscale. R5's compiler builds the changed files with the warnings of the add-on as errors. **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+
+## 2026-12-31 - The Intel share test no longer fails now and then
+
+**Problem.** `scripts/test-intel-share.cpp` sometimes failed on GitHub with a memory leak, also for changes that have nothing to do with Intel (#6582). The made-up card keeps its registers in a map. An interrupt handler that is installed looks at them, and that did not take the card's lock, while the test does this from several threads.
+
+**What changed.** The three functions in `scripts/intel-host/driver_model.h` that look which interrupt waits now take that lock. The driver is not changed.
+
+**Tested.** On a PC, with AddressSanitizer: 18 runs pass, six at a time. How often it failed there before was not measured.
+
+## 2026-12-31 - The compile check no longer picks an old test program by its name
+
+**Problem.** The compile check of #6493 failed on `WidthBufferTest`, an old test program of Haiku that has nothing to do with the change. The change has a new file `ScreenTest.cpp`, and Haiku has a test program with that name. The check looked only at the name and compiled the whole folder of that test.
+
+**What changed.** `scripts/ci/compile-plan.py` no longer guesses a test program of Haiku from a file name alone, unless the changed file is a test itself. A file with the same contents is still found.
+
+**Tested.** On a PC with a small made-up tree: the new file finds nothing, a file in `distro/tests` still finds the test, and an ordinary file still finds its program.
 
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
