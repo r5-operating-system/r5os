@@ -1061,7 +1061,10 @@ net_stack_module_info gNetStackModule = {
 	add_address_listener,
 	remove_address_listener,
 
-	&sProtocolStats
+	&sProtocolStats,
+
+	add_interface_listener,
+	remove_interface_listener
 };
 // SPDX-SnippetEnd
 
