@@ -12,6 +12,22 @@
 #define TLS_SIZE (TLS_MAX_KEYS * sizeof(void *))
 #define TLS_COMPAT_SIZE (TLS_MAX_KEYS * sizeof(uint32))
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// What the kernel gives every thread from its thread pointer on (#6615), a
+// page boundary: the slots, and from the next page on the static TLS block,
+// where the runtime loader puts the thread-local data of images
+// (runtime_loader, elf_tls.cpp). Only the pages that are used take memory.
+#define TLS_STATIC_BLOCK_OFFSET	B_PAGE_SIZE
+#ifdef B_HAIKU_64_BIT
+#	define TLS_STATIC_BLOCK_SIZE	((size_t)1024 * 1024)
+#else
+#	define TLS_STATIC_BLOCK_SIZE	((size_t)64 * 1024)
+#endif
+#define TLS_AREA_SIZE	(TLS_STATIC_BLOCK_OFFSET + TLS_STATIC_BLOCK_SIZE)
+// SPDX-SnippetEnd
+
 enum {
 	TLS_BASE_ADDRESS_SLOT = 0,
 		// contains the address of the local storage space

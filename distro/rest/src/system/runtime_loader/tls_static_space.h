@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: MIT
  *
  * The space of the static TLS block, handed out to TLS images (elf_tls.cpp,
- * _AssignStaticOffset()) and given back when an image is unloaded (#5337).
+ * _PlaceStatic()) and given back when an image is unloaded (#5337).
  *
  * Offsets count from the start of the block. The first kHeaderSize bytes
  * hold how many slots a thread has copied (Materialize()) and are never
- * handed out. End() is the end of the space in use: every thread's block is
- * mapped up to there.
+ * handed out. End() is the end of the space in use. The block of a thread has
+ * a fixed size; the caller gives it as the limit.
  *
  * Unloaded space is kept in a list of holes, sorted by offset, with
  * neighbours merged. Allocate() takes the first hole that fits the size at
@@ -48,14 +48,17 @@ struct StaticSpace {
 		kHeaderSize = 16
 	};
 
+	static const size_t kNoSpace = ~(size_t)0;
+
 	size_t End() const
 	{
 		return fEnd < (size_t)kHeaderSize ? (size_t)kHeaderSize : fEnd;
 	}
 
 	// alignment is a power of two. Returns the offset of size bytes at that
-	// alignment. Never fails: when no hole fits, the space grows at End().
-	size_t Allocate(size_t size, size_t alignment)
+	// alignment, in a hole or else at End(). kNoSpace, and nothing changes,
+	// when that would end after limit.
+	size_t Allocate(size_t size, size_t alignment, size_t limit = kNoSpace)
 	{
 		if (alignment < 1)
 			alignment = 1;
@@ -74,6 +77,8 @@ struct StaticSpace {
 					|| start - hole.offset > hole.size
 					|| hole.size - (start - hole.offset) < size)
 					continue;
+				if (start > limit || size > limit - start)
+					break;
 				size_t holeEnd = hole.offset + hole.size;
 				size_t end = start + size;
 				// What is left before and after the image stays a hole.
@@ -92,6 +97,8 @@ struct StaticSpace {
 		// the padding before the image cannot merge with one; it is a hole
 		// of its own.
 		size_t start = _AlignUp(fEnd, alignment);
+		if (start < fEnd || start > limit || size > limit - start)
+			return kNoSpace;
 		if (start > fEnd)
 			_Insert(fEnd, start - fEnd);
 		fEnd = start + size;
