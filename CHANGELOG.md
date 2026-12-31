@@ -23,6 +23,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. A card that fails keeps the picture of the computer's firmware, in one size. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
 - **Tested on a PC only:** a card of every family, on and off (94 cases), a start that is cut off twice, and both drivers compiled and linked against Haiku's kernel. The made-up cards still start: three of Intel, and 29 of 29 starts of AMD; that run was before sleep (#6514) was merged in. Not in an image, not in QEMU and not on a real computer yet.
 
+## 2026-12-31 - Deskbar: the first letter in the menu's search shows results at once
+
+- **Problem (the owner):** after the first letter it took about half a second before results came. There is no delay in the search. The first letter loads all apps, and `BLocaleRoster::GetLocalizedFileName()` took 13 ms for each name: `BRoster::FindApp()` has the registrar write the app's MIME type again on every call (`create_app_meta_mime()`).
+- **What changed:** `GetLocalizedFileName()` uses the app hint of the signature, where `FindApp()` starts too, and calls `FindApp()` only when there is no valid hint. Everything that asks for a translated file name uses this call.
+- **Also:** the name entries of Aomi, MIDI Monitor, Sendan and Writan began with `application/`, which the call adds itself, so their names were never looked up.
+- **In QEMU** the results for "t" were on the screen 0.15 s after the key. **Measured there,** with a small program that makes the same calls: names of the 52 apps of the menu 666 to 765 ms; finding the files, the Settings pages and ten icons together under 7 ms. For the apps in Applications, `FindApp()` 325 to 328 ms and the hint 4 ms.
+
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
 ## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
 
 **What was missing.** The Haiku merge of 27 Dec brought a newer version of the Intel Wi-Fi driver and its network code, but R5's own copies in `distro/rest` hid it (#6328).
