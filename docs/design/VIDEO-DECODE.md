@@ -285,7 +285,7 @@ MediaPlayer gets a second way to show video:
 
 **A finished picture must not wait for a later decode job.** The present mark recorded the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture also named a decode job of a later one, and app_server would show the picture too late. Since step A7 the kernel records only the last job on ring 0. Every image that is shown is drawn there, by RADV, ANV and Zink. That is enough: the drawing waits for its own decode job, so when the drawing is done, the decoding of that picture is done too. The program still cannot give a number of its own. An earlier version of this design gave the call a field for the ring, set by Mesa. That is not needed, because the answer is always ring 0, and Mesa and the R5 DRM library stay as they are.
 
-app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
+app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range. HDR films (PQ and HLG) are converted for an ordinary screen with one table on both paths (`docs/FFMPEG.md`, "HDR films").
 
 The call for step 1 is new, and applications outside R5 can use it too. The owner chose `BVideoPicture` and `BVideoView` in the Graphics Kit for it (28 Dec 2026, `docs/design/GRAPHICS-KIT.md`, "Video"). MediaPlayer uses them for all videos, also for those that the processor decodes.
 

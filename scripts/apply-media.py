@@ -69,6 +69,13 @@ FILES = (
     "src/add-ons/media/plugins/ffmpeg/VideoChecksum.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.h",
+    # R5: HDR films on an ordinary screen
+    "src/add-ons/media/plugins/ffmpeg/AVFormatReader.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRColors.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRColors.h",
+    "src/add-ons/media/plugins/ffmpeg/HDRPicture.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRPicture.h",
+    "src/add-ons/media/plugins/ffmpeg/PacketColors.h",
     "src/add-ons/media/plugins/ffmpeg/Jamfile",
     # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
