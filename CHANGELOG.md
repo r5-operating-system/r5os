@@ -18,15 +18,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Cause:** without a graphics card, Mesa renders an OpenGL window straight into a `BBitmap`. It asks for memory at a multiple of 64 bytes, and its generated code needs a multiple of 16. The app_server handed out bitmap memory to the byte (`ClientMemoryAllocator`), so where a bitmap began depended on the sizes of the bitmaps before it. In the report the four threads were at addresses inside `server_memory` that are a multiple of 8 and not of 16. Every OpenGL program could hit this.
 - **What changed:** the app_server rounds each block up to 64 bytes, so every bitmap in that memory begins at a multiple of 64. It costs at most 63 bytes for each bitmap.
 - **Limits:** a program that makes a `BBitmap` in an area of its own still chooses the address itself. Mesa does not do that.
-- **Tested:** the fault was repeated on Linux with Mesa 26.0.8's llvmpipe: with the window's memory moved by 4 or 8 bytes, its threads stop with a general protection fault at one address in generated code, as in the report; moved by 0, 16 or 32 bytes it renders. The changed file compiles with R5's compiler. Not built into an image and not run on R5 yet.
+- **Tested:** the fault was repeated on Linux with Mesa 26.0.8's llvmpipe: with the window's memory moved by 4 or 8 bytes, its threads stop with a general protection fault at one address in generated code, as in the report; moved by 0, 16 or 32 bytes it renders. In QEMU without a graphics card, on an image with this repair and Mesa 26.3.2-18: Flurry, GLife and Gravity in turn, 0.6 seconds between the clicks, 30 switches. Settings stayed open with no crash report, and all three previews showed their picture afterwards. Before the repair it crashed within a few switches. GLTeapot was resized four times without a crash. Not tested on a computer with a graphics card.
 
 ## 2026-12-31 - OpenGL windows no longer become multisample by accident (#3968)
 
 - **Problem:** the first crash report of #3968 has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample. R5 has no multisample windows.
 - **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample.
-- **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18.
+- **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18. `build-radv.sh` also makes its build folder again when the worktree it was made from is gone.
+- **Limits:** the package 26.3.2-18 is built, but not pinned or published yet, so an ordinary build still takes -17.
 - **Mistake:** this was first named as the cause of the crash. It is a real fault, but it did not stop the crash; the entry above has the cause.
-- **Tested:** the lead's image with Mesa 26.3.2-18: the threads no longer go through the multisample functions, and Settings still crashed.
+- **Tested:** in QEMU, on an image with Mesa 26.3.2-18 but without the app_server repair: the threads no longer go through the multisample functions, and Settings still crashed.
 
 ## 2026-12-31 - GLife shows its game again (#3968)
 
@@ -34,7 +35,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Cause:** `GLifeView` had a `Draw()` of its own with OpenGL calls. Since libglvnd, `BGLView::Draw()` is what puts a finished frame in the window, so GLife's replaced it and no frame was ever shown.
 - **What changed:** GLife's function is now `_DrawFrame()` and no longer replaces `BGLView`'s. The angle and the step count start at 0; they had whatever was in memory. The view is black until the first frame.
 - **Also checked:** every class in the tree that is a `BGLView`. Flurry, Gravity, GLTeapot and Haiku3D do not replace `Draw()`, and glut calls `BGLView`'s from its own. The places that stop a screen saver (the runner, the Settings page, `screen_blanker`) wait for the thread before they delete the view, and unload the add-on last. Nothing changed there.
-- **Tested:** the changed files compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. Not built into an image and not run yet.
+- **Tested:** the changed files compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. In QEMU without a graphics card the preview shows the game, both sliders work, and the full screen test renders and ends with Escape. Not tested on a computer with a graphics card.
 
 ## 2026-12-31 - The plan for real HDR (a document only)
 
