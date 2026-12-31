@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Intel's driver xe, for Lunar Lake and the Arc B cards, as a core under R5's
+ * Intel's driver xe, for Lunar Lake and the Arc A and B cards, as a core under R5's
  * shell (r5_core.h), for the driver of R5 that has the card. Only plain types.
  */
 #ifndef R5_XE_H

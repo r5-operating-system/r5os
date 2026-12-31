@@ -211,7 +211,7 @@ test_bad_jobs(struct r5_core_card* card)
 
 		if (how == 1) {
 			put_count(&commands[0], DATA + 0x10000000, 1);
-			xe_card_expect_faults(true);
+			xe_card_expect_faults(!xe_card_is_arc_a());
 		} else {
 			/* the end of the batch is its begin */
 			put(&commands[0], 0, 0x31u << 23 | 1 << 8 | 1);
@@ -231,6 +231,13 @@ test_bad_jobs(struct r5_core_card* card)
 			break;
 		state = wait_for(fence, 20000);
 		printk("xe: a job that %s: %d\n", kNames[how], state);
+		if (how == 1 && xe_card_is_arc_a()) {
+			/* there is a spare page behind every empty address */
+			CHECK(state == R5_CORE_DONE);
+			CHECK(look(&data[0], 0) == 5);
+			kXeCore.fence_put(fence);
+			continue;
+		}
 		CHECK(state == R5_CORE_GUILTY);
 		kXeCore.fence_put(fence);
 		CHECK(submit(file[0], NULL, &fence) == R5_CORE_LOST);
@@ -327,8 +334,10 @@ layer_test(int seconds, int rounds, int repeats)
 	int status;
 
 	lx_layer_log(true);
-	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK(r5_xe_has_card(xe_card_device()));
 	CHECK(!r5_xe_has_card(0x9b41));
+	/* the chip of an Arc A on a card for servers */
+	CHECK(!r5_xe_has_card(0x56c0));
 	if (xe_card_only_programs()) {
 		if (xe_card_only_programs() == 3)
 			xe_shell_library();
