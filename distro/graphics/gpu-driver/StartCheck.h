@@ -44,6 +44,10 @@ public:
 	// what is found out during the start
 			void				Picture(bool moves);
 			void				Link(bool works);
+	// Somebody looked at a connector: whether it has a screen that can be used.
+			void				Looked(bool hasScreen, bool builtIn);
+	// and gives the screens back
+			void				ScreensClosed();
 			void				CheckBegins();
 			void				CardRenders();
 			void				WrongPicture();
@@ -88,6 +92,9 @@ private:
 			bool				fNoLink;
 			bool				fStandsStill;
 			bool				fButton;
+			bool				fLooked;
+			bool				fHasScreen;
+			bool				fHasPanel;
 };
 
 

@@ -787,7 +787,8 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		// A card that renders wrong gets no restart on the same device: the step
 		// below goes to Skia CPU at once
 		if (!sShared.onLavapipe && sShared.skia != NULL
-			&& !start_check_card(sShared.skia)) {
+			&& !start_check_card(sShared.skia, sShared.device->vendorID,
+				sShared.device->deviceID)) {
 			sShared.restarted = true;
 			sShared.skia->Abandon();
 		}
@@ -3683,7 +3684,8 @@ Compositor::_ComposeLoop()
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			start_check_desktop(OnGraphicsCard(), fDesktop->UserID());
+			start_check_desktop(OnGraphicsCard(), fVulkan->vendorID,
+				fVulkan->deviceID, fDesktop->UserID());
 			// SPDX-SnippetEnd
 		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap

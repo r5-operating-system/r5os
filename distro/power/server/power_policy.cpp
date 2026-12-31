@@ -554,7 +554,7 @@ PowerPolicy::PowerButtonPressed()
 	// Nobody has to see the screen for this one; the graphics driver counts it when
 	// the computer has just started.
 	if (action != "ask")
-		r5_start_tell(R5_START_POWER_BUTTON, 0);
+		r5_start_tell(R5_START_POWER_BUTTON, 0, 0, 0);
 
 	BRoster roster;
 	BRoster::Private rosterPrivate(roster);

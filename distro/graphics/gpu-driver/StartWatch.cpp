@@ -20,6 +20,7 @@
 #include <util/AutoLock.h>
 
 #include <r5_gpu.h>
+#include <r5_screen_calls.h>
 #include <r5_shutdown.h>
 #include <r5_start_calls.h>
 
@@ -38,9 +39,12 @@ static const bigtime_t kWatchTime = 180000000;
 // A panel can need a moment after a new mode.
 static const int32 kLinkTries = 20;
 static const bigtime_t kLinkPause = 100000;
+// R5_DISPLAY_CONNECTOR_EDP of <R5Display.h>, which is not for the kernel
+static const uint32 kBuiltIn = 3;
 
 static mutex sLock = MUTEX_INITIALIZER("gpu start check");
 static StartCheck* sCheck;
+static gpu_driver_card sCard;
 static int32 sCardOff;
 static sem_id sWatchEnds = -1;
 static thread_id sWatch = -1;
@@ -59,9 +63,10 @@ new_check()
 
 
 bool
-start_watch_begin(bool screen)
+start_watch_begin(const gpu_driver_card& card, bool screen)
 {
 	MutexLocker locker(sLock);
+	sCard = card;
 	atomic_set(&sCardOff, 0);
 	delete sCheck;
 	sCheck = new_check();
@@ -199,6 +204,26 @@ start_watch_screen(int frames, int (*link)(r5_drm_screen* screen),
 }
 
 
+void
+start_watch_connector(const r5_screen_connector& connector)
+{
+	MutexLocker locker(sLock);
+	if (sCheck != NULL) {
+		sCheck->Looked(connector.connected != 0 && connector.mode_count > 0,
+			connector.type == kBuiltIn);
+	}
+}
+
+
+void
+start_watch_screens_closed()
+{
+	MutexLocker locker(sLock);
+	if (sCheck != NULL)
+		sCheck->ScreensClosed();
+}
+
+
 // #pragma mark - programs
 
 
@@ -209,6 +234,8 @@ tell_thread(void* _news)
 	MutexLocker locker(sLock);
 	if (sCheck == NULL)
 		return B_NO_INIT;
+	if (!r5_start_is_about(&news, sCard.vendor, sCard.device))
+		return B_OK;
 	switch (news.what) {
 		case R5_START_CHECK_BEGINS:
 			sCheck->CheckBegins();

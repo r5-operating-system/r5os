@@ -32,13 +32,20 @@ Off means: the processor renders, and the reason is in the syslog. The card is t
 - `<driver>_start_try` is written before the core starts. It is still there at the next start only when this one did not pass.
 - `<driver>_screen_start` is written as well when that file was there already. It says "do not try again". It is the file that AMD's driver had, so everything that reads or removes it keeps working.
 
-A start that passes removes both. Without a place to write, a core with the screens does not start, as before; one that only renders does.
+A start that passes removes both.
+
+**A disk that is full or cannot be written.** A core that has the screens does not start then. The picture of the computer's firmware stays, the processor renders, and the log says why. Without a mark nothing would stop a card that leaves the screen dark: it would do that at every start, and nobody could reach the disk to repair it. Losing the card for one start is the smaller harm. It counts as nothing: once there is room again, the next start is an ordinary one, and what was counted before stays. A core that only renders starts without a mark, because the screen does not depend on it.
 
 When does a start pass? Never after a wrong picture, a hang or a bad link, or while the test picture is still being made. Otherwise after one of these:
 
 - somebody signed in, and the desktop of that person is on the screen. Nobody types a name and a password on a dark panel. This also overrules a bad link and a screen that counted no frames;
 - three minutes went by, and the screen counts its frames;
-- the computer restarted or went off in order.
+- the computer restarted or went off in order;
+- the core runs, and app_server found no connector with a screen. Nobody can see anything then, so such a computer is switched off with the button, and that must not count. It does not hold for a card with a built-in panel that was not found.
+
+## Two cards
+
+app_server renders with one card and shows its pictures on one card. The other gets no picture, and nothing says that it is bad: it passes after three minutes or at a restart. What app_server says about the test picture has the number of the card that Vulkan rendered with, and every driver gets it, so a wrong picture never turns off the other card. Two cards with the same number cannot be told apart. Which card app_server takes first for the screens was not looked into, and the rules above do not depend on it.
 
 ## How a dark panel is told apart from other ways to go off
 

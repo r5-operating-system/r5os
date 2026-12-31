@@ -20,7 +20,7 @@ For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with
 
 - **A test picture.** Before the first frame of the desktop, app_server has the card render 64 by 64 pixels into memory and compares them with what they have to be. Three wrong pictures in a row, or a card that does not finish, and this same start goes on with the processor.
 - **The link to the built-in panel.** After each new mode the panel is asked whether it receives the signal. `amdgpu` goes on after a failed link without telling anybody, so R5 reads the panel's own answer.
-- **How the start ended.** A start has passed when somebody signed in, after three minutes, or when the computer restarted or went off in order. When it was switched off with the button before that, it has not.
+- **How the start ended.** A start has passed when somebody signed in, after three minutes, or when the computer restarted or went off in order. So has a start without a monitor. When it was switched off with the button before that, it has not.
 
 **What happens then.** A wrong picture or a panel without a signal turns the maker's driver off for that card. After anything else, such as a freeze or a power cut, it is tried once more, and turned off after the second one in a row. The reason is in the syslog, in lines with `start check`. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_core false`.
 
@@ -29,6 +29,8 @@ For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with
 - AMD's screens were not tried again after one start without a picture. Now they get a second try, so a card that freezes the computer does that twice. In return, one power cut no longer turns off a good card.
 - For Intel nothing kept a card off that froze the start. Now two such starts do.
 - `radeon_hd_screen_start` keeps its name and its text. New is `<driver>_start_try`, for a start that has not passed yet. A failure report has it too.
+- On a full or read-only disk a driver that has the screens does not start, as before. That does not count against the card.
+- With two cards, a wrong picture counts only for the card that rendered it.
 
 **Left out:** the checksum of the pipe (`amdgpu_dm_crc.c`). R5 cannot calculate what it should be, and it says nothing about the panel.
 

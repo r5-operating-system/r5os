@@ -294,7 +294,7 @@ start_thread(void* /*data*/)
 {
 	if (sScreen && !kMaker.screen->can_be_used())
 		sScreen = false;
-	if (!start_watch_begin(sScreen))
+	if (!start_watch_begin(sFound, sScreen))
 		return B_NOT_ALLOWED;
 	// Only now: a start that does not happen leaves the steps of the last one alone.
 	if (sTrail)

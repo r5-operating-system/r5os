@@ -36,32 +36,51 @@ enum {
 struct r5_start_news {
 	uint32_t	what;
 	uint32_t	value;
+	/* the card that it is about, PCI; 0: every card */
+	uint32_t	vendor;
+	uint32_t	device;
 };
+
+
+/* A computer can have two cards, and app_server renders with one of them. */
+static inline int
+r5_start_is_about(const struct r5_start_news* news, uint32_t vendor,
+	uint32_t device)
+{
+	return news->vendor == 0
+		|| (news->vendor == vendor && news->device == device);
+}
 
 
 #ifndef _KERNEL_MODE
 
 #include <fcntl.h>
+#include <stdio.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
 #include "r5_gpu_node.h"
 
 
+/* Tells every driver. */
 static inline void
-r5_start_tell(uint32_t what, uint32_t value)
+r5_start_tell(uint32_t what, uint32_t value, uint32_t vendor, uint32_t device)
 {
-	char path[256];
-	struct r5_start_news news = { what, value };
-	int fd;
+	struct r5_start_news news = { what, value, vendor, device };
+	char driver[64];
+	int i;
 
-	if (r5_gpu_render_node(path, sizeof(path), NULL, 0) != 0)
-		return;
-	fd = open(path, O_RDWR | O_CLOEXEC);
-	if (fd < 0)
-		return;
-	ioctl(fd, R5_START_TELL, &news, sizeof(news));
-	close(fd);
+	for (i = 0; r5_gpu_driver_at(i, driver, sizeof(driver)) == 0; i++) {
+		char path[sizeof(R5_GPU_NODE_DIR) + sizeof(driver) + 3];
+		int fd;
+
+		snprintf(path, sizeof(path), "%s/%s/0", R5_GPU_NODE_DIR, driver);
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		ioctl(fd, R5_START_TELL, &news, sizeof(news));
+		close(fd);
+	}
 }
 
 

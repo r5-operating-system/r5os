@@ -297,6 +297,9 @@ struct CompositorVulkan {
 	VkDeviceMemory				slideNewMemory;
 	uint64						slideBytes;
 	char						deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+	// for the driver of this card (SkiaStartCheck.h)
+	uint32						vendorID;
+	uint32						deviceID;
 	// M12: what Skia is told about this device
 	uint32						family;
 	// 6 Dec 2026 (audit 3.4): the compositor's own and those Skia

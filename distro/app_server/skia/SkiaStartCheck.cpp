@@ -143,9 +143,9 @@ render_picture(void* cookie, uint8_t* bits)
 
 
 bool
-start_check_card(SkiaGpu* gpu)
+start_check_card(SkiaGpu* gpu, uint32 vendor, uint32 device)
 {
-	r5_start_tell(R5_START_CHECK_BEGINS, 0);
+	r5_start_tell(R5_START_CHECK_BEGINS, 0, vendor, device);
 	bigtime_t start = system_time();
 	int share;
 	start_picture_verdict verdict = start_picture_judge(render_picture, gpu, &share);
@@ -171,15 +171,18 @@ start_check_card(SkiaGpu* gpu)
 	syslog(LOG_INFO, "app_server: start check: the test picture %s, %d.%d%% of the "
 		"pixels are wrong, %" B_PRId64 " us\n", words, share / 10, share % 10,
 		system_time() - start);
-	r5_start_tell(news, 0);
+	r5_start_tell(news, 0, vendor, device);
 	return verdict == START_CARD_RENDERS || verdict == START_CARD_NOT_CHECKED;
 }
 
 
 void
-start_check_desktop(bool onCard, uid_t user)
+start_check_desktop(bool onCard, uint32 vendor, uint32 device, uid_t user)
 {
-	r5_start_tell(R5_START_DESKTOP, onCard ? 1 : 0);
+	if (onCard)
+		r5_start_tell(R5_START_DESKTOP, 1, vendor, device);
+	else
+		r5_start_tell(R5_START_DESKTOP, 0, 0, 0);
 	if (user >= kFirstPerson)
-		r5_start_tell(R5_START_PERSON, 0);
+		r5_start_tell(R5_START_PERSON, 0, 0, 0);
 }

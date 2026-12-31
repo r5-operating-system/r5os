@@ -13,6 +13,8 @@
 
 #include "../distro/graphics/gpu-driver/StartCheck.cpp"
 
+#include <r5_start_calls.h>
+
 
 #define CHECK(what) \
 	do { \
@@ -442,6 +444,116 @@ test_dark_panel()
 
 
 static void
+test_no_monitor()
+{
+	// Looks at three connectors, finds none, and gives the screens back.
+	fresh();
+	for (int i = 0; i < 4; i++) {
+		Start start;
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+		for (int j = 0; j < 3; j++)
+			start.Looked(false, false);
+		CHECK(!start.IsOver());
+		start.ScreensClosed();
+		CHECK(start.IsOver() && is_clean());
+		// and then the plug, each time
+	}
+	// a monitor in the next start: checked like any other
+	{
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Looked(false, false);
+		start.Looked(true, false);
+		start.ScreensClosed();
+		CHECK(!start.IsOver() && is_there("start_try"));
+		start.Good();
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	// nobody asked for a screen: app_server has the one of another card
+	{
+		Start start;
+		start.ScreensClosed();
+		CHECK(!start.IsOver());
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	{
+		Start start;
+		start.EndsInOrder();
+		CHECK(is_clean());
+	}
+	// a built-in panel that is not found is no good start by itself
+	{
+		Start start;
+		start.Looked(false, true);
+		start.Looked(false, false);
+		start.ScreensClosed();
+		CHECK(!start.IsOver() && is_there("start_try"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_OK && is_there("screen_start"));
+		start.Looked(false, false);
+		start.ScreensClosed();
+		CHECK(is_clean());
+	}
+	// no screen does not make a wrong picture right
+	Start start;
+	start.CheckBegins();
+	start.WrongPicture();
+	start.Looked(false, false);
+	start.ScreensClosed();
+	CHECK(is_there("screen_start"));
+}
+
+
+static void
+test_two_cards()
+{
+	const r5_start_news first = { R5_START_WRONG_PICTURE, 0, 0x1002, 0x15e7 };
+	CHECK(r5_start_is_about(&first, 0x1002, 0x15e7));
+	CHECK(!r5_start_is_about(&first, 0x1002, 0x744c));
+	CHECK(!r5_start_is_about(&first, 0x8086, 0x15e7));
+	const r5_start_news all = { R5_START_POWER_BUTTON, 0, 0, 0 };
+	CHECK(r5_start_is_about(&all, 0x1002, 0x744c));
+	CHECK(r5_start_is_about(&all, 0x8086, 0x9b41));
+}
+
+
+static void
+test_full_disk()
+{
+	fresh();
+	// Everything can be opened, and nothing can be written.
+	CHECK(symlink("/dev/full", file("start_try").c_str()) == 0);
+	{
+		Start start;
+		CHECK(start.status == ENOSPC && start.IsOver());
+		CHECK(strstr(sLog, "cannot be written") != NULL);
+		CHECK(!is_there("screen_start"));
+	}
+	// There is room again: nothing counts against the card.
+	{
+		Start start;
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+	}
+	// After a start that was cut off the count stays as it was.
+	CHECK(symlink("/dev/full", file("screen_start").c_str()) == 0);
+	{
+		Start start;
+		CHECK(start.status == ENOSPC);
+		CHECK(is_there("start_try") && !is_there("screen_start"));
+	}
+	Start start;
+	CHECK(start.status == B_OK && is_there("screen_start"));
+	start.Good();
+	start.TimeIsUp();
+	CHECK(is_clean());
+}
+
+
+static void
 test_no_place_to_write()
 {
 	const std::string folder = sFolder;
@@ -478,6 +590,9 @@ main()
 	test_hang();
 	test_no_link();
 	test_dark_panel();
+	test_no_monitor();
+	test_two_cards();
+	test_full_disk();
 	test_no_place_to_write();
 
 	fresh();

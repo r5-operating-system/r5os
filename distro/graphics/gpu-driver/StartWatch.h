@@ -10,7 +10,9 @@
 
 #include <SupportDefs.h>
 
+struct gpu_driver_card;
 struct r5_drm_screen;
+struct r5_screen_connector;
 
 
 /*	All of these may write a file. They run in a thread of the kernel, except those
@@ -18,7 +20,7 @@ struct r5_drm_screen;
 
 /*	Before the core starts. False: this start must leave the card alone. "screen": the
 	core has the screens. */
-bool start_watch_begin(bool screen);
+bool start_watch_begin(const gpu_driver_card& card, bool screen);
 /*	the core did not get as far as the card */
 void start_watch_nothing_touched();
 /*	The driver works, and the three minutes begin. After the shutdown hook of the
@@ -33,6 +35,9 @@ void start_watch_forget();
 	link to the built-in panel is (r5_drm_screen_link()). */
 void start_watch_screen(int frames, int (*link)(r5_drm_screen* screen),
 	r5_drm_screen* screen);
+/*	After looking at a connector, and when app_server gives the screens back. */
+void start_watch_connector(const r5_screen_connector& connector);
+void start_watch_screens_closed();
 
 /*	R5_START_TELL, from a program. Any thread. */
 status_t start_watch_tell(void* buffer, size_t length);

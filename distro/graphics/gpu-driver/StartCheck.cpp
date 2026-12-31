@@ -72,7 +72,10 @@ StartCheck::StartCheck(const char* driver, const char* folder,
 	fChecking(false),
 	fNoLink(false),
 	fStandsStill(false),
-	fButton(false)
+	fButton(false),
+	fLooked(false),
+	fHasScreen(false),
+	fHasPanel(false)
 {
 	snprintf(fTryFile, sizeof(fTryFile), "%s%s_start_try", folder, driver);
 	snprintf(fOffFile, sizeof(fOffFile), "%s%s_screen_start", folder, driver);
@@ -163,6 +166,31 @@ StartCheck::Link(bool works)
 	if (!fLastTry)
 		remove_file(fOffFile);
 	_NoteReason(NULL);
+}
+
+
+void
+StartCheck::Looked(bool hasScreen, bool builtIn)
+{
+	fLooked = true;
+	if (hasScreen)
+		fHasScreen = true;
+	else if (builtIn)
+		fHasPanel = true;
+}
+
+
+/*!	The core runs and there is no screen: that is a good start. Nobody can see what
+	happens then, so the computer is switched off with the button. A built-in panel
+	that is not found is something else, and has to wait for the end like the rest.
+*/
+void
+StartCheck::ScreensClosed()
+{
+	const bool none = fLooked && !fHasScreen && !fHasPanel;
+	fLooked = fHasScreen = fHasPanel = false;
+	if (none && fBegan && !fWrong && !fHangs && !fChecking)
+		_Pass("the core runs and no screen is connected");
 }
 
 
