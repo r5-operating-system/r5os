@@ -168,11 +168,11 @@ private:
 			// Where BPathMonitor reports the devices that come and go: a
 			// port of its own, so that the kernel names who wrote to it
 			// (r5_admin_proxy_start()).
-			port_id				fDevicePort;
-			struct r5_admin_proxy* fDeviceProxy;
-			status_t			fDeviceStatus;
+			port_id				fDevicePort = -1;
+			struct r5_admin_proxy* fDeviceProxy = NULL;
+			status_t			fDeviceStatus = B_NO_INIT;
 			BMessenger			fDeviceMessenger;
-			bool				fQuitting;
+			bool				fQuitting = false;
 // SPDX-SnippetEnd
 };
 

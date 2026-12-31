@@ -80,12 +80,6 @@
 class AddOnManager::MonitorHandler : public AddOnMonitorHandler {
 public:
 	MonitorHandler(AddOnManager* manager)
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		:
-		fChanged(false)
-// SPDX-SnippetEnd
 	{
 		fManager = manager;
 	}
@@ -151,7 +145,7 @@ private:
 	bool _LookAgain();
 
 	std::vector<Directory> fDirectories;
-	bool fChanged;
+	bool fChanged = false;
 // SPDX-SnippetEnd
 };
 
@@ -349,15 +343,7 @@ instantiate_add_on(image_id image, const char* path, const char* type)
 AddOnManager::AddOnManager()
 	:
 	AddOnMonitor(),
-	fHandler(new(std::nothrow) MonitorHandler(this)),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	fDevicePort(-1),
-	fDeviceProxy(NULL),
-	fDeviceStatus(B_NO_INIT),
-	fQuitting(false)
-// SPDX-SnippetEnd
+	fHandler(new(std::nothrow) MonitorHandler(this))
 {
 	openlog("input_server", LOG_PERROR, LOG_USER);
 	SetHandler(fHandler);
@@ -563,10 +549,10 @@ AddOnManager::StopMonitoringDevice(DeviceAddOn* addOn, const char *device)
 
 	bool lastPath;
 	status_t status = _RemoveDevicePath(addOn, path.String(), lastPath);
-	if (status == B_OK && lastPath)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (status == B_OK && lastPath)
 		BPathMonitor::StopWatching(path.String(), fDeviceMessenger);
 // SPDX-SnippetEnd
 

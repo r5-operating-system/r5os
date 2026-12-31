@@ -76,12 +76,7 @@ instantiate_input_filter()
 
 ScreenSaverController::ScreenSaverController(ScreenSaverFilter *filter)
 	: BLooper("screensaver controller", B_LOW_PRIORITY),
-	fFilter(filter),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	fQuitting(false)
-// SPDX-SnippetEnd
+	fFilter(filter)
 {
 }
 
@@ -125,17 +120,17 @@ ScreenSaverController::MessageReceived(BMessage *message)
 		case B_SOME_APP_QUIT:
 		{
 			const char *signature;
-			if (message->FindString("be:signature", &signature) == B_OK
-				&& strcasecmp(signature, SCREEN_BLANKER_SIG) == 0) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			if (message->FindString("be:signature", &signature) == B_OK
+				&& strcasecmp(signature, SCREEN_BLANKER_SIG) == 0) {
 				// The message says only that something changed; the
 				// registrar knows whether it runs.
 				fFilter->SetIsRunning(
 					be_roster->IsRunning(SCREEN_BLANKER_SIG));
-// SPDX-SnippetEnd
 			}
+// SPDX-SnippetEnd
 			break;
 		}
 

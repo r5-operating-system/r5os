@@ -48,7 +48,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			bool				fQuitting;
+			bool				fQuitting = false;
 // SPDX-SnippetEnd
 };
 
