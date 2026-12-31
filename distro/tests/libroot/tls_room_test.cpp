@@ -1,22 +1,24 @@
-// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//
-// Thread-local data has room in every thread (GitHub #6615): the main thread,
-// other threads, and threads on a stack that the program made. The runtime
-// loader used to make the stack area larger for it, and gave out an address
-// that is not mapped when something was right behind that area. With
-// DISABLE_ASLR=1, which gcc sets for cc1, that is always so in the main
-// thread.
-//
-//	tls_room_test DIRECTORY [ROUNDS]
-//
-// DIRECTORY has the four libraries of tls_room_lib.cpp:
-//	libtlsroom_small.so		400 bytes
-//	libtlsroom_big.so		2 MB, more than the static TLS block
-//	libtlsroom_ie.so		20000 bytes, initial-exec
-//	libtlsroom_iebig.so		2 MB, initial-exec: cannot be loaded
-//
-// Run it with and without DISABLE_ASLR=1 (scripts/tls-room-guest.sh).
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Thread-local data has room in every thread (GitHub #6615): the main thread,
+ * other threads, and threads on a stack that the program made. The runtime
+ * loader used to make the stack area larger for it, and gave out an address
+ * that is not mapped when something was right behind that area. With
+ * DISABLE_ASLR=1, which gcc sets for cc1, that is always so in the main
+ * thread.
+ *
+ *	tls_room_test DIRECTORY [ROUNDS]
+ *
+ * DIRECTORY has the four libraries of tls_room_lib.cpp:
+ *	libtlsroom_small.so		400 bytes
+ *	libtlsroom_big.so		2 MB, more than the static TLS block
+ *	libtlsroom_ie.so		20000 bytes, initial-exec
+ *	libtlsroom_iebig.so		2 MB, initial-exec: cannot be loaded
+ *
+ * Run it with and without DISABLE_ASLR=1 (scripts/tls-room-guest.sh).
+ */
 
 #include <OS.h>
 #include <image.h>

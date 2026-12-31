@@ -140,15 +140,15 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 TLSBlockTemplate::TLSBlockTemplate(void* address, size_t fileSize,
 	size_t memorySize, size_t memoryAlignment)
 	:
 	fAddress(address),
 	fFileSize(fileSize),
 	fMemorySize(memorySize),
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// The image's own alignment (p_align, a power of two) and at least 16
 	// (#5337; it was always 16). The static block of every thread starts at
 	// a page (create_thread_user_stack()), so an alignment up to a page holds
@@ -159,9 +159,9 @@ TLSBlockTemplate::TLSBlockTemplate(void* address, size_t fileSize,
 	fHasStaticOffset(false),
 	fHasDynamicIndex(false),
 	fRelocated(false)
-	// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 void*	get_tls_address(unsigned dso, addr_t offset);

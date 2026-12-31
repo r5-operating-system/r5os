@@ -1,9 +1,11 @@
-// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//
-// The libraries of tls_room_test (GitHub #6615): one source, built with
-// -DDATA_SIZE=<bytes> and, for a library that can only work in the static TLS
-// block, -DINITIAL_EXEC. scripts/build-stability-tests.sh has the four.
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The libraries of tls_room_test (GitHub #6615): one source, built with
+ * -DDATA_SIZE=<bytes> and, for a library that can only work in the static TLS
+ * block, -DINITIAL_EXEC. scripts/build-stability-tests.sh has the four.
+ */
 
 #include <string.h>
 
