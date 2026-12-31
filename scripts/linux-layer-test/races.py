@@ -53,6 +53,9 @@ KNOWN = {
 	# whether a job has an error, asked just before it goes to the card: the answer is
 	# the one of just before or just after. Seen once, on 30 Dec 2026
 	("i915_request_set_error_once", "bad_request"),
+	# the same question a moment later. After "no" the job goes to the card, and who
+	# gave it the error takes it off again: i915_request_cancel(), and end_job()
+	("i915_request_set_error_once", "__i915_request_submit"),
 	# reuse_idle_barrier() looks through the tree without its lock, and says so. It
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),
