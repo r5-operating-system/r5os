@@ -12,6 +12,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - What's new for build 10133
+
+- One section, for what came in since build 10132 and what a user notices: a click anywhere in a row selects the file (#6546), the Overview page of Activity Monitor (#6516), and network shares with a password (#6537). The network shares were tested in QEMU with a Samba server, not with Windows or a NAS.
+- Play on (#6542) is in the image and not in What's new: no real TV has played anything from it yet.
+
 ## 2026-12-31 - Four more kinds of AMD cards start on the PC
 
 **What changed.** AMD's own driver now also starts on a made-up GCN 1 (Verde), Vega 10, RDNA 1 (Navi 10) and RDNA 3.5 (Strix). With the seven from 30 December that makes eleven kinds. Each one starts, tests its rings, runs the jobs of a program, comes to rest and stops. This is step L7.3 of `docs/design/gpu-linux-core/AMD-FAMILIES.md`. Nobody has started a real card of these four, and nothing is on by default because of this.
