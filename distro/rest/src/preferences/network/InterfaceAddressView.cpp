@@ -309,7 +309,12 @@ InterfaceAddressView::_UpdateSettings()
 		settings.AddAddress(address);
 	}
 
-	interface.MakeEmpty();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The rest of the entry stays: "disabled", and the networks to join.
+	interface.RemoveName("address");
+// SPDX-SnippetEnd
 
 	// TODO: better error reporting!
 	status_t status = settings.GetMessage(interface);

@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Network: a connection that is off stays off
+
+RenkuOS found two faults in how net_server reads the saved settings (#6580). Neither was reproduced in R5.
+
+- **A connection that is off** in the `interfaces` file came back when R5 started. net_server skipped it, forgot that, and then set it up as a card without settings. It now counts as done: it is listed, and it is down. The same holds for a card that is plugged in later, which also gets its saved fixed address now.
+- **Wi-Fi networks listed with a connection** were never joined. The loop asked for a network without a name, and it ran before anything was scanned. They are now the first ones that the automatic join tries, after a scan. A listed network that needs a password and is not saved is skipped.
+- **Settings, Connections:** turning a card on removes the "off" from the file, and Revert puts it back. Without that, a card that is really off could not be turned on for good. Changing the address of a card used to drop "off" and the listed networks from the file; Settings and the Network program keep them.
+- **Found on the way:** when a card is gone, its settings go to another card. Every driver has a folder of its own, and the search went on in the next one, so two cards could get the same fixed address. Now one does.
+- **Found on the way:** the list of what a "network" line in `interfaces` may hold had no end mark, so the reader went on into other memory.
+- **Not changed:** turning a card off in Settings still lasts until R5 stops. It is not written to the file.
+- **Test:** `scripts/net-disabled-root.sh`, with two cards (`TRTEST_NIC2` of `scripts/qemu-tracker-cleanup.py`).
+- **Tested:** the changed files compile with R5's compiler. **Not tested:** nothing ran in R5 yet. The listed networks need a computer with Wi-Fi, because QEMU has none. The switch in Settings and a card that is plugged in have no test.
+
 ## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
 
 - **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.

@@ -150,18 +150,21 @@ struct AddressSetup {
 struct InterfaceSetup {
 	BString		name;
 	bool		up;
+	bool		disabled;	// in the settings file: off after a start too
 	AddressSetup ipv4;
 	AddressSetup ipv6;
 
 	InterfaceSetup()
 		:
-		up(true)
+		up(true),
+		disabled(false)
 	{
 	}
 
 	bool operator==(const InterfaceSetup& other) const
 	{
-		return up == other.up && ipv4 == other.ipv4 && ipv6 == other.ipv6;
+		return up == other.up && disabled == other.disabled
+			&& ipv4 == other.ipv4 && ipv6 == other.ipv6;
 	}
 
 	bool operator!=(const InterfaceSetup& other) const
@@ -659,8 +662,37 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 	else
 		interface.AddAddress(address);
 
-	message.MakeEmpty();
+	// The rest of the entry stays: "disabled", and the networks to join.
+	message.RemoveName("address");
 	status_t status = interface.GetMessage(message);
+	if (status != B_OK)
+		return status;
+	return settings.AddInterface(message);
+}
+
+
+static bool
+read_disabled(const char* name)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	return settings.GetInterface(name, message) == B_OK
+		&& message.GetBool("disabled", false);
+}
+
+
+// net_server leaves a card with this mark down and without an address, and
+// sets it up as soon as the mark is gone.
+static status_t
+apply_disabled(const char* name, bool disabled)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	settings.GetInterface(name, message);
+	message.RemoveName("disabled");
+	status_t status = message.SetString("device", name);
+	if (status == B_OK && disabled)
+		status = message.AddBool("disabled", true);
 	if (status != B_OK)
 		return status;
 	return settings.AddInterface(message);
@@ -1992,6 +2024,8 @@ ConnectionsView::MessageReceived(BMessage* message)
 				break;
 			InterfaceSetup setup = *current;
 			setup.up = fUp->Value() == B_CONTROL_ON;
+			if (setup.up)
+				setup.disabled = false;
 			fModule->UserEdited(setup, true);
 			_ShowSelected();
 			break;
@@ -2134,6 +2168,7 @@ read_interfaces(std::vector<InterfaceSetup>& setups)
 		InterfaceSetup setup;
 		setup.name = interface.Name();
 		setup.up = (interface.Flags() & IFF_UP) != 0;
+		setup.disabled = read_disabled(setup.name);
 		setup.ipv4 = read_address(setup.name, AF_INET);
 		setup.ipv6 = read_address(setup.name, AF_INET6);
 		setups.push_back(setup);
@@ -2184,7 +2219,9 @@ status_t
 ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 {
 	status_t status = B_OK;
-	if (from.up != to.up)
+	if (from.disabled != to.disabled)
+		status = apply_disabled(to.name, to.disabled);
+	if (status == B_OK && from.up != to.up)
 		status = apply_up(to.name, to.up);
 	if (status == B_OK && from.ipv4 != to.ipv4)
 		status = apply_address(to.name, AF_INET, to.ipv4);
