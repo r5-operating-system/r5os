@@ -9,6 +9,8 @@
 
 #include "Shell.h"
 
+#include <new>
+
 #include <string.h>
 
 #include <KernelExport.h>
@@ -95,12 +97,10 @@ Card::_FencePage(File* file, void* buffer, size_t length)
 status_t
 Card::_AttachPage(File* file, team_id teamID)
 {
-	FenceTeam* team = NULL;
 	_ReapPages();
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (fFenceTeams[i].live && fFenceTeams[i].team == teamID)
-			team = &fFenceTeams[i];
-	}
+	FenceTeam* team = fFenceTeams;
+	while (team != NULL && team->team != teamID)
+		team = team->next;
 	// After exec() a child of the old program can still read its pages. The new
 	// program gets others, unless a file from before is still open.
 	if (team != NULL && team->used == 0 && !_HasArea(team)) {
@@ -108,7 +108,9 @@ Card::_AttachPage(File* file, team_id teamID)
 		team = NULL;
 	}
 	if (team == NULL) {
-		team = _NewFenceTeam();
+		if (!_MakeFenceRoom(file->fUid))
+			return B_NO_MEMORY;
+		team = new(std::nothrow) FenceTeam;
 		if (team == NULL)
 			return B_NO_MEMORY;
 		const size_t size = kFenceBlocks * R5_GPU_FENCE_BLOCK_BYTES;
@@ -116,11 +118,15 @@ Card::_AttachPage(File* file, team_id teamID)
 		area_id area = create_area("r5 gpu fence pages", &pages,
 			B_ANY_KERNEL_ADDRESS, size, B_FULL_LOCK,
 			B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
-		if (area < 0)
+		if (area < 0) {
+			delete team;
 			return area;
+		}
 		memset(pages, 0, size);
-		team->live = true;
+		team->next = fFenceTeams;
+		fFenceTeams = team;
 		team->team = teamID;
+		team->uid = file->fUid;
 		team->kernelArea = area;
 		team->userArea = -1;
 		team->pages = (uint8*)pages;
@@ -253,10 +259,11 @@ Card::_ClosePage(File* file)
 void
 Card::_ReapPages()
 {
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		FenceTeam& team = fFenceTeams[i];
-		if (team.live && team.used == 0 && !team_is_valid(team.team))
-			_DropPages(&team);
+	FenceTeam* next;
+	for (FenceTeam* team = fFenceTeams; team != NULL; team = next) {
+		next = team->next;
+		if (team->used == 0 && !team_is_valid(team->team))
+			_DropPages(team);
 	}
 }
 
@@ -264,28 +271,38 @@ Card::_ReapPages()
 void
 Card::_DropPages(FenceTeam* team)
 {
+	FenceTeam** link = &fFenceTeams;
+	while (*link != team)
+		link = &(*link)->next;
+	*link = team->next;
 	delete_area(team->kernelArea);
-	memset(team, 0, sizeof(*team));
+	delete team;
 }
 
 
-/*!	A place that no team has. When all are taken, a team without an open file
-	loses its place; its next file gets another area.
+/*!	Room for one more program of this account. At the limit, one of its programs
+	without an open file loses its pages; its next file gets another area.
 */
-FenceTeam*
-Card::_NewFenceTeam()
+bool
+Card::_MakeFenceRoom(uid_t uid)
 {
+	if (uid == 0)
+		return true;
+	uint32 count = 0;
 	FenceTeam* unused = NULL;
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		FenceTeam* team = &fFenceTeams[i];
-		if (!team->live)
-			return team;
-		if (team->used == 0 && unused == NULL)
+	for (FenceTeam* team = fFenceTeams; team != NULL; team = team->next) {
+		if (team->uid != uid)
+			continue;
+		count++;
+		if (team->used == 0)
 			unused = team;
 	}
-	if (unused != NULL)
-		_DropPages(unused);
-	return unused;
+	if (count < kMaxUserFenceTeams)
+		return true;
+	if (unused == NULL)
+		return false;
+	_DropPages(unused);
+	return true;
 }
 
 

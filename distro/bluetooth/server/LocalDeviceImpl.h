@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include "R5LinkKey.h"
 #include "R5Pairing.h"
 #include "scan_log.h"
 #include <vector>
@@ -71,6 +72,10 @@ struct ServerRemoteDevice
 	// a HID device that reconnects by itself does. Its HID channels are
 	// then its own to open (HIDHost::DeviceReady()).
 	bool				device_started = false;
+	// A pairing started here is authenticated; the person hears that it
+	// worked once the link is encrypted (_LinkEncrypted()), or in the end
+	// that it did not.
+	R5PairingWait		pair_wait;
 	// SPDX-SnippetEnd
 	BMessage			services;
 };
@@ -171,6 +176,9 @@ public:
 	// not been answered in time is cancelled (every 5 s, from the server's
 	// pulse).
 	void				R5NamePulse();
+	// Ends a pairing whose link did not get encrypted in time, and a link
+	// whose key size the radio did not tell (from the same pulse).
+	void				R5EncryptionPulse();
 	// SDP ended for a device (BluetoothServer::_SDPThread()): its records,
 	// kept in the saved file while it is paired.
 	void				R5SetServices(ServerRemoteDevice* rd,
@@ -234,6 +242,32 @@ private:
 	bdaddr_t			fRemoteIOAddress;
 	uint8				fRemoteIOCapability;
 	void				_ReadRemoteHostFeatures(uint16 handle);
+
+	// The size of the key of an encrypted Classic link. The radio answers
+	// in the order of the questions.
+	struct KeySizeRequest {
+		uint16			handle;
+		bool			startServices;
+		bigtime_t		deadline;
+	};
+	std::vector<KeySizeRequest> fKeySizeRequests;
+	R5KeySizeCommand	fKeySizeCommand;
+	bool				fKeySizeLogged = false;
+	void				_ReadSupportedCommands();
+	void				_SupportedCommandsEvent(
+							const struct hci_event_header* event);
+	bool				_KeySizePending(uint16 handle) const;
+	void				_LinkEncrypted(ServerRemoteDevice* rd,
+							bool startServices);
+	void				_ReadKeySize(ServerRemoteDevice* rd,
+							bool startServices);
+	void				_DropKeySizeRequests(uint16 handle);
+	bool				_KeySizeEvent(const struct hci_event_header* event);
+	void				_KeySizeRead(uint16 handle, uint8 status,
+							uint8 keySize, bool startServices);
+	void				_RefuseLink(ServerRemoteDevice* rd);
+	void				_ForgetClassic(ServerRemoteDevice* rd, uint8 reason);
+	void				_PairingWaits(ServerRemoteDevice* rd);
 	bool				_TakeFeatureHandle(uint16 handle);
 
 	// Step 7c (LocalDeviceVoice.cpp): one voice link per radio.

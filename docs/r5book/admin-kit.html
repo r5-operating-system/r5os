@@ -438,8 +438,11 @@ r5_admin_sender sender;
 			<p>The service's own messages need care. A <code class="inline">BMessageRunner</code>, a
 			<code class="inline">PostMessage()</code> or a <code class="inline">BMessenger</code> of its own looper
 			writes to <code class="inline">innerPort</code> without a stamp. Mark such a message with
-			<code class="inline">r5_admin_mark_local()</code> before it is sent, or point the messenger at
-			<code class="inline">publicPort</code>, where it is stamped with the service's own uid. A message the
+			<code class="inline">r5_admin_mark_local()</code> before it is sent, or point a messenger for
+			the looper alone, <code class="inline">BMessenger(NULL, looper)</code>, at
+			<code class="inline">publicPort</code>, where it is stamped with the service's own uid. A messenger for
+			a handler does not work for this: a message for a handler of the same team goes straight into its
+			looper's queue, past every port, and never has a stamp. A message the
 			kernel sends, such as a system watching notice, has no stamp either: check what it says against the
 			system instead of trusting it.</p>
 			<div class="note">A new service with requests of its own does not need the proxy. It opens an admin port
