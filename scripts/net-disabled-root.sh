@@ -10,8 +10,8 @@
 #   TRTEST_ROOT=scripts/net-disabled-root.sh TRTEST_NIC2=e1000 \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
-# It runs as root before Sign in, takes about two minutes, and starts net_server
-# again instead of the computer. Every result is one line
+# It runs as root before Sign in, takes about three minutes, and starts
+# net_server again instead of the computer. Every result is one line
 # "trtest: 6580 PASS|FAIL|INFO <what>" on the serial port; the last line is
 # "trtest: done". It puts the settings back at the end.
 #
@@ -34,21 +34,49 @@ check() {
 }
 is_up() { ifconfig "$1" 2> /dev/null | grep 'MTU:' -A 1 | grep -qw up; }
 has_address() { ifconfig "$1" 2> /dev/null | grep -q 'inet addr: [1-9]'; }
+is_listed() { ifconfig "$1" 2> /dev/null | grep -q 'Hardware type'; }
+info() {
+	while read -r line; do
+		[ -n "$line" ] && say "INFO $line"
+	done
+}
+running() { ps | grep -q '/net_server'; }
+# File with the new settings, or none. The settings change while net_server is
+# not running: an old one would act on them too.
 again() {
 	launch_roster stop $service > /dev/null 2>&1
-	sleep 3
-	for card in $cards; do
-		ifconfig --delete "$card" > /dev/null 2>&1
+	waited=0
+	while running && [ $waited -lt 20 ]; do
+		sleep 1
+		waited=$((waited + 1))
 	done
-	launch_roster start $service > /dev/null 2>&1
+	if running; then
+		say "FAIL net_server still runs $waited s after the stop"
+		ps net_server 2>&1 | info
+	else
+		say "INFO net_server stopped within $waited s"
+	fi
+	rm -f $settings
+	[ -n "$1" ] && cp "$1" $settings
+	for each in $cards; do
+		ifconfig --delete "$each" 2>&1 | info
+	done
+	launch_roster start $service 2>&1 | info
 	sleep 20
+	if ! running; then
+		say "FAIL net_server does not run 20 s after the start"
+		launch_roster info $service 2>&1 | info
+	fi
 }
 show() {
-	for card in $cards; do
-		ifconfig "$card" 2>&1 | while read -r line; do
-			say "INFO $line"
-		done
+	for each in $cards; do
+		ifconfig "$each" 2>&1 | info
 	done
+	# "Interface not found!" is also what ifconfig says of a card that the
+	# kernel has marked busy. This list has the busy ones, not the lost ones.
+	say "INFO all interfaces:"
+	ifconfig 2>&1 | info
+	ps net_server 2>&1 | info
 }
 
 cards=
@@ -69,17 +97,17 @@ mkdir -p "$(dirname $settings)"
 [ -f $settings ] && cp $settings /tmp/6580.saved
 
 # 1. as it always was: a card without settings comes up by itself
-rm -f $settings
 again
 is_up "$card" && has_address "$card"
 check $? "without settings: up, with an address"
+show
 
 # 2. off in the settings
-printf 'interface %s {\n\tdisabled\ttrue\n}\n' "$card" > $settings
-again
-ifconfig "$card" 2>&1 | grep -q 'Hardware type'
+printf 'interface %s {\n\tdisabled\ttrue\n}\n' "$card" > /tmp/6580.new
+again /tmp/6580.new
+is_listed "$card"
 check $? "off in the settings: still listed"
-! is_up "$card"
+is_listed "$card" && ! is_up "$card"
 check $? "off in the settings: down after a start"
 is_up "$2"
 check $? "off in the settings: the other card is up"
@@ -91,20 +119,19 @@ printf 'interface %s {\n\taddress {\n\t\tfamily\tinet\n\t\tauto_config\ttrue\n\t
 sleep 20
 is_up "$card" && has_address "$card"
 check $? "on again: up, with an address"
+show
 
 # 4. a card that is gone had a fixed address
 printf 'interface /dev/net/gone/0 {\n\taddress {\n\t\tfamily\tinet\n\t\taddress\t%s\n\t\tmask\t255.255.255.0\n\t}\n}\n' \
-	$address > $settings
-again
+	$address > /tmp/6580.new
+again /tmp/6580.new
 count=0
-for card in $cards; do
-	ifconfig "$card" 2> /dev/null | grep -q "$address" && count=$((count + 1))
+for each in $cards; do
+	ifconfig "$each" 2> /dev/null | grep -q "$address" && count=$((count + 1))
 done
 [ $count -eq 1 ]
 check $? "one card has the address of the lost card ($count)"
 show
 
-rm -f $settings
-[ -f /tmp/6580.saved ] && cp /tmp/6580.saved $settings
-again
+if [ -f /tmp/6580.saved ]; then again /tmp/6580.saved; else again; fi
 finish
