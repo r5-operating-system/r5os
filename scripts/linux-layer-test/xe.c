@@ -186,8 +186,43 @@ test_jobs(struct r5_core_card* card)
 }
 
 
+/*	A job of a program that did nothing wrong. When the whole renderer is reset at that
+	moment, it can lose its queue, too: then it gets a new one and gives the job again. */
+static void
+good_job(struct r5_core_file* file, struct buffer* data, bool mayBeLost)
+{
+	int state = R5_CORE_LOST;
+	u32 tries;
+
+	for (tries = 0; tries < 5 && state != R5_CORE_DONE; tries++) {
+		struct r5_core_fence* fence;
+		int status;
+
+		if (tries > 0) {
+			CHECK(mayBeLost);
+			CHECK(kXeCore.file_renew(file) == R5_CORE_OK);
+		}
+		put(data, 0, 20);
+		status = submit(file, NULL, &fence);
+		if (status == R5_CORE_LOST)
+			continue;
+		if (!HOLDS(status == R5_CORE_OK))
+			return;
+		state = wait_for(fence, 2000);
+		/* never as if it was the one that hung */
+		CHECK(state == R5_CORE_DONE || (mayBeLost && state == R5_CORE_INNOCENT));
+		kXeCore.fence_put(fence);
+	}
+	CHECK(state == R5_CORE_DONE);
+	CHECK(look(data, 0) == 41);
+	if (tries > 1)
+		printk("xe: the other program gave its job %u times\n", tries);
+}
+
+
 /*	A job that never ends, and one that writes where the program has nothing. Only
-	that program loses its queue, and gets a new one; the other one goes on. */
+	that program loses its queue, and gets a new one; the other one goes on. Where the
+	whole renderer is reset, that is seen here, and how long it takes. */
 static void
 test_bad_jobs(struct r5_core_card* card)
 {
@@ -206,7 +241,8 @@ test_bad_jobs(struct r5_core_card* card)
 	}
 	put_count(&commands[1], DATA, 1);
 	for (how = 0; how < 3; how++) {
-		struct r5_core_fence* other;
+		struct xe_card_counts before, after;
+		unsigned long start = jiffies, took;
 		int state;
 
 		if (how == 1) {
@@ -218,19 +254,25 @@ test_bad_jobs(struct r5_core_card* card)
 			put(&commands[0], 1, lower_32_bits(COMMANDS));
 			put(&commands[0], 2, upper_32_bits(COMMANDS));
 		}
+		xe_card_count(&before);
 		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
 			return;
 		/* the other program does not wait for it */
-		put(&data[1], 0, 20);
-		if (!HOLDS(submit(file[1], NULL, &other) == R5_CORE_OK))
-			return;
-		CHECK(wait_for(other, 2000) == R5_CORE_DONE);
-		CHECK(look(&data[1], 0) == 41);
-		kXeCore.fence_put(other);
+		good_job(file[1], &data[1], how == 1 && xe_card_is_safe_way());
 		if (how == 2)
 			break;
 		state = wait_for(fence, 20000);
-		printk("xe: a job that %s: %d\n", kNames[how], state);
+		took = jiffies - start;
+		xe_card_count(&after);
+		/* the job may have its end just before the reset */
+		for (i = 0; i < 1000 && xe_card_is_safe_way()
+				&& after.full_resets == before.full_resets; i++) {
+			msleep(5);
+			xe_card_count(&after);
+		}
+		printk("xe: a job that %s: %d, after %u ms, %u full resets\n", kNames[how],
+			state, jiffies_to_msecs(took),
+			after.full_resets - before.full_resets);
 		if (how == 1 && xe_card_is_arc_a()) {
 			/* there is a spare page behind every empty address */
 			CHECK(state == R5_CORE_DONE);
@@ -239,6 +281,8 @@ test_bad_jobs(struct r5_core_card* card)
 			continue;
 		}
 		CHECK(state == R5_CORE_GUILTY);
+		CHECK((after.full_resets > before.full_resets)
+			== (xe_card_is_safe_way() != 0));
 		kXeCore.fence_put(fence);
 		CHECK(submit(file[0], NULL, &fence) == R5_CORE_LOST);
 		CHECK(!kXeCore.lost(card));

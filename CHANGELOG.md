@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
+
+**No real card has run this, and the cards stay off.** The driver `intel_xe` is not in the image, and R5 has no computer with one of these cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**Why.** No free source says which of Intel's chips need seven of the repairs in `xe`. The owner chose on 31 Dec to do without the parts of the chip that go wrong. Only for graphics 20.x; an Arc A keeps what it had.
+
+- **Damaged memory (22022079272).** GuC, the small processor of the card, is never asked to forget a range of addresses, always all of them. The engine also forgets them before each job of a program. That is likely to cover the fault, but it is not certain: nothing free says more about it than the name of the request.
+- **Sleep (14022866841, 13011645652, 14020001231).** The card does not sleep, as a whole or in parts.
+- **Two resets soon after each other (14022293748, 22019794406).** After a hang `xe` resets that whole half of the card, and GuC resets no engine by itself. A program that did nothing wrong can lose a job that was running, and gets a new queue.
+- **The clock of a job (16010904313)** is read again at each start of a context.
+
+**What it costs.** Speed after memory is given back, power when nobody renders, and 5 seconds more until a job that hangs is ended. `docs/design/GPU-LINUX-CORE.md`, section 18, has it per fault, with what the code cannot prove.
+
+**Tested.** Only on a PC, with made-up cards under the unchanged Linux driver. `test-linux-xe.sh`: all 26 runs on Lunar Lake, Arc A and Arc B passed. The card now reports each step off the safe way, and did so when that way was switched off in a copy. A job that hangs ended after 10.0 seconds, and after 5.0 with the safe way off. `test-linux-i915.sh`, which shares the made-up card, passed with the check for threads. `check-linux-layer-haiku.sh` linked `intel_xe` against Haiku's kernel. Not tested: speed, power, and whether the faults stay away.
+
 ## 2026-12-31 - The plan: a maker's driver is on for every card it knows (documents only)
 
 - The owner decided on 31 Dec that AMD's and Intel's own drivers are to be on by default on every card they know, with checks at each start that nobody sees (#6561). `docs/design/GPU-LINUX-CORE.md`, section 16, has the order and the cards that stay off. Nothing in the image changes: only the cards in `r5_gpu_maker.h` are on. The rule in `AGENTS.md` changes later, with the owner's yes on the text.
