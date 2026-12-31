@@ -21,7 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Video** is on for those Intel cards, and on AMD from VCN 2 on. Elsewhere the processor decodes.
 - **Two AMD cards:** `amd_gpu` now takes the one that shows the firmware's picture, not the first on the bus.
 - **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. A card that fails keeps the picture of the computer's firmware, in one size. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
-- **Tested on a PC only:** @@TESTS@@ Not in an image, not in QEMU and not on a real computer yet.
+- **Tested on a PC only:** a card of every family, on and off (94 cases), a start that is cut off twice, and both drivers compiled and linked against Haiku's kernel. The made-up cards still start: three of Intel, and 29 of 29 starts of AMD; that run was before sleep (#6514) was merged in. Not in an image, not in QEMU and not on a real computer yet.
 
 ## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
 
