@@ -381,6 +381,22 @@
 			"released": "2026-12-30"
 		},
 		{
+			"name": "atomictanks",
+			"title": "Atomic Tanks",
+			"summary": "Shoot the other tanks off the hills",
+			"description": "Set the angle and the power, and fire. The hills break where you hit them, and a tank with nothing under it falls.\n\nEvery hit earns you money. Between the rounds you spend it in the shop: there are 19 weapons, from a small missile to Armageddon, and shields to survive the answer.\n\nPlay with two to four tanks, against the computer or against each other. Steve Condie made the first Atomic Tanks in 2000. This is a new version for R5, and you can switch back to the original look.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/atomictanks/AtomicTanks.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/atomictanks-1.png"
+			],
+			"desktop": true,
+			"prominence": 478,
+			"released": "2026-12-31"
+		},
+		{
 			"name": "towerup",
 			"title": "TowerUp",
 			"summary": "Build a tower in the city and watch it live",
