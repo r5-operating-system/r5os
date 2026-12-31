@@ -413,6 +413,8 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 		why = "";
 	else if (sCard->IsLost())
 		why = ": it is off until the next start";
+	else if (kMaker.stays_awake != NULL)
+		why = kMaker.stays_awake(sCore);
 	if (why == NULL)
 		return B_OK;
 	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
@@ -436,7 +438,7 @@ wake_screen()
 	for the screens. Then it does its own steps.
 */
 static status_t
-sleep_thread(void* /*data*/)
+sleep_thread(void* _idle)
 {
 	status_t status = sCard->Sleep();
 	if (status != B_OK)
@@ -444,7 +446,7 @@ sleep_thread(void* /*data*/)
 	if (sScreenNode != NULL)
 		kMaker.screen->sleep();
 	lx_haiku_stack_fill();
-	int answer = kMaker.sleep(sCore);
+	int answer = kMaker.sleep(sCore, *(bool*)_idle);
 	sSleepStackLeft = lx_haiku_stack_untouched();
 	if (answer != R5_CORE_OK) {
 		wake_screen();
@@ -472,7 +474,7 @@ wake_thread(void* _runs)
 
 //! The core needs much of the stack.
 static status_t
-sleep_hook(void* /*cookie*/, bool resume)
+sleep_or_wake(bool resume, bool idle)
 {
 	bigtime_t start = system_time();
 	status_t status;
@@ -487,12 +489,40 @@ sleep_hook(void* /*cookie*/, bool resume)
 			snooze(100000);
 		}
 	} else
-		status = gpu_driver_run(sleep_thread, NULL, "gpu sleeps");
+		status = gpu_driver_run(sleep_thread, &idle, "gpu sleeps");
 	dprintf("%s: %s after %" B_PRId64 " ms: %s, %lu bytes of the stack left\n",
 		kMaker.name, resume ? "awake" : "to sleep",
 		(system_time() - start) / 1000, strerror(status), sSleepStackLeft);
 	return status;
 }
+
+
+static status_t
+sleep_hook(void* /*cookie*/, bool resume)
+{
+	return sleep_or_wake(resume, r5_sleep_uses_s0ix());
+}
+
+
+#ifdef R5_SCREEN_TEST
+status_t
+gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down, bigtime_t* _up)
+{
+	if (!sCanSleep || sCard->IsLost())
+		return B_NOT_SUPPORTED;
+	bigtime_t start = system_time();
+	status_t status = sleep_or_wake(false, idle);
+	*_down = system_time() - start;
+	*_up = 0;
+	if (status != B_OK)
+		return status;
+	snooze(time);
+	start = system_time();
+	status = sleep_or_wake(true, idle);
+	*_up = system_time() - start;
+	return status == B_OK && sCard->IsLost() ? B_ERROR : status;
+}
+#endif
 
 
 static void

@@ -231,6 +231,43 @@ find_screens()
 }
 
 
+/*!	The retrace semaphore of r5_screens.cpp. Here the card's own interrupt says when
+	the main screen has a blank. While it is off, the clock wakes who waits.
+*/
+static status_t
+blank_thread(void*)
+{
+	bool worked = false;
+	while (atomic_get(&sDisplayStop) == 0) {
+		if (r5_display_kernel_wait_blank(sNode, sMainInfo.index) != 0)
+			snooze(sRetraceFallback);
+		else if (!worked) {
+			worked = true;
+			report("retrace: from the card's interrupt");
+		}
+		retrace_wake_waiters();
+	}
+	return B_OK;
+}
+
+
+static void
+start_blank_thread()
+{
+	sRetraceSem = create_sem(0, "r5_screen retrace");
+	if (sRetraceSem < 0)
+		return;
+	sRetraceThread = spawn_thread(blank_thread, "r5_screen retrace",
+		B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (sRetraceThread < 0) {
+		delete_sem(sRetraceSem);
+		sRetraceSem = -1;
+		return;
+	}
+	resume_thread(sRetraceThread);
+}
+
+
 // #pragma mark - general hooks
 
 
@@ -278,6 +315,7 @@ init_accelerant_hook(int node)
 		r5_display_engine_name(sDisplay), sMain.mode.hActive,
 		sMain.mode.vActive, r5_display_kernel_name(sDisplay, sMainInfo.index),
 		sOutputCount);
+	start_blank_thread();
 	if (sOutputCount > 0) {
 		sOutputPollSem = create_sem(0, "r5_screen cables");
 		sOutputPollThread = spawn_thread(outputs_poll_thread, "r5_screen cables",
@@ -299,13 +337,6 @@ get_device_info(accelerant_device_info* info)
 		sizeof(info->chipset));
 	strlcpy(info->serial_no, "None", sizeof(info->serial_no));
 	return B_OK;
-}
-
-
-static sem_id
-retrace_semaphore()
-{
-	return -1;
 }
 
 
@@ -436,8 +467,6 @@ get_accelerant_hook(uint32 feature, void* /*data*/)
 			return (void*)uninit_accelerant_hook;
 		case B_GET_ACCELERANT_DEVICE_INFO:
 			return (void*)get_device_info;
-		case B_ACCELERANT_RETRACE_SEMAPHORE:
-			return (void*)retrace_semaphore;
 
 		case B_ACCELERANT_MODE_COUNT:
 			return (void*)mode_count;
@@ -464,7 +493,7 @@ get_accelerant_hook(uint32 feature, void* /*data*/)
 			return (void*)set_brightness_hook;
 
 		case R5_DISPLAY_SLEEP:
-			// the driver has no part for the sleep of the whole computer
+			// the driver turns them off itself, in its own part of the sleep
 			return NULL;
 		default:
 			return r5_screens_hook(feature);

@@ -623,6 +623,8 @@ def check_intel_next(commit: str) -> None:
         'echo "== noprogram"', "sh $N streaks",
         ": > $T/own/bin/r5-screen-test",
         'echo "== streaks"', "sh $N streaks > $T/o; cat $d/intel_extreme",
+        'echo "== sleep"', "sh $N sleep > $T/o; cat $d/intel_extreme",
+        "sh $N streaks > $T/o",
         "cp $d/intel_extreme $T/screen",
         # answers of an earlier start do not count
         "echo 'ANSWER: old' > $T/answers",
@@ -654,6 +656,9 @@ def check_intel_next(commit: str) -> None:
         die(f"intel-next streaks without the program: {part('noprogram')}")
     if part("streaks") != screen_start("true") + ["gpu_screen_test true"]:
         die(f"intel-next streaks writes {part('streaks')}")
+    if part("sleep") != screen_start("true") + ["gpu_screen_test true",
+            "gpu_screen_sleep true"]:
+        die(f"intel-next sleep writes {part('sleep')}")
     if "The test did NOT run." not in part("old") or "ANSWER: old" in part("old"):
         die(f"intel-next with old answers: {part('old')}")
     if not {"ANSWER: new", "The test is done."} <= set(part("new")):

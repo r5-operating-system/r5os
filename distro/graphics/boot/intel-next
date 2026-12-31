@@ -11,6 +11,8 @@
 #   intel-next screen cpu   the same, but the processor renders
 #   intel-next streaks      as "screen", and in that start r5-screen-test finds out by
 #                           itself where old picture stays (#5649)
+#   intel-next sleep        as "screen", and in that start only the card goes to sleep and
+#                           wakes up, four times. The computer stays on
 # As an administrator it asks for a Yes. The start after that one is with
 # intel_extreme again by itself, so a screen that stays black costs one start.
 
@@ -26,7 +28,7 @@ mkdir -p "$keep"
 
 other_settings() {
 	grep -v '^gpu_maker_screen\|^gpu_present \|^gpu_opengl \|^gpu_compositor' \
-		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_test '
+		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_'
 }
 
 # the usual ones of the stick: intel_extreme has the screen, and the card renders
@@ -49,7 +51,8 @@ screen_settings() {
 	echo "gpu_page_flip $1"
 	echo "gpu_maker_screen true"
 	echo "gpu_maker_screen_once true"
-	[ "$2" != streaks ] || echo "gpu_screen_test true"
+	case "$2" in streaks | sleep) echo "gpu_screen_test true";; esac
+	[ "$2" != sleep ] || echo "gpu_screen_sleep true"
 }
 
 # writes what the function with its arguments says
@@ -71,10 +74,10 @@ has_node() {
 }
 
 case "$*" in
-screen | 'screen cpu' | streaks)
+screen | 'screen cpu' | streaks | sleep)
 	draws=true
 	[ $# = 1 ] || draws=false
-	if [ "$1" = streaks ] && [ ! -e "$own/bin/r5-screen-test" ]; then
+	if [ "$1" != screen ] && [ ! -e "$own/bin/r5-screen-test" ]; then
 		echo "FAIL: this stick was made without r5-screen-test."
 		exit 1
 	fi
@@ -96,6 +99,11 @@ screen | 'screen cpu' | streaks)
 		echo "anything. The test begins by itself, about 15 seconds after the desktop"
 		echo "comes. The screen shows coloured dots for one to two minutes. The test is"
 		echo "over when the desktop is back."
+	elif [ "$1" = sleep ]; then
+		echo "In the next start: sign in when it asks for that, and then do not touch"
+		echo "anything. About 15 seconds after the desktop comes the screen goes black four"
+		echo "times, for 8 seconds each time, with the desktop in between. It is over after"
+		echo "one and a half minutes."
 	elif [ "$draws" = true ]; then
 		echo "In the next start the card renders."
 	else
@@ -155,7 +163,7 @@ screen | 'screen cpu' | streaks)
 	fi
 	;;
 *)
-	echo "usage: intel-next [screen [cpu] | streaks]"
+	echo "usage: intel-next [screen [cpu] | streaks | sleep]"
 	exit 1
 	;;
 esac

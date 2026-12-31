@@ -161,10 +161,17 @@ run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
 # two rings that copy, where Linux runs into a NULL pointer
 run bonaire-no-copies "KIND=bonaire NO_COPIES=1" &
 wait
+# the computer sleeps, with the power off (S3) and on (S0ix)
+for kind in renoir raven navi21 navi31 navi48 bonaire polaris; do
+	[ "$kind" = renoir ] && which="" || which="KIND=$kind"
+	run "$kind-s3" "$which SLEEP=1" & run "$kind-s0ix" "$which SLEEP=2" &
+	[ "$kind" != navi21 ] && [ "$kind" != navi48 ] || wait
+done
+wait
 failed=0
 for kind in all no-screen rest broken video no-engine no-file no-copies raven navi21 navi31 navi48 \
 		raven-rest navi21-rest navi31-rest navi48-rest bonaire bonaire-rest polaris \
-		polaris-rest bonaire-no-copies; do
+		polaris-rest bonaire-no-copies {renoir,raven,navi21,navi31,navi48,bonaire,polaris}-{s3,s0ix}; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

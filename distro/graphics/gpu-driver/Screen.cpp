@@ -96,6 +96,7 @@ static Job sLastJob;
 static bool sWorked;
 static unsigned long sStackLeft;
 static uint32 sBufferShown;
+static r5_screen_mode sModeShown;
 // what the log said last of each connector: 0 nothing yet, 1 empty, 2 connected
 static uint8 sSaid[R5_SCREEN_MAX_CONNECTORS];
 static bool sSaidFlip;
@@ -116,9 +117,10 @@ static uint32 sMoved;			// a bit for each connector
 
 // Calls from programs wait here while the computer sleeps.
 static R5SleepGate sGate;
-// The thread leaves the pointers alone. Only that thread uses these two.
+// The thread leaves the pointers alone. Only that thread uses these three.
 static bool sAsleep;
 static bool sMovedBefore;
+static uint32 sBufferBefore;
 
 
 // #pragma mark - what goes to the log
@@ -179,6 +181,8 @@ static void
 tell_debugger(uint32 number, const r5_screen_mode* mode)
 {
 	const uint32 before = sBufferShown;
+	if (mode != NULL)
+		sModeShown = *mode;
 	uint32 bytesPerRow;
 	void* address = number != 0
 		? r5_drm_screen_kernel_address(sScreen, number, &bytesPerRow) : NULL;
@@ -351,10 +355,15 @@ do_job(Job* job)
 		case kSleep:
 			sMovedBefore = r5_drm_screen_moves(sScreen) != 0;
 			sAsleep = true;
+			// memory that stays in its place is not kept by a card without power
+			sBufferBefore = sBufferShown;
+			tell_debugger(0, NULL);
 			return B_OK;
 		case kWake:
 		{
 			sAsleep = false;
+			if (sBufferBefore != 0)
+				tell_debugger(sBufferBefore, &sModeShown);
 			bool moves = r5_drm_screen_moves(sScreen) != 0;
 			dprintf("%s: screen: after the sleep %s%s\n", kMaker.name,
 				moves ? "there is a picture" : "NO SCREEN MOVES",
@@ -573,6 +582,7 @@ size_of(uint32 op)
 		case R5_SCREEN_CURSOR:
 			return sizeof(r5_screen_cursor);
 		case R5_SCREEN_CHANGES:
+		case R5_SCREEN_WAIT_BLANK:
 			return sizeof(uint32);
 		case R5_SCREEN_GET_BRIGHTNESS:
 		case R5_SCREEN_SET_BRIGHTNESS:
@@ -612,6 +622,26 @@ do_here(Job* job)
 }
 
 
+/*!	Without sLock: the other calls go on meanwhile. The screens are only closed when
+	no call is under way (screen_free()). A sleep waits for it, at most 100 ms.
+*/
+static status_t
+wait_blank(uint32 connector)
+{
+	R5SleepGateLocker gateLocker(sGate);
+	mutex_lock(&sLock);
+	r5_drm_screen* screen = sScreen;
+	mutex_unlock(&sLock);
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
+	if (screen == NULL)
+		return B_NO_INIT;
+	if (lx_task_enter() != 0)
+		return B_NO_MEMORY;
+	return R5Shell::to_status(r5_drm_screen_wait_blank(screen, connector));
+}
+
+
 static status_t
 screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
@@ -627,6 +657,12 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		return B_BAD_VALUE;
 	if (atomic_get(&sRests) != 0)
 		return ECANCELED;
+	if (op == R5_SCREEN_WAIT_BLANK) {
+		uint32 connector;
+		if (user_memcpy(&connector, buffer, size) != B_OK)
+			return B_BAD_ADDRESS;
+		return wait_blank(connector);
+	}
 	if (op == R5_SCREEN_CURSOR) {
 		r5_screen_cursor cursor;
 		if (user_memcpy(&cursor, buffer, size) != B_OK)

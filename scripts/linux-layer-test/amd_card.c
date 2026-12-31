@@ -100,6 +100,9 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t sThread;
 static bool sQuit;
 static struct queue sQueues[QUEUES];
+/* the queues that the kernel made, and the rings that copy */
+static struct queue* sKernel[4][4][8];
+static struct queue* sCopies[4];
 static uint32_t sBank[4][8][8][HQD_WORDS];
 static int sMaps, sTables;
 static void (*sHook)(void*);
@@ -1198,7 +1201,6 @@ look_at_video(const struct video_ring* ring)
 static void
 look_for_queues(void)
 {
-	static struct queue* sKernel[4][4][8];
 	uint32_t* bank;
 	int me, pipe, queue, i;
 	struct queue* place;
@@ -1265,7 +1267,6 @@ look_at_queue(struct queue* queue)
 static void
 look_at_rings(void)
 {
-	static struct queue* sCopies[4];
 	uint32_t control;
 	struct queue* draw = &sQueues[0];
 	struct queue* copy;
@@ -1475,11 +1476,40 @@ bios_table(const char* name, unsigned int number)
 /* #pragma mark - for the test */
 
 
-void
-amd_card_plug(void)
+static void
+first_registers(void)
 {
 	unsigned int i;
 
+	sRegisters[MEMSIZE] = VIDEO_SIZE >> 20;
+	sRegisters[C2P(33)] = 0x80000000;
+	sRegisters[C2P(35)] = 0x80000000;
+	sRegisters[C2P(64)] = 0x80000000;
+	/* in a processor the firmware runs already; a card has it from the driver */
+	sRegisters[C2P(81)] = sKind->own_memory ? 0 : 0x12345678;
+	/* the video BIOS ran already: its scratch register 7 */
+	sRegisters[0x4c + 7] = 0x200;
+	for (i = 0; i < sizeof(sKind->first) / sizeof(sKind->first[0]); i++) {
+		if (sKind->first[i].place != 0)
+			sRegisters[sKind->first[i].place] = sKind->first[i].value;
+	}
+	sRegisters[SMU(90)] = 1;
+	sRegisters[SMUIO_GFX] = 2 << 1;
+	sRegisters[sKind->graphics.memory] = sRegisters[sKind->memory.memory]
+		= VIDEO_CARD >> 24;
+	sRegisters[sKind->graphics.memory + 1] = sRegisters[sKind->memory.memory + 1]
+		= (VIDEO_CARD + VIDEO_SIZE - 1) >> 24;
+	sRegisters[sKind->graphics.offset] = sRegisters[sKind->memory.offset]
+		= VIDEO >> 24;
+	*far_register(0x3b10024) = 1;		/* the power firmware runs */
+	if (sKind->old)
+		*far_register(0xc0000004) = 0x10080;	/* RCU_UC_EVENTS: it can be loaded */
+}
+
+
+void
+amd_card_plug(void)
+{
 	sKind = amd_kind_get();
 	fprintf(stderr, "card: %s (%#x)\n", sKind->name, sKind->id);
 	memset(sConfig, 0, sizeof(sConfig));
@@ -1506,29 +1536,7 @@ amd_card_plug(void)
 	if (sKind->parts != NULL)
 		write_table();
 
-	sRegisters[MEMSIZE] = VIDEO_SIZE >> 20;
-	sRegisters[C2P(33)] = 0x80000000;
-	sRegisters[C2P(35)] = 0x80000000;
-	sRegisters[C2P(64)] = 0x80000000;
-	/* in a processor the firmware runs already; a card has it from the driver */
-	sRegisters[C2P(81)] = sKind->own_memory ? 0 : 0x12345678;
-	/* the video BIOS ran already: its scratch register 7 */
-	sRegisters[0x4c + 7] = 0x200;
-	for (i = 0; i < sizeof(sKind->first) / sizeof(sKind->first[0]); i++) {
-		if (sKind->first[i].place != 0)
-			sRegisters[sKind->first[i].place] = sKind->first[i].value;
-	}
-	sRegisters[SMU(90)] = 1;
-	sRegisters[SMUIO_GFX] = 2 << 1;
-	sRegisters[sKind->graphics.memory] = sRegisters[sKind->memory.memory]
-		= VIDEO_CARD >> 24;
-	sRegisters[sKind->graphics.memory + 1] = sRegisters[sKind->memory.memory + 1]
-		= (VIDEO_CARD + VIDEO_SIZE - 1) >> 24;
-	sRegisters[sKind->graphics.offset] = sRegisters[sKind->memory.offset]
-		= VIDEO >> 24;
-	*far_register(0x3b10024) = 1;		/* the power firmware runs */
-	if (sKind->old)
-		*far_register(0xc0000004) = 0x10080;	/* RCU_UC_EVENTS: it can be loaded */
+	first_registers();
 
 	gHostIsNoGuest = true;
 	gHostAcpiTable = bios_table;
@@ -1561,6 +1569,56 @@ amd_card_show(void)
 		"the power firmware, %d packets, %d copies, %d for the screens, %d jobs of programs\n",
 		sCounts.security, sCounts.power, sCounts.packets, sCounts.copies,
 		sCounts.screen, sCounts.jobs);
+}
+
+
+int
+amd_card_sleeps(void)
+{
+	const char* sleep = getenv("SLEEP");
+
+	return sleep == NULL ? 0 : atoi(sleep);
+}
+
+
+bool
+amd_card_can_sleep(bool idle)
+{
+	/* r5_amdgpu_stays_awake(): the Vega in a processor only in S0ix */
+	return sKind->own_memory || idle;
+}
+
+
+bool
+amd_card_is_reset(void)
+{
+	return sKind->own_memory;
+}
+
+
+void
+amd_card_forgets(bool memory)
+{
+	pthread_mutex_lock(&sLock);
+	memset(sRegisters, 0, sKind->registers_size);
+	memset(sBank, 0, sizeof(sBank));
+	memset(sQueues, 0, sizeof(sQueues));
+	memset(sKernel, 0, sizeof(sKernel));
+	memset(sCopies, 0, sizeof(sCopies));
+	memset(sVideoEnd, 0, sizeof(sVideoEnd));
+	memset(sDoorbells, 0, DOORBELLS_SIZE);
+	memset(sFar, 0, sizeof(sFar));
+	sFarCount = 0;
+	sStarting = 0;
+	sPspWords = 0;
+	/* the memory of a processor's graphics is the computer's, and stays */
+	if (sKind->own_memory && memory) {
+		madvise(sVideo, VIDEO_SIZE, MADV_DONTNEED);
+		if (sKind->parts != NULL)
+			write_table();
+	}
+	first_registers();
+	pthread_mutex_unlock(&sLock);
 }
 
 

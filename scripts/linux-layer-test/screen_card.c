@@ -970,6 +970,22 @@ wait_for_flip(struct r5_drm_screen* screen, u32 connector)
 }
 
 
+/* what app_server waits for before it makes the next picture */
+static void
+test_blank(struct r5_drm_screen* screen)
+{
+	const ktime_t start = ktime_get();
+	int i;
+
+	for (i = 0; i < 20; i++)
+		CHECK(r5_drm_screen_wait_blank(screen, 1) == R5_CORE_OK);
+	/* one every 5 ms, and not all at once */
+	CHECK(ktime_ms_delta(ktime_get(), start) >= 80);
+	CHECK(r5_drm_screen_wait_blank(screen, 0) == R5_CORE_BAD_VALUE);
+	CHECK(r5_drm_screen_wait_blank(screen, ~0u) == R5_CORE_BAD_VALUE);
+}
+
+
 static void
 test_flips(struct card* card, struct r5_drm_screen* screen)
 {
@@ -996,6 +1012,7 @@ test_flips(struct card* card, struct r5_drm_screen* screen)
 	CHECK(r5_drm_screen_flip_pending(screen, 1) == 0);
 	CHECK(r5_drm_screen_flip_pending(screen, 0) == -1);
 	CHECK(r5_drm_screen_flip_pending(screen, ~0u) == -1);
+	test_blank(screen);
 
 	/* the part that draws gets what is shown */
 	memory = r5_drm_screen_own(card->drm, &picture);
@@ -1576,6 +1593,8 @@ ask(void* _rounds)
 		CHECK(r5_drm_screen_detect(sScreen, connector) == R5_CORE_OK);
 		CHECK(r5_drm_screen_flip_pending(sScreen, 0) == -1);
 		CHECK(r5_drm_screen_flip_pending(sScreen, 1) <= 1);
+		/* also while the screen goes off */
+		r5_drm_screen_wait_blank(sScreen, 1);
 	}
 	kfree(connector);
 	return 0;

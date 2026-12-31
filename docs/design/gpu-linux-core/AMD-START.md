@@ -92,7 +92,18 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 The connection to the shell, the add-on that takes the card instead of `radeon_hd`, the first picture through `R5Display.h`, flips, the pointer, more screens, hot plug, screens off and on, and brightness are written (29 Dec 2026). Whether any of it works on a card is not known yet. Left:
 
-- **The sleep of the whole computer.** `amdgpu` has its own way to sleep and wake (`amdgpu_device_suspend()`), and the layer does not call it. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`), so with this driver it does not sleep.
+- **The sleep of the whole computer** is written (31 Dec 2026), and only tested on made-up cards. `r5_amdgpu_suspend()` and `r5_amdgpu_resume()` take the steps of `amdgpu_pmops_prepare()`, `_suspend()`, `_suspend_noirq()`, `_resume()` and `_complete()` in Linux's order. Which card can do what:
+
+| | S3 | S0ix |
+| --- | --- | --- |
+| A card of its own, not Vega | Yes, with a reset before the power goes, as in Linux | Yes, with the same reset. Linux takes its power away there; R5's PCI bus manager leaves it on |
+| A card of its own, Vega | Refused, see below | Yes, as above |
+| Graphics in a processor, before Vega or RDNA and later | Yes | Only with GFXOFF, and when the kernel knows the power controller of the processor (`r5_amd_pmc.h`) |
+| Graphics in a processor, Vega (Raven to Cezanne) | Refused, see below | The same |
+
+  - **What R5 lacks for Vega in S3.** At the wake `amdgpu` has to know whether the computer really was in S3 or whether the sleep stopped halfway (`pm_resume_via_firmware()` in Linux). When it stopped halfway, the card must be reset first; after a real S3 it must not. R5's kernel knows it (`sleep_request::slept` in `r5_sleep.cpp`), but does not tell the hooks. Until it does, the driver refuses and the reason says "from S3".
+  - **What the kernel's power controller is for.** Without its message the processor never reaches the state that `amdgpu` leaves the engines ready for. On a processor that is not in that table the driver refuses S0ix, also where Linux would go on with a warning.
+  - One kind of sleep until the next start: `amdgpu` refuses the other one after the first.
 
 `radeon_hd` cannot keep the screen beside it. With `gpu_maker_screen false` there is only the picture of the firmware (`framebuffer`) and a log.
 
@@ -189,7 +200,7 @@ Two other lines of boot 63 are harmless:
 The path of `amd-flips`, read in the source on 30 Dec 2026. It ran on a card the same day (boot 64).
 
 1. **Settings.** The compositor runs with RADV because the driver says that the card can be used. A flip needs more: app_server's buffer on the card (`gpu_app_server`), the copy with Vulkan (`gpu_compositor_scanout`) and `gpu_page_flip`. The first two are on by themselves only for a card of the release, which this driver does not say of this card. The stick had only the third, so there would have been no flip. `plant-m10-stick.sh` and `amd-next flips` set all of them now.
-2. **app_server** renders windows, shadows and glass with RADV into its own buffer, and copies what changed into the picture that is not shown. It waits for the end of that job before it asks for the flip. There is no retrace semaphore, so the clock gives the pace, and each frame waits until the last flip is on the screen.
+2. **app_server** renders windows, shadows and glass with RADV into its own buffer, and copies what changed into the picture that is not shown. It waits for the end of that job before it asks for the flip. With one screen the card's own interrupt gives the pace (`R5_SCREEN_WAIT_BLANK`, 31 Dec 2026), with more screens the clock. Each frame waits until the last flip is on the screen.
 3. **The accelerant** `r5_screen` gives the number of the picture to the driver, which calls DRM's `page_flip()`. The picture changes at the next blank. The pointer is a plane of its own, and flips are only used with it.
 4. **When a flip is refused,** app_server shows the first picture again and copies as before. When a job does not end, the compositor starts again, and then goes on with the processor.
 

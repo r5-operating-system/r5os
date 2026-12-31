@@ -68,6 +68,9 @@ int r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
 	thread. */
 int r5_drm_screen_flip_pending(struct r5_drm_screen* screen,
 	uint32_t connector);
+/*	Waits until the card says that the next blank of this screen begins. BAD_VALUE: it
+	is off or goes off, or nothing came in 100 ms. Any thread; it holds no lock. */
+int r5_drm_screen_wait_blank(struct r5_drm_screen* screen, uint32_t connector);
 #ifdef R5_SCREEN_TEST
 /*	For a test stick: the pipe of a connector, and the picture with this number, with a
 	reference; 0: the one that is shown. */

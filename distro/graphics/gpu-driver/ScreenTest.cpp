@@ -33,6 +33,7 @@ const char* const kScreenTestNode = R5_SCREEN_TEST_NODE;
 
 static const bigtime_t kPatience = 20000000;
 static const bigtime_t kFlipLimit = 1000000;
+static const uint32 kMostSleep = 30;	// seconds
 
 // All of this belongs to the thread of the screens.
 // what app_server asked last for its first screen
@@ -224,7 +225,7 @@ test_free(void* /*cookie*/)
 static status_t
 test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
-	if (op < R5_SCREEN_TEST_HOLD || op > R5_SCREEN_TEST_LOOK)
+	if (op < R5_SCREEN_TEST_HOLD || op > R5_SCREEN_TEST_SLEEP)
 		return B_DEV_INVALID_IOCTL;
 	if (length != sizeof(r5_screen_test))
 		return B_BAD_VALUE;
@@ -232,7 +233,16 @@ test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 	if (test == NULL)
 		return B_NO_MEMORY;
 	status_t status = user_memcpy(test, buffer, length);
-	if (status == B_OK) {
+	if (status == B_OK && op == R5_SCREEN_TEST_SLEEP) {
+		// not in the thread of the screens, which has to go to sleep too
+		bigtime_t down = 0;
+		bigtime_t up = 0;
+		status = test->index > kMostSleep ? B_BAD_VALUE : gpu_driver_test_sleep(
+			test->source == R5_SCREEN_TEST_OF_IDLE, test->index * 1000000LL, &down,
+			&up);
+		test->first = down / 1000;
+		test->crc = up / 1000;
+	} else if (status == B_OK) {
 		Call call = { op, test };
 		status = gpu_screen_run(do_call, &call);
 	}
