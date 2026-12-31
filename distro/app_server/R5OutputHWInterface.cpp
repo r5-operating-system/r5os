@@ -676,13 +676,13 @@ R5OutputHWInterface::GetModeList(display_mode** _modeList, uint32* _count)
 {
 	if (_modeList == NULL || _count == NULL)
 		return B_BAD_VALUE;
-	// Callers free() the list.
+	// Callers delete[] the list, as AccelerantHWInterface's.
 	BAutolock _(fInfoLock);
 	uint32 count = fHardware ? fInfo.modeCount : 1;
 	if (fHardware && count == 0)
 		count = 1;
 		// the placeholder, so the screen keeps a mode while unplugged
-	display_mode* list = (display_mode*)malloc(sizeof(display_mode) * count);
+	display_mode* list = new(std::nothrow) display_mode[count];
 	if (list == NULL)
 		return B_NO_MEMORY;
 	if (fHardware && fInfo.modeCount > 0)

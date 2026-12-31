@@ -12,6 +12,39 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Settings, Display: a second screen gets its own sizes
+
+- **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".
+- **Cause:** `AS_GET_MODE_LIST` in app_server read the id of the screen and did not use it. It always gave the modes of the main screen, so Settings offered the panel's modes for the HDMI screen, which refused them. The comment in Haiku's code says "TODO: use this screen id"; Haiku has one screen. This is the same with every graphics driver.
+- **What changed:** the list of modes, `BScreen::ProposeMode()` and `BScreen::GetPixelClockLimits()` ask the screen that the program means. The name of the graphics card, the timing constraints, the retrace semaphore and the power state still come from the main screen.
+- **Also:** `R5OutputHWInterface` made its list with `malloc()`, and app_server frees it with `delete[]`. It uses `new[]` now, as the main screen does.
+- **Tested:** in QEMU with R5's made-up second screen: the first screen offers 1280x800 and the second 1280x720, each its own. Not tested yet: choosing a size on a real HDMI screen.
+
+## 2026-12-31 - OpenGL programs no longer crash on a bitmap's address (#3968)
+
+- **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card). It still did with Mesa 26.3.2-18, the repair in the entry below.
+- **Cause:** without a graphics card, Mesa renders an OpenGL window straight into a `BBitmap`. It asks for memory at a multiple of 64 bytes, and its generated code needs a multiple of 16. The app_server handed out bitmap memory to the byte (`ClientMemoryAllocator`), so where a bitmap began depended on the sizes of the bitmaps before it. In the report the four threads were at addresses inside `server_memory` that are a multiple of 8 and not of 16. Every OpenGL program could hit this.
+- **What changed:** the app_server rounds each block up to 64 bytes, so every bitmap in that memory begins at a multiple of 64. It costs at most 63 bytes for each bitmap.
+- **Limits:** a program that makes a `BBitmap` in an area of its own still chooses the address itself. Mesa does not do that.
+- **Tested:** the fault was repeated on Linux with Mesa 26.0.8's llvmpipe: with the window's memory moved by 4 or 8 bytes, its threads stop with a general protection fault at one address in generated code, as in the report; moved by 0, 16 or 32 bytes it renders. In QEMU without a graphics card, on an image with this repair and Mesa 26.3.2-18: Flurry, GLife and Gravity in turn, 0.6 seconds between the clicks, 30 switches. Settings stayed open with no crash report, and all three previews showed their picture afterwards. Before the repair it crashed within a few switches. GLTeapot was resized four times without a crash. Not tested on a computer with a graphics card.
+
+## 2026-12-31 - OpenGL windows no longer become multisample by accident (#3968)
+
+- **Problem:** the first crash report of #3968 has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample. R5 has no multisample windows.
+- **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample.
+- **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18. `build-radv.sh` also makes its build folder again when the worktree it was made from is gone.
+- **Limits:** on a real Intel graphics card GLife ran with this Mesa (31 Dec 2026). It has not run on a real AMD card yet.
+- **Mistake:** this was first named as the cause of the crash. It is a real fault, but it did not stop the crash; the entry above has the cause.
+- **Tested:** in QEMU, on an image with Mesa 26.3.2-18 but without the app_server repair: the threads no longer go through the multisample functions, and Settings still crashed.
+
+## 2026-12-31 - GLife shows its game again (#3968)
+
+- **Problem:** the preview of the GLife screen saver was only white (QEMU, no graphics card). Upstream ticket: Haiku #20340.
+- **Cause:** `GLifeView` had a `Draw()` of its own with OpenGL calls. Since libglvnd, `BGLView::Draw()` is what puts a finished frame in the window, so GLife's replaced it and no frame was ever shown.
+- **What changed:** GLife's function is now `_DrawFrame()` and no longer replaces `BGLView`'s. The angle and the step count start at 0; they had whatever was in memory. The view is black until the first frame.
+- **Also checked:** every class in the tree that is a `BGLView`. Flurry, Gravity, GLTeapot and Haiku3D do not replace `Draw()`, and glut calls `BGLView`'s from its own. The places that stop a screen saver (the runner, the Settings page, `screen_blanker`) wait for the thread before they delete the view, and unload the add-on last. Nothing changed there.
+- **Tested:** the changed files compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. In QEMU without a graphics card the preview shows the game, both sliders work, and the full screen test renders and ends with Escape. Not tested on a computer with a graphics card.
+
 ## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
 
 - **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.
