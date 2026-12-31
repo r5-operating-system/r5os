@@ -512,14 +512,14 @@ AddOnManager::StopMonitoringDevice(DeviceAddOn* addOn, const char *device)
 
 	bool lastPath;
 	status_t status = _RemoveDevicePath(addOn, path.String(), lastPath);
-	if (status == B_OK && lastPath) {
+	if (status == B_OK && lastPath)
 		BPathMonitor::StopWatching(path.String(), this);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (status == B_OK && lastPath)
 		fDeviceFolders.Forget(path.String());
 // SPDX-SnippetEnd
-	}
 
 	return status;
 }
