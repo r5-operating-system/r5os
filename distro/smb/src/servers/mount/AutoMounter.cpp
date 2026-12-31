@@ -104,6 +104,10 @@ static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
 static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
+// Disk images of someone who logged out that were still in use
+static const uint32 kMsgR5ReleaseImages = 'r5ri';
+static const bigtime_t kR5FirstImageDelay = 3 * 1000000LL;
+static const bigtime_t kR5MaxImageDelay = 60 * 1000000LL;
 // The settings in uid 0's settings folder, read and written without
 // following a link (root services audit R19). The file holds the modes and
 // the volumes that were mounted, a few KB.
@@ -777,7 +781,9 @@ AutoMounter::AutoMounter()
 	,
 	fArchiveMounts(NULL),
 	fDiskImages(NULL),
-	fAdminPort(-1)
+	fAdminPort(-1),
+	fImageRetryPending(false),
+	fImageRetryDelay(kR5FirstImageDelay)
 	// SPDX-SnippetEnd
 {
 	set_thread_priority(Thread(), B_LOW_PRIORITY);
@@ -992,6 +998,18 @@ AutoMounter::MessageReceived(BMessage* message)
 		case kMsgR5UpdateOwners:
 			_UpdateVolumeOwners();
 			break;
+
+		case kMsgR5ReleaseImages:
+		{
+			fImageRetryPending = false;
+			uid_t signedIn[kR5MaxSignedIn + 1];
+			int32 people;
+			if (_SignedIn(signedIn, people))
+				_ReleaseDiskImages(signedIn, people);
+			else
+				_RetryDiskImages();
+			break;
+		}
 		// SPDX-SnippetEnd
 
 #if 0
@@ -1199,6 +1217,54 @@ AutoMounter::_WatchSessions()
 }
 
 
+// Who is signed in, the person shown too. The array has room for
+// kR5MaxSignedIn + 1. False when the list could not be read.
+bool
+AutoMounter::_SignedIn(uid_t* signedIn, int32& _count)
+{
+	_count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
+	uid_t uid;
+	gid_t gid;
+	const bool shown = r5_shown_person(&uid, &gid);
+	if (_count <= 0 && shown)
+		return false;
+	if (_count < 0)
+		_count = 0;
+	if (shown)
+		signedIn[_count++] = uid;
+	return true;
+}
+
+
+void
+AutoMounter::_ReleaseDiskImages(const uid_t* signedIn, int32 count)
+{
+	if (fDiskImages == NULL)
+		return;
+	if (fDiskImages->KeepSignedIn(signedIn, count))
+		_RetryDiskImages();
+	else
+		fImageRetryDelay = kR5FirstImageDelay;
+}
+
+
+// A program that was started from an image can run on for a while after its
+// owner logged out. This looper does not wait for it.
+void
+AutoMounter::_RetryDiskImages()
+{
+	if (fImageRetryPending)
+		return;
+	BMessage retry(kMsgR5ReleaseImages);
+	if (BMessageRunner::StartSending(this, &retry, fImageRetryDelay, 1)
+			!= B_OK) {
+		return;
+	}
+	fImageRetryPending = true;
+	fImageRetryDelay = min_c(fImageRetryDelay * 2, kR5MaxImageDelay);
+}
+
+
 void
 AutoMounter::_UpdateVolumeOwners()
 {
@@ -1220,8 +1286,7 @@ AutoMounter::_UpdateVolumeOwners()
 		int32 people = count;
 		if (shown)
 			signedIn[people++] = uid;
-		if (fDiskImages != NULL)
-			fDiskImages->KeepSignedIn(signedIn, people);
+		_ReleaseDiskImages(signedIn, people);
 		if (fNetworkShares != NULL)
 			fNetworkShares->SetSignedIn(signedIn, people);
 	}

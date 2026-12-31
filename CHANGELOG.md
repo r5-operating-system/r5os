@@ -22,8 +22,9 @@ Three faults that RenkuOS described or repaired. None of them was reproduced in 
 - **Threads and timers (#6575):** `thread_exit()` changed the CPU-time timers and the thread list of a team under the lock of another team, the kernel's. Another processor could change the same timer at that moment. It now holds the team's own lock, and changes to the kernel team's lock before the thread moves there. It never holds both.
 - **Forced unmount (#6579):** `unmount -f` closes the open files and then waits until nothing uses the volume. A running program that was started from it, or a mapped file, is not an open file, so that wait never ended, and nothing else could be mounted or unmounted. It now gives up after 10 seconds with "busy", and killing `unmount` ends it at once. The volume then stays mounted and works, but the files that were open on it stay closed. When the disk itself is gone, it waits as before.
 - **Shares at log-out:** mount_server unmounts a person's shares by force. It now tries that up to three more times while the share is busy, because Login ends the person's programs at the same time.
+- **Disk images at log-out:** these had no second attempt, so an image with a running program stayed mounted until the next sign-in or log-out. The forced unmount is done once; after that mount_server tries an ordinary unmount after 3 seconds, and then less often, up to once a minute, until it works.
 - **Tests:** `fork_area_test`, `cpu_timer_thread_exit_test` (from RenkuOS) and `forced_unmount_test`, all run by `scripts/kernel-fork-timer-unmount-root.sh`.
-- **Tested:** the changed files and the tests compile with R5's compiler. **Not tested:** nothing ran in R5 yet, the retry at log-out has no test, and neither has a disk that is pulled out during the wait.
+- **Tested:** the changed files and the tests compile with R5's compiler. **Not tested:** nothing ran in R5 yet, the later attempts at log-out (shares and disk images) have no test, and neither has a disk that is pulled out during the wait.
 
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 

@@ -265,8 +265,8 @@ main(int argc, char** argv)
 			status == kStillRuns ? "still busy" : strerror(status),
 			(int)(took / 1000));
 		check(status == B_OK, "nobody", "the unmount works");
-		check(stat(mountPoint, &volume) != 0 || volume.st_dev != root.st_dev
-				|| access(program, F_OK) != 0,
+		struct stat after;
+		check(stat(mountPoint, &after) != 0 || after.st_dev != volume.st_dev,
 			"nobody", "the volume is gone");
 	}
 
