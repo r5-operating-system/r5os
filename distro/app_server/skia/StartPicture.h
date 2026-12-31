@@ -61,6 +61,9 @@ start_picture_image(uint8_t* bits)
 }
 
 
+/*!	A color without alpha does not read what is below it: the first one goes into
+	memory that nothing was written to yet.
+*/
 static inline void
 start_picture_fill(uint8_t* bits, const start_picture_rect& rect)
 {
@@ -70,7 +73,8 @@ start_picture_fill(uint8_t* bits, const start_picture_rect& rect)
 		for (int x = 0; x < rect.width; x++, pixel += 4) {
 			for (int c = 0; c < 3; c++) {
 				const int color = (rect.color >> (c * 8)) & 0xff;
-				pixel[c] = (color * alpha + pixel[c] * (255 - alpha) + 127) / 255;
+				pixel[c] = alpha == 255 ? color
+					: (color * alpha + pixel[c] * (255 - alpha) + 127) / 255;
 			}
 			pixel[3] = 255;
 		}

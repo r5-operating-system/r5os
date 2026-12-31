@@ -3,13 +3,38 @@ msgstr "Project-Id-Version: x-vnd.R5OS-airplay-tray\nLanguage: fr\nMIME-Version:
 
 #, fuzzy
 msgctxt "AirPlay: Deskbar item"
-msgid "Stop sending"
-msgstr "Arrêter l'envoi"
+msgid "Play"
+msgstr "Lire"
 
 #, fuzzy
 msgctxt "AirPlay: Deskbar item"
-msgid "This computer (receive)"
-msgstr "Cet ordinateur (réception)"
+msgid "Play on"
+msgstr "Lire sur"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "This computer"
+msgstr "Cet ordinateur"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "AirPlay can play on this computer"
+msgstr "AirPlay peut lire sur cet ordinateur"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "Pause"
+msgstr "Pause"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "Play this computer's sound on"
+msgstr "Lire le son de cet ordinateur sur"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "%speaker% (AirPlay)"
+msgstr "%speaker% (AirPlay)"
 
 #, fuzzy
 msgctxt "AirPlay: Deskbar item"
@@ -18,5 +43,10 @@ msgstr "Aucun haut-parleur AirPlay trouvé"
 
 #, fuzzy
 msgctxt "AirPlay: Deskbar item"
-msgid "Play to %name%"
-msgstr "Lire sur %name%"
+msgid "Stop"
+msgstr "Arrêter"
+
+#, fuzzy
+msgctxt "AirPlay: Deskbar item"
+msgid "Searching…"
+msgstr "Recherche…"

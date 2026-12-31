@@ -32,6 +32,7 @@ Checks:
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
 	                git diff --check finds no whitespace errors.
+	                A text in a .catkeys file may end in a space.
 	pebble-one-source
 	                the R5 pebble has one source (owner, 9 Dec 2026):
 	                distro/artwork/r5-symbol.hvif, which programs take from
@@ -2536,6 +2537,10 @@ def check(base: str, head: str, labels: set[str],
 			found = diff_check_pair(origin_spec, head_spec)
 		else:
 			found = whitespace.get(path, [])
+		if extension(path) == ".catkeys":
+			# A text may end in a space ("Error: "), and is found by it.
+			found = [entry for entry in found
+				if not entry[1].endswith("trailing whitespace.")]
 		for number, message in found:
 			report.add(license_level, "line-endings", path, number, message)
 

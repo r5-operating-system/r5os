@@ -35,6 +35,8 @@ Application ShowImage :
 # SPDX-License-Identifier: MIT
 	# the screen without the Deskbar's strip, for Zoom()
 	libr5ui.so
+	# "Play on" shows a picture on a TV (BCastKit)
+	libr5media.so
 # SPDX-SnippetEnd
 		[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 	: ShowImage.rdef

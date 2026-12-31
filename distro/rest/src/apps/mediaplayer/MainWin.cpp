@@ -51,7 +51,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ChromeView.h>
+#include <R5CastProtocol.h>
 #include <R5UI.h>
+#include <WindowEffects.h>
 // SPDX-SnippetEnd
 #include <String.h>
 #include <TypeConstants.h>
@@ -72,6 +75,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "PlaybackState.h"
+#include "PlayOn.h"
 // SPDX-SnippetEnd
 
 
@@ -131,6 +135,17 @@ enum {
 	M_SLIDE_CONTROLS,
 	M_FINISH_SLIDING_CONTROLS
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	M_CAST_CHOSEN = 'cCho',
+	M_CAST_AGAIN = 'cAga',
+	M_CAST_HERE = 'cHer'
+};
+// SPDX-SnippetEnd
 
 
 static property_info sPropertyInfo[] = {
@@ -303,6 +318,12 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fScreenHold = NULL;
+	fCastRequest = NULL;
+	fCastSession = -1;
+	fCastPosition = 0;
+	fCastView = NULL;
+	fCastNote = NULL;
+	fCastNoteHeight = 0;
 	// SPDX-SnippetEnd
 	// Handle window position and size depending on whether this is the
 	// first window or not. Use the window size from the window that was
@@ -339,7 +360,11 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	AddChild(fBackground);
 
 	// menu
-	fMenuBar = new BMenuBar(fBackground->Bounds(), "menu");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fMenuBar = new BAppearanceKit::BChromeMenuBar("menu");
+	// SPDX-SnippetEnd
 	_CreateMenu();
 	fBackground->AddChild(fMenuBar);
 	fMenuBar->SetResizingMode(B_FOLLOW_NONE);
@@ -371,6 +396,13 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	peakView->SetPeakNotificationWhat(MSG_PEAK_NOTIFICATION);
 	fController->SetPeakListener(peakView);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCastNote = new PlayOnNote;
+	fBackground->AddChild(fCastNote);
+	fCastNote->Hide();
+	// SPDX-SnippetEnd
 	_SetupWindow();
 
 	// setup the playlist window now, we need to have it
@@ -390,8 +422,21 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	AddShortcut('z', B_COMMAND_KEY | B_SHIFT_KEY, new BMessage(B_REDO));
 	AddShortcut('y', B_COMMAND_KEY | B_SHIFT_KEY, new BMessage(B_REDO));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before Show(), which unlocks the window.
+	_SetGlass();
+	// SPDX-SnippetEnd
+
 	Hide();
 	Show();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// cast_server says goodbye itself, unless it crashes.
+	be_roster->StartWatching(BMessenger(this), B_REQUEST_QUIT);
+	// SPDX-SnippetEnd
 
 	if (message != NULL)
 		PostMessage(message);
@@ -405,6 +450,16 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 MainWin::~MainWin()
 {
 //	printf("MainWin::~MainWin\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Waits until "Play on" is closed. What plays on the TV plays on: the
+	// Deskbar can stop it.
+	delete fCastRequest;
+	be_roster->StopWatching(BMessenger(this));
+	if (fCastSession >= 0)
+		fCastPlayer.StopWatching(BMessenger(this));
+	// SPDX-SnippetEnd
 
 	BMediaRoster* roster = BMediaRoster::CurrentRoster();
 	roster->StopWatching(BMessenger(this, this), B_MEDIA_SERVER_STARTED);
@@ -478,6 +533,12 @@ MainWin::FrameResized(float newWidth, float newHeight)
 		- (noMenu  ? 0 : fMenuBarHeight)
 		- (noControls ? 0 : fControlsHeight);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const int noteHeight = min_c(fCastNoteHeight, max_c(maxVideoHeight, 0));
+	maxVideoHeight -= noteHeight;
+	// SPDX-SnippetEnd
 	ASSERT(maxVideoHeight >= 0);
 
 	int y = 0;
@@ -492,6 +553,16 @@ MainWin::FrameResized(float newWidth, float newHeight)
 			fMenuBar->Show();
 		y += fMenuBarHeight;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (noteHeight > 0) {
+		fCastNote->MoveTo(0, y);
+		fCastNote->ResizeTo(newWidth, noteHeight - 1);
+		y += noteHeight;
+	}
+	// SPDX-SnippetEnd
 
 	if (maxVideoHeight == 0) {
 		if (!fVideoView->IsHidden(fVideoView))
@@ -571,6 +642,38 @@ MainWin::MessageReceived(BMessage* msg)
 {
 //	msg->PrintToStream();
 	switch (msg->what) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case M_PLAY_ON:
+			_ChooseCastDevice();
+			break;
+		case M_CAST_CHOSEN:
+			_CastDeviceChosen(msg);
+			break;
+		case M_CAST_AGAIN:
+			_CastFrom(fController->TimePosition());
+			break;
+		case M_CAST_HERE:
+			_HideCastNote();
+			fController->Play();
+			break;
+		case BCastKit::B_CAST_STATUS_CHANGED:
+			_CastStatusChanged(msg);
+			break;
+		case B_SOME_APP_QUIT:
+			if (fCastSession >= 0 && strcmp(msg->GetString("be:signature", ""),
+					kCastServerSignature) == 0 && !_IsCastAlive()) {
+				BString text(B_TRANSLATE("%device% can't be reached"));
+				text.ReplaceFirst("%device%", fCastDevice.Name());
+				_CastFailed(text, true);
+			}
+			break;
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			PostMessage(msg, fMenuBar);
+			_SetGlass();
+			break;
+		// SPDX-SnippetEnd
 		case B_EXECUTE_PROPERTY:
 		case B_GET_PROPERTY:
 		case B_SET_PROPERTY:
@@ -952,13 +1055,22 @@ MainWin::MessageReceived(BMessage* msg)
 					|| (!fHasVideo && fCloseWhenDonePlayingSound))
 					PostMessage(B_QUIT_REQUESTED);
 				// Handle "loop by default" settings
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if ((fHasVideo && fLoopMovies)
 					|| (!fHasVideo && fLoopSounds)) {
 					if (fPlaylist->CountItems() > 1)
 						fPlaylist->SetCurrentItemIndex(0);
+					else if (fController->IsCasting())
+						_CastFrom(0);
 					else
 						fController->Play();
+				} else if (fController->IsCasting()) {
+					_EndCasting();
+					fController->SetPosition(0);
 				}
+				// SPDX-SnippetEnd
 			}
 			break;
 		}
@@ -1030,6 +1142,10 @@ MainWin::MessageReceived(BMessage* msg)
 			// SPDX-License-Identifier: MIT
 			if (msg->FindInt32("state", (int32*)&state) == B_OK)
 				_UpdateScreenHold(state);
+			// What the red note says is over when the film goes on here. The
+			// message can be older than the note, so ask how it is now.
+			if (!fController->IsCasting() && fController->IsPlaying())
+				_HideCastNote();
 			// SPDX-SnippetEnd
 			break;
 		}
@@ -1272,6 +1388,11 @@ MainWin::MessageReceived(BMessage* msg)
 						fVideoView->Frame().bottom + 1);
 					fBackground->AddChild(fControls);
 					fControls->SetSymbolScale(1.0f);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					_SetGlass();
+					// SPDX-SnippetEnd
 					while (!fControls->IsHidden())
 						fControls->Hide();
 				}
@@ -1661,6 +1782,11 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 		BAutolock _(fPlaylist);
 
 		item->SetPlaybackFailed();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool hasNext = false;
+		// SPDX-SnippetEnd
 		bool allItemsFailed = true;
 		int32 count = fPlaylist->CountItems();
 		for (int32 i = 0; i < count; i++) {
@@ -1693,28 +1819,57 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 			fControls->SetDisabledString(kDisabledSeekMessage);
 		} else {
 			// Just go to the next file and don't bother user (yet)
-			fPlaylist->SetCurrentItemIndex(fPlaylist->CurrentItemIndex() + 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			hasNext = fPlaylist->SetCurrentItemIndex(
+				fPlaylist->CurrentItemIndex() + 1);
+			// SPDX-SnippetEnd
 		}
 
 		fHasFile = false;
 		fHasVideo = false;
 		fHasAudio = false;
 		SetTitle(kApplicationName);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The next file goes to the TV as well.
+		if (fController->IsCasting() && !hasNext) {
+			fCastPlayer.Stop();
+			_EndCasting();
+		}
+		// SPDX-SnippetEnd
 	} else {
 		fHasFile = true;
 		fHasVideo = fController->VideoTrackCount() != 0;
 		fHasAudio = fController->AudioTrackCount() != 0;
 		SetTitle(item->Name().String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_HideCastNote();
+		// SPDX-SnippetEnd
 
 		if (fInitialSeekPosition < 0) {
 			fInitialSeekPosition
 				= fController->TimeDuration() + fInitialSeekPosition;
 		}
-		fController->SetTimePosition(fInitialSeekPosition);
-		fInitialSeekPosition = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fController->IsCasting()) {
+			// The TV goes on with this one.
+			_CastFrom(fInitialSeekPosition);
+			fInitialSeekPosition = 0;
+		} else {
+			fController->SetTimePosition(fInitialSeekPosition);
+			fInitialSeekPosition = 0;
 
-		if (fPlaylist->CountItems() == 1)
-			fController->RestoreState();
+			if (fPlaylist->CountItems() == 1)
+				fController->RestoreState();
+		}
+		// SPDX-SnippetEnd
 	}
 	_SetupWindow();
 	// SPDX-SnippetBegin
@@ -2062,6 +2217,11 @@ MainWin::_GetMinimumWindowSize(int& width, int& height) const
 		width = max_c(width, fControlsWidth);
 		height = fMenuBarHeight + fControlsHeight;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	height += fCastNoteHeight;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2613,6 +2773,13 @@ MainWin::_ToggleFullscreen()
 {
 	printf("_ToggleFullscreen enter\n");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The film is on the TV: there is nothing to make larger here.
+	if (!fIsFullscreen && fController->IsCasting())
+		return;
+	// SPDX-SnippetEnd
 	if (!fHasVideo) {
 		printf("_ToggleFullscreen - ignoring, as we don't have a video\n");
 		return;
@@ -2763,6 +2930,11 @@ MainWin::_ShowFullscreenControls(bool show, bool animate)
 			fVideoView->Frame().bottom + 1);
 		fBackground->AddChild(fControls);
 		fControls->SetSymbolScale(1.0f);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_SetGlass();
+		// SPDX-SnippetEnd
 
 		while (!fControls->IsHidden())
 			fControls->Hide();
@@ -2932,6 +3104,13 @@ MainWin::_UpdateControlsEnabledStatus()
 	}
 	if (fHasAudio)
 		enabledButtons |= VOLUME_ENABLED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	entry_ref ref;
+	if (fHasFile && _GetCastRef(ref))
+		enabledButtons |= PLAY_ON_ENABLED;
+	// SPDX-SnippetEnd
 
 	BAutolock _(fPlaylist);
 	bool canSkipPrevious, canSkipNext;
@@ -3032,7 +3211,8 @@ MainWin::_AdoptGlobalSettings()
 void
 MainWin::_UpdateScreenHold(uint32 state)
 {
-	bool wanted = state == PLAYBACK_STATE_PLAYING && fHasVideo;
+	bool wanted = state == PLAYBACK_STATE_PLAYING && fHasVideo
+		&& !fController->IsCasting();
 	if (wanted == (fScreenHold != NULL))
 		return;
 	if (!wanted) {
@@ -3046,5 +3226,277 @@ MainWin::_UpdateScreenHold(uint32 state)
 		delete fScreenHold;
 		fScreenHold = NULL;
 	}
+}
+
+
+// #pragma mark - Play on
+
+
+/*!	The file that is open, when it is one: a TV gets no Internet address. */
+bool
+MainWin::_GetCastRef(entry_ref& ref)
+{
+	const FilePlaylistItem* item
+		= dynamic_cast<const FilePlaylistItem*>(fController->Item());
+	if (item == NULL)
+		return false;
+	ref = item->Ref();
+	return true;
+}
+
+
+void
+MainWin::_ChooseCastDevice()
+{
+	entry_ref ref;
+	if (!_GetCastRef(ref))
+		return;
+	const bool casting = fController->IsCasting();
+	if (fCastRequest == NULL) {
+		fCastRequest = new BCastKit::BCastRequest(ref,
+			casting ? fCastDevice.ID() : NULL);
+		fCastRequest->SetParent(this);
+	}
+	// Brings the window to the front when it is open.
+	const status_t status = fCastRequest->Go(
+		new BInvoker(new BMessage(M_CAST_CHOSEN), this));
+	if (status == B_OK || status == B_BUSY)
+		return;
+	// No answer comes.
+	delete fCastRequest;
+	fCastRequest = NULL;
+	BString text(B_TRANSLATE("This file can't be played on another device."));
+	text << "\n" << strerror(status);
+	BAlert* alert = new BAlert(B_TRANSLATE("Play on"), text,
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+
+
+/*!	Another cast_server quit than the one that has our file, when this file is
+	still on the TV. One that is too busy to answer has not quit.
+*/
+bool
+MainWin::_IsCastAlive()
+{
+	BCastKit::BCastStatus status;
+	const status_t result = fCastPlayer.GetStatus(&status, 500000);
+	return result == B_TIMED_OUT || result == B_WOULD_BLOCK
+		|| (result == B_OK && status.Session() == fCastSession);
+}
+
+
+void
+MainWin::_CastDeviceChosen(BMessage* message)
+{
+	delete fCastRequest;
+	fCastRequest = NULL;
+	if (message->GetInt32("status", B_ERROR) != B_OK)
+		return;
+	const bool casting = fController->IsCasting();
+	const bigtime_t position = fController->TimePosition();
+	BMessage archive;
+	if (message->FindMessage("device", &archive) == B_OK) {
+		const BCastKit::BCastDevice device(archive);
+		if (casting && strcmp(device.ID(), fCastDevice.ID()) == 0)
+			return;
+		fCastDevice = device;
+		_CastFrom(position);
+		return;
+	}
+	if (casting) {
+		fCastPlayer.Stop();
+		_EndCasting();
+		fController->Play();
+	}
+}
+
+
+/*!	Has the TV play the file that is open. */
+void
+MainWin::_CastFrom(bigtime_t position)
+{
+	entry_ref ref;
+	const bool isFile = _GetCastRef(ref);
+	if (fIsFullscreen)
+		_ToggleFullscreen();
+	_HideCastNote();
+	fCastPosition = position;
+	fController->StartCasting(position);
+
+	int32 session = -1;
+	const status_t status = isFile
+		? fCastPlayer.Load(fCastDevice, ref, position, &session)
+		: B_NOT_SUPPORTED;
+	if (status != B_OK) {
+		BString text;
+		if (status == B_NOT_SUPPORTED) {
+			text = B_TRANSLATE("%device% can't play this file");
+			text << "\n" << B_TRANSLATE("The TV doesn't know this kind of "
+				"file.");
+		} else {
+			text = B_TRANSLATE("The file can't be sent to %device%");
+			text << "\n" << strerror(status);
+		}
+		text.ReplaceFirst("%device%", fCastDevice.Name());
+		// The one before it may still play there.
+		if (fCastSession >= 0)
+			fCastPlayer.Stop();
+		_CastFailed(text, status != B_NOT_SUPPORTED);
+		return;
+	}
+	fCastSession = session;
+	fControls->SetPlaysElsewhere(true);
+	_ShowCastView();
+	_UpdateScreenHold(fController->PlaybackState());
+	fCastPlayer.StartWatching(BMessenger(this));
+}
+
+
+void
+MainWin::_CastStatusChanged(BMessage* message)
+{
+	// A message may still come from the file before this one.
+	const BCastKit::BCastStatus status(*message);
+	if (fCastSession < 0 || status.Session() < fCastSession)
+		return;
+	if (status.Session() > fCastSession) {
+		// Another window or program has the TV now.
+		fCastPosition = fController->TimePosition();
+		_EndCasting();
+		return;
+	}
+
+	fController->SetCastStatus(status);
+	switch (status.State()) {
+		case BCastKit::B_CAST_FINISHED:
+			// The next one of the playlist, or the end of it. Once: more
+			// messages of this file may follow.
+			fCastSession = -1;
+			PostMessage(MSG_CONTROLLER_FILE_FINISHED);
+			break;
+
+		case BCastKit::B_CAST_STOPPED:
+			_EndCasting();
+			break;
+
+		case BCastKit::B_CAST_FAILED:
+		{
+			BString text;
+			if (status.Failure() == BCastKit::B_CAST_NOT_PLAYABLE) {
+				text = B_TRANSLATE("%device% can't play this file");
+				text << "\n" << B_TRANSLATE("The TV doesn't know this kind of "
+					"file.");
+			} else if (status.Failure() == BCastKit::B_CAST_TAKEN) {
+				text = B_TRANSLATE("Something else plays on %device% now");
+			} else
+				text = B_TRANSLATE("%device% can't be reached");
+			text.ReplaceFirst("%device%", fCastDevice.Name());
+			_CastFailed(text,
+				status.Failure() != BCastKit::B_CAST_NOT_PLAYABLE);
+			break;
+		}
+
+		default:
+			_ShowCastView();
+			break;
+	}
+}
+
+
+/*!	The file is back here, paused at the same place. */
+void
+MainWin::_EndCasting()
+{
+	fCastPlayer.StopWatching(BMessenger(this));
+	fCastSession = -1;
+	fController->StopCasting();
+	fControls->SetPlaysElsewhere(false);
+	if (fCastView != NULL) {
+		fCastView->RemoveSelf();
+		delete fCastView;
+		fCastView = NULL;
+	}
+	fVideoView->Invalidate();
+}
+
+
+/*!	With \a again, the same file may work when it is sent again. */
+void
+MainWin::_CastFailed(const char* text, bool again)
+{
+	fCastPosition = fController->TimePosition();
+	_EndCasting();
+
+	BString full(text);
+	if (fCastPosition > 0 && full.FindFirst('\n') < 0) {
+		char time[64];
+		duration_to_string((int32)(fCastPosition / 1000000), time,
+			sizeof(time));
+		BString line(fHasVideo ? B_TRANSLATE("The film stopped at %time%.")
+			: B_TRANSLATE("The song stopped at %time%."));
+		line.ReplaceFirst("%time%", time);
+		full << "\n" << line;
+	}
+	_ShowCastNote(full, again);
+}
+
+
+void
+MainWin::_ShowCastNote(const char* text, bool again)
+{
+	if (again) {
+		fCastNote->SetTo(text, B_TRANSLATE("Play here"), M_CAST_HERE,
+			B_TRANSLATE("Try again"), M_CAST_AGAIN);
+	} else {
+		fCastNote->SetTo(text, B_TRANSLATE("Choose another device"), M_PLAY_ON,
+			B_TRANSLATE("Play here"), M_CAST_HERE);
+	}
+	fCastNoteHeight = (int)fCastNote->HeightFor(Bounds().Width()) + 1;
+	while (fCastNote->IsHidden(fCastNote))
+		fCastNote->Show();
+	_SetWindowSizeLimits();
+	FrameResized(Bounds().Width(), Bounds().Height());
+}
+
+
+void
+MainWin::_HideCastNote()
+{
+	if (fCastNoteHeight == 0)
+		return;
+	fCastNoteHeight = 0;
+	fCastNote->Hide();
+	_SetWindowSizeLimits();
+	FrameResized(Bounds().Width(), Bounds().Height());
+}
+
+
+void
+MainWin::_ShowCastView()
+{
+	if (fCastView == NULL) {
+		fCastView = new PlayOnView(fVideoView->Bounds());
+		fVideoView->AddChild(fCastView);
+	}
+	BString headline(B_TRANSLATE("Playing on %device%"));
+	headline.ReplaceFirst("%device%", fCastDevice.Name());
+	const PlaylistItem* item = fController->Item();
+	fCastView->SetText(headline, item != NULL ? item->Name().String() : "");
+}
+
+
+/*!	The menu bar and the controls let the background through, the film does
+	not. A view that moves to another parent has to ask again; over a film in
+	full screen the controls are plain.
+*/
+void
+MainWin::_SetGlass()
+{
+	BAppearanceKit::set_window_glass(this, true);
+	BAppearanceKit::set_chrome_glass(fMenuBar, true);
+	if (fControls->Parent() == fBackground)
+		BAppearanceKit::set_chrome_glass(fControls, true);
 }
 // SPDX-SnippetEnd

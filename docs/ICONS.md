@@ -212,6 +212,9 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
 | `R5_GLYPH_CARD` | 57 | An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026) |
 | `R5_GLYPH_PEOPLE` | 58 | Two people, one in front of the other (Switch user in the Deskbar menu, 18 Dec 2026) |
+| `R5_GLYPH_TV` | 59 | A screen on a foot (a TV in the window "Play on", 30 Dec 2026) |
+| `R5_GLYPH_COMPUTER` | 60 | A laptop ("This computer" in "Play on", 30 Dec 2026) |
+| `R5_GLYPH_SPEAKER` | 61 | A speaker box (a device with sound only in "Play on", 30 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
@@ -276,7 +279,7 @@ How an item knows the style: Deskbar sets it in its own process with `r5_set_des
 | Volume (desklink) | `R5_GLYPH_VOLUME`, `R5_GLYPH_VOLUME_OFF` when muted |
 | Battery (PowerStatus) | `R5_LEVEL_BATTERY_SYMBOL`, the fill in four steps; the label in the tray colour |
 | Bluetooth | `R5_GLYPH_BLUETOOTH` in the tray colour, faint when off |
-| AirPlay | `R5_GLYPH_AIRPLAY` |
+| Play on (a TV and AirPlay) | `R5_GLYPH_AIRPLAY` |
 | Mail | `R5_GLYPH_MAIL`, `R5_GLYPH_MAIL_NEW` with new mail |
 | ProcessController | its bars, in the tray colour, the empty part a faint tint of it |
 
@@ -433,6 +436,7 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a serve
 | dns_resolver_server | A signpost |
 | nfs4_idmapper_server | A name card |
 | airplay_server | The AirPlay sign of the Deskbar on a purple board |
+| cast_server | A television (30 Dec 2026) |
 | input_agent | Two keys |
 | osd_server | A volume level; its icons on the screen are not changed |
 | r5_thumbnailer | Four small pictures |

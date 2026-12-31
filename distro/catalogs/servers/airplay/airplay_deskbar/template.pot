@@ -2,11 +2,31 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-airplay-tray\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "AirPlay: Deskbar item"
-msgid "Stop sending"
+msgid "Play"
 msgstr ""
 
 msgctxt "AirPlay: Deskbar item"
-msgid "This computer (receive)"
+msgid "Play on"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "This computer"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "AirPlay can play on this computer"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "Pause"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "Play this computer's sound on"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "%speaker% (AirPlay)"
 msgstr ""
 
 msgctxt "AirPlay: Deskbar item"
@@ -14,5 +34,9 @@ msgid "No AirPlay speakers found"
 msgstr ""
 
 msgctxt "AirPlay: Deskbar item"
-msgid "Play to %name%"
+msgid "Stop"
+msgstr ""
+
+msgctxt "AirPlay: Deskbar item"
+msgid "Searching…"
 msgstr ""

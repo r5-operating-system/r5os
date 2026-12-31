@@ -165,6 +165,9 @@ python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
 # libr5media.so, the sound devices and virtual surround (docs/LIBR5.md,
 # "Media calls"); after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-r5media.py" "$ROOT/haiku"
+# cast_server, "Play on" for a TV (docs/design/CHROMECAST.md); after
+# apply-airplay.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-cast.py" "$ROOT/haiku"
 # libr5graphics.so, the Graphics Kit (docs/LIBR5.md, "Graphics Kit"); after
 # apply-r5media.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-graphicskit.py" "$ROOT/haiku"
