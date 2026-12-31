@@ -23,6 +23,11 @@
 #include <InputServerMethod.h>
 #include <Locker.h>
 #include <Looper.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Messenger.h>
+// SPDX-SnippetEnd
 
 #include <AddOnMonitor.h>
 #include <AddOnMonitorHandler.h>
@@ -49,6 +54,12 @@ public:
 			// (r5_admin_mark_local()). Hides BLooper::PostMessage(BMessage*).
 			using AddOnMonitor::PostMessage;
 			status_t			PostMessage(BMessage* message);
+
+	// Only input_server ends this looper, with Quit().
+	virtual	void				DispatchMessage(BMessage* message,
+									BHandler* handler);
+	virtual	bool				QuitRequested();
+	virtual	void				Quit();
 // SPDX-SnippetEnd
 
 			void				LoadState();
@@ -63,6 +74,11 @@ private:
 			void				_RegisterAddOns();
 			void				_UnregisterAddOns();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_HasAddOn(const entry_ref& ref) const;
+// SPDX-SnippetEnd
 			status_t			_RegisterAddOn(BEntry& entry);
 			status_t			_UnregisterAddOn(BEntry& entry);
 
@@ -146,6 +162,18 @@ private:
 			std::set<BMessenger> fWatcherMessengerList;
 
 			bool				fSafeMode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Where BPathMonitor reports the devices that come and go: a
+			// port of its own, so that the kernel names who wrote to it
+			// (r5_admin_proxy_start()).
+			port_id				fDevicePort;
+			struct r5_admin_proxy* fDeviceProxy;
+			status_t			fDeviceStatus;
+			BMessenger			fDeviceMessenger;
+			bool				fQuitting;
+// SPDX-SnippetEnd
 };
 
 #endif	// ADD_ON_MANAGER_H

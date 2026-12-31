@@ -37,7 +37,14 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <MessengerPrivate.h>
 #include <R5Admin.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include <sys/stat.h>
 // SPDX-SnippetEnd
 #include <driver_settings.h>
 #include <safemode_defs.h>
@@ -61,12 +68,34 @@
 
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// input_server loads the add-ons of a few system folders and unloads them when
+// they go. The kernel says that something changed there with a B_NODE_MONITOR
+// message, sent in the name of the program that made the change, so its sender
+// proves nothing. The message therefore only says "look again": at the next
+// pulse the folders are read, and what is really different is passed on.
+// SPDX-SnippetEnd
 class AddOnManager::MonitorHandler : public AddOnMonitorHandler {
 public:
 	MonitorHandler(AddOnManager* manager)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		:
+		fChanged(false)
+// SPDX-SnippetEnd
 	{
 		fManager = manager;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void MessageReceived(BMessage* message);
+	virtual status_t AddDirectory(const node_ref* ref, bool sync = false);
+// SPDX-SnippetEnd
 
 	virtual void AddOnEnabled(const add_on_entry_info* entryInfo)
 	{
@@ -74,6 +103,14 @@ public:
 		entry_ref ref;
 		make_entry_ref(entryInfo->dir_nref.device, entryInfo->dir_nref.node,
 			entryInfo->name, &ref);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A file that appeared while its folder was being added is seen by
+		// both readers of the folder: it is loaded once.
+		if (fManager->_HasAddOn(ref))
+			return;
+// SPDX-SnippetEnd
 		BEntry entry(&ref, false);
 
 		fManager->_RegisterAddOn(entry);
@@ -92,7 +129,181 @@ public:
 
 private:
 	AddOnManager* fManager;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	struct Entry {
+		node_ref	node;
+		node_ref	target;
+			// of a symbolic link, else the same as node
+		off_t		size;
+		time_t		modified;
+	};
+	typedef std::map<std::string, Entry> EntryMap;
+
+	struct Directory {
+		node_ref	node;
+		EntryMap	entries;
+	};
+
+	static status_t _ReadDirectory(const node_ref& ref, EntryMap& entries);
+	bool _LookAgain();
+
+	std::vector<Directory> fDirectories;
+	bool fChanged;
+// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+AddOnManager::MonitorHandler::MessageReceived(BMessage* message)
+{
+	if (message->what == B_NODE_MONITOR) {
+		fChanged = true;
+		return;
+	}
+	if (message->what == B_PULSE && fChanged)
+		fChanged = !_LookAgain();
+
+	AddOnMonitorHandler::MessageReceived(message);
+}
+
+
+status_t
+AddOnManager::MonitorHandler::AddDirectory(const node_ref* ref, bool sync)
+{
+	for (size_t i = 0; i < fDirectories.size(); i++) {
+		if (fDirectories[i].node == *ref)
+			return B_OK;
+	}
+
+	// Read before AddOnMonitorHandler watches and reads it: what appears
+	// in between is then new at the first look.
+	Directory directory;
+	directory.node = *ref;
+	status_t status = _ReadDirectory(*ref, directory.entries);
+	if (status != B_OK)
+		return status;
+	status = AddOnMonitorHandler::AddDirectory(ref, sync);
+	if (status == B_OK)
+		fDirectories.push_back(directory);
+	return status;
+}
+
+
+/*!	The entries of the folder \a ref. A folder that is gone has none; any
+	other error is returned, so that a passing one does not unload anything.
+*/
+/*static*/ status_t
+AddOnManager::MonitorHandler::_ReadDirectory(const node_ref& ref,
+	EntryMap& entries)
+{
+	entries.clear();
+
+	BDirectory directory(&ref);
+	status_t status = directory.InitCheck();
+	if (status == B_ENTRY_NOT_FOUND)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+
+	BEntry entry;
+	while ((status = directory.GetNextEntry(&entry)) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		Entry info;
+		if (entry.GetName(name) != B_OK
+			|| entry.GetNodeRef(&info.node) != B_OK) {
+			// removed meanwhile
+			continue;
+		}
+
+		info.target = info.node;
+		info.size = 0;
+		info.modified = 0;
+		BEntry target(&directory, name, true);
+		struct stat st;
+		if (target.GetStat(&st) == B_OK) {
+			info.target = node_ref(st.st_dev, st.st_ino);
+			info.size = st.st_size;
+			info.modified = st.st_mtime;
+		}
+		entries[name] = info;
+	}
+	return status == B_ENTRY_NOT_FOUND ? B_OK : status;
+}
+
+
+/*!	Compares the folders with what was seen last, and passes on what is
+	different through the hooks a B_NODE_MONITOR message used to reach.
+	Returns false when it must look once more: a folder could not be read, or
+	a file is still being written.
+*/
+bool
+AddOnManager::MonitorHandler::_LookAgain()
+{
+	bool complete = true;
+	std::vector<EntryMap> now(fDirectories.size());
+	std::vector<bool> read(fDirectories.size());
+	const time_t time = real_time_clock();
+
+	// What is gone, in every folder, before what is new: the hidden add-on
+	// of a later folder comes back before its replacement is there.
+	for (size_t i = 0; i < fDirectories.size(); i++) {
+		Directory& directory = fDirectories[i];
+		read[i] = _ReadDirectory(directory.node, now[i]) == B_OK;
+		if (!read[i]) {
+			complete = false;
+			continue;
+		}
+
+		EntryMap::iterator it = directory.entries.begin();
+		while (it != directory.entries.end()) {
+			EntryMap::iterator found = now[i].find(it->first);
+			if (found != now[i].end() && found->second.node == it->second.node
+				&& found->second.target == it->second.target) {
+				it++;
+				continue;
+			}
+			EntryRemoved(it->first.c_str(), directory.node.node,
+				directory.node.device, it->second.node.node);
+			directory.entries.erase(it++);
+		}
+	}
+
+	for (size_t i = 0; i < fDirectories.size(); i++) {
+		if (!read[i])
+			continue;
+		Directory& directory = fDirectories[i];
+		for (EntryMap::iterator it = now[i].begin(); it != now[i].end();
+				it++) {
+			const Entry& entry = it->second;
+			EntryMap::iterator known = directory.entries.find(it->first);
+			if (known == directory.entries.end()) {
+				EntryCreated(it->first.c_str(), directory.node.node,
+					directory.node.device, entry.node.node);
+				directory.entries[it->first] = entry;
+				continue;
+			}
+			if (known->second.size == entry.size
+				&& known->second.modified == entry.modified) {
+				continue;
+			}
+			if (entry.modified == time) {
+				complete = false;
+				continue;
+			}
+			known->second = entry;
+			StatChanged(entry.target.node, entry.target.device,
+				B_STAT_MODIFICATION_TIME);
+		}
+	}
+	return complete;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -138,15 +349,54 @@ instantiate_add_on(image_id image, const char* path, const char* type)
 AddOnManager::AddOnManager()
 	:
 	AddOnMonitor(),
-	fHandler(new(std::nothrow) MonitorHandler(this))
+	fHandler(new(std::nothrow) MonitorHandler(this)),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fDevicePort(-1),
+	fDeviceProxy(NULL),
+	fDeviceStatus(B_NO_INIT),
+	fQuitting(false)
+// SPDX-SnippetEnd
 {
 	openlog("input_server", LOG_PERROR, LOG_USER);
 	SetHandler(fHandler);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Before the add-ons are loaded: they ask for their devices then. Without
+	// this port they still find the devices that are there, but none that
+	// comes later (fails closed).
+	BMessenger self(this);
+	BMessenger::Private selfPrivate(self);
+	fDevicePort = create_port(B_LOOPER_PORT_DEFAULT_CAPACITY,
+		"input_server devices");
+	fDeviceStatus = fDevicePort < 0 ? fDevicePort
+		: r5_admin_proxy_start(fDevicePort, selfPrivate.Port(),
+			&fDeviceProxy);
+	if (fDeviceStatus == B_OK) {
+		BMessenger::Private(fDeviceMessenger).SetTo(selfPrivate.Team(),
+			fDevicePort, selfPrivate.Token());
+	} else {
+		syslog(LOG_ERR, "input_server: devices that are connected later are "
+			"not seen: %s\n", strerror(fDeviceStatus));
+		if (fDevicePort >= 0)
+			delete_port(fDevicePort);
+		fDevicePort = -1;
+	}
+// SPDX-SnippetEnd
 }
 
 
 AddOnManager::~AddOnManager()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fDeviceProxy != NULL)
+		r5_admin_proxy_stop(fDeviceProxy);
+// SPDX-SnippetEnd
 	delete fHandler;
 }
 
@@ -217,9 +467,24 @@ AddOnManager::MessageReceived(BMessage* message)
 			status = _HandleMethodReplicant(message, &reply);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case B_PATH_MONITOR:
+		{
+			// BPathMonitor runs in this team; nobody else says which devices
+			// there are.
+			r5_admin_sender sender;
+			if (!r5_admin_proxy_sender(fDeviceProxy, message, &sender)
+				|| sender.team != Team()) {
+				syslog(LOG_WARNING, "input_server: refused a device message "
+					"from another program\n");
+				return;
+			}
 			_HandleDeviceMonitor(message);
 			return;
+		}
+// SPDX-SnippetEnd
 
 		default:
 			AddOnMonitor::MessageReceived(message);
@@ -258,11 +523,22 @@ AddOnManager::StartMonitoringDevice(DeviceAddOn* addOn, const char* device)
 
 	TRACE("AddOnMonitor::StartMonitoringDevice(%s)\n", path.String());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fDeviceStatus != B_OK)
+		return fDeviceStatus;
+// SPDX-SnippetEnd
+
 	bool newPath;
 	status_t status = _AddDevicePath(addOn, path.String(), newPath);
 	if (status == B_OK && newPath) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		status = BPathMonitor::StartWatching(path.String(),
-			B_WATCH_FILES_ONLY | B_WATCH_RECURSIVELY, this);
+			B_WATCH_FILES_ONLY | B_WATCH_RECURSIVELY, fDeviceMessenger);
+// SPDX-SnippetEnd
 		if (status != B_OK) {
 			bool lastPath;
 			_RemoveDevicePath(addOn, path.String(), lastPath);
@@ -288,7 +564,11 @@ AddOnManager::StopMonitoringDevice(DeviceAddOn* addOn, const char *device)
 	bool lastPath;
 	status_t status = _RemoveDevicePath(addOn, path.String(), lastPath);
 	if (status == B_OK && lastPath)
-		BPathMonitor::StopWatching(path.String(), this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BPathMonitor::StopWatching(path.String(), fDeviceMessenger);
+// SPDX-SnippetEnd
 
 	return status;
 }
@@ -392,6 +672,29 @@ AddOnManager::_IsMethod(const char* path) const
 {
 	return strstr(path, "input_server/methods") != 0;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+AddOnManager::_HasAddOn(const entry_ref& ref) const
+{
+	for (int32 i = 0; i < fDeviceList.CountItems(); i++) {
+		if (fDeviceList.ItemAt(i)->ref == ref)
+			return true;
+	}
+	for (int32 i = 0; i < fFilterList.CountItems(); i++) {
+		if (fFilterList.ItemAt(i)->ref == ref)
+			return true;
+	}
+	for (int32 i = 0; i < fMethodList.CountItems(); i++) {
+		if (fMethodList.ItemAt(i)->ref == ref)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1133,5 +1436,31 @@ AddOnManager::PostMessage(BMessage* message)
 	if (status != B_OK)
 		return status;
 	return AddOnMonitor::PostMessage(message);
+}
+
+
+void
+AddOnManager::DispatchMessage(BMessage* message, BHandler* handler)
+{
+	if (message->what == _QUIT_ && !fQuitting) {
+		syslog(LOG_WARNING, "input_server: refused to end the add-ons\n");
+		return;
+	}
+	AddOnMonitor::DispatchMessage(message, handler);
+}
+
+
+bool
+AddOnManager::QuitRequested()
+{
+	return false;
+}
+
+
+void
+AddOnManager::Quit()
+{
+	fQuitting = true;
+	AddOnMonitor::Quit();
 }
 // SPDX-SnippetEnd

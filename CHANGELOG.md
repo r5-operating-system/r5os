@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Only the system tells input_server which devices there are
+
+input_server looks at who sent a message, or at the disk, before it acts on it. Until now a few internal messages were taken as they came.
+
+- **Devices that come and go.** `BPathMonitor` reports them to a port of its own (`AddOnManager`, `r5_admin_proxy_start()`), where the kernel names the sender. Only input_server's own team counts. When that port cannot be made, the devices that are there still work, but one that is connected later is not seen, and the syslog says so.
+- **Add-ons in the system folders.** The kernel's message about a changed folder now only means "look again". input_server reads the folders itself at the next pulse and loads or unloads what is really different. A file that appears while its folder is being read is loaded once.
+- **The keyboard's number, the end of the server and the return of app_server.** The number comes only from the keyboard add-on, which marks its message. input_server, its add-on manager and the screen saver filter do not end on a message. input_server registers with app_server again only when the one it knew is gone.
+- **The screen saver filter** asks the registrar whether the screen saver runs.
+- **`BPathMonitor` (in `libbe`)** checks that an entry is really gone before it reports it as removed, as it already did for a new one. `PathMonitor.cpp` is now R5's copy of Haiku's file, with this one change.
+
+**Tested.** The five changed source files compile with R5's compiler. Not built into an image and not started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
+
 ## 2026-12-31 - The plan: a maker's driver is on for every card it knows (documents only)
 
 - The owner decided on 31 Dec that AMD's and Intel's own drivers are to be on by default on every card they know, with checks at each start that nobody sees (#6561). `docs/design/GPU-LINUX-CORE.md`, section 16, has the order and the cards that stay off. Nothing in the image changes: only the cards in `r5_gpu_maker.h` are on. The rule in `AGENTS.md` changes later, with the owner's yes on the text.
