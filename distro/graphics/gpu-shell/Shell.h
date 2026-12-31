@@ -162,8 +162,9 @@ struct TeamUse {
 
 
 struct FenceTeam {
-	bool		live;
+	FenceTeam*	next;
 	team_id		team;
+	uid_t		uid;
 	area_id		kernelArea;
 	area_id		userArea;
 	uint8*		pages;
@@ -353,7 +354,7 @@ private:
 			void				_ClosePage(File* file);
 			void				_ReapPages();
 			void				_DropPages(FenceTeam* team);
-			FenceTeam*			_NewFenceTeam();
+			bool				_MakeFenceRoom(uid_t uid);
 
 	// Info.cpp: what it says about itself
 			status_t			_Info(File* file, void* buffer, size_t length);
@@ -366,7 +367,8 @@ private:
 			status_t			_Clients(void* buffer, size_t length);
 
 private:
-	static	const uint32		kFenceTeams = 32;
+	// of one account other than root: as many as it has files
+	static	const uint32		kMaxUserFenceTeams = kMaxUserFiles;
 	static	const uint32		kFenceBlocks = 4;
 	// in fInside when the card is at rest, above any number of calls
 	static	const int32			kResting = 1 << 30;
@@ -413,7 +415,7 @@ private:
 			uint64				fBusy[R5_GPU_RING_MAX];
 			bigtime_t			fBusyEdge[R5_GPU_RING_MAX];
 
-			FenceTeam			fFenceTeams[kFenceTeams];
+			FenceTeam*			fFenceTeams;
 			bool				fAllDirty;
 			r5_gpu_fence_slot	fSlots[kMaxSync];
 };

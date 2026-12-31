@@ -75,7 +75,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	memset(fJobs, 0, sizeof(fJobs));
 	memset(fBusy, 0, sizeof(fBusy));
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
-	memset(fFenceTeams, 0, sizeof(fFenceTeams));
+	fFenceTeams = NULL;
 	mutex_init(&fLock, "r5 gpu shell");
 	mutex_init(&fTeamLock, "r5 gpu shell teams");
 	fRoom.Init(this, "r5 gpu job");
@@ -116,10 +116,8 @@ Card::~Card()
 			_EndJob(&fJobs[i]);
 	}
 	_ReleaseParked();
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (fFenceTeams[i].live)
-			_DropPages(&fFenceTeams[i]);
-	}
+	while (fFenceTeams != NULL)
+		_DropPages(fFenceTeams);
 	_Unlock();
 
 	if (fWakeUp >= 0)
