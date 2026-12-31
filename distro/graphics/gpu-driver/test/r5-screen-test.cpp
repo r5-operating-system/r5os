@@ -48,6 +48,8 @@ static const char* const kSettings
 static const bigtime_t kNodeLimit = 120000000;
 static const bigtime_t kDesktopLimit = 300000000;
 static const bigtime_t kQuietTime = 15000000;
+static const uint32 kSleeps = 4;
+static const uint32 kSleepSeconds = 8;
 static const bigtime_t kHoldLimit = 30000000;
 static const bigtime_t kLastWay = 75000000;		// none begins after that
 static const uint32 kMostSeconds = 95;
@@ -1291,8 +1293,39 @@ hold()
 }
 
 
+/*!	Only the card sleeps, and the computer stays on: R5 on a USB disk cannot sleep
+	(#5941). After each time the test takes the screen for a moment, which shows two
+	pictures of app_server through the card.
+*/
 static bool
-is_wanted()
+test_sleep()
+{
+	uint32 good = 0;
+	for (uint32 i = 0; i < kSleeps; i++) {
+		const bool idle = i % 2 == 0;
+		sScreen.ask.index = kSleepSeconds;
+		sScreen.ask.source = idle ? R5_SCREEN_TEST_OF_IDLE : R5_SCREEN_TEST_OF_S3;
+		const bool slept = sScreen.Do(R5_SCREEN_TEST_SLEEP, "sleep");
+		say("%s: %s, down in %u ms, up in %u ms\n", idle ? "S0ix" : "S3 steps",
+			slept ? "good" : "FAILED", sScreen.ask.first, sScreen.ask.crc);
+		snooze(3000000);
+		const bool shows = hold()
+			&& sScreen.Do(R5_SCREEN_TEST_GIVE_BACK, "give back");
+		say("the screen afterwards: %s\n", shows ? "good" : "FAILED");
+		if (!slept || !shows)
+			break;
+		good++;
+		fflush(sLog);
+		fsync(fileno(sLog));
+		snooze(5000000);
+	}
+	say("ANSWER: the card slept and woke up %u of %u times\n", good, kSleeps);
+	return good == kSleeps;
+}
+
+
+static bool
+is_set(const char* setting)
 {
 	FILE* file = fopen(kSettings, "r");
 	if (file == NULL)
@@ -1300,7 +1333,7 @@ is_wanted()
 	char line[256];
 	bool wanted = false;
 	while (fgets(line, sizeof(line), file) != NULL)
-		wanted |= strncmp(line, "gpu_screen_test true", 20) == 0;
+		wanted |= strncmp(line, setting, strlen(setting)) == 0;
 	fclose(file);
 	return wanted;
 }
@@ -1355,21 +1388,26 @@ main(int argc, char** argv)
 		fprintf(stderr, "usage: r5-screen-test <log file>\n");
 		return 2;
 	}
-	if (!is_wanted())
+	if (!is_set("gpu_screen_test true"))
 		return 0;
 
 	sLog = fopen(argv[1], "w");
 	if (sLog == NULL)
 		return 1;
-	say("r5-screen-test, issue 5649\n");
+	const bool sleeps = is_set("gpu_screen_sleep true");
+	say("r5-screen-test, %s\n", sleeps ? "the card sleeps" : "issue 5649");
 	bool ok = wait_for_desktop();
 	if (ok && !sScreen.Open()) {
 		say("cannot open the node: %s\n", strerror(errno));
 		ok = false;
 	}
-	ok = ok && prepare() && hold();
-	const bigtime_t start = system_time();
-	if (ok) {
+	const bigtime_t begin = system_time();
+	if (sleeps)
+		ok = ok && test_sleep();
+	else
+		ok = ok && prepare() && hold();
+	const bigtime_t start = sleeps ? begin : system_time();
+	if (ok && !sleeps) {
 		// The driver gives the screen back when this ends, also when that is here.
 		alarm(kMostSeconds);
 		sWidth = sScreen.ask.width;
@@ -1388,7 +1426,8 @@ main(int argc, char** argv)
 		}
 		sScreen.Do(R5_SCREEN_TEST_GIVE_BACK, "give back");
 	}
-	conclude();
+	if (!sleeps)
+		conclude();
 	say("%s after %.1f s\n", ok ? "done" : "NOT DONE",
 		(system_time() - start) / 1000000.0);
 	fsync(fileno(sLog));

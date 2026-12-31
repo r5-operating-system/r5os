@@ -51,6 +51,8 @@ int r5_drm_screen_commit(struct r5_drm_screen* screen,
 /*	How many pictures the first screen of the last commit has drawn in about 100
 	ms, counted by the card's interrupts: 0 when it stands still. */
 int r5_drm_screen_frames(struct r5_drm_screen* screen);
+/*	Whether any screen that is on draws pictures; takes about 100 ms. */
+int r5_drm_screen_moves(struct r5_drm_screen* screen);
 /*	Whether the built-in panel that shows a picture receives the signal: 1 or 0. -1:
 	there is none, or nobody knows. */
 int r5_drm_screen_link(struct r5_drm_screen* screen);
@@ -73,6 +75,9 @@ int r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
 	thread. */
 int r5_drm_screen_flip_pending(struct r5_drm_screen* screen,
 	uint32_t connector);
+/*	Waits until the card says that the next blank of this screen begins. BAD_VALUE: it
+	is off or goes off, or nothing came in 100 ms. Any thread; it holds no lock. */
+int r5_drm_screen_wait_blank(struct r5_drm_screen* screen, uint32_t connector);
 #ifdef R5_SCREEN_TEST
 /*	For a test stick: the pipe of a connector, and the picture with this number, with a
 	reference; 0: the one that is shown. */

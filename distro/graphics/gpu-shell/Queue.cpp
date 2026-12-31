@@ -22,7 +22,7 @@ uint32
 Card::_Pump()
 {
 	uint32 written = 0;
-	bool more = !fLost;
+	bool more = !fLost && !fRests;
 	while (more) {
 		more = false;
 		for (File* file = fFiles; file != NULL; file = file->fNext) {

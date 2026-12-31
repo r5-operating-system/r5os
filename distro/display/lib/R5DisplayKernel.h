@@ -50,6 +50,10 @@ const char* r5_display_kernel_name(struct r5_display* display,
  * on, whether a screen shows it or not. */
 void r5_display_kernel_set_main(struct r5_display* display, uint32_t number);
 
+/* Waits for the start of the next blank of that screen, which the card's interrupt
+ * tells. 0, or -1: it shows nothing, or the driver is going to stop. */
+int r5_display_kernel_wait_blank(int node, uint32_t connector);
+
 /* The light behind a panel, 0 to 1. 0 is the lowest that it can have, not off.
  * 0, or -1: this screen has none, or the driver refused. */
 int r5_display_kernel_get_brightness(int node, uint32_t connector,

@@ -854,6 +854,8 @@ cursor_places_hook(int32 mainLeft, int32 mainTop,
  * position it wakes them once per refresh by the clock. "display_retrace
  * false" in the radeon_hd settings turns it off; WaitForRetrace() then
  * reports B_UNSUPPORTED as before and the waiters pace by the clock.
+ * r5_screen.accelerant has a thread of its own for it, with a driver that does
+ * have the interrupt.
  */
 sem_id sRetraceSem = -1;
 thread_id sRetraceThread = -1;
@@ -865,7 +867,7 @@ bigtime_t sRetraceFallback = 16667;
 bool sRetraceStats = false;
 
 
-static void
+void
 retrace_wake_waiters()
 {
 	int32 count = 0;

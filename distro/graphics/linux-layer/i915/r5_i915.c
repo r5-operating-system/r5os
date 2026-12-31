@@ -979,6 +979,69 @@ r5_i915_rest(struct r5_core_card* card)
 }
 
 
+/* #pragma mark - sleep */
+
+
+/* what intel_gt_suspend_late() and suspend_to_idle() look at (r5_i915_config.h) */
+suspend_state_t r5_i915_sleep_target = PM_SUSPEND_TO_IDLE;
+
+
+/*	The steps of i915's own pm_ops, in the order in which Linux calls them for one
+	card (drivers/base/power/main.c). The part of the PCI bus is not here: R5's
+	bus manager keeps the configuration. It leaves a graphics card in D0, where Linux
+	uses D3hot. */
+int
+r5_i915_resume(struct r5_core_card* card)
+{
+	const struct dev_pm_ops* steps = card->driver->driver.pm;
+	struct device* device = &card->pci->dev;
+	int status;
+
+	lx_task_enter_wait();
+	status = steps->resume_early(device);
+	if (status == 0)
+		status = steps->resume(device);
+	/* without the processor's own firmware it stops in the middle */
+	if (status != 0)
+		intel_gt_set_wedged(to_gt(card->i915));
+	steps->complete(device);
+	if (status == 0 && i915_lost(card))
+		status = -EIO;
+	if (status != 0)
+		say("the card did not wake up", status);
+	return r5_drm_answer(status);
+}
+
+
+int
+r5_i915_suspend(struct r5_core_card* card, int off)
+{
+	const struct dev_pm_ops* steps = card->driver->driver.pm;
+	struct device* device = &card->pci->dev;
+	int status;
+
+	lx_task_enter_wait();
+	r5_i915_sleep_target = off ? PM_SUSPEND_MEM : PM_SUSPEND_TO_IDLE;
+	status = steps->prepare(device);
+	if (status != 0) {
+		/* nothing was turned off yet */
+		say("the card does not go to sleep", status);
+		return r5_drm_answer(status);
+	}
+	status = steps->suspend(device);
+	if (status == 0)
+		status = steps->suspend_late(device);
+	/* what is not idle in time, i915 gives up */
+	if (status == 0 && i915_lost(card))
+		status = -EBUSY;
+	if (status != 0) {
+		say("the card does not go to sleep", status);
+		r5_i915_resume(card);
+	}
+	return r5_drm_answer(status);
+}
+
+
 void
 r5_i915_stop(struct r5_core_card* card)
 {

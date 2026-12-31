@@ -198,6 +198,12 @@ The driver that draws on Intel graphics cards: Intel's i915 and the shared DRM f
 License: MIT, BSD (2-clause), Intel graphics driver notices
 Source: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz
 
+# Intel Wi-Fi firmware
+Firmware for Intel Wi-Fi cards, unmodified. Copyright Intel Corporation.
+
+License: LICENCE.iwlwifi_firmware
+Source: https://gitlab.com/kernel-firmware/linux-firmware
+
 # IPP Everywhere
 Two fixes to the print dialog of the printer drivers ("all pages" and "Pages per sheet"), from IPP Everywhere by Il Felice. Copyright 2026 Il Felice.
 

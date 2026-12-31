@@ -40,6 +40,16 @@ void r5_amdgpu_stop(struct r5_core_card* card);
 /*	The computer is going to restart or go off. The card comes to rest; nothing is
 	given back, and only r5_amdgpu_stop() may be called after it. */
 void r5_amdgpu_rest(struct r5_core_card* card);
+/*	Around the sleep of the computer, when no job runs and nobody calls the core.
+	"idle": the power stays on, S0ix; else S3. After an error of suspend() the card
+	works again. After one of resume() it is lost, and maybe the screens too. */
+int r5_amdgpu_suspend(struct r5_core_card* card, int idle);
+int r5_amdgpu_resume(struct r5_core_card* card);
+/*	Why the card cannot sleep like that, to go behind "has no driver that can sleep",
+	or NULL. */
+const char* r5_amdgpu_stays_awake(struct r5_core_card* card, int idle);
+/* 0: a card of its own */
+int r5_amdgpu_is_in_processor(struct r5_core_card* card);
 /* its screens, for r5_drm_screen.h; only when it was started with "screen" */
 struct drm_device* r5_amdgpu_screen_device(struct r5_core_card* card);
 

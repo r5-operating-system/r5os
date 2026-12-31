@@ -70,6 +70,9 @@ static bool sScreen;
 // the screens for this start only, on a test stick
 static bool sScreenOnce;
 static bool sDraws;
+static bool sCanSleep;
+// after the core's steps around sleep
+static unsigned long sSleepStackLeft;
 static bool sPointer;
 static const char* sScreenNode;
 static bool sTrail;
@@ -379,16 +382,127 @@ stop_core()
 }
 
 
-/*!	The core can put a card to sleep, and nothing here asks it to yet. The words
-	are those of the PCI bus manager, which Deskbar knows.
-*/
+//! The words are those of the PCI bus manager, which Deskbar knows.
 static status_t
 sleep_check(void* /*cookie*/, char* reason, size_t size)
 {
+	const char* why = NULL;
+	if (!sCanSleep)
+		why = "";
+	else if (sCard->IsLost())
+		why = ": it is off until the next start";
+	else if (kMaker.stays_awake != NULL)
+		why = kMaker.stays_awake(sCore);
+	if (why == NULL)
+		return B_OK;
 	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
-		"that can sleep", sFound.vendor, sFound.device);
+		"that can sleep%s", sFound.vendor, sFound.device, why);
 	return B_NOT_SUPPORTED;
 }
+
+
+/*!	Without a picture nobody can use the computer. That goes for a sleep that
+	stopped halfway too: the kernel then restarts when it is over.
+*/
+static void
+wake_screen()
+{
+	if (sScreenNode != NULL && !kMaker.screen->wake())
+		r5_sleep_restart("the screens did not come back");
+}
+
+
+/*!	First nothing asks the core for anything any more, neither for the engines nor
+	for the screens. Then it does its own steps.
+*/
+static status_t
+sleep_thread(void* _idle)
+{
+	status_t status = sCard->Sleep();
+	if (status != B_OK)
+		return status;
+	if (sScreenNode != NULL)
+		kMaker.screen->sleep();
+	lx_haiku_stack_fill();
+	int answer = kMaker.sleep(sCore, *(bool*)_idle);
+	sSleepStackLeft = lx_haiku_stack_untouched();
+	if (answer != R5_CORE_OK) {
+		wake_screen();
+		sCard->WakeUp();
+	}
+	return R5Shell::to_status(answer);
+}
+
+
+/*!	Without its engines the card still shows pictures, and programs render in
+	software: the shell finds that the card is lost.
+*/
+static status_t
+wake_thread(void* _runs)
+{
+	*(bool*)_runs = true;
+	lx_haiku_stack_fill();
+	int answer = kMaker.wake(sCore);
+	sSleepStackLeft = lx_haiku_stack_untouched();
+	wake_screen();
+	sCard->WakeUp();
+	return R5Shell::to_status(answer);
+}
+
+
+//! The core needs much of the stack.
+static status_t
+sleep_or_wake(bool resume, bool idle)
+{
+	bigtime_t start = system_time();
+	status_t status;
+	sSleepStackLeft = 0;
+	if (resume) {
+		// there is no way back, so not without a thread either
+		bool runs = false;
+		while (true) {
+			status = gpu_driver_run(wake_thread, &runs, "gpu wakes");
+			if (runs)
+				break;
+			snooze(100000);
+		}
+	} else
+		status = gpu_driver_run(sleep_thread, &idle, "gpu sleeps");
+	dprintf("%s: %s after %" B_PRId64 " ms: %s, %lu bytes of the stack left\n",
+		kMaker.name, resume ? "awake" : "to sleep",
+		(system_time() - start) / 1000, strerror(status), sSleepStackLeft);
+	return status;
+}
+
+
+static status_t
+sleep_hook(void* /*cookie*/, bool resume)
+{
+	return sleep_or_wake(resume, r5_sleep_uses_s0ix());
+}
+
+
+#ifdef R5_SCREEN_TEST
+status_t
+gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down, bigtime_t* _up)
+{
+	if (!sCanSleep || sCard->IsLost())
+		return B_NOT_SUPPORTED;
+	bigtime_t start = system_time();
+	status_t status = sleep_or_wake(false, idle);
+	*_down = system_time() - start;
+	*_up = 0;
+	if (status != B_OK)
+		return status;
+	snooze(time);
+	start = system_time();
+	status = sleep_or_wake(true, idle);
+	*_up = system_time() - start;
+	return status == B_OK && sCard->IsLost() ? B_ERROR : status;
+}
+
+
+#endif	// R5_SCREEN_TEST
 
 
 static void
@@ -514,6 +628,17 @@ init_driver()
 	}
 	start_watch_ready();
 
+	if (kMaker.sleep != NULL) {
+		r5_sleep_pci_device device = { sFound.bus, sFound.slot,
+			sFound.function };
+		status = r5_register_sleep_hook(kMaker.name, &device, sleep_hook, NULL);
+		sCanSleep = status == B_OK;
+		if (!sCanSleep) {
+			dprintf("%s: the card cannot sleep: %s\n", kMaker.name,
+				strerror(status));
+		}
+	}
+
 	int32 count = 0;
 	if (sDraws)
 		sDevices[count++] = kMaker.gpu_node;
@@ -547,6 +672,9 @@ void
 uninit_driver()
 {
 	r5_unregister_shutdown_hook(shutdown_hook, NULL);
+	if (sCanSleep)
+		r5_unregister_sleep_hook(sleep_hook, NULL);
+	sCanSleep = false;
 	r5_unregister_sleep_check(sleep_check, NULL);
 	delete sCard;
 	sCard = NULL;

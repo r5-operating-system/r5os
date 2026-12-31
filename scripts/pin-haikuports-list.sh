@@ -182,6 +182,9 @@ if "\twavepebble3d-1.0.0-2\n" not in text:
 if "\twavepebble3d-1.0.0-2\n" not in text:
     sys.exit("wavepebble3d pin missing")
 # R5 SDL3 (with VK_RFIVE_view_surface) and sdl2-compat replacing HaikuPorts libsdl2/libsdl3.
+# HaikuPorts' intel_wifi_firmwares-2025_02_11-1 is of architecture "any" and
+# stands in that part of the list. R5's is for x86_64, so the line moves.
+text = re.sub(r"\tintel_wifi_firmwares-[0-9]+_[^\n]*\n", "", text)
 for pkg, ver in (
     ("libsdl3", "3.4.22-1"),
     ("libsdl3_devel", "3.4.22-1"),
@@ -202,6 +205,9 @@ for pkg, ver in (
     # Firmware for graphics cards (distro/gpu-firmware, #6265), in the image.
     ("r5_amd_gpu_firmware", "20261224-2"),
     ("r5_intel_gpu_firmware", "20261224-2"),
+    # Firmware for Intel's Wi-Fi cards (distro/wifi-firmware, #6328), in the
+    # image. It replaces HaikuPorts' package of the same name, see below.
+    ("intel_wifi_firmwares", "20261224-1"),
     # R5 FFmpeg (distro/ffmpeg, #6265): the build takes the libraries and the
     # headers of the Media Kit's FFmpeg add-on from these two. They are not
     # installed. The ffmpeg6 lines stay in the list: without these two
