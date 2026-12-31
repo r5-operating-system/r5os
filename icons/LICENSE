@@ -54,6 +54,7 @@ Copyright Haiku, Inc. and its contributors:
   networkstatus    the status light of Haiku's NetworkStatus icon
   package-hpkg     the three blocks of Haiku's application icon
   recovery         the drive of Haiku's mount_server icon
+  settings-fonts   the A of Haiku's FontDemo icon
   shortcuts        Haiku's Shortcuts icon, with blue keys
   towerup-people   two people of Haiku's People icon, with a wider line
   tracker          Haiku's Tracker icon (the dog)

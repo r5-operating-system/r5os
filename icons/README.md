@@ -16,6 +16,11 @@ also names the icons with a part of a Haiku icon in them.
 | `screen` | Screen |
 | `personalization` | the Personalization category of Settings |
 | `touchscreen` | the Touch screen page of Settings |
+| `settings-theme` | the Theme page of Settings |
+| `settings-fonts` | the Fonts page of Settings |
+| `settings-connections` | the Connections page of Settings |
+| `settings-discovery` | the Discovery page of Settings |
+| `settings-gamecontrollers` | the Game controllers page of Settings |
 | `terminal` | Terminal |
 | `activitymonitor` | ActivityMonitor, ProcessController and Pulse |
 | `screensaver` | ScreenSaver |

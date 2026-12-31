@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Five Settings pages have an icon of their own
+
+- **Problem:** in Settings, Theme and Fonts both had the glasses of Haiku's Appearance, Connections and Discovery the icon of the Network category, and Game controllers the icon of Devices.
+- **What changed:** Theme is a window that is half light and half dark, Fonts the blue A of Haiku's FontDemo, Connections a network switch with cables, Discovery a radar, and Game controllers a light controller (owner's choice from sketches). They are in `distro/settings/page_icons.inc`, written by `scripts/generate-settings-page-icons.py`, and `module_page_icon()` draws them, with the wrench as on the other pages. The Deskbar's search takes them from the index that Settings writes. They are in `icons/` too, which now has 157.
+- **Tested:** the scripts' own checks; at 32 pixels the black line goes round the whole edge of each icon. **Not tested:** nothing is built or seen in R5 yet.
+
 ## 2026-12-31 - OpenGL programs no longer crash on a bitmap's address (#3968)
 
 - **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card). It still did with Mesa 26.3.2-18, the repair in the entry below.

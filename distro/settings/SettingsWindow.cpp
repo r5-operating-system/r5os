@@ -66,6 +66,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
+#include "page_icons.inc"
 #include "personalization_icon.inc"
 #include "touchpad_icon.inc"
 #include "touchscreen_icon.inc"
@@ -1337,6 +1338,24 @@ about_page_icon(const char* moduleId, float side)
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
 {
+	// Five pages have a picture of their own, as they had the icon of another
+	// page or of their category (owner, 31 Dec 2026, page_icons.inc).
+	// Input's touchpad picture is a resource of Input, not a MIME type
+	// (#5670).
+	static const struct {
+		const char*		id;
+		const uint8*	icon;
+		size_t			size;
+	} kPageIcons[] = {
+		{ "theme", kThemeIcon, sizeof(kThemeIcon) },
+		{ "fonts", kFontsIcon, sizeof(kFontsIcon) },
+		{ "connections", kConnectionsIcon, sizeof(kConnectionsIcon) },
+		{ "discovery", kDiscoveryIcon, sizeof(kDiscoveryIcon) },
+		{ "gamecontrollers", kGameControllersIcon,
+			sizeof(kGameControllersIcon) },
+		{ "touchpad", kTouchpadIcon, sizeof(kTouchpadIcon) }
+	};
+
 	if (moduleId != NULL && strcmp(moduleId, "online") == 0) {
 		BBitmap* icon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Locale",
 			side);
@@ -1355,13 +1374,15 @@ module_page_icon(const char* moduleId, float side)
 		return r5_vector_icon_bitmap(kTouchscreenIcon,
 			sizeof(kTouchscreenIcon), side);
 	}
-	BBitmap* icon;
-	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {
-		// Input's touchpad picture is a resource of Input, not a MIME type
-		// (#5670).
-		icon = r5_vector_icon_bitmap(kTouchpadIcon, sizeof(kTouchpadIcon),
-			side);
-	} else
+	BBitmap* icon = NULL;
+	for (size_t i = 0; moduleId != NULL && icon == NULL
+			&& i < sizeof(kPageIcons) / sizeof(kPageIcons[0]); i++) {
+		if (strcmp(moduleId, kPageIcons[i].id) == 0) {
+			icon = r5_vector_icon_bitmap(kPageIcons[i].icon,
+				kPageIcons[i].size, side);
+		}
+	}
+	if (icon == NULL)
 		icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
 	if (icon != NULL)
 		r5_settings_apply_prefs_overlay(icon);
@@ -2106,6 +2127,8 @@ module_icon(const char* moduleId)
 		const char* id;
 		const char* signature;
 	};
+	// Fonts, Theme, Touchpad, Game controllers, Connections and Discovery are
+	// drawn from a picture of their own in module_page_icon().
 	static const IconRow rows[] = {
 		{ "fonts", "application/x-vnd.Haiku-Appearance" },
 		{ "look", "application/x-vnd.Haiku-Appearance" },
@@ -2128,7 +2151,6 @@ module_icon(const char* moduleId)
 		{ "sound", "application/x-vnd.Haiku-Sounds" },
 		{ "keyboard", "application/x-vnd.Haiku-Keymap" },
 		{ "mouse", "application/x-vnd.Haiku-Input" },
-		// drawn from Input's touchpad picture in module_page_icon()
 		{ "touchpad", "application/x-vnd.Haiku-Input" },
 		{ "bluetooth", "application/x-vnd.Haiku-BluetoothPrefs" },
 		{ "gamecontrollers", "application/x-vnd.Haiku-Devices" },

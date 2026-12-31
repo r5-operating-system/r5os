@@ -503,7 +503,7 @@ Postan, the Mastodon client (`docs/design/mastodon-mockup`, pull request r5os#64
 
 ## The icon set in icons/
 
-The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 151: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
+The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 157: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
 
 ## Standard folder icons
 
@@ -565,6 +565,20 @@ Since 29 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 35). These 
 Recovery is Haiku's drive with a green arrow back. `scripts/generate-file-type-icons.py` writes them into `distro/mime_db` and `Recovery.rdef`; `--check` compares.
 
 `x-font-otf`, `font-woff2` and `epub+zip` are new types of R5. R5 looks at the contents of a file before its name, so two rules matter: an EPUB is known before ZIP, and DOC, XLS and PPT, which start with the same eight bytes, each look at their own first sector. An old Office file without that mark is known by its extension. Before, all of them were Word documents.
+
+## Settings pages with an icon of their own
+
+Since 31 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 36). Theme and Fonts both had the glasses of Haiku's Appearance, Connections and Discovery the icon of the Network category, and Game controllers that of Devices.
+
+| Page | Picture | In `distro/settings/page_icons.inc` |
+|---|---|---|
+| Theme | A window with a yellow tab, half light and half dark | `kThemeIcon` |
+| Fonts | The blue A of Haiku's FontDemo | `kFontsIcon` |
+| Connections | A network switch with two cables | `kConnectionsIcon` |
+| Discovery | A radar with the devices it found | `kDiscoveryIcon` |
+| Game controllers | A light controller | `kGameControllersIcon` |
+
+`module_page_icon()` in `SettingsWindow.cpp` draws them and lays the wrench over them, as on the other pages; the pictures are complete without it. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
 
 ## Document icons
 
