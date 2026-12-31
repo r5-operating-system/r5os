@@ -1791,9 +1791,9 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 				KPath path;
 				status_t status = path.InitCheck();
 				if (status == B_OK) {
-					char* buffer = path.LockBuffer();
-					strcpy(buffer, "/dev/");
-					get_device_name(vnode, buffer + 5,
+					char* devicePath = path.LockBuffer();
+					strcpy(devicePath, "/dev/");
+					get_device_name(vnode, devicePath + 5,
 						path.BufferSize() - 5);
 					path.UnlockBuffer();
 				}
