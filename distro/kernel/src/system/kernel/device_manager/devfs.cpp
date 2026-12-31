@@ -1197,12 +1197,8 @@ r5_devfs_control(const char* subsystem, uint32 function, void* buffer,
 			}
 			return B_OK;
 		}
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		case R5_DEVFS_CHECK_WRITES:
 			return KPartitionHold::IsAnyWriting() ? B_BUSY : B_OK;
-		// SPDX-SnippetEnd
 	}
 	return B_BAD_HANDLER;
 }

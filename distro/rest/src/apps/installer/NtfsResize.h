@@ -29,9 +29,10 @@
 	    B_OK, and never below newSize;
 	  - before that, read the new NTFS size back (ntfsresize --info) and
 	    use it, not the size that was asked for;
-	  - after kInstallNtfsWriteFailed, write nothing more to the disk, do
-	    not try again, and tell the person to start Windows, which will
-	    run chkdsk. The partition stays held until this program ends.
+
+	After kInstallNtfsWriteFailed, write nothing more to the disk, do not try
+	again, and tell the person to start Windows, which will run chkdsk. The
+	partition stays held until this program ends.
 */
 
 

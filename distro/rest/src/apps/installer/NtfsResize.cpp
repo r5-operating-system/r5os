@@ -86,10 +86,11 @@ struct ntfs_hold {
 	name), writes  input to its standard input, and hands each line it
 	prints to  hook and  log. ntfsresize sends its errors to the same
 	stream itself. A progress line ends with '\r'. The exit code is put in
-	exitCode, -1 when a signal ended it.  hold can be NULL. ntfsresize gets its descriptor as well, so the
-	hold lasts as long as it writes, also when the Installer ends before it. It
-	must also reach its end then: it does not look at SIGPIPE, and prints while
-	it writes, so without a reader the signal would stop it halfway.
+	exitCode, -1 when a signal ended it.  hold can be NULL. ntfsresize gets its
+	descriptor as well, so the hold lasts as long as it writes, also when the
+	Installer ends before it. It must also reach its end then: it does not look
+	at SIGPIPE, and prints while it writes, so without a reader the signal would
+	stop it halfway.
 */
 static status_t
 run_ntfsresize(const char* const* arguments, const char* input,
