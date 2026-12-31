@@ -201,17 +201,20 @@ jobs:
           path: ~/src/linux-7.2.11
           key: ${{ steps.dc.outputs.cache-primary-key }}
 
-      # The files of Linux for intel_gpu, which apply-gpu-maker.py unpacks and
-      # checks. Without this it fetches Linux's release (160 MB) in every run.
-      - name: Restore the files of Intel's driver
-        id: i915
+      # The files of Linux for intel_gpu and amd_gpu, which apply-gpu-maker.py
+      # unpacks and checks. Without this it fetches Linux's release (160 MB) in
+      # every run.
+      - name: Restore the files of the makers' drivers
+        id: makers
         if: steps.plan.outputs.kind != 'skip'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/src/linux-7.3.11/i915
             ~/src/linux-7.3.11/i915.sha256
-          key: r5-linux-i915-${{ hashFiles('docs/design/gpu-linux-core/i915-7.3.11.tsv', 'scripts/apply-gpu-maker.py') }}
+            ~/src/linux-7.3.11/amdgpu
+            ~/src/linux-7.3.11/amdgpu.sha256
+          key: r5-linux-makers-${{ hashFiles('docs/design/gpu-linux-core/i915-7.3.11.tsv', 'docs/design/gpu-linux-core/amdgpu-7.3.11.tsv', 'scripts/apply-gpu-maker.py') }}
 
       - name: Restore main's ccache
         id: ccache-main
@@ -248,14 +251,16 @@ jobs:
           scripts/ci/prepare-tree.sh . "$TC" "$RUNNER_TEMP/ccbin"
           echo "prepared=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Save the files of Intel's driver
-        if: steps.prepare.outcome == 'success' && steps.i915.outputs.cache-hit != 'true'
+      - name: Save the files of the makers' drivers
+        if: steps.prepare.outcome == 'success' && steps.makers.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/src/linux-7.3.11/i915
             ~/src/linux-7.3.11/i915.sha256
-          key: ${{ steps.i915.outputs.cache-primary-key }}
+            ~/src/linux-7.3.11/amdgpu
+            ~/src/linux-7.3.11/amdgpu.sha256
+          key: ${{ steps.makers.outputs.cache-primary-key }}
 
       - name: Map the changes to jam targets
         id: targets

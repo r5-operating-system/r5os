@@ -189,20 +189,22 @@ load_settings()
 	// 2026), as the GPU driver and the compositor do. app_server is uid 0,
 	// and root's own settings are not the computer's.
 	// I7 (#5335): the settings of the render node's driver (r5_gpu_node.h).
+	// Without the file there is no handle, and each call gives the default.
 	void* handle = load_driver_settings(GPUNode::Driver());
-	if (handle == NULL)
-		return;
 	sWant = get_driver_boolean_parameter(handle, "gpu_app_server", sWant,
 		sWant);
 	sForceFail = get_driver_boolean_parameter(handle,
 		"gpu_app_server_fail", false, false);
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
-	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip", false,
-		true);
+	// On by default (30 Dec 2026) on an AMD card of the release: that is a card
+	// that AMD's own driver has, the only one whose flips were seen on a card.
+	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip",
+		release_default() && GPUNode::IsAmd(), true);
 	sMultiScanout = get_driver_boolean_parameter(handle, "gpu_multi_scanout",
 		false, true);
-	unload_driver_settings(handle);
+	if (handle != NULL)
+		unload_driver_settings(handle);
 	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
 	// CPU copy stays, and the compositor's scanout with it, which imports
 	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
