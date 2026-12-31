@@ -295,6 +295,12 @@ PDF pages as pictures (thumbnails, Quick Preview, ShowImage). Copyright 2014 The
 License: BSD-3-Clause, AGG-2.3, MIT, BSD-2-Clause, Apache-2.0, libyuv PATENTS, BSL-1.0
 Source: https://pdfium.googlesource.com/pdfium
 
+# Play on a TV
+R5's own program. The numbers of the fields of a message come from Open Screen. Copyright 2019 The Chromium Authors. Chromecast and Google Cast are trademarks of Google LLC.
+
+License: BSD-3-Clause
+Source: https://chromium.googlesource.com/openscreen/
+
 # pugixml
 XML reading and writing in the ODT and DOCX translators: pugixml 1.15. Copyright 2006-2025 Arseny Kapoulkine.
 

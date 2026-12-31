@@ -547,6 +547,29 @@ class StyleChecks(RepoTest):
 	def test_crlf_in_an_lf_file_fails(self):
 		self.assertEqual(len(self.crlf_findings("")), 1)
 
+	def test_catkeys_text_may_end_in_a_space(self):
+		lines = ["1\tenglish\tx-vnd.R5-Demo\t1",
+			"Error: \tDemo\t\tError: "]
+		write(self.root, "distro/catalogs/apps/demo/en.catkeys", lines)
+		commit(self.root, "Demo - a catalog")
+		self.assertEqual(self.findings("line-endings"), [])
+
+	def test_space_at_the_end_still_fails_elsewhere(self):
+		write(self.root, "distro/catalogs/apps/demo/README.md", ["Error: "])
+		commit(self.root, "Demo - a text")
+		self.assertEqual(len(self.findings("line-endings")), 1)
+
+	def test_catkeys_rewritten_as_crlf_fails(self):
+		git(self.root, "config", "core.autocrlf", "false")
+		path = "distro/catalogs/apps/demo/en.catkeys"
+		lines = [f"Text {n}\tDemo\t\tText {n}" for n in range(40)]
+		write(self.root, path, lines)
+		commit(self.root, "Demo - a catalog")
+		write(self.root, path,
+			[line + "\r" for line in lines + ["New\tDemo\t\tNew"]])
+		commit(self.root, "Demo - one more text")
+		self.assertEqual(len(self.findings("line-endings")), 1)
+
 	def test_space_indented(self):
 		self.assertTrue(policy.space_indented("    foo();"))
 		self.assertTrue(policy.space_indented("\t  foo();"))

@@ -3,6 +3,12 @@ SubDir HAIKU_TOP src apps mediaplayer ;
 # for BRecentItems
 UsePublicHeaders [ FDirName be_apps Tracker ] ;
 UsePrivateHeaders interface shared ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5CastProtocol.h: the signature of cast_server.
+UsePrivateHeaders media ;
+# SPDX-SnippetEnd
 UseLibraryHeaders agg ;
 
 # SPDX-SnippetBegin
@@ -41,6 +47,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			LocationStringView.cpp
 			PeakView.cpp
 			PlayPauseButton.cpp
+			# SPDX-SnippetBegin
+			# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			# SPDX-License-Identifier: MIT
+			PlayOn.cpp
+			# SPDX-SnippetEnd
 			PositionToolTip.cpp
 			SeekSlider.cpp
 			SubtitleBitmap.cpp
@@ -140,6 +151,9 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			  libr5ui.so
 			  # the graphics card shows the video (BGraphicsKit::BVideoView)
 			  libr5graphics.so
+			  # "Play on": a TV plays the file (BCastKit), and its symbol
+			  libr5media.so
+			  libr5icons.so
 			  # SPDX-SnippetEnd
 			: MediaPlayer.rdef
 		;
@@ -155,6 +169,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			MovePLItemsCommand.cpp
 			NetworkStreamWin.cpp
 			PeakView.cpp
+			# SPDX-SnippetBegin
+			# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			# SPDX-License-Identifier: MIT
+			PlayOn.cpp
+			# SPDX-SnippetEnd
 			PlaylistItem.cpp
 			PlaylistWindow.cpp
 			RandomizePLItemsCommand.cpp

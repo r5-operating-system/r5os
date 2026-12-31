@@ -1,0 +1,716 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-MediaPlayer\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entry into Trash"
+msgstr "Onderdeel verwijderen naar Trash"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Close"
+msgstr "Afsluiten"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Volume of background clips"
+msgstr "Volume van achtergrondclips"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Use hardware video overlays if available"
+msgstr "Gebruik waar mogelijk hardwarematige video-overlays"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Subtitle placement:"
+msgstr "Positie van de ondertitels:"
+
+msgctxt "System name"
+msgid "MediaPlayer"
+msgstr "Mediaspeler"
+
+msgctxt "MediaPlayer-Main"
+msgid "Audio track"
+msgstr "Audiotrack"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Muted"
+msgstr "Geluid uit"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open Playlist"
+msgstr "Afspeellijst openen"
+
+msgctxt "MediaPlayer-Main"
+msgid "Subtitles"
+msgstr "Ondertitels"
+
+msgctxt "MediaPlayer-Main"
+msgid "%app% encountered an internal error. The file could not be opened."
+msgstr "Er trad een interne fout op bij %app%. Het bestand kon niet geopend worden."
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "DrawBitmap"
+msgstr "BitmapTekenen"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The film stopped at %time%."
+msgstr "De film stopte op %time%."
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "File info"
+msgstr "Bestandsinformatie"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "raw audio"
+msgstr "ruwe audio"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Select all"
+msgstr "Alles selecteren"
+
+msgctxt "MediaPlayer-MovePLItemsCmd"
+msgid "Move Entries"
+msgstr "Onderdelen verplaatsen"
+
+msgctxt "MediaPlayer-Main"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Remove"
+msgstr "Verwijderen"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<unknown>"
+msgstr "<onbekend>"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Resume:"
+msgstr "Hervatten:"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Duration"
+msgstr "Duur"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The TV doesn't know this kind of file."
+msgstr "De tv kent dit soort bestand niet."
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The song stopped at %time%."
+msgstr "Het nummer stopte op %time%."
+
+msgctxt "MediaPlayer-ImportPLItemsCmd"
+msgid "Import Entries"
+msgstr "Onderdelen importeren"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open network stream"
+msgstr "Netwerkstream openen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "%appname% settings"
+msgstr ""
+
+msgctxt "MediaPlayer-Main"
+msgid "Open file…"
+msgstr "Open bestand..."
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Scale controls in full screen mode"
+msgstr "Besturingselementen schalen in modus volledig scherm"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "View options"
+msgstr "Weergave-opties"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kHz"
+msgstr "%d kHz"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "%device% can't play this file"
+msgstr "%device% kan dit bestand niet afspelen"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Play here"
+msgstr "Hier afspelen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Full volume"
+msgstr "Maximaal volume"
+
+msgctxt "PlaylistItem-title"
+msgid "<untitled>"
+msgstr "<zonder titel>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Start media server"
+msgstr "Start mediaserver"
+
+msgctxt "MediaPlayer-Main"
+msgid "It appears the media server is not running.\nWould you like to start it ?"
+msgstr "Het lijkt erop dat de mediaserver niet actief is.\nWilt u hem starten ?"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Location"
+msgstr "Locatie"
+
+msgctxt "MediaPlayer-Main"
+msgid "Opening '%s'."
+msgstr "Openen '%s'."
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Medium"
+msgstr "Gemiddeld"
+
+#, fuzzy
+msgctxt "MediaPlayer-PlayOn"
+msgid "Play on"
+msgstr "Afspelen op"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Play mode"
+msgstr "Afspeelmodus"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Playlist"
+msgstr "Afspeellijst"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d Bit"
+msgstr "%d bit"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save error"
+msgstr "Fout opslaan"
+
+msgctxt "Audio Track Menu"
+msgid "Track"
+msgstr "Track"
+
+msgctxt "MediaPlayer-Main"
+msgid "Close"
+msgstr "Afsluiten"
+
+msgctxt "MediaPlayer-Main"
+msgid "Attributes"
+msgstr "Attributen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Bottom of screen"
+msgstr "Onderaan scherm"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Copyright"
+msgstr "Auteursrecht"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Invalid URL inserted!"
+msgstr "Ongeldige URL ingevoerd!"
+
+msgctxt "MediaPlayer-Main"
+msgid "%appname%: %title%"
+msgstr ""
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Saving the playlist failed.\n\nError: "
+msgstr "Opslaan van de afspeellijst is mislukt.\n\nFout:"
+
+msgctxt "MediaPlayer-Main"
+msgid "Aspect ratio"
+msgstr "Aspect-ratio"
+
+msgctxt "MediaPlayer-Main"
+msgid "Eject device"
+msgstr ""
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<no media>"
+msgstr "<geen media>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Hide interface"
+msgstr "Interface niet tonen"
+
+msgctxt "MediaPlayer-Main"
+msgid "Error: "
+msgstr "Fout:"
+
+msgctxt "MediaPlayer-Main"
+msgid "Video track"
+msgstr "Videotrack"
+
+msgctxt "MediaPlayer-Main"
+msgid "Playlist…"
+msgstr "Afspeellijst..."
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<unnamed media>"
+msgstr "<media zonder naam>"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save"
+msgstr "Opslaan"
+
+msgctxt "MediaPlayer-Main"
+msgid "25% scale"
+msgstr ""
+
+msgctxt "MediaPlayer-RandomizePLItemsCmd"
+msgid "Randomize Entries"
+msgstr "Onderdelen randomizeren"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "MediaPlayer-Main"
+msgid "Nothing to Play"
+msgstr "Niets om af te spelen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entries"
+msgstr "Onderdelen verwijderen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "never"
+msgstr "nooit"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Loop audio"
+msgstr "Audio herhalen"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (malformed message). Saving the playlist failed."
+msgstr "Interne fout (misvormd bericht). Opslaan van de afspeellijst is mislukt."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open…"
+msgstr "Openen..."
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Revert"
+msgstr "Herstellen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Low volume"
+msgstr "Laag volume"
+
+msgctxt "MediaPlayer-Main"
+msgid "Audio"
+msgstr "Audio"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "%device% can't be reached"
+msgstr "%device% is niet bereikbaar"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "{0, plural, =1{Mono} =2{Stereo} other{# Channels}}"
+msgstr "{0, plural, =1{Mono} =2{Stereo} other{# Kanalen}}"
+
+msgctxt "MediaPlayer-Main"
+msgid "Quit"
+msgstr "Afsluiten"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Try again"
+msgstr "Opnieuw proberen"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Redo"
+msgstr "Opnieuw uitvoeren"
+
+msgctxt "MediaPlayer-MovePLItemsCmd"
+msgid "Move Entry"
+msgstr "Onderdeel verplaatsen"
+
+msgctxt "PlaylistItem-author"
+msgid "<unknown>"
+msgstr "<onbekend>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Reset rating"
+msgstr ""
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Large"
+msgstr "Groot"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Play on"
+msgstr "Afspelen op"
+
+msgctxt "MediaPlayer-ImportPLItemsCmd"
+msgid "Import Entry"
+msgstr "Onderdeel importeren"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "unknown format"
+msgstr "onbekend formaat"
+
+#. The '×' is the Unicode multiplication sign U+00D7
+msgctxt "MediaPlayer-InfoWin"
+msgid "%u × %u"
+msgstr ""
+
+msgctxt "MediaPlayer-Main"
+msgid "Track %d"
+msgstr "Track %d"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "All files could not be moved into Trash."
+msgstr "Niet alle bestanden konden Trash in."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Total duration: %s"
+msgstr "Totale duur: %s"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%.3f kHz"
+msgstr "%.3f kHz"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Move into trash error"
+msgstr "Fout bij het verplaatsen naar de vuilnisbak"
+
+msgctxt "MediaPlayer-Main"
+msgid "50% scale"
+msgstr "50% schaal"
+
+msgctxt "MediaPlayer-Main"
+msgid "Drop files to play"
+msgstr "Bestanden verslepen om af te spelen"
+
+msgctxt "MediaPlayer-CopyPLItemsCmd"
+msgid "Copy Entry"
+msgstr "Onderdeel kopiëren"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Close window after playing audio"
+msgstr "Het venster sluiten na het afspelen van de audio"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Edit"
+msgstr "Aanpassen"
+
+msgctxt "MediaPlayer-CopyPLItemsCmd"
+msgid "Copy Entries"
+msgstr "Onderdelen kopiëren"
+
+msgctxt "MediaPlayer-Main"
+msgid "Always on top"
+msgstr "Altijd op voorgrond"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open"
+msgstr "Openen"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Something else plays on %device% now"
+msgstr "Er speelt nu iets anders op %device%"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "always"
+msgstr "altijd"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Loop video"
+msgstr "Video herhalen"
+
+msgctxt "PlaylistItem-album"
+msgid "<unknown>"
+msgstr "<onbekend>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Stream URL:"
+msgstr "Stream-URL:"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The file can't be sent to %device%"
+msgstr "Het bestand kan niet naar %device% worden gestuurd"
+
+msgctxt "MediaPlayer-Main"
+msgid "Stream settings"
+msgstr "Stream-instellingen"
+
+msgctxt "Subtitles menu"
+msgid "none"
+msgstr "geen"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save Playlist"
+msgstr "Afspeellijst bewaren"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Overlay"
+msgstr "Overlay"
+
+msgctxt "MediaPlayer-Main"
+msgid "2.35 : 1 (Cinemascope)"
+msgstr "2,35 : 1 (Cinemascope)"
+
+msgctxt "MediaPlayer-Main"
+msgid "Rating"
+msgstr "Waardering"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (out of memory). Saving the playlist failed."
+msgstr "Interne fout (opgeraakt geheugen). Opslaan van de afspeellijst is mislukt."
+
+msgctxt "MediaPlayer-Main"
+msgid "Video"
+msgstr "Video"
+
+msgctxt "MediaPlayer-Main"
+msgid "There is no decoder installed to handle the file format, or the decoder has trouble with the specific version of the format."
+msgstr "Er is geen decoder geïnstalleerd die met het bestandstype kan omgaan, ofwel heeft de decoder moeite met de specifieke versie van het type. "
+
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr "Pieken fixeren"
+
+msgctxt "Audio track menu"
+msgid "none"
+msgstr "geen"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Open network stream"
+msgstr "Netwerkstream openen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Automatically start playing"
+msgstr "Automatisch beginnen met afspelen"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Display mode"
+msgstr "Weergavemodus"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Bottom of video"
+msgstr "Onderaan video"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Small"
+msgstr "Klein"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Playing on %device%"
+msgstr "Speelt af op %device%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Settings…"
+msgstr "Instellingen..."
+
+#. Minutes
+msgctxt "MediaPlayer-InfoWin"
+msgid "min"
+msgstr "min"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Saving the playlist failed:\n\nError: "
+msgstr "Opslaan afspeellijst is mislukt:\n\nFout:"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Video"
+msgstr "Video"
+
+msgctxt "MediaPlayer-Main"
+msgid "File info…"
+msgstr "Bestandsinfo..."
+
+msgctxt "MediaPlayer-Main"
+msgid "1.85 : 1 (American)"
+msgstr "1,85 : 1 (Amerikaans)"
+
+msgctxt "PlaylistItem-name"
+msgid "<unnamed>"
+msgstr "<naamloos>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "Video Track Menu"
+msgid "Track"
+msgstr "Track"
+
+msgctxt "MediaPlayer-Main"
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (locking failed). Saving the playlist failed."
+msgstr "Interne fout (vastzetten is mislukt). Opslaan van de afspeellijst is mislukt."
+
+msgctxt "MediaPlayer-Main"
+msgid "100% scale"
+msgstr "100% schaal"
+
+msgctxt "MediaPlayer-Main"
+msgid "New player"
+msgstr ""
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "<nothing to redo>"
+msgstr "<niets om opnieuw te doen>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Bad URL"
+msgstr "Ongeldige URL"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "This file can't be played on another device."
+msgstr "Dit bestand kan niet op een ander apparaat worden afgespeeld."
+
+msgctxt "MediaPlayer-Main"
+msgid "Save"
+msgstr "Opslaan"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Close window after playing video"
+msgstr "Het venster sluiten na het afspelen van video"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Scale movies smoothly (non-overlay mode)"
+msgstr "Films vloeiend schalen (modus zonder overlapping)"
+
+msgctxt "MediaPlayer-Main"
+msgid "200% scale"
+msgstr "200% schaal"
+
+msgctxt "MediaPlayer-Main"
+msgid "The file '%filename' could not be opened.\n\n"
+msgstr "Het bestand '%filename' kon niet geopend worden.\n\n"
+
+msgctxt "MediaPlayer-Main"
+msgid "None of the files you wanted to play appear to be media files."
+msgstr "Geen van de bestanden die u wilde afspelen lijken mediabestanden te zijn."
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entry"
+msgstr "Onderdeel verwijderen"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entries into Trash"
+msgstr "Onderdelen verwijderen naar Trash"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Subtitle size:"
+msgstr "Grootte van de ondertitels:"
+
+msgctxt "MediaPlayer-Main"
+msgid "No aspect correction"
+msgstr "Geen aspectcorrectie"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "raw video"
+msgstr "ruwe video"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Choose another device"
+msgstr "Ander apparaat kiezen"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Container"
+msgstr "Container"
+
+msgctxt "MediaPlayer-Main"
+msgid "none"
+msgstr "geen"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open clips"
+msgstr "Clips openen"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Some files could not be moved into Trash."
+msgstr "Sommige bestanden konden niet naar Trash worden verplaatst."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "<nothing to undo>"
+msgstr "<niets om ongedaan te maken>"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save as…"
+msgstr "Opslaan als..."
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Error: "
+msgstr "Fout:"
+
+msgctxt "MediaPlayer-Main"
+msgid "300% scale"
+msgstr "300% schaal"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open"
+msgstr "Openen"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "ask every time"
+msgstr "altijd vragen"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "(not supported)"
+msgstr "(niet ondersteund)"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Randomize"
+msgstr "Randomizeren"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%.3f fps"
+msgstr "%.3f fps"
+
+msgctxt "Subtitles menu"
+msgid "Off"
+msgstr "Uit"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Playing a video"
+msgstr "Speelt een video af"
+
+msgctxt "MediaPlayer-Main"
+msgid "400% scale"
+msgstr "400% schaal"
+
+#. Hours
+msgctxt "MediaPlayer-InfoWin"
+msgid "h"
+msgstr "u"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "OK"
+msgstr "Oké"
