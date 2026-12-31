@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Deskbar: the first letter in the menu's search shows results at once
+
+- **Problem (the owner):** after the first letter it took about half a second before results came. There is no delay in the search. The first letter loads all apps, and `BLocaleRoster::GetLocalizedFileName()` took 13 ms for each name: `BRoster::FindApp()` has the registrar write the app's MIME type again on every call (`create_app_meta_mime()`).
+- **What changed:** `GetLocalizedFileName()` uses the app hint of the signature, where `FindApp()` starts too, and calls `FindApp()` only when there is no valid hint. Everything that asks for a translated file name uses this call.
+- **Also:** the name entries of Aomi, MIDI Monitor, Sendan and Writan began with `application/`, which the call adds itself, so their names were never looked up.
+- **In QEMU** the results for "t" were on the screen 0.15 s after the key. **Measured there,** with a small program that makes the same calls: names of the 52 apps of the menu 666 to 765 ms; finding the files, the Settings pages and ten icons together under 7 ms. For the apps in Applications, `FindApp()` 325 to 328 ms and the hint 4 ms.
+
 ## 2026-12-31 - The plan for real HDR (a document only)
 
 - `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
