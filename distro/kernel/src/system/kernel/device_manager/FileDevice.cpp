@@ -7,7 +7,11 @@
 #include "FileDevice.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <fcntl.h>
+// SPDX-SnippetEnd
 #include <string.h>
 #include <unistd.h>
 
