@@ -1082,7 +1082,7 @@ arp_protocol_for_device(uint32 deviceIndex)
 
 	for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {
 		arp_protocol* protocol = sProtocols[i];
-		if (protocol != NULL && protocol->interface != NULL
+		if (protocol != NULL && protocol->next != NULL
 			&& protocol->interface->device->index == deviceIndex)
 			return protocol;
 	}
@@ -1391,6 +1391,10 @@ arp_init_protocol(net_interface* interface, net_domain* domain,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The stack sets these only after this function, and arp_send_probe() can
+	// find the protocol before that.
+	protocol->interface = interface;
+	protocol->next = NULL;
 	{
 		MutexLocker locker(sCacheLock);
 		for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {

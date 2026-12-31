@@ -106,6 +106,12 @@ static uint32 sInterfaceIndex;
 static mutex sAddressListenerLock;
 static struct list sAddressListeners;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static mutex sInterfaceListenerLock;
+static struct list sInterfaceListeners;
+// SPDX-SnippetEnd
 
 
 #if 0
@@ -225,6 +231,37 @@ InterfaceAddress::~InterfaceAddress()
 	if (interface != NULL && (flags & IFAF_DIRECT_ADDRESS) == 0)
 		((Interface*)interface)->ReleaseReference();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The direct address is a part of its interface. As long as somebody has a
+	reference to it (a buffer in a queue, or a route from get_device_route()),
+	it keeps the interface alive. Whoever acquires the first reference must
+	have one to the interface.
+*/
+void
+InterfaceAddress::FirstReferenceAcquired()
+{
+	if ((flags & IFAF_DIRECT_ADDRESS) != 0)
+		((Interface*)interface)->AcquireReference();
+}
+
+
+void
+InterfaceAddress::LastReferenceReleased()
+{
+	if ((flags & IFAF_DIRECT_ADDRESS) == 0) {
+		delete this;
+		return;
+	}
+
+	// This may delete the interface, and this address with it.
+	if (interface != NULL)
+		((Interface*)interface)->ReleaseReference();
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -474,6 +511,11 @@ InterfaceAddress::_Init(net_interface* netInterface, net_domain* netDomain)
 	destination = NULL;
 	mask = NULL;
 	flags = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fDetached = false;
+	// SPDX-SnippetEnd
 
 	if (interface != NULL)
 		((Interface*)interface)->AcquireReference();
@@ -486,7 +528,8 @@ InterfaceAddress::_Init(net_interface* netInterface, net_domain* netDomain)
 Interface::Interface(const char* interfaceName,
 	net_device_interface* deviceInterface)
 	:
-	fBusy(false)
+	fBusy(false),
+	fRemoved(0)
 {
 	TRACE("Interface %p: new \"%s\", device interface %p\n", this,
 		interfaceName, deviceInterface);
@@ -645,36 +688,57 @@ Interface::AddAddress(InterfaceAddress* address)
 		return B_BAD_VALUE;
 
 	RecursiveLocker locker(fLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// remove_interface() empties the list once, after it set this.
+	if (IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 	fAddresses.Add(address);
 	locker.Unlock();
 
-	if (address->LocalIsDefined()) {
-		MutexLocker hashLocker(sHashLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker hashLocker(sHashLock);
+	if (address->LocalIsDefined() && !address->IsDetached())
 		sAddressTable.Insert(address);
-	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
 
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes \a address from the interface. Returns \c false if somebody else
+	did that already; the reference of the list is then gone, too.
+*/
+bool
 Interface::RemoveAddress(InterfaceAddress* address)
 {
 	net_domain* domain = address->domain;
 	if (domain == NULL)
-		return;
+		return false;
 
 	RecursiveLocker locker(fLock);
+
+	if (IndexOfAddress(address) < 0)
+		return false;
 
 	fAddresses.Remove(address);
 	address->GetDoublyLinkedListLink()->next = NULL;
 
 	locker.Unlock();
 
-	if (address->LocalIsDefined()) {
-		MutexLocker hashLocker(sHashLock);
+	MutexLocker hashLocker(sHashLock);
+	address->SetDetached();
+	if (address->LocalIsDefined())
 		sAddressTable.Remove(address);
-	}
+	return true;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -783,19 +847,27 @@ Interface::RemoveAddresses()
 	RecursiveLocker locker(fLock);
 
 	while (InterfaceAddress* address = fAddresses.RemoveHead()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// GetNextAddress() may still be at this address
+		address->GetDoublyLinkedListLink()->next = NULL;
 		locker.Unlock();
 
-		if (address->LocalIsDefined()) {
-			MutexLocker hashLocker(sHashLock);
+		MutexLocker hashLocker(sHashLock);
+		address->SetDetached();
+		bool hadLocal = address->LocalIsDefined();
+		if (hadLocal)
 			sAddressTable.Remove(address);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
-			hashLocker.Unlock();
+		hashLocker.Unlock();
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (hadLocal)
 			notify_address_removed(address->domain, address->local);
-			// SPDX-SnippetEnd
-		}
+		// SPDX-SnippetEnd
 		address->ReleaseReference();
 
 		locker.Lock();
@@ -1151,8 +1223,14 @@ Interface::CreateDomainDatalinkIfNeeded(net_domain* domain)
 	datalink->direct_address.destination = NULL;
 	datalink->direct_address.mask = NULL;
 	datalink->direct_address.domain = domain;
-	datalink->direct_address.interface = this;
 	datalink->direct_address.flags = IFAF_DIRECT_ADDRESS;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nobody has a reference to it yet; see FirstReferenceAcquired().
+	datalink->direct_address.ReleaseReference();
+	// SPDX-SnippetEnd
+	datalink->direct_address.interface = this;
 
 	fDatalinkTable.Insert(datalink);
 
@@ -1233,6 +1311,13 @@ Interface::Dump() const
 status_t
 Interface::_SetUp()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+
+	// SPDX-SnippetEnd
 	status_t status = up_device_interface(fDeviceInterface);
 	if (status != B_OK)
 		return status;
@@ -1274,6 +1359,16 @@ Interface::_SetUp()
 	flags |= IFF_UP;
 	SetBusy(false);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// If it was removed in the meantime, remove_interface() did not see it up.
+	if (IsRemoved()) {
+		SetDown();
+		return B_DEVICE_NOT_FOUND;
+	}
+
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1377,6 +1472,13 @@ find_interface(uint32 index)
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void remove_interface(Interface* interface, bool notify);
+
+
+// SPDX-SnippetEnd
 status_t
 add_interface(const char* name, net_domain_private* domain,
 	const ifaliasreq& request, net_device_interface* deviceInterface)
@@ -1402,10 +1504,13 @@ add_interface(const char* name, net_domain_private* domain,
 	if (status == B_OK)
 		notify_interface_added(interface);
 	else {
-		locker.Lock();
-		sInterfaces.Remove(interface);
-		locker.Unlock();
-		interface->ReleaseReference();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// It was in the list, so others may already have found it, and a
+		// protocol may have joined a group on it.
+		remove_interface(interface, false);
+		// SPDX-SnippetEnd
 	}
 
 	interface->ReleaseReference();
@@ -1414,22 +1519,65 @@ add_interface(const char* name, net_domain_private* domain,
 }
 
 
-/*!	Removes the interface from the list, and puts the stack's reference to it.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells the protocols to let go of \a interface, see net_interface_listener.
+	Must be called without any interface lock.
 */
-void
-remove_interface(Interface* interface)
+static void
+notify_interface_listeners(Interface* interface)
 {
+	MutexLocker locker(sInterfaceListenerLock);
+
+	net_interface_listener* listener = NULL;
+	while ((listener = (net_interface_listener*)list_get_next_item(
+			&sInterfaceListeners, listener)) != NULL) {
+		listener->interface_removed(listener, interface);
+	}
+}
+
+
+/*!	Removes the interface from the list, and puts the stack's reference to it.
+	The caller must have a reference of its own. If somebody else removes the
+	interface already, this does nothing.
+*/
+static void
+remove_interface(Interface* interface, bool notify)
+{
+	RecursiveLocker locker(sLock);
+	if (interface->IsRemoved())
+		return;
+
+	interface->SetRemoved();
+	locker.Unlock();
+
 	interface->SetDown();
+	interface->WentDown();
+		// SetDown() leaves the routes of an interface that was not up
 	interface->RemoveAddresses();
 
-	RecursiveLocker locker(sLock);
+	locker.Lock();
 	sInterfaces.Remove(interface);
 	locker.Unlock();
 
-	notify_interface_removed(interface);
+	// Leaving the groups in SetDown() does not work for NDP, as the interface
+	// is busy then, and sockets can have joined others.
+	notify_interface_listeners(interface);
+
+	if (notify)
+		notify_interface_removed(interface);
 
 	interface->ReleaseReference();
 }
+
+
+void
+remove_interface(Interface* interface)
+{
+	remove_interface(interface, true);
+}
+// SPDX-SnippetEnd
 
 
 /*!	This is called whenever a device interface is being removed. We will get
@@ -1441,8 +1589,19 @@ interface_removed_device_interface(net_device_interface* deviceInterface)
 	RecursiveLocker locker(sLock);
 
 	Interface* interface = find_interface(deviceInterface->device->name);
-	if (interface != NULL)
-		remove_interface(interface);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (interface == NULL)
+		return;
+
+	// Not with the list locked: the protocols take their own locks when they
+	// leave their groups, and look interfaces up while they hold them.
+	BReference<Interface> interfaceRef(interface);
+	locker.Unlock();
+
+	remove_interface(interface);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1586,7 +1745,12 @@ update_interface_address(InterfaceAddress* interfaceAddress, int32 option,
 		// SPDX-License-Identifier: MIT
 		bool hadLocal = interfaceAddress->LocalIsDefined();
 		// SPDX-SnippetEnd
-		interface->RemoveAddress(interfaceAddress);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!interface->RemoveAddress(interfaceAddress))
+			return B_OK;
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
@@ -1657,8 +1821,12 @@ update_interface_address(InterfaceAddress* interfaceAddress, int32 option,
 		notify_interface_changed(interface);
 	}
 
-	if (interfaceAddress->LocalIsDefined())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (interfaceAddress->LocalIsDefined() && !interfaceAddress->IsDetached())
 		sAddressTable.Insert(interfaceAddress);
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -1698,6 +1866,30 @@ remove_address_listener(net_address_listener* listener)
 
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+add_interface_listener(net_interface_listener* listener)
+{
+	if (listener == NULL || listener->interface_removed == NULL)
+		return B_BAD_VALUE;
+
+	MutexLocker locker(sInterfaceListenerLock);
+	list_add_item(&sInterfaceListeners, listener);
+	return B_OK;
+}
+
+
+void
+remove_interface_listener(net_interface_listener* listener)
+{
+	MutexLocker locker(sInterfaceListenerLock);
+	list_remove_item(&sInterfaceListeners, listener);
+}
+
+
+// SPDX-SnippetEnd
 Interface*
 get_interface(net_domain* domain, uint32 index)
 {
@@ -1708,7 +1900,7 @@ get_interface(net_domain* domain, uint32 index)
 		interface = sInterfaces.First();
 	else
 		interface = find_interface(index);
-	if (interface == NULL || interface->IsBusy())
+	if (interface == NULL || !interface->IsUsable())
 		return NULL;
 
 	// We must unlock before invoking CreateDomainDatalinkIfNeeded, because
@@ -1730,7 +1922,7 @@ get_interface(net_domain* domain, const char* name)
 	RecursiveLocker locker(sLock);
 
 	Interface* interface = find_interface(name);
-	if (interface == NULL || interface->IsBusy())
+	if (interface == NULL || !interface->IsUsable())
 		return NULL;
 
 	// See comment in get_interface.
@@ -1752,7 +1944,7 @@ get_interface_for_device(net_domain* domain, uint32 index)
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
 		if (interface->device->index == index) {
-			if (interface->IsBusy())
+			if (!interface->IsUsable())
 				return NULL;
 
 			// See comment in get_interface.
@@ -1783,7 +1975,7 @@ get_interface_for_link(net_domain* domain, const sockaddr* _linkAddress)
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
-		if (interface->IsBusy())
+		if (!interface->IsUsable())
 			continue;
 		// Test if the hardware address matches, or if the given interface
 		// matches, or if at least the index matches.
@@ -1794,7 +1986,7 @@ get_interface_for_link(net_domain* domain, const sockaddr* _linkAddress)
 				&& !strcmp(interface->name, (const char*)linkAddress.sdl_data))
 			|| (linkAddress.sdl_nlen == 0 && linkAddress.sdl_alen == 0
 				&& linkAddress.sdl_index == interface->index)) {
-			if (interface->IsBusy())
+			if (!interface->IsUsable())
 				return NULL;
 
 			// See comment in get_interface.
@@ -1837,7 +2029,7 @@ get_interface_address_for_destination(net_domain* domain,
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
-		if (interface->IsBusy())
+		if (!interface->IsUsable())
 			continue;
 
 		InterfaceAddress* address
@@ -1867,7 +2059,7 @@ get_interface_address_for_link(net_domain* domain, const sockaddr* address,
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
-		if (interface->IsBusy())
+		if (!interface->IsUsable())
 			continue;
 		// Test if the hardware address matches, or if the given interface
 		// matches, or if at least the index matches.
@@ -1959,6 +2151,12 @@ init_interfaces()
 	mutex_init(&sAddressListenerLock, "net address listeners");
 	list_init(&sAddressListeners);
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&sInterfaceListenerLock, "net interface listeners");
+	list_init(&sInterfaceListeners);
+	// SPDX-SnippetEnd
 
 	new (&sInterfaces) InterfaceList;
 	new (&sAddressTable) AddressTable;
@@ -1994,6 +2192,11 @@ uninit_interfaces()
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	mutex_destroy(&sAddressListenerLock);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&sInterfaceListenerLock);
 	// SPDX-SnippetEnd
 	return B_OK;
 }

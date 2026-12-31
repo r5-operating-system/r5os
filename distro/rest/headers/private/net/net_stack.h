@@ -85,6 +85,26 @@ typedef struct net_address_listener {
 } net_address_listener;
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Protocols that keep a pointer to an interface without a reference (the
+	multicast groups) can register a listener to learn when an interface is
+	being removed. interface_removed() is called once for each interface, while
+	the interface still exists. When it returns, the protocol must not have
+	any pointer to the interface left. It is called without the interface list
+	lock and the interface's lock. No multicast group can be joined on the
+	interface any more: net_datalink_module_info::join_multicast() refuses it.
+*/
+typedef struct net_interface_listener {
+	struct list_link link;
+		// used by the stack
+
+	void (*interface_removed)(struct net_interface_listener* listener,
+		struct net_interface* interface);
+} net_interface_listener;
+
+// SPDX-SnippetEnd
 typedef struct ancillary_data_header {
 	int		level;
 	int		type;
@@ -214,6 +234,14 @@ struct net_stack_module_info {
 
 	// counters of the whole stack (see net_stat.h)
 	struct net_protocol_stats* protocol_stats;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// interface listeners
+	status_t	(*add_interface_listener)(net_interface_listener* listener);
+	void		(*remove_interface_listener)(net_interface_listener* listener);
 	// SPDX-SnippetEnd
 };
 

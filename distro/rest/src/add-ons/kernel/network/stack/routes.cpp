@@ -851,7 +851,13 @@ get_device_route(struct net_domain* domain, uint32 index, net_route** _route)
 	net_route_private* route
 		= &interface->DomainDatalink(domain->family)->direct_route;
 
-	atomic_add(&route->ref_count, 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route is a part of the interface: the reference to its address keeps
+	// the interface alive until put_route().
+	((InterfaceAddress*)route->interface_address)->AcquireReference();
+	// SPDX-SnippetEnd
 	*_route = route;
 
 	interface->ReleaseReference();
@@ -915,6 +921,18 @@ put_route(struct net_domain* _domain, net_route* route)
 
 	RecursiveLocker locker(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	InterfaceAddress* address = (InterfaceAddress*)route->interface_address;
+	if (address != NULL && (address->flags & IFAF_DIRECT_ADDRESS) != 0) {
+		// from get_device_route(); this may delete the interface
+		locker.Unlock();
+		address->ReleaseReference();
+		return;
+	}
+
+	// SPDX-SnippetEnd
 	put_route_internal(domain, (net_route*)route);
 }
 

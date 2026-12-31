@@ -275,6 +275,13 @@ def main():
         disks += ["-drive", "id=cd0,file=%s,format=raw,if=ide,index=1,"
                   "media=cdrom,readonly=on" % cdrom]
 
+    # TRTEST_NIC2: the QEMU name of a second network card, such as e1000,
+    # with a network of its own (#6580)
+    second = os.environ.get("TRTEST_NIC2")
+    if second:
+        disks += ["-netdev", "user,id=net1",
+                  "-device", second + ",netdev=net1"]
+
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",

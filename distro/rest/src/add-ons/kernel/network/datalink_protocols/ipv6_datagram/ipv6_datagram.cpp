@@ -800,6 +800,12 @@ ndp_receive_solicitation(net_buffer* buffer, bool* reuseBuffer)
 	status_t status;
 	net_interface_address* incoming = buffer->interface_address;
 	if (incoming != NULL && incoming->interface != NULL) {
+		// A solicitation that claims to come from one of our own addresses.
+		// The answer would stay on this host, in a queue, with a pointer to
+		// the address that ndp_send_on_link() has on its stack.
+		if (sDatalinkModule->is_local_address(incoming->domain,
+				buffer->destination, NULL, NULL))
+			return B_BAD_VALUE;
 		status = ndp_send_on_link(sIPv6Module->get_domain(sIPv6Protocol),
 			incoming->interface, buffer);
 	} else
