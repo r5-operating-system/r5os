@@ -4,8 +4,10 @@
  */
 
 
-/*!	Gives an AMD card to AMD's own core (r5_amdgpu.h), all of it. Only where
-	radeon_hd is not installed: the two cannot be on one card.
+/*!	Gives an AMD card to AMD's own core (r5_amdgpu.h), all of it. The two drivers
+	cannot be on one card. radeon_hd leaves the cards alone on which this one is on
+	without a setting (r5_gpu_maker.h). Any other card only comes here where radeon_hd
+	is not installed.
 */
 
 
@@ -15,6 +17,8 @@
 
 #include <KernelExport.h>
 #include <PCI.h>
+
+#include <r5_gpu_maker.h>
 
 #include "Driver.h"
 #include "r5_amdgpu.h"
@@ -47,40 +51,54 @@ radeon_hd_is_there()
 }
 
 
+/*!	The first such card, as in radeon_hd: there is one render node.
+*/
+static status_t
+find_card(pci_module_info* pci, bool isDefault, pci_info& info)
+{
+	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (info.vendor_id == kVendorAmd && info.class_base == PCI_display
+			&& (!isDefault
+				|| r5_gpu_maker_is_default(info.vendor_id, info.device_id))) {
+			return B_OK;
+		}
+	}
+	return B_ENTRY_NOT_FOUND;
+}
+
+
 static status_t
 amd_take(gpu_driver_card* _card)
 {
-	if (radeon_hd_is_there()) {
-		dprintf("%s: AMD's own core needs a system without the driver"
-			" radeon_hd; the card is left alone\n", kMaker.name);
-		return B_BUSY;
-	}
-
 	pci_module_info* pci;
 	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&pci);
 	if (status != B_OK)
 		return status;
 
-	// The first card, as radeon_hd's own drawing side: there is one render node.
 	pci_info info;
-	status = B_ENTRY_NOT_FOUND;
-	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.vendor_id != kVendorAmd || info.class_base != PCI_display)
-			continue;
-		memset(&sHost, 0, sizeof(sHost));
-		sHost.bus = info.bus;
-		sHost.device = info.device;
-		sHost.function = info.function;
-		_card->vendor = info.vendor_id;
-		_card->device = info.device_id;
-		_card->bus = info.bus;
-		_card->slot = info.device;
-		_card->function = info.function;
-		status = B_OK;
-		break;
+	status = find_card(pci, true, info);
+	if (status != B_OK) {
+		if (radeon_hd_is_there()) {
+			dprintf("%s: on this card AMD's own core needs a system without the"
+				" driver radeon_hd; the card is left alone\n", kMaker.name);
+			status = B_BUSY;
+		} else
+			status = find_card(pci, false, info);
 	}
 	put_module(B_PCI_MODULE_NAME);
-	return status;
+	if (status != B_OK)
+		return status;
+
+	memset(&sHost, 0, sizeof(sHost));
+	sHost.bus = info.bus;
+	sHost.device = info.device;
+	sHost.function = info.function;
+	_card->vendor = info.vendor_id;
+	_card->device = info.device_id;
+	_card->bus = info.bus;
+	_card->slot = info.device;
+	_card->function = info.function;
+	return B_OK;
 }
 
 

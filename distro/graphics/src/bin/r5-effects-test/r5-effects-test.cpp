@@ -18,6 +18,11 @@
  * slide is a plain window that moves itself across the others every 16 ms,
  * the way a drag moves it (Desktop::MoveWindowBy).
  *
+ *   r5-effects-test screens-off [seconds]
+ *
+ * screens-off (30 Dec 2026) turns the screens off as the screen saver does, and
+ * on again after the seconds (5 without a number).
+ *
  *   r5-effects-test round [radius] [seconds]
  *
  * round (the window outline, 22 Nov 2026) opens three bordered windows, the
@@ -603,6 +608,17 @@ private:
 			return _Check(set_window_effects(effects));
 		}
 
+		if (strcmp(what, "screens-off") == 0) {
+			int seconds = value != NULL ? atoi(value) : 5;
+			if (seconds < 1 || seconds > 60)
+				return _Usage();
+			BScreen screen;
+			status_t status = screen.SetDPMS(B_DPMS_OFF);
+			if (status == B_OK)
+				snooze(seconds * 1000000LL);
+			status_t on = screen.SetDPMS(B_DPMS_ON);
+			return _Check(status != B_OK ? status : on);
+		}
 		if (strcmp(what, "decorator") == 0 && value != NULL)
 			return _Decorator(value);
 		if (strcmp(what, "soft") == 0)
@@ -1129,6 +1145,7 @@ private:
 			"       r5-effects-test strength quiet|balanced|glassy\n"
 			"       r5-effects-test workspace <index>\n"
 			"       r5-effects-test glass|plain|full|tick|slide [seconds]\n"
+			"       r5-effects-test screens-off [seconds]\n"
 			"       r5-effects-test round [radius] [seconds]\n"
 			"       r5-effects-test corners [seconds]\n"
 			"       r5-effects-test tab [seconds]\n"

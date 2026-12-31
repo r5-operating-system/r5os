@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Put intel_gpu, R5's driver with Intel's own core, in the build of the system.
+"""Put R5's drivers with the makers' own core, intel_gpu and amd_gpu, in the build of
+the system.
 
     apply-gpu-maker.py HAIKU_TREE
 
 Linux's source is not in this repository. The first time this fetches the
 pinned release from kernel.org, checks its SHA-256 and unpacks only the files
-on docs/design/gpu-linux-core/i915-7.3.11.tsv, all under a free licence. They
-stay in ~/src/linux-7.3.11 (or R5_LINUX_CORE), so the next build fetches
-nothing. A source that cannot be had, or a wrong checksum, stops the apply.
+on the lists in docs/design/gpu-linux-core, all under a free licence. They stay
+in ~/src/linux-7.3.11 (or R5_LINUX_CORE), a folder for each driver, so the next
+build fetches nothing. A source that cannot be had, or a wrong checksum, stops the apply.
 
-Then it copies what R5 has of the driver to
-src/add-ons/kernel/drivers/graphics/intel_gpu in the Haiku tree. The Jamfile
-there builds the driver with check-linux-layer-haiku.sh, against the kernel of
-the same build. The file "inputs" there has a checksum of everything that goes
-into it, so jam builds the driver again when one of them changed.
+Then it copies what R5 has of each driver to
+src/add-ons/kernel/drivers/graphics/<driver> in the Haiku tree. The Jamfile there
+builds it with check-linux-layer-haiku.sh (MakerDriver.jam). The file "inputs"
+there has a checksum of everything that is compiled, so jam compiles the driver
+again when one of them changed. It links it again when the kernel changed.
 """
 import hashlib
 import os
@@ -31,15 +32,42 @@ URL = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-%s.tar.xz" % VERSION
 SHA256 = "8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e"
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-NOTICES = "LICENSES/Linux-graphics-core-Intel.txt"
-# files of others in R5's part
-OTHERS = "distro/third_party/linux-layer"
-LIST = "docs/design/gpu-linux-core/i915-%s.tsv" % VERSION
-DRIVER = "src/add-ons/kernel/drivers/graphics/intel_gpu"
-JAMFILE = "distro/graphics/" + DRIVER + "/Jamfile"
-# what check-linux-layer-haiku.sh reads for Intel's core
+GRAPHICS = "src/add-ons/kernel/drivers/graphics"
+RULE = "distro/graphics/" + GRAPHICS + "/MakerDriver.jam"
+
+
+def list_of(core):
+	return "docs/design/gpu-linux-core/%s-%s.tsv" % (core, VERSION)
+
+
+class Driver:
+	def __init__(self, name, core, notices, others, left_out):
+		self.name = name
+		self.core = core
+		self.list = list_of(core)
+		self.notices = notices
+		# files of others in R5's part
+		self.others = others
+		self.left_out = left_out
+		self.folder = GRAPHICS + "/" + name
+
+
+DRIVERS = (
+	Driver("intel_gpu", "i915", "LICENSES/Linux-graphics-core-Intel.txt",
+		("distro/third_party/linux-layer",),
+		("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
+			"distro/third_party/umr/", "distro/graphics/gpu-driver/Amd.cpp",
+			"distro/graphics/gpu-driver/Screen.", list_of("amdgpu"))),
+	Driver("amd_gpu", "amdgpu", "LICENSES/Linux-graphics-core-AMD.txt",
+		("distro/third_party/linux-layer", "distro/third_party/umr"),
+		("distro/graphics/linux-layer/i915/", "distro/graphics/linux-layer/xe/",
+			"distro/graphics/gpu-driver/Intel.cpp")),
+)
+# what check-linux-layer-haiku.sh reads for them
 INPUTS = (
-	LIST,
+	# amd_gpu too: which files of Linux are in the layer is on Intel's list
+	list_of("i915"),
+	list_of("amdgpu"),
 	"distro/gpu-firmware/firmware.tsv",
 	"distro/gpu-firmware/make-table.py",
 	"distro/graphics/gpu-driver",
@@ -48,12 +76,12 @@ INPUTS = (
 	"distro/graphics/headers/private/r5gpu",
 	"distro/graphics/linux-layer",
 	"distro/third_party/linux-layer",
+	"distro/third_party/umr",
 	"scripts/check-linux-layer-haiku.sh",
 	"scripts/linux-core.py",
 	"scripts/linux-layer-files.sh",
 )
-LEFT_OUT = ("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
-	"distro/graphics/gpu-driver/test/")
+LEFT_OUT = ("distro/graphics/gpu-driver/test/", "distro/graphics/gpu-driver/Xe.cpp")
 # The headers of the Haiku tree that a kernel add-on reads.
 HEADERS = ("headers/os", "headers/posix", "headers/private/kernel",
 	"headers/private/libroot", "headers/private/shared", "headers/private/system",
@@ -70,9 +98,9 @@ def sha256(path):
 	return digest.hexdigest()
 
 
-def wanted_files():
+def wanted_files(driver):
 	names = []
-	for line in (ROOT / LIST).read_text(encoding="utf-8").splitlines():
+	for line in (ROOT / driver.list).read_text(encoding="utf-8").splitlines():
 		if line and not line.startswith("#"):
 			use, _part, _lines, _licence, name = line.split("\t")
 			if use == "take":
@@ -105,13 +133,13 @@ def sums_of(tree, names):
 		return None
 
 
-def linux_source():
-	"""The folder with the files of the list, unpacked once."""
+def linux_source(driver):
+	"""The folder with the files of the driver's list, unpacked once."""
 	folder = pathlib.Path(os.environ.get("R5_LINUX_CORE",
 		str(pathlib.Path.home() / "src" / ("linux-" + VERSION))))
-	tree = folder / "i915"
-	sums = folder / "i915.sha256"
-	names = wanted_files()
+	tree = folder / driver.core
+	sums = folder / (driver.core + ".sha256")
+	names = wanted_files(driver)
 	head = "# linux-%s.tar.xz %s\n" % (VERSION, SHA256)
 	if sums.is_file():
 		now = sums_of(tree, names)
@@ -121,7 +149,7 @@ def linux_source():
 
 	archive = folder / ("linux-%s.tar.xz" % VERSION)
 	fetch_archive(archive)
-	new = folder / "i915.new"
+	new = folder / (driver.core + ".new")
 	shutil.rmtree(new, ignore_errors=True)
 	new.mkdir()
 	print("unpacking %d files of Linux %s" % (len(names), VERSION), flush=True)
@@ -129,7 +157,7 @@ def linux_source():
 		"--strip-components=1", "-T", "-"], check=True, text=True,
 		input="".join("linux-%s/%s\n" % (VERSION, name) for name in names))
 	subprocess.run([sys.executable, str(ROOT / "scripts/linux-core.py"), "check",
-		str(new), str(ROOT / LIST)], check=True)
+		str(new), str(ROOT / driver.list)], check=True)
 	shutil.rmtree(tree, ignore_errors=True)
 	os.replace(new, tree)
 	text = head + sums_of(tree, names)
@@ -137,7 +165,7 @@ def linux_source():
 	return tree, text
 
 
-def copy_inputs(destination):
+def copy_inputs(driver, destination):
 	"""R5's files, with the paths that they have here. The checksum of each."""
 	text = ""
 	for name in INPUTS:
@@ -147,7 +175,7 @@ def copy_inputs(destination):
 		for path in sorted(source.rglob("*")) if source.is_dir() else [source]:
 			relative = path.relative_to(ROOT).as_posix()
 			if not path.is_file() or path.suffix == ".md" \
-					or relative.startswith(LEFT_OUT):
+					or relative.startswith(LEFT_OUT + driver.left_out):
 				continue
 			# a Windows checkout can have CRLF
 			data = path.read_bytes().replace(b"\r\n", b"\n")
@@ -168,11 +196,11 @@ def headers_of(haiku):
 	return "%s  the headers of the Haiku tree\n" % digest.hexdigest()
 
 
-def hook_jam(haiku):
-	path = haiku / pathlib.PurePosixPath(DRIVER).parent / "Jamfile"
+def hook_jam(haiku, driver):
+	path = haiku / GRAPHICS / "Jamfile"
 	text = path.read_text(encoding="utf-8")
 	anchor = "SubInclude HAIKU_TOP src add-ons kernel drivers graphics intel_extreme ;\n"
-	line = "SubInclude HAIKU_TOP src add-ons kernel drivers graphics intel_gpu ;\n"
+	line = "SubInclude HAIKU_TOP src add-ons kernel drivers graphics %s ;\n" % driver.name
 	if line in text:
 		return
 	if text.count(anchor) != 1:
@@ -180,26 +208,40 @@ def hook_jam(haiku):
 	path.write_text(text.replace(anchor, anchor + line), encoding="utf-8")
 
 
+def put_in(haiku, driver, headers):
+	tree, inputs = linux_source(driver)
+	# the licence texts go with the driver
+	subprocess.run([sys.executable, "scripts/linux-core.py", "notices", "--check",
+		str(tree), driver.list, driver.notices, *driver.others], check=True, cwd=ROOT)
+	destination = haiku / driver.folder
+	listed = destination / "inputs"
+	before = (listed.read_text(encoding="utf-8"), listed.stat().st_mtime_ns) \
+		if listed.is_file() else ("", 0)
+	shutil.rmtree(destination, ignore_errors=True)
+	destination.mkdir(parents=True)
+	inputs += copy_inputs(driver, destination) + headers
+	listed.write_text(inputs, encoding="utf-8")
+	# jam looks at the time: with the same inputs it compiles nothing again
+	if before[0] == inputs:
+		os.utime(listed, ns=(before[1], before[1]))
+	(destination / "linux.jam").write_text(
+		"# Written by scripts/apply-gpu-maker.py; do not edit.\n"
+		"R5_LINUX_CORE = %s ;\n" % tree, encoding="utf-8")
+	for name in ("distro/graphics/" + driver.folder + "/Jamfile", RULE):
+		path = ROOT / name
+		(destination / path.name).write_bytes(
+			path.read_bytes().replace(b"\r\n", b"\n"))
+	hook_jam(haiku, driver)
+	print("%s: %d inputs in %s" % (driver.name, inputs.count("\n"), driver.folder))
+
+
 def main():
 	if len(sys.argv) != 2:
 		raise SystemExit("usage: apply-gpu-maker.py HAIKU_TREE")
 	haiku = pathlib.Path(sys.argv[1]).resolve()
-	tree, inputs = linux_source()
-	# the licence texts go with the driver
-	subprocess.run([sys.executable, "scripts/linux-core.py", "notices", "--check",
-		str(tree), LIST, NOTICES, OTHERS], check=True, cwd=ROOT)
-	destination = haiku / DRIVER
-	shutil.rmtree(destination, ignore_errors=True)
-	destination.mkdir(parents=True)
-	inputs += copy_inputs(destination) + headers_of(haiku)
-	(destination / "inputs").write_text(inputs, encoding="utf-8")
-	(destination / "linux.jam").write_text(
-		"# Written by scripts/apply-gpu-maker.py; do not edit.\n"
-		"R5_LINUX_CORE = %s ;\n" % tree, encoding="utf-8")
-	(destination / "Jamfile").write_bytes(
-		(ROOT / JAMFILE).read_bytes().replace(b"\r\n", b"\n"))
-	hook_jam(haiku)
-	print("intel_gpu: %d inputs in %s" % (inputs.count("\n"), DRIVER))
+	headers = headers_of(haiku)
+	for driver in DRIVERS:
+		put_in(haiku, driver, headers)
 
 
 if __name__ == "__main__":

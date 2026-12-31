@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# R5's drivers with a maker's own core from Linux (docs/design/GPU-LINUX-CORE.md).
+# scripts/apply-gpu-maker.py puts this file in the folder of each driver, with
+# everything that it is made of, and says in linux.jam where Linux's files are.
+
+
+rule MakerDriver
+{
+	# MakerDriver <driver> : <core> : <inputs> ;
+	#
+	# Like KernelAddon, with the script that compiles the core and checks the
+	# licence of every file that the compiler read. That gives one object, which is
+	# made again only when an input changed. The driver is linked from it against the
+	# kernel of this build, so it never belongs to another one.
+	local inputs = [ FGristFiles $(3) ] ;
+	local object = [ FGristFiles $(1)_core.o ] ;
+	local kernel = kernel.so ;
+	local glue = $(HAIKU_KERNEL_ADDON_BEGIN_GLUE_CODE[2]) ;
+
+	SEARCH on $(inputs) = $(SUBDIR) ;
+	MakeLocateDebug $(1) $(object) ;
+	Depends $(object) : $(inputs) ;
+	Depends $(1) : $(object) $(kernel) $(glue) ;
+	LocalDepends all : $(1) ;
+	LocalClean clean : $(1) $(object) ;
+
+	R5_CORE on $(1) $(object) = $(2) ;
+	R5_COMPILER on $(1) $(object) = $(HAIKU_CC_$(TARGET_KERNEL_ARCH)) ;
+	R5_SCRIPT on $(1) $(object) = [ FDirName $(SUBDIR) root scripts
+		check-linux-layer-haiku.sh ] ;
+	R5_LINUX on $(object) = $(R5_LINUX_CORE) ;
+	MakerDriverCompile $(object) : $(inputs) ;
+	MakerDriverLink $(1) : $(object) $(kernel) $(glue) ;
+}
+
+actions MakerDriverCompile
+{
+	LINUX_SRC="$(R5_LINUX)" CORES="$(R5_CORE)" R5_CC="$(R5_COMPILER)" \
+		R5_OBJECT="$(1)" bash "$(R5_SCRIPT)" "$(HAIKU_TOP)"
+}
+
+actions MakerDriverLink
+{
+	CORES="$(R5_CORE)" R5_CC="$(R5_COMPILER)" R5_OBJECT="$(2[1])" \
+		R5_KERNEL="$(2[2])" R5_GLUE="$(2[3])" \
+		bash "$(R5_SCRIPT)" -d "$(1:D)" "$(HAIKU_TOP)"
+}
