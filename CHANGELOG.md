@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - MediaPlayer says when a film is in HDR
+
+- **What it does:** a small round label "HDR" at the top right of the film, for 4 seconds after it is opened, and in full screen again with the controls (the owner's wish). No setting.
+- **How:** `AVFormatReader` adds the bool `hdr` to the metadata of the track (`BMediaTrack::GetMetaData()`), for PQ and HLG. MediaPlayer's `VideoView` shows the label the way it shows a subtitle. When the graphics card shows the film, `BVideoView` takes one overlay, so the label and the subtitle go into one bitmap.
+- **Limits:** the label says that the film is in HDR, not that the screen shows it in HDR; R5 shows it as an ordinary picture. No label while a TV plays the film.
+- **Tested:** the changed files compile with R5's compiler and the warnings of the system as errors. **Not tested:** nothing was run in R5 yet.
+
 ## 2026-12-31 - HDR films look right on an ordinary screen
 
 - **Problem:** a film in HDR (PQ or HLG, with the colors of BT.2020) was shown as if it were an ordinary film: gray, dull and with weak colors.

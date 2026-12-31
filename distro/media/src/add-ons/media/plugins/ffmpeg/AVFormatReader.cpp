@@ -1331,6 +1331,17 @@ AVFormatReader::Stream::GetMetaData(BMessage* data)
 {
 	BAutolock _(&fLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// For a player that says so. Before the tags of the file, which are
+	// strings and may have the same name.
+	if (fStream->codecpar->color_trc == AVCOL_TRC_SMPTE2084
+		|| fStream->codecpar->color_trc == AVCOL_TRC_ARIB_STD_B67) {
+		data->AddBool("hdr", true);
+	}
+	// SPDX-SnippetEnd
+
 	avdictionary_to_message(fStream->metadata, data);
 
 	// Clockwise rotation in degrees to apply when displaying video
