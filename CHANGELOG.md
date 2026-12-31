@@ -20,9 +20,82 @@ Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. S
 - **Built-in panel:** it says one size, at two rates, and `i915` lists only that. `intel_extreme` also listed the usual smaller sizes, from Haiku's own table. `i915` takes a smaller size when a program asks for one: its panel fitter makes the picture as large as the panel. R5 now lists the usual sizes from 800x600 up that fit in the panel, with the panel's own size first. This is in the part that all makers share. `amdgpu` lists sizes up to 1920x1200 itself, without 1600x900 and 1366x768; those come with it now.
 - **Limits:** a size of another shape than the panel has black bars, as in Linux.
 - **Settings, Display:** 59.9 and 60 Hz counted as the same choice, so Apply stayed gray between them. They are two choices now.
-- **Stick commands:** `intel-next` and `amd-next` remove the marks that a driver keeps of its last start. An administrator who is not root got "Operation not allowed", because Login had a list of names without them. Login now removes such a mark for an administrator, by its form and only to remove it (`MachineFiles.h`), and all marks go with one Yes. `check-pre-stick.py` ran these commands as root and missed it; it now also runs them as somebody who is not, with Login's own rule.
+- **Stick commands:** `intel-next` and `amd-next` remove the marks that a driver keeps of its last start. An administrator who is not root got "Operation not allowed", because Login had a list of names without them. Login now removes such a mark for an administrator, by its form and only to remove it (`MachineFiles.h`), and all marks go with one Yes. `check-pre-stick.py` ran these commands as root and missed it; it now also runs them as somebody who is not, `intel-next sleep` too, with Login's own rule.
 - **Tested on a PC only:** a list of 38 modes in Linux's order: the first 8 have one size, the whole list 14 (`scripts/test-r5-mode-list.cpp`). DRM's own code with a made-up HDMI screen that says 44 modes, and with a panel of one size. `i915` itself, on the made-up card with a 1920x1200 panel (`CORE=i915_screen scripts/test-linux-i915.sh`): it takes all 11 smaller sizes, and sets its scaler to the size of the panel or, for another shape, to the largest that fits. `scripts/test-linux-amdgpu.sh`, the host tests, and a compile with R5's compiler.
 - **Not tested:** nothing ran in R5 or on a real card since the change. The smaller sizes of AMD's own driver were read in its source and tested only in the part that all makers share.
+
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
+## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
+
+**What was missing.** The Haiku merge of 27 Dec brought a newer version of the Intel Wi-Fi driver and its network code, but R5's own copies in `distro/rest` hid it (#6328).
+
+**What changed.** Both were compared part by part. `docs/design/WIFI6-COMPARE.md` has the table, with what was chosen and why.
+
+- **A crash repaired.** When a connection ended while frames were waiting for an earlier one, a timer went on in memory that was then wiped. Haiku had this repair. A timer that was already due could still run after the end; that one Haiku and OpenBSD have too, and it is repaired here.
+- **Memory that was lost** at the end of a connection, and with every encrypted frame that is refused, is freed now. The first is a repair of OpenBSD of 26 Dec that Haiku does not have yet.
+- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards, with their firmware.
+- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data.
+- **Newer Intel firmware (owner).** R5 packs its own `intel_wifi_firmwares` from linux-firmware `20261224` (`distro/wifi-firmware`). Cards of the kind `ma` go from version 83 to 89, Bz gets 100, and every other card keeps the file it had. The packing stops when the driver asks for a file that is not there.
+- **Wi-Fi 6 is on for Intel cards that report it (owner),** up to 160 MHz. The access point's answer decides, not its beacon. When two joins in a row give no link, the next one is without Wi-Fi 6, and that stays so for an hour. The code that was off had faults that would have stopped it: a command in the wrong form, and one that newer firmware does not have.
+- The antennas are set on Bz cards too. Their firmware has a newer version of that command, and the driver skipped it.
+- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which was not in the package).
+- When it joins, the log says which mode, width, streams and power save were agreed, and which firmware runs.
+- **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
+
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: thirteen tests and 4.6 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). The Intel firmware files of the new package fit what the driver reads.
+
+**Tested on a real card, 31 Dec.** An Intel laptop (`hw rev 0x350`, firmware 77) joined a WPA2 network on 5 GHz with Wi-Fi 6 in four starts out of four: channel 40, 160 MHz, two streams, power save on. The owner saw no problem with it, and the driver logged no error.
+
+**Limits.** Only that card was tried, on one network. Not tried: 2.4 GHz, networks without Wi-Fi 6, long downloads, and waking up after sleep. QEMU has no Wi-Fi card. An Intel card still cannot join a network that only takes WPA3.
+
+## 2026-12-31 - Sleep with AMD's own graphics driver, and the pace of the screen
+
+**Problem.** With AMD's own driver (`amd_gpu`) the computer always refused to sleep. And with the makers' own screen code app_server got no signal when the screen begins a new picture, so it went by the clock ("compose paced by the clock: no retrace", #6402).
+
+**What changed.**
+
+- **`amd_gpu` can sleep,** in S3 and in S0ix, with the steps of `amdgpu` in Linux's order (`r5_amdgpu_suspend()`, `r5_amdgpu_resume()`). A card of its own gets a reset before every sleep. Linux does that before S3 and takes the power away in S0ix; R5 leaves the power on there.
+- **Two kinds refuse, and say why.** Vega in S3: at the wake `amdgpu` must know whether the computer really was in S3, and R5's kernel does not tell its drivers. A processor in S0ix whose power controller the kernel does not know.
+- **The kernel's debugger lets go of the picture** before a sleep and takes it again after the wake. Memory that is held in its place is lost on a card without power. This goes for Intel's screens too.
+- **The retrace semaphore.** The new call `R5_SCREEN_WAIT_BLANK` waits for the card's own interrupt, and `r5_screen.accelerant` wakes app_server with it. It is the same for AMD and Intel. The version of these private calls is 5. That call is in the core without the lock of the others, so a shutdown counts the ones under way and waits for them, for its usual 5 seconds at most.
+- **`intel-next sleep` for a test stick.** R5 that runs from a USB disk does not sleep (#5941), and on an Intel laptop the drivers of its keys, touchpad and temperature refuse as well (`docs/POWER.md`, section 6). So this lets only the card go to sleep and wake up, four times, while the computer stays on. The card keeps its power in that test. It is only in a driver that was made for a stick.
+
+**Already solved.** "A start with Intel's own screen code that showed no picture is never tried again" (#6402): `intel_maker_screen_is_wanted()` compares the versions of R5 and of the firmware since #6493, and `test-intel-share.cpp` checks it.
+
+**Defaults.** Nothing changes: sleep stays off. The makers' drivers are on for the cards they were on for.
+
+**What this changes for a card that is on by default** (`1002:15e7`, AMD's own driver), also with sleep off: a thread waits for the card's interrupt at every blank, so that interrupt stays on, and with one screen the compositor starts a picture at the blank and not by the clock. `display_retrace false` in the settings of `radeon_hd` turns that off. This has not run on a card yet.
+
+**Limits.** With two screens app_server still goes by the clock: it only waits for a blank when there is one screen. While a separate card sleeps in S0ix it keeps its power; what that costs is not measured.
+
+**Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
+**Not tested:** an image, QEMU, and any real computer.
+## 2026-12-30 - Sleep with Intel's own graphics driver
+
+**Problem.** With Intel's own driver the computer always refused to sleep, because nobody called the steps that driver has for it.
+
+**What changed.**
+
+- **`intel_gpu_screen` has a sleep hook.** It waits for the last job, holds back the calls of app_server, and lets `i915` do Linux's own steps: screens off and engines to rest, and after the wake the same picture, mode and light. That goes for S3, where the card loses its power, and for S0ix.
+- **The computer stays awake and says why** when a job does not end within 5 seconds, or when the card was given up after a hang.
+- **After the wake** the driver counts frames. When a screen moved before and none does now, the computer restarts. When only the engines fail, programs render in software.
+- The part for the screens (`Screen.cpp`) and the shell (`Card::Sleep()`) is the same for every maker. AMD's own driver has its two calls since 31 Dec 2026 (above).
+
+**Defaults.** Nothing changes: sleep, `gpu_maker_core` and `gpu_maker_screen` stay off, and this driver is not in the normal image.
+
+**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. In S0ix the card stays in D0, where Linux uses D3hot; what that costs is not measured. Sound over HDMI and DisplayPort is not there (#6461).
+
+**Tested.** On a PC, with a made-up Comet Lake: it sleeps six times, four of them without power, and shows the same picture with the same light again; programs and their jobs go on. A job that hangs is ended first. While the card sleeps nothing touches it, and the screen and the panel are off then. `test-r5-shell.cpp` has the waiting jobs, also after a long sleep. All three drivers link against R5's kernel.
+**Not tested:** an image, QEMU, and any real computer.
+
+## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
+
+- `libr5servo.so` contained the path of the folder it was built in. servo-haiku's `scripts/build-r5servo.sh` now maps that folder to a fixed name (servo-haiku PR 8). The engine itself is the same.
+- `distro/servo/servo-haiku.ref`, `r5servo.sha256` and the package lists point to the new release. `distro/servo/BUILD.md` names a link the build needs.
+- **Tested:** the old path is in no file of the package, and the downloaded release has the recorded sha256. An image with it started in QEMU and Aomi showed web pages. Not tested on a real computer.
 
 ## 2026-12-31 - HDR films look right on an ordinary screen
 

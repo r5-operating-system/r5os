@@ -1,4 +1,4 @@
-/*	$OpenBSD: ieee80211_proto.h,v 1.50 2025/06/14 08:46:34 jsg Exp $	*/
+/*	$OpenBSD: ieee80211_proto.h,v 1.51 2026/03/19 16:50:32 chris Exp $	*/
 /*	$NetBSD: ieee80211_proto.h,v 1.3 2003/10/13 04:23:56 dyoung Exp $	*/
 
 /*-
@@ -142,6 +142,12 @@ extern	u_int8_t *ieee80211_add_xrates(u_int8_t *,
 extern	u_int8_t *ieee80211_add_htcaps(u_int8_t *, struct ieee80211com *);
 extern	u_int8_t *ieee80211_add_htop(u_int8_t *, struct ieee80211com *);
 extern	u_int8_t *ieee80211_add_vhtcaps(u_int8_t *, struct ieee80211com *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern	u_int8_t *ieee80211_add_hecaps(u_int8_t *, struct ieee80211com *,
+    const struct ieee80211_node *);
+// SPDX-SnippetEnd
 extern	u_int8_t *ieee80211_add_tie(u_int8_t *, u_int8_t, u_int32_t);
 
 extern	int ieee80211_parse_rsn(struct ieee80211com *, const u_int8_t *,
@@ -174,11 +180,17 @@ extern	void ieee80211_ht_negotiate(struct ieee80211com *,
     struct ieee80211_node *);
 extern	void ieee80211_vht_negotiate(struct ieee80211com *,
     struct ieee80211_node *);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 extern	void ieee80211_he_negotiate(struct ieee80211com *,
     struct ieee80211_node *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern	int ieee80211_he_offered(struct ieee80211com *,
+    const struct ieee80211_node *);
+extern	void ieee80211_he_join_start(struct ieee80211com *,
+    struct ieee80211_node *);
+extern	void ieee80211_he_join_done(struct ieee80211com *);
+extern	void ieee80211_he_join_failed(struct ieee80211com *);
 // SPDX-SnippetEnd
 extern	void ieee80211_tx_ba_timeout(void *);
 extern	void ieee80211_rx_ba_timeout(void *);

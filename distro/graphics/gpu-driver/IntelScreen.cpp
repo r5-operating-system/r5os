@@ -113,6 +113,15 @@ intel_draws(r5_core_card* core)
 }
 
 
+/*!	In S0ix Linux leaves it to the engines to turn themselves off.
+*/
+static int
+intel_sleep(r5_core_card* core, bool idle)
+{
+	return r5_i915_suspend(core, idle ? 0 : 1);
+}
+
+
 const gpu_driver_maker kMaker = {
 	"intel_extreme",
 	"gpu/intel_extreme/0",
@@ -130,6 +139,9 @@ const gpu_driver_maker kMaker = {
 	"graphics/intel_gpu",
 	r5_i915_screen_device,
 	intel_draws,
+	intel_sleep,
+	r5_i915_resume,
+	NULL,
 #ifdef R5_SCREEN_TEST
 	r5_i915_measure
 #endif

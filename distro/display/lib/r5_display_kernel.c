@@ -415,6 +415,14 @@ r5_display_kernel_set_main(struct r5_display* display, uint32_t number)
 
 
 int
+r5_display_kernel_wait_blank(int node, uint32_t connector)
+{
+	return ioctl(node, R5_SCREEN_WAIT_BLANK, &connector, sizeof(connector)) == 0
+		? 0 : -1;
+}
+
+
+int
 r5_display_kernel_get_brightness(int node, uint32_t connector, float* brightness)
 {
 	struct r5_screen_brightness asked = { .connector = connector };

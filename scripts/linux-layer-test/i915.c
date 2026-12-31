@@ -32,6 +32,8 @@ struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
 void shell_card_rest(void);
 int shell_card_end(void);
+int shell_card_sleep(int lost);
+int shell_card_wake(int lost);
 
 /* where the screen is in the card's table: 8 MB, not at the start */
 #ifdef R5_I915_SCREEN
@@ -422,6 +424,67 @@ shell_card_video(int video, unsigned short device, int files)
 	sNoFiles = files == INTEL_FILES_NONE;
 	intel_card_files(files);
 	gHostReadFile = intel_card_read_file;
+}
+
+
+#ifdef R5_I915_SCREEN
+static int sLight;
+
+
+/* the screen is on again by itself, as it was, and shows the next picture too */
+static void
+same_picture(void)
+{
+	int light, i;
+
+	for (i = 0; i < 100 && r5_drm_screen_frames(sScreen) < 2; i++)
+		lx_haiku_snooze(20000);
+	see(&sPictures[0], 1000);
+	CHECK(intel_card_panel(&light));
+	printk("i915: the light is %d, and was %d\n", light, sLight);
+	CHECK(light == sLight);
+	CHECK(i915_flip(0) == R5_CORE_OK);
+	see(&sPictures[1], 1001);
+}
+
+
+#endif
+
+
+/*	The core around sleep, in the order of gpu-driver/Driver.cpp; between them the
+	card is away. "lost": without power. */
+int
+shell_card_sleep(int lost)
+{
+	int status;
+
+#ifdef R5_I915_SCREEN
+	CHECK(i915_flip(sPictures[0].number) == R5_CORE_OK);
+	see(&sPictures[0], 1000);
+	CHECK(intel_card_panel(&sLight) && sLight > 0);
+#endif
+	status = r5_i915_suspend(sCard, lost);
+	if (status == R5_CORE_OK)
+		intel_card_away();
+#ifdef R5_I915_SCREEN
+	else
+		same_picture();
+#endif
+	return status;
+}
+
+
+int
+shell_card_wake(int lost)
+{
+	int status;
+
+	intel_card_back(lost);
+	status = r5_i915_resume(sCard);
+#ifdef R5_I915_SCREEN
+	same_picture();
+#endif
+	return status;
 }
 
 

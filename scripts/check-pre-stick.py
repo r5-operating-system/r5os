@@ -676,6 +676,12 @@ def check_as_administrator(commit: str) -> None:
         'echo "== screen"', ": > $T/asked", "sh $H/intel-next screen",
         'echo "== askedintel"', "cat $T/asked", 'echo "== settings"',
         "cat $d/intel_extreme",
+        # the same card with marks again, and then the test of sleep
+        "mkdir -p $T/own/bin; : > $T/own/bin/r5-screen-test",
+        "chmod 755 $d",
+        f"for mark in {' '.join(intel)}; do : > $d/$mark; done",
+        "chmod 555 $d", 'echo "== sleep"', "R5_NON_PACKAGED=$T/own sh $H/intel-next sleep",
+        'echo "== sleepsettings"', "cat $d/intel_extreme",
         'echo "== amd"', ": > $T/asked", "sh $H/amd-next amd",
         'echo "== askedamd"', "cat $T/asked",
         'echo "== left"', "ls $d",
@@ -695,6 +701,11 @@ def check_as_administrator(commit: str) -> None:
         die(f"intel-next screen, not as root: {part('screen')}")
     if part("settings") != screen_start("true"):
         die(f"intel-next screen, not as root, writes {part('settings')}")
+    if not part("sleep") or not part("sleep")[0].startswith("In the next start: sign"):
+        die(f"intel-next sleep, not as root: {part('sleep')}")
+    if part("sleepsettings") != screen_start("true") + ["gpu_screen_test true",
+            "gpu_screen_sleep true"]:
+        die(f"intel-next sleep, not as root, writes {part('sleepsettings')}")
     if part("amd") != ["The next start is with AMD's own driver. Restart now."]:
         die(f"amd-next amd, not as root: {part('amd')}")
     if part("left") != ["intel_extreme", "radeon_hd"]:
@@ -756,6 +767,8 @@ def check_intel_next(commit: str) -> None:
         'echo "== noprogram"', "sh $N streaks",
         ": > $T/own/bin/r5-screen-test",
         'echo "== streaks"', "sh $N streaks > $T/o; cat $d/intel_extreme",
+        'echo "== sleep"', "sh $N sleep > $T/o; cat $d/intel_extreme",
+        "sh $N streaks > $T/o",
         "cp $d/intel_extreme $T/screen",
         # answers of an earlier start do not count
         "echo 'ANSWER: old' > $T/answers",
@@ -787,6 +800,9 @@ def check_intel_next(commit: str) -> None:
         die(f"intel-next streaks without the program: {part('noprogram')}")
     if part("streaks") != screen_start("true") + ["gpu_screen_test true"]:
         die(f"intel-next streaks writes {part('streaks')}")
+    if part("sleep") != screen_start("true") + ["gpu_screen_test true",
+            "gpu_screen_sleep true"]:
+        die(f"intel-next sleep writes {part('sleep')}")
     if "The test did NOT run." not in part("old") or "ANSWER: old" in part("old"):
         die(f"intel-next with old answers: {part('old')}")
     if not {"ANSWER: new", "The test is done."} <= set(part("new")):

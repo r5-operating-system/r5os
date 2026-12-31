@@ -1,4 +1,4 @@
-/*	$OpenBSD: ieee80211_proto.c,v 1.111 2025/12/01 16:05:11 stsp Exp $	*/
+/*	$OpenBSD: ieee80211_proto.c,v 1.113 2026/05/28 10:50:47 kirill Exp $	*/
 /*	$NetBSD: ieee80211_proto.c,v 1.8 2004/04/30 23:58:20 dyoung Exp $	*/
 
 /*-
@@ -589,7 +589,7 @@ ieee80211_ht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 	}
 
 	if (ic->ic_opmode == IEEE80211_M_STA) {
-		/* We must support the AP's basic MCS set. */
+		/* We must support the AP's basic MCS set */
 		for (i = 0; i < IEEE80211_HT_NUM_MCS; i++) {
 			if (isset(ni->ni_basic_mcs, i) &&
 			    !isset(ic->ic_sup_mcs, i)) {
@@ -640,6 +640,11 @@ ieee80211_vht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 	if ((ic->ic_flags & IEEE80211_F_VHTON) == 0)
 		return;
 
+	/* VHT (802.11ac) applies to 5 GHz channels only. */
+	if (ni->ni_chan == NULL || !IEEE80211_IS_CHAN_5GHZ(ni->ni_chan) ||
+	    !IEEE80211_IS_CHAN_AC(ni->ni_chan))
+		return;
+
 	/*
 	 * Check if the peer supports VHT.
 	 * MCS 0-7 for a single spatial stream are mandatory.
@@ -676,38 +681,188 @@ ieee80211_vht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 		ni->ni_flags |= IEEE80211_NODE_VHT_SGI160;
 }
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
+
 void
 ieee80211_he_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
+	int n;
+
 	ni->ni_flags &= ~IEEE80211_NODE_HE;
-	if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) == 0 ||
-	    (ic->ic_flags & (IEEE80211_F_HEON | IEEE80211_F_HTON)) !=
-	    (IEEE80211_F_HEON | IEEE80211_F_HTON) ||
-	    ni->ni_chan == NULL || !IEEE80211_CHAN_HE(ni->ni_chan) ||
-	    (ni->ni_flags & IEEE80211_NODE_HT) == 0 ||
-	    !ieee80211_node_supports_he(ni))
+
+	/* Check if we support HE. */
+	if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) == 0)
 		return;
 
+	/* Check if HE support has been explicitly disabled. */
+	if ((ic->ic_flags & IEEE80211_F_HEON) == 0)
+		return;
+
+	/* Check that the channel supports HE. */
+	if (ni->ni_chan == NULL || !IEEE80211_CHAN_HE(ni->ni_chan))
+		return;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* We did not ask for HE, see ieee80211_he_join_start(). */
+	if ((ni->ni_flags & IEEE80211_NODE_HEOFF) != 0)
+		return;
+	// SPDX-SnippetEnd
+
+	/* HE builds upon HT; require HT to be enabled and negotiated. */
+	if ((ic->ic_flags & IEEE80211_F_HTON) == 0)
+		return;
+	if ((ni->ni_flags & IEEE80211_NODE_HT) == 0)
+		return;
+
+	/* Check that we support HE MCS for a single spatial stream. */
 	if (((ic->ic_he_rxmcs_80 & IEEE80211_HE_MCS_FOR_SS_MASK(1)) >>
 	    IEEE80211_HE_MCS_FOR_SS_SHIFT(1)) == IEEE80211_HE_MCS_SS_NOT_SUPP)
 		return;
 
+	/*
+	 * Check if the peer supports HE.
+	 * MCS 0-7 for a single spatial stream are mandatory.
+	 */
+	if (!ieee80211_node_supports_he(ni))
+		return;
+
 	if (ic->ic_opmode == IEEE80211_M_STA) {
-		for (int n = 1; n <= IEEE80211_HE_NUM_SS; n++) {
-			uint16_t basic = (ni->ni_he_basic_mcs &
+		/* We must support the AP's basic MCS set. */
+		for (n = 1; n <= IEEE80211_HE_NUM_SS; n++) {
+			uint16_t basic_mcs = (ni->ni_he_basic_mcs &
 			    IEEE80211_HE_MCS_FOR_SS_MASK(n)) >>
 			    IEEE80211_HE_MCS_FOR_SS_SHIFT(n);
-			uint16_t rx = (ic->ic_he_rxmcs_80 &
+			uint16_t rx_mcs = (ic->ic_he_rxmcs_80 &
 			    IEEE80211_HE_MCS_FOR_SS_MASK(n)) >>
 			    IEEE80211_HE_MCS_FOR_SS_SHIFT(n);
-			if (basic != IEEE80211_HE_MCS_SS_NOT_SUPP && basic > rx)
+			if (basic_mcs != IEEE80211_HE_MCS_SS_NOT_SUPP &&
+			    basic_mcs > rx_mcs)
 				return;
 		}
 	}
+
 	ni->ni_flags |= IEEE80211_NODE_HE;
+}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* Whether an association request to this access point offers HE. */
+int
+ieee80211_he_offered(struct ieee80211com *ic, const struct ieee80211_node *ni)
+{
+	const u_int32_t flags = IEEE80211_F_HTON | IEEE80211_F_HEON;
+
+	return (ic->ic_flags & flags) == flags &&
+	    (ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) != 0 &&
+	    ni->ni_chan != NULL && IEEE80211_CHAN_HE(ni->ni_chan) &&
+	    (ni->ni_flags & (IEEE80211_NODE_HECAP | IEEE80211_NODE_HEOFF)) ==
+	    IEEE80211_NODE_HECAP;
+}
+
+static struct ieee80211_he_join *
+ieee80211_he_join_find(struct ieee80211com *ic, const u_int8_t *bssid)
+{
+	int i;
+
+	for (i = 0; i < IEEE80211_HE_JOIN_APS; i++) {
+		struct ieee80211_he_join *join = &ic->ic_he_joins[i];
+		if (join->hj_tries != 0 &&
+		    IEEE80211_ADDR_EQ(join->hj_bssid, bssid))
+			return join;
+	}
+	return NULL;
+}
+
+/* The entry of an access point, or a new one in the place used longest ago. */
+static struct ieee80211_he_join *
+ieee80211_he_join_get(struct ieee80211com *ic, const u_int8_t *bssid)
+{
+	struct ieee80211_he_join *join = ieee80211_he_join_find(ic, bssid);
+	int i;
+
+	if (join != NULL)
+		return join;
+
+	join = &ic->ic_he_joins[0];
+	for (i = 1; i < IEEE80211_HE_JOIN_APS && join->hj_tries != 0; i++) {
+		if (ic->ic_he_joins[i].hj_tries == 0 ||
+		    ic->ic_he_joins[i].hj_time < join->hj_time)
+			join = &ic->ic_he_joins[i];
+	}
+	IEEE80211_ADDR_COPY(join->hj_bssid, bssid);
+	join->hj_tries = 0;
+	return join;
+}
+
+/*
+ * The way back from HE. This runs before an association request goes out. A
+ * join counts as failed until there is a link: the access point refuses or
+ * does not answer, the card or its firmware stops, or the keys do not get
+ * through. After IEEE80211_HE_JOIN_TRIES of those the next request is without
+ * HE, so the network is one of VHT, HT or older. When that one gives a link,
+ * later joins skip HE too, for IEEE80211_HE_JOIN_FORGET seconds. When it
+ * fails as well, HE was not the reason (a wrong password, for example) and
+ * the next join offers it again.
+ */
+void
+ieee80211_he_join_start(struct ieee80211com *ic, struct ieee80211_node *ni)
+{
+	const int64_t now = system_time() / 1000000;
+	struct ieee80211_he_join *join;
+
+	ni->ni_flags &= ~IEEE80211_NODE_HEOFF;
+	if (ic->ic_opmode != IEEE80211_M_STA || !ieee80211_he_offered(ic, ni))
+		return;
+
+	join = ieee80211_he_join_get(ic, ni->ni_bssid);
+	if (join->hj_tries > IEEE80211_HE_JOIN_TRIES ||
+	    (join->hj_tries != 0 &&
+	    now - join->hj_time > IEEE80211_HE_JOIN_FORGET))
+		join->hj_tries = 0;
+
+	join->hj_time = now;
+	if (++join->hj_tries > IEEE80211_HE_JOIN_TRIES) {
+		ni->ni_flags |= IEEE80211_NODE_HEOFF;
+		printf("%s: no link with %s over Wi-Fi 6, joining without it\n",
+		    ic->ic_if.if_xname, ether_sprintf(ni->ni_bssid));
+	}
+}
+
+/* There is a link. */
+void
+ieee80211_he_join_done(struct ieee80211com *ic)
+{
+	struct ieee80211_node *ni = ic->ic_bss;
+	struct ieee80211_he_join *join;
+
+	join = ieee80211_he_join_find(ic, ni->ni_bssid);
+	if (join == NULL)
+		return;
+	join->hj_tries = (ni->ni_flags & IEEE80211_NODE_HEOFF) != 0 ?
+	    IEEE80211_HE_JOIN_TRIES : 0;
+	join->hj_time = system_time() / 1000000;
+}
+
+/*
+ * For the driver: the card or its firmware stopped. When that was with HE,
+ * the next join of this access point is without it.
+ */
+void
+ieee80211_he_join_failed(struct ieee80211com *ic)
+{
+	struct ieee80211_node *ni = ic->ic_bss;
+	struct ieee80211_he_join *join;
+
+	if (ic->ic_opmode != IEEE80211_M_STA ||
+	    ic->ic_state != IEEE80211_S_RUN ||
+	    (ni->ni_flags & IEEE80211_NODE_HE) == 0)
+		return;
+
+	join = ieee80211_he_join_get(ic, ni->ni_bssid);
+	join->hj_tries = IEEE80211_HE_JOIN_TRIES;
+	join->hj_time = system_time() / 1000000;
 }
 // SPDX-SnippetEnd
 
@@ -752,6 +907,14 @@ ieee80211_rx_ba_timeout(void *arg)
 	struct ieee80211com *ic = ni->ni_ic;
 	u_int8_t tid;
 	int s;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* the agreement ended while this timer waited for the lock */
+	if (ba->ba_state == IEEE80211_BA_INIT)
+		return;
+	// SPDX-SnippetEnd
 
 	ic->ic_stats.is_ht_rx_ba_timeout++;
 
@@ -1316,12 +1479,22 @@ justcleanup:
 				    ieee80211_state_name[nstate]);
 			break;
 		case IEEE80211_S_AUTH:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			ieee80211_he_join_start(ic, ni);
+			// SPDX-SnippetEnd
 			IEEE80211_SEND_MGMT(ic, ni,
 			    IEEE80211_FC0_SUBTYPE_ASSOC_REQ, 0);
 			break;
 		case IEEE80211_S_RUN:
 			ieee80211_stop_ampdu_tx(ic, ni, mgt);
 			ieee80211_ba_del(ni);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			ieee80211_he_join_start(ic, ni);
+			// SPDX-SnippetEnd
 			IEEE80211_SEND_MGMT(ic, ni,
 			    IEEE80211_FC0_SUBTYPE_ASSOC_REQ, 1);
 			break;
@@ -1361,7 +1534,7 @@ justcleanup:
 				else
 					printf(" start %u%sMb",
 					    rate / 2, (rate & 1) ? ".5" : "");
-				printf(" %s preamble %s slot time%s%s%s\n",
+				printf(" %s preamble %s slot time%s%s%s%s\n",
 				    (ic->ic_flags & IEEE80211_F_SHPREAMBLE) ?
 					"short" : "long",
 				    (ic->ic_flags & IEEE80211_F_SHSLOT) ?
@@ -1371,7 +1544,12 @@ justcleanup:
 				    (ni->ni_flags & IEEE80211_NODE_HT) ?
 					" HT enabled" : "",
 				    (ni->ni_flags & IEEE80211_NODE_VHT) ?
-					" VHT enabled" : "");
+					" VHT enabled" : "",
+				    ic->ic_uapsd_ac != 0 ?
+					((ni->ni_flags & IEEE80211_NODE_UAPSD) ?
+					    " uAPSD enabled" :
+					    " uAPSD disabled") :
+					"");
 			}
 			if (!(ic->ic_flags & IEEE80211_F_RSNON)) {
 				/*
@@ -1423,6 +1601,13 @@ ieee80211_set_link_state(struct ieee80211com *ic, int nstate)
 {
 	struct ifnet *ifp = &ic->ic_if;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (LINK_STATE_IS_UP(nstate) && ic->ic_opmode == IEEE80211_M_STA)
+		ieee80211_he_join_done(ic);
+
+	// SPDX-SnippetEnd
 	switch (ic->ic_opmode) {
 #ifndef IEEE80211_STA_ONLY
 	case IEEE80211_M_IBSS:

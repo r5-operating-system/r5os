@@ -135,7 +135,7 @@ make -C distro/display/amd/host                    # in WSL
 - R5 has no display interrupt. A thread (`radeon_hd retrace`) reads where the main screen is scanned out with `r5_display_scanout_position()`; the AMD engine answers with Display Core's own `dc_stream_get_scanoutpos()` (`OTG_V_BLANK_START_END` and the OTG position), as `amdgpu_dm_crtc_get_scanoutpos()` does on Linux. Register reads only; nothing is written and no interrupt is turned on.
 - It sleeps until the blank starts, reads the line again, and then wakes only the threads that wait at that moment, as `intel_extreme`'s `release_vblank_sem()` does. One wake per frame; a wake that came too late for the blank still counts after a frame, so no refresh is left out.
 - The main screen is the panel when there is one, else the first screen of the boot commit. Without a position it wakes the waiters once per refresh by the clock and writes `retrace: no scanout position` in the report.
-- `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before.
+- `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before. The makers' own drivers (`amd_gpu`, `intel_gpu_screen`) have the card's interrupt for it instead of this thread, and the same line in their settings turns that off.
 - With further screens on, the compositor still paces by the clock (`R5CountOutputs() > 0`); the semaphore follows the main screen only.
 
 **Hardware pointer (16 Dec 2026, #5609):** with `hardware_cursor true` in the radeon_hd settings the display hardware draws the mouse pointer, as Linux does on this chip. It is off by default until a stick passes.

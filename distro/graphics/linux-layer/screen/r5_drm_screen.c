@@ -925,6 +925,34 @@ r5_drm_screen_frames(struct r5_drm_screen* screen)
 
 
 int
+r5_drm_screen_moves(struct r5_drm_screen* screen)
+{
+	u64 before[ARRAY_SIZE(screen->pipes)];
+	bool counts[ARRAY_SIZE(screen->pipes)];
+	int moves = 0;
+	int i;
+
+	mutex_lock(&screen->lock);
+	for (i = 0; i < ARRAY_SIZE(screen->pipes); i++) {
+		counts[i] = screen->pipes[i] != NULL
+			&& drm_crtc_vblank_get(screen->pipes[i]) == 0;
+		if (counts[i])
+			before[i] = drm_crtc_vblank_count(screen->pipes[i]);
+	}
+	msleep(100);
+	for (i = 0; i < ARRAY_SIZE(screen->pipes); i++) {
+		if (!counts[i])
+			continue;
+		if (drm_crtc_vblank_count(screen->pipes[i]) != before[i])
+			moves = 1;
+		drm_crtc_vblank_put(screen->pipes[i]);
+	}
+	mutex_unlock(&screen->lock);
+	return moves;
+}
+
+
+int
 r5_drm_screen_link(struct r5_drm_screen* screen)
 {
 	struct drm_device* device = screen->device;
@@ -1044,6 +1072,34 @@ r5_drm_screen_flip_pending(struct r5_drm_screen* screen, uint32_t connector)
 	}
 	mutex_unlock(&screen->lock);
 	return pending;
+}
+
+
+/*	As drm_crtc_wait_one_vblank(), which writes a warning when a screen stands still.
+	The pipes stay for as long as the card. */
+int
+r5_drm_screen_wait_blank(struct r5_drm_screen* screen, uint32_t connector)
+{
+	struct drm_vblank_crtc* blank;
+	struct drm_crtc* pipe;
+	bool came;
+	u64 before;
+
+	if (connector >= R5_SCREEN_MAX_CONNECTORS)
+		return R5_CORE_BAD_VALUE;
+	mutex_lock(&screen->lock);
+	pipe = screen->pipes[connector];
+	mutex_unlock(&screen->lock);
+	if (pipe == NULL || drm_crtc_vblank_get(pipe) != 0)
+		return R5_CORE_BAD_VALUE;
+
+	blank = drm_crtc_vblank_crtc(pipe);
+	before = drm_crtc_vblank_count(pipe);
+	wait_event_timeout(blank->queue, drm_crtc_vblank_count(pipe) != before
+		|| !READ_ONCE(blank->enabled), msecs_to_jiffies(100));
+	came = drm_crtc_vblank_count(pipe) != before;
+	drm_crtc_vblank_put(pipe);
+	return came ? R5_CORE_OK : R5_CORE_BAD_VALUE;
 }
 
 

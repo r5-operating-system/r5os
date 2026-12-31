@@ -670,7 +670,7 @@ Location: `distro/rest/src/libs/compat/openbsd_wlan/net80211/ieee80211_haiku.cpp
 
 Location: `distro/rest/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/` (`if_iwx.c`, `if_iwxreg.h`, `if_iwxvar.h`); `distro/rest/src/libs/compat/openbsd_wlan/net80211/` and `crypto/aes.c`; `distro/rest/src/libs/compat/openbsd_network/compat/machine/bus.h`.
 
-`if_iwx.c` and the net80211 files are OpenBSD's (ISC, under their own headers); `ieee80211_haiku.cpp`, `bus.h` and the Jamfile are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are marked in SPDX snippets with their author, MIT, in the R5 commit that names them with `Ported-from:`. From air/OS (airos-works/haiku) by jmgasper: the Intel Wi-Fi part of `4ba582512b` (802.11ax association, the transmit rate ioctl and the net80211 HE parsing; its Bluetooth part was already taken), `81fa994567`, the `ieee80211_haiku.cpp` part of `1cdbaccb21`, `63a4d8130b`, `4057d184ed`, `d0672092d6` and `4ae535c9e2`. From RenkuOS (RenkuOS/Source): `a9d0b81e21` and `9062ad2823` by Dru Satori; `cc2016f117`, `dfc1400e88` and the net80211 part of `8bc7f7c4cc` by Michael Spanier; the `openbsd_wlan` user pointer check of `dd4c1fd9c7` by Kevin Adams. `ieee80211_roam_logic.c` and `ieee80211_roam_logic.h` are new RenkuOS files, copyright 2026 Michael Spanier, MIT, under their own header. Where both projects changed the scan request, the snippet names both and R5 Operating System Contributors, MIT. `scripts/apply-rest-native.py` copies the files.
+`if_iwx.c` and the net80211 files are OpenBSD's (ISC, under their own headers); `ieee80211_haiku.cpp`, `bus.h` and the Jamfile are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are marked in SPDX snippets with their author, MIT, in the R5 commit that names them with `Ported-from:`. From air/OS (airos-works/haiku) by jmgasper: the Intel Wi-Fi part of `4ba582512b` (802.11ax association, the transmit rate ioctl and the net80211 HE parsing; its Bluetooth part was already taken), `81fa994567`, the `ieee80211_haiku.cpp` part of `1cdbaccb21`, `63a4d8130b`, `4057d184ed`, `d0672092d6` and `4ae535c9e2`. From RenkuOS (RenkuOS/Source): `a9d0b81e21` and `9062ad2823` by Dru Satori; `cc2016f117`, `dfc1400e88` and the net80211 part of `8bc7f7c4cc` by Michael Spanier; the `openbsd_wlan` user pointer check of `dd4c1fd9c7` by Kevin Adams. `ieee80211_roam_logic.c` and `ieee80211_roam_logic.h` are new RenkuOS files, copyright 2026 Michael Spanier, MIT, under their own header. Where both projects changed the scan request, the snippet names both and R5 Operating System Contributors, MIT. Since 30 Dec 2026 the files are based on Haiku's sync with OpenBSD of December 2026 (iwx 1.230). Two repairs come from OpenBSD itself (openbsd/src): `f7a55a1bdf55` and `4e8c66288ad4` by Stefan Sperling, in `ieee80211_node.c` and `ieee80211_input.c`, BSD-3-Clause like those files, in snippets with that name. `scripts/apply-rest-native.py` copies the files.
 
 ### TCP and stack fixes from air/OS
 
@@ -975,6 +975,16 @@ Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Installed at `/boot/system/d
 | `r5_intel_gpu_firmware`: the files of `i915/` and `xe/` | Intel Corporation, via linux-firmware `20261224` | `LICENSE.i915`, `LICENSE.xe` |
 
 The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages and in `distro/gpu-firmware/licenses`.
+
+### Firmware for Intel Wi-Fi cards (package)
+
+Made by `distro/wifi-firmware/pack-wifi-firmware.sh`. Installed at `/boot/system/data/firmware/`. It replaces the HaikuPorts package of the same name.
+
+| Piece | Project | License |
+|---|---|---|
+| `intel_wifi_firmwares`: 53 files for the drivers `iaxwifi200`, `idualwifi7260`, `iprowifi3945` and `iprowifi4965` | Intel Corporation, via linux-firmware `20261224` and older commits of it | `LICENCE.iwlwifi_firmware`; the older cards have their own texts beside the files |
+
+The files are unmodified, only their names are the ones the drivers ask for. `distro/wifi-firmware/firmware.tsv` has the name, the commit and the SHA-256 of each one. Redistribution is allowed in binary form without modification, with the copyright notice and the disclaimer. Reverse engineering is not allowed. This is not an open-source license. Intel does not endorse R5.
 
 ### AMD GFX9 clear-state table
 
