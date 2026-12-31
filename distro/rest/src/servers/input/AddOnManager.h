@@ -23,17 +23,17 @@
 #include <InputServerMethod.h>
 #include <Locker.h>
 #include <Looper.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <Messenger.h>
-// SPDX-SnippetEnd
 
 #include <AddOnMonitor.h>
 #include <AddOnMonitorHandler.h>
 
 #include <set>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeviceFolders.h"
+// SPDX-SnippetEnd
 #include "PathList.h"
 
 
@@ -109,7 +109,11 @@ private:
 									BMessage* reply);
 			status_t			_HandleMethodReplicant(BMessage* message,
 									BMessage* reply);
-			void				_HandleDeviceMonitor(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_LookAtDevices();
+// SPDX-SnippetEnd
 
 			void				_LoadReplicant();
 			void				_UnloadReplicant();
@@ -165,13 +169,10 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// Where BPathMonitor reports the devices that come and go: a
-			// port of its own, so that the kernel names who wrote to it
-			// (r5_admin_proxy_start()).
-			port_id				fDevicePort = -1;
-			struct r5_admin_proxy* fDeviceProxy = NULL;
-			status_t			fDeviceStatus = B_NO_INIT;
-			BMessenger			fDeviceMessenger;
+			// The devices the add-ons were told about, and whether a folder
+			// could not be read and must be looked at again.
+			DeviceFolders		fDeviceFolders;
+			bool				fLookAtDevices = false;
 			bool				fQuitting = false;
 // SPDX-SnippetEnd
 };

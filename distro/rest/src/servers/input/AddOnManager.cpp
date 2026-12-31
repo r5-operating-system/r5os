@@ -37,7 +37,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <MessengerPrivate.h>
 #include <R5Admin.h>
 
 #include <map>
@@ -162,6 +161,8 @@ AddOnManager::MonitorHandler::MessageReceived(BMessage* message)
 	}
 	if (message->what == B_PULSE && fChanged)
 		fChanged = !_LookAgain();
+	if (message->what == B_PULSE && fManager->fLookAtDevices)
+		fManager->_LookAtDevices();
 
 	AddOnMonitorHandler::MessageReceived(message);
 }
@@ -347,42 +348,11 @@ AddOnManager::AddOnManager()
 {
 	openlog("input_server", LOG_PERROR, LOG_USER);
 	SetHandler(fHandler);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// Before the add-ons are loaded: they ask for their devices then. Without
-	// this port they still find the devices that are there, but none that
-	// comes later (fails closed).
-	BMessenger self(this);
-	BMessenger::Private selfPrivate(self);
-	fDevicePort = create_port(B_LOOPER_PORT_DEFAULT_CAPACITY,
-		"input_server devices");
-	fDeviceStatus = fDevicePort < 0 ? fDevicePort
-		: r5_admin_proxy_start(fDevicePort, selfPrivate.Port(),
-			&fDeviceProxy);
-	if (fDeviceStatus == B_OK) {
-		BMessenger::Private(fDeviceMessenger).SetTo(selfPrivate.Team(),
-			fDevicePort, selfPrivate.Token());
-	} else {
-		syslog(LOG_ERR, "input_server: devices that are connected later are "
-			"not seen: %s\n", strerror(fDeviceStatus));
-		if (fDevicePort >= 0)
-			delete_port(fDevicePort);
-		fDevicePort = -1;
-	}
-// SPDX-SnippetEnd
 }
 
 
 AddOnManager::~AddOnManager()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (fDeviceProxy != NULL)
-		r5_admin_proxy_stop(fDeviceProxy);
-// SPDX-SnippetEnd
 	delete fHandler;
 }
 
@@ -457,19 +427,10 @@ AddOnManager::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		case B_PATH_MONITOR:
-		{
-			// BPathMonitor runs in this team; nobody else says which devices
-			// there are.
-			r5_admin_sender sender;
-			if (!r5_admin_proxy_sender(fDeviceProxy, message, &sender)
-				|| sender.team != Team()) {
-				syslog(LOG_WARNING, "input_server: refused a device message "
-					"from another program\n");
-				return;
-			}
-			_HandleDeviceMonitor(message);
+			// BPathMonitor runs in this team, but any program can write here:
+			// the message only says that it is time to look.
+			_LookAtDevices();
 			return;
-		}
 // SPDX-SnippetEnd
 
 		default:
@@ -509,25 +470,27 @@ AddOnManager::StartMonitoringDevice(DeviceAddOn* addOn, const char* device)
 
 	TRACE("AddOnMonitor::StartMonitoringDevice(%s)\n", path.String());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (fDeviceStatus != B_OK)
-		return fDeviceStatus;
-// SPDX-SnippetEnd
-
 	bool newPath;
 	status_t status = _AddDevicePath(addOn, path.String(), newPath);
 	if (status == B_OK && newPath) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		status = BPathMonitor::StartWatching(path.String(),
-			B_WATCH_FILES_ONLY | B_WATCH_RECURSIVELY, fDeviceMessenger);
+		// Before BPathMonitor: what comes in between is then new at the
+		// first look.
+		if (!fDeviceFolders.Watch(path.String()))
+			fLookAtDevices = true;
 // SPDX-SnippetEnd
+		status = BPathMonitor::StartWatching(path.String(),
+			B_WATCH_FILES_ONLY | B_WATCH_RECURSIVELY, this);
 		if (status != B_OK) {
 			bool lastPath;
 			_RemoveDevicePath(addOn, path.String(), lastPath);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fDeviceFolders.Forget(path.String());
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -549,12 +512,14 @@ AddOnManager::StopMonitoringDevice(DeviceAddOn* addOn, const char *device)
 
 	bool lastPath;
 	status_t status = _RemoveDevicePath(addOn, path.String(), lastPath);
+	if (status == B_OK && lastPath) {
+		BPathMonitor::StopWatching(path.String(), this);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (status == B_OK && lastPath)
-		BPathMonitor::StopWatching(path.String(), fDeviceMessenger);
+		fDeviceFolders.Forget(path.String());
 // SPDX-SnippetEnd
+	}
 
 	return status;
 }
@@ -1328,46 +1293,42 @@ AddOnManager::_HandleMethodReplicant(BMessage* message, BMessage* reply)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells the device add-ons which devices came or went since the last look,
+	with the fields of a BPathMonitor message. Each one is told once: an add-on
+	opens a device again when it hears of it a second time.
+*/
 void
-AddOnManager::_HandleDeviceMonitor(BMessage* message)
+AddOnManager::_LookAtDevices()
 {
-	int32 opcode;
-	if (message->FindInt32("opcode", &opcode) != B_OK)
-		return;
+	std::vector<DeviceFolders::Change> changes;
+	fLookAtDevices = !fDeviceFolders.Look(changes);
 
-	switch (opcode) {
-		case B_ENTRY_CREATED:
-		case B_ENTRY_REMOVED:
-		{
-			const char* path;
-			const char* watchedPath;
-			if (message->FindString("watched_path", &watchedPath) != B_OK
-				|| message->FindString("path", &path) != B_OK) {
-#if DEBUG
-				char string[1024];
-				sprintf(string, "message does not contain all fields - "
-					"watched_path: %d, path: %d\n",
-					message->HasString("watched_path"),
-					message->HasString("path"));
-				debugger(string);
-#endif
-				return;
-			}
+	for (size_t i = 0; i < changes.size(); i++) {
+		const DeviceFolders::Change& change = changes[i];
+		const char* path = change.path.c_str();
+		const int32 opcode = change.added ? B_ENTRY_CREATED : B_ENTRY_REMOVED;
 
-			// Notify all watching devices
+		BMessage message(B_PATH_MONITOR);
+		message.AddInt32("opcode", opcode);
+		message.AddInt32("device", change.device.device);
+		message.AddInt64("directory", change.device.directory);
+		message.AddInt32("node device", change.device.nodeDevice);
+		message.AddInt64("node", change.device.node);
+		message.AddString("name", strrchr(path, '/') + 1);
+		message.AddString("path", path);
+		message.AddString("watched_path", change.folder.c_str());
 
-			for (int32 i = 0; i < fDeviceAddOns.CountItems(); i++) {
-				DeviceAddOn* addOn = fDeviceAddOns.ItemAt(i);
-				if (!addOn->HasPath(watchedPath))
-					continue;
-
-				addOn->Device()->Control(NULL, NULL, B_NODE_MONITOR, message);
-			}
-
-			break;
+		for (int32 j = 0; j < fDeviceAddOns.CountItems(); j++) {
+			DeviceAddOn* addOn = fDeviceAddOns.ItemAt(j);
+			if (addOn->HasPath(change.folder.c_str()))
+				addOn->Device()->Control(NULL, NULL, B_NODE_MONITOR, &message);
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 status_t

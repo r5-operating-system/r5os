@@ -16,13 +16,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 input_server looks at who sent a message, or at the disk, before it acts on it. Until now a few internal messages were taken as they came.
 
-- **Devices that come and go.** `BPathMonitor` reports them to a port of its own (`AddOnManager`, `r5_admin_proxy_start()`), where the kernel names the sender. Only input_server's own team counts. When that port cannot be made, the devices that are there still work, but one that is connected later is not seen, and the syslog says so.
+- **Devices that come and go.** A message of `BPathMonitor` now only means "look again". input_server reads the device folders itself (`DeviceFolders.h`) and tells the keyboard, mouse and tablet add-ons what is really different, each device once: an add-on opens a device again when it hears of it a second time.
 - **Add-ons in the system folders.** The kernel's message about a changed folder now only means "look again". input_server reads the folders itself at the next pulse and loads or unloads what is really different. A file that appears while its folder is being read is loaded once.
 - **The keyboard's number, the end of the server and the return of app_server.** The number comes only from the keyboard add-on, which marks its message. input_server, its add-on manager and the screen saver filter do not end on a message. input_server registers with app_server again only when the one it knew is gone.
 - **The screen saver filter** asks the registrar whether the screen saver runs.
 - **`BPathMonitor` (in `libbe`)** checks that an entry is really gone before it reports it as removed, as it already did for a new one. `PathMonitor.cpp` is now R5's copy of Haiku's file, with this one change.
 
-**Tested.** The five changed source files compile with R5's compiler. Not built into an image and not started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
+**Mistake, fixed before the merge.** The first version let the kernel name the sender of the `BPathMonitor` messages, through a port of their own (`r5_admin_proxy_start()`). In QEMU a USB keyboard or mouse that was connected after the start then did not work. `BPathMonitor` runs inside input_server, and `BMessage` puts a message for a handler of the same team straight into its queue, past every port, so all of them were refused. The other servers with such a port do not depend on it for messages to a handler of their own. The texts about the port proxy (`R5Admin.h`, `docs/LIBR5.md`, R5Book) now say this.
+
+**Tested.** The changed source files compile with R5's compiler, and `scripts/test-input-devices.cpp` runs the comparison of the folders on the host. This version has not been started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
 
 ## 2026-12-31 - The compile check no longer picks an old test program by its name
 
