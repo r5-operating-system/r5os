@@ -226,6 +226,15 @@ HOST_TESTS = [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
+    ("scripts/test-gpu-maker.cpp", [
+        "scripts/start-host",
+        "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-gpu-second-card.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/headers/private/r5gpu",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-gpu-start-check.cpp", [
         "scripts/start-host",
         "distro/graphics/headers/private/r5gpu"]),
