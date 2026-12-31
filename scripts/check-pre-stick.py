@@ -42,9 +42,9 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-17-x86_64.hpkg",
-    "mesa_radv-26.3.2-17-x86_64.hpkg",
-    "mesa_anv-26.3.2-17-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-18-x86_64.hpkg",
+    "mesa_radv-26.3.2-18-x86_64.hpkg",
+    "mesa_anv-26.3.2-18-x86_64.hpkg",
     "vulkan_loader-1.4.367-6-x86_64.hpkg",
     "vulkan_tools-1.4.367-4-x86_64.hpkg",
     "vulkanteapot-1.0.0-9-x86_64.hpkg",
