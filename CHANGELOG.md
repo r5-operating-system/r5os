@@ -25,7 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** the first crash report of #3968 has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample. R5 has no multisample windows.
 - **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample.
 - **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18. `build-radv.sh` also makes its build folder again when the worktree it was made from is gone.
-- **Limits:** the package 26.3.2-18 is built, but not pinned or published yet, so an ordinary build still takes -17.
+- **Limits:** on a real Intel graphics card GLife ran with this Mesa (31 Dec 2026). It has not run on a real AMD card yet.
 - **Mistake:** this was first named as the cause of the crash. It is a real fault, but it did not stop the crash; the entry above has the cause.
 - **Tested:** in QEMU, on an image with Mesa 26.3.2-18 but without the app_server repair: the threads no longer go through the multisample functions, and Settings still crashed.
 
