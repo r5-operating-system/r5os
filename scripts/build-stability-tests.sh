@@ -112,6 +112,11 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   tls_room_test + libtlsroom_small.so + libtlsroom_big.so +
+#   libtlsroom_ie.so + libtlsroom_iebig.so
+#                                  every thread has room for thread-local
+#                                  data (GitHub #6615,
+#                                  scripts/tls-room-guest.sh)
 #   clone_rights_test              a clone of a read-only file mapping
 #                                  does not become writable (GitHub #6573,
 #                                  scripts/clone-rights-guest.sh)
@@ -156,6 +161,18 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/libroot/tls_leak_big_lib.cpp"
 "$CXX" -O2 -Wall -o "$OUT/tls_leak_test" \
 	"$WIN/distro/tests/libroot/tls_leak_test.cpp"
+tls_room_lib() {
+	name=$1
+	shift
+	"$CXX" -O2 -Wall -shared -fPIC -o "$OUT/libtlsroom_$name.so" "$@" \
+		"$WIN/distro/tests/libroot/tls_room_lib.cpp"
+}
+tls_room_lib small -DDATA_SIZE=400
+tls_room_lib big -DDATA_SIZE=2097152
+tls_room_lib ie -DDATA_SIZE=20000 -DINITIAL_EXEC
+tls_room_lib iebig -DDATA_SIZE=2097152 -DINITIAL_EXEC
+"$CXX" -O2 -Wall -o "$OUT/tls_room_test" \
+	"$WIN/distro/tests/libroot/tls_room_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/time_test" \
 	"$WIN/distro/tests/libroot/time_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ether_ioctl_test" \

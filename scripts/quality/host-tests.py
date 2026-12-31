@@ -269,7 +269,7 @@ HOST_TESTS = [
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
-    ("scripts/test-tls-generation.cpp", [
+    ("scripts/test-tls-blocks.cpp", [
         "scripts/tls-host",
         "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),

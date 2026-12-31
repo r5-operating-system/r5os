@@ -31,57 +31,54 @@
 // SPDX-SnippetEnd
 
 
-class TLSBlock {
-public:
-	inline				TLSBlock();
-	inline				TLSBlock(void* pointer);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*	Where the thread-local data of an image lives (#6615).
 
-	inline	status_t	Initialize(unsigned dso);
+	Static: at the same offset from the thread pointer in every thread. The
+	kernel gives every thread TLS_STATIC_BLOCK_SIZE bytes for this, together
+	with the thread pointer (tls.h), so this memory is always there and never
+	has to grow. An executable or library with initial-exec relocations can
+	use nothing else.
 
-			void		Destroy();
+	Dynamic: a block of its own per thread, made when the thread first asks for
+	it. This is for what does not fit in the static block, and for large images
+	of libraries that are loaded later, so that not every thread has to copy
+	those.
+*/
 
-			bool		IsInvalid() const	{ return fPointer == NULL; }
+// The last part of the static block is kept for initial-exec images once the
+// program runs.
+static const size_t kInitialExecReserve = TLS_STATIC_BLOCK_SIZE / 8;
+// An image larger than this, loaded once the program runs, is dynamic.
+static const size_t kMaxLateStaticSize = TLS_STATIC_BLOCK_SIZE / 16;
+// A dynamic block from this size on is an area of its own: the heap here is
+// for small things, and the pages nobody writes to then cost nothing.
+static const size_t kMinAreaBlockSize = 64 * 1024;
 
-			void*		operator+(addr_t offset) const
-							{ return (void*)((addr_t)fPointer + TLS_DTV_OFFSET + offset); }
+static const unsigned kNoOwner = unsigned(-1);
 
-private:
-			void*		fPointer;
+
+struct DynamicBlock {
+	void*		data;
+	void*		memory;
+		// what to free: data, or the start of the area or allocation around it
+	unsigned	dso;
+		// kNoOwner: empty
+	bool		isArea;
 };
 
-class Generation {
-public:
-	inline				Generation();
 
-			unsigned	Counter() const	{ return fCounter; }
-			unsigned	Size() const	{ return fSize; }
-
-			void		SetCounter(unsigned counter)	{ fCounter = counter; }
-			void		SetSize(unsigned size)	{ fSize = size; }
-
-private:
-			unsigned	fCounter;
-			unsigned	fSize;
+// The dynamic blocks of one thread, in its slot TLS_DYNAMIC_THREAD_VECTOR. An
+// image has the same index in every thread. The index of an unloaded image is
+// used again, a dso number never is, so a block is the right one if its dso
+// is: that needs no lock.
+struct DynamicBlocks {
+	uint32			count;
+	DynamicBlock	blocks[1];
 };
-
-class DynamicThreadVector {
-public:
-	inline				DynamicThreadVector();
-
-			void		DestroyAll();
-
-	inline	TLSBlock&	operator[](unsigned dso);
-
-private:
-			unsigned	_Size() const
-							{ return (*fVector != NULL) ? fGeneration->Size() : 0; }
-
-			status_t	_ResizeVector(unsigned minimumSize);
-
-			TLSBlock**	fVector;
-			Generation*	fGeneration;
-			TLSBlock	fNullBlock;
-};
+// SPDX-SnippetEnd
 
 
 TLSBlockTemplates*	TLSBlockTemplates::fInstance;
@@ -100,20 +97,6 @@ TLSBlockTemplate::SetBaseAddress(addr_t baseAddress)
 	fRelocated = true;
 #endif
 	// SPDX-SnippetEnd
-}
-
-
-TLSBlock
-TLSBlockTemplate::CreateBlock()
-{
-	void* pointer = memalign(fMemoryAlignment, fMemorySize + TLS_DTV_OFFSET);
-	if (pointer == NULL)
-		return TLSBlock();
-	memset(pointer, 0, TLS_DTV_OFFSET);
-	memcpy((char*)pointer + TLS_DTV_OFFSET, fAddress, fFileSize);
-	if (fMemorySize > fFileSize)
-		memset((char*)pointer + TLS_DTV_OFFSET + fFileSize, 0, fMemorySize - fFileSize);
-	return TLSBlock(pointer);
 }
 
 
@@ -160,6 +143,89 @@ mark_copied(uint32 count)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+static addr_t
+static_block()
+{
+	return (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT) + TLS_STATIC_BLOCK_OFFSET;
+}
+
+
+static DynamicBlocks*
+dynamic_blocks()
+{
+	return (DynamicBlocks*)tls_get(TLS_DYNAMIC_THREAD_VECTOR);
+}
+
+
+static void
+free_block(DynamicBlock& block)
+{
+	if (block.isArea) {
+		// Not by a stored id: a fork()ed child has other ids.
+		_kern_delete_area(_kern_area_for(block.memory));
+	} else
+		free(block.memory);
+	block.data = NULL;
+	block.memory = NULL;
+	block.dso = kNoOwner;
+	block.isArea = false;
+}
+
+
+// This thread's block of the image, NULL if it has none yet.
+static inline void*
+find_dynamic_block(unsigned dso, uint64 index)
+{
+	DynamicBlocks* blocks = dynamic_blocks();
+	if (blocks == NULL || index >= blocks->count
+		|| blocks->blocks[index].dso != dso)
+		return NULL;
+	return blocks->blocks[index].data;
+}
+
+
+// Makes this thread's block of the image. NULL if there is no memory.
+static void*
+add_dynamic_block(unsigned dso, uint64 index)
+{
+	TLSBlockTemplates& templates = TLSBlockTemplates::Get();
+
+	DynamicBlocks* blocks = dynamic_blocks();
+	uint32 count = blocks != NULL ? blocks->count : 0;
+	for (uint32 i = 0; i < count; i++) {
+		DynamicBlock& block = blocks->blocks[i];
+		if (block.dso != kNoOwner && !templates.IsLoaded(block.dso))
+			free_block(block);
+	}
+
+	if (index >= count) {
+		uint32 newCount = std::max((uint32)index + 1, count * 2);
+		blocks = (DynamicBlocks*)realloc(blocks, sizeof(DynamicBlocks)
+			+ (newCount - 1) * sizeof(DynamicBlock));
+		if (blocks == NULL)
+			return NULL;
+		for (uint32 i = count; i < newCount; i++) {
+			blocks->blocks[i].data = NULL;
+			blocks->blocks[i].memory = NULL;
+			blocks->blocks[i].dso = kNoOwner;
+			blocks->blocks[i].isArea = false;
+		}
+		blocks->count = newCount;
+		tls_set(TLS_DYNAMIC_THREAD_VECTOR, blocks);
+	}
+
+	DynamicBlock block;
+	if (!templates.CreateBlock(dso, block))
+		return NULL;
+	blocks->blocks[index] = block;
+	return block.data;
+}
+// SPDX-SnippetEnd
+
+
 TLSBlockTemplates&
 TLSBlockTemplates::Get()
 {
@@ -188,13 +254,7 @@ TLSBlockTemplates::Register(const TLSBlockTemplate& block)
 	// during the load would stop before libraries above it.
 	dso = fTemplates.size();
 	fTemplates.push_back(block);
-	// SPDX-SnippetEnd
-
-	fTemplates[dso].SetGeneration(fGeneration);
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	_AssignStaticOffset(dso);
+	_Place(dso);
 	_PublishSlot(dso);
 	// SPDX-SnippetEnd
 	return dso;
@@ -211,23 +271,15 @@ TLSBlockTemplates::Unregister(unsigned dso)
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	RecursiveLocker locker(sTemplatesLock);
-	// SPDX-SnippetEnd
-	fGeneration++;
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// The library's memory goes away. A thread that starts later must not
-	// copy its TLS image (Materialize() skips a template with no static
-	// offset).
-	if (fTemplates[dso].HasStaticOffset()) {
-		fStaticSpace.Release(fTemplates[dso].StaticOffset(),
-			fTemplates[dso].MemorySize());
-	}
-	fTemplates[dso] = TLSBlockTemplate();
-	fTemplates[dso].SetGeneration(fGeneration);
+	// copy its TLS image (Materialize() skips a template with no placement).
+	TLSBlockTemplate& stored = fTemplates[dso];
+	if (stored.HasStaticOffset())
+		fStaticSpace.Release(stored.StaticOffset(), stored.MemorySize());
+	if (stored.HasDynamicIndex())
+		fDynamicOwners[stored.DynamicIndex()] = kNoOwner;
+	stored = TLSBlockTemplate();
 	sSlots.Withdraw(dso);
-	// Slots are not reused (Register()), so the slot is not put on
-	// fFreeDSOs: nothing read that list, and it grew by one per unload.
 	// SPDX-SnippetEnd
 }
 
@@ -245,233 +297,16 @@ TLSBlockTemplates::SetBaseAddress(unsigned dso, addr_t baseAddress)
 }
 
 
-unsigned
-TLSBlockTemplates::GetGeneration(unsigned dso) const
-{
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	RecursiveLocker locker(sTemplatesLock);
-	// SPDX-SnippetEnd
-	if (dso == unsigned(-1))
-		return fGeneration;
-	return fTemplates[dso].Generation();
-}
-
-
-TLSBlock
-TLSBlockTemplates::CreateBlock(unsigned dso)
-{
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	RecursiveLocker locker(sTemplatesLock);
-	// SPDX-SnippetEnd
-	return fTemplates[dso].CreateBlock();
-}
-
-
 TLSBlockTemplates::TLSBlockTemplates()
-	:
-	fGeneration(0),
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	fStaticBaseReady(false),
-	fStaticBase(0),
+	:
+	fStaticRoomKnown(false),
+	fStaticRoom(0),
 	fStaticSpace()
 	// SPDX-SnippetEnd
 {
-}
-
-
-TLSBlock::TLSBlock()
-	:
-	fPointer(NULL)
-{
-}
-
-
-TLSBlock::TLSBlock(void* pointer)
-	:
-	fPointer(pointer)
-{
-}
-
-
-status_t
-TLSBlock::Initialize(unsigned dso)
-{
-	fPointer = TLSBlockTemplates::Get().CreateBlock(dso).fPointer;
-	return fPointer != NULL ? B_OK : B_NO_MEMORY;
-}
-
-
-void
-TLSBlock::Destroy()
-{
-	free(fPointer);
-	fPointer = NULL;
-}
-
-
-Generation::Generation()
-	:
-	fCounter(0),
-	fSize(0)
-{
-}
-
-
-DynamicThreadVector::DynamicThreadVector()
-	:
-	fVector((TLSBlock**)tls_address(TLS_DYNAMIC_THREAD_VECTOR)),
-	fGeneration(NULL)
-{
-	if (*fVector != NULL)
-		fGeneration = (Generation*)*(void**)*fVector;
-}
-
-
-void
-DynamicThreadVector::DestroyAll()
-{
-	for (unsigned i = 0; i < _Size(); i++) {
-		TLSBlock& block = (*fVector)[i + 1];
-		if (!block.IsInvalid())
-			block.Destroy();
-	}
-
-	free(*fVector);
-	*fVector = NULL;
-
-	delete fGeneration;
-	fGeneration = NULL;
-}
-
-
-TLSBlock&
-DynamicThreadVector::operator[](unsigned dso)
-{
-	if (fGeneration == NULL) {
-		fGeneration = new Generation;
-		if (fGeneration == NULL)
-			return fNullBlock;
-	}
-
-	unsigned generation = TLSBlockTemplates::Get().GetGeneration(-1);
-	if (fGeneration->Counter() < generation) {
-		// We need to destroy any blocks whose DSO generation has changed
-		// to be greater than our own generation.
-		for (unsigned dsoIndex = 0; dsoIndex < _Size(); dsoIndex++) {
-			TLSBlock& block = (*fVector)[dsoIndex + 1];
-			unsigned dsoGeneration
-				= TLSBlockTemplates::Get().GetGeneration(dsoIndex);
-			if (dsoGeneration > fGeneration->Counter() && dsoGeneration <= generation)
-				block.Destroy();
-		}
-
-		fGeneration->SetCounter(generation);
-	}
-
-	if (_Size() <= dso) {
-		status_t result = _ResizeVector(dso + 1);
-		if (result != B_OK)
-			return fNullBlock;
-	}
-
-	TLSBlock& block = (*fVector)[dso + 1];
-	if (block.IsInvalid()) {
-		status_t result = block.Initialize(dso);
-		if (result != B_OK)
-			return fNullBlock;
-	}
-
-	return block;
-}
-
-
-status_t
-DynamicThreadVector::_ResizeVector(unsigned minimumSize)
-{
-	static const unsigned kInitialSize = 4;
-	unsigned size = std::max(minimumSize, kInitialSize);
-	unsigned oldSize = _Size();
-	if (size <= oldSize)
-		return B_OK;
-
-	void* newVector = realloc(*fVector, (size + 1) * sizeof(TLSBlock));
-	if (newVector == NULL)
-		return B_NO_MEMORY;
-
-	*fVector = (TLSBlock*)newVector;
-	memset((void*)(*fVector + oldSize + 1), 0, (size - oldSize) * sizeof(TLSBlock));
-
-	*(Generation**)*fVector = fGeneration;
-	fGeneration->SetSize(size);
-
-	return B_OK;
-}
-
-
-void*
-get_tls_address(unsigned dso, addr_t offset)
-{
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// An executable writes an initial-exec TLS symbol at a fixed offset from
-	// the thread pointer. A library reads that same symbol through
-	// __tls_get_addr. The static image is the one the relocation names. A
-	// template without a static offset keeps the dynamic block.
-	//
-	// Every loaded image is given a static offset, so this is the path for
-	// ordinary general-dynamic TLS (Mesa, LLVM, Skia), not a rare case.
-	// Once this thread has copied the image, the address is the thread
-	// pointer plus the slot's placement. No lock, no atomic read-modify-write
-	// and no walk of the team's areas: a lock or the walk on every call kept
-	// the draw thread from finishing a frame (26 Nov 2026).
-	uint64 placement;
-	if (dso < copied_slots() && sSlots.Lookup(dso, &placement)) {
-		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-		return (void*)(threadPointer + placement + offset);
-	}
-
-	TLSBlockTemplates& templates = TLSBlockTemplates::Get();
-	if (dso < sSlots.Count() && sSlots.Lookup(dso, &placement)) {
-		// This thread has not copied the image yet: copy it now. A slot
-		// that is still being loaded is not copied (Materialize()); the
-		// address is the same.
-		uint32 copied;
-		if (templates.Materialize(&copied))
-			mark_copied(copied);
-		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-		return (void*)(threadPointer + placement + offset);
-	} else if (templates.HasStaticPlacement(dso)) {
-		// Not in the table (out of memory, or past kMaxSlots). Same
-		// address, under the templates lock, without the per-call area
-		// walk: Materialize maps once until the copy catches up.
-		uint32 copied;
-		if (templates.Materialize(&copied))
-			mark_copied(copied);
-		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-		return (void*)(threadPointer + templates.StaticPlacement(dso)
-			+ offset);
-	}
-	// SPDX-SnippetEnd
-
-	DynamicThreadVector dynamicThreadVector;
-	TLSBlock& block = dynamicThreadVector[dso];
-	if (block.IsInvalid())
-		return NULL;
-	return block + offset;
-}
-
-
-void
-destroy_thread_tls()
-{
-	DynamicThreadVector().DestroyAll();
 }
 
 
@@ -479,177 +314,303 @@ destroy_thread_tls()
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 
-void
-TLSBlockTemplates::_AssignStaticOffset(unsigned dso)
+void*
+get_tls_address(unsigned dso, addr_t offset)
 {
-	if (!fStaticBaseReady) {
-		fStaticBase = _GapFromThreadPointer();
-		// The first 16 bytes of the static image hold how many templates
-		// this thread has already copied (StaticSpace::kHeaderSize).
-		fStaticBaseReady = true;
+	// This is the path for ordinary general-dynamic TLS (Mesa, LLVM, Skia),
+	// not a rare case. Once this thread has copied the image, a static
+	// address is the thread pointer plus the slot's placement, and a dynamic
+	// one is in the thread's own list. No lock, no atomic read-modify-write
+	// and no walk of the team's areas: a lock or the walk on every call kept
+	// the draw thread from finishing a frame (26 Nov 2026).
+	uint64 placement;
+	r5_tls::SlotKind kind = r5_tls::kSlotEmpty;
+	if (dso < copied_slots()) {
+		kind = sSlots.Lookup(dso, &placement);
+		if (kind == r5_tls::kSlotStatic)
+			return (void*)(static_block() + placement + offset);
+	} else if (dso < sSlots.Count())
+		kind = sSlots.Lookup(dso, &placement);
+
+	if (kind == r5_tls::kSlotDynamic) {
+		void* data = find_dynamic_block(dso, placement);
+		if (data != NULL)
+			return (void*)((addr_t)data + offset);
 	}
 
+	TLSBlockTemplates& templates = TLSBlockTemplates::Get();
+	if (kind == r5_tls::kSlotEmpty) {
+		// Not in the table: out of memory, or past kMaxSlots. The same
+		// under the templates lock.
+		kind = templates.Placement(dso, &placement);
+	}
+
+	if (kind == r5_tls::kSlotStatic) {
+		// This thread has not copied the image yet: copy it now. A slot
+		// that is still being loaded is not copied (Materialize()); the
+		// address is the same.
+		templates.Materialize();
+		return (void*)(static_block() + placement + offset);
+	}
+	if (kind == r5_tls::kSlotEmpty) {
+		// The image has no thread-local data, or it was unloaded.
+		return NULL;
+	}
+
+	void* data = find_dynamic_block(dso, placement);
+	if (data == NULL)
+		data = add_dynamic_block(dso, placement);
+	if (data == NULL) {
+		// The caller cannot be told: it takes any address. Stop here, with
+		// the reason, instead of somewhere in the program.
+		_kern_debugger("runtime_loader: no memory for the thread-local data "
+			"of a library");
+		_kern_exit_team(B_NO_MEMORY);
+	}
+	return (void*)((addr_t)data + offset);
+}
+
+
+void
+destroy_thread_tls()
+{
+	DynamicBlocks* blocks = dynamic_blocks();
+	if (blocks == NULL)
+		return;
+	for (uint32 i = 0; i < blocks->count; i++) {
+		if (blocks->blocks[i].dso != kNoOwner)
+			free_block(blocks->blocks[i]);
+	}
+	tls_set(TLS_DYNAMIC_THREAD_VECTOR, NULL);
+	free(blocks);
+}
+
+
+// Decides where a new image goes. The caller holds the lock.
+void
+TLSBlockTemplates::_Place(unsigned dso)
+{
+	if (!fStaticRoomKnown) {
+		// Every thread has the same room. Look once if the kernel gave it:
+		// in a build environment this loader can run on the kernel of an
+		// older R5 or Haiku.
+		if (_RoomFromThreadPointer() >= TLS_AREA_SIZE)
+			fStaticRoom = TLS_STATIC_BLOCK_SIZE;
+		fStaticRoomKnown = true;
+	}
+
+	size_t limit = fStaticRoom;
+	if (gProgramLoaded) {
+		if (fTemplates[dso].MemorySize() > kMaxLateStaticSize)
+			limit = 0;
+		else if (limit > kInitialExecReserve)
+			limit -= kInitialExecReserve;
+	}
+	if (_PlaceStatic(dso, limit))
+		return;
+
+	unsigned index = 0;
+	while (index < fDynamicOwners.size() && fDynamicOwners[index] != kNoOwner)
+		index++;
+	if (index == fDynamicOwners.size())
+		fDynamicOwners.push_back(dso);
+	else
+		fDynamicOwners[index] = dso;
+	fTemplates[dso].SetDynamicIndex(index);
+}
+
+
+bool
+TLSBlockTemplates::_PlaceStatic(unsigned dso, size_t limit)
+{
 	// The space of an unloaded image is used again (#5337): a load/unload
-	// loop no longer grows every thread's static block. The slot stays new,
-	// so every thread copies this image into that space before it uses it
+	// loop does not use up the static block. The slot stays new, so every
+	// thread copies this image into that space before it uses it
 	// (Materialize() copies in slot order, and a thread's copied count is
 	// at most the number of slots before this one). Until then the space
 	// holds the old image's bytes in threads that copied it; only the
 	// unloaded library could read them, and its slot is withdrawn.
 	TLSBlockTemplate& stored = fTemplates[dso];
-	stored.SetStaticOffset(fStaticSpace.Allocate(stored.MemorySize(),
-		stored.Alignment()));
+	// The block starts at a page. Nothing can be aligned better there.
+	if (stored.Alignment() > B_PAGE_SIZE)
+		return false;
+	size_t offset = fStaticSpace.Allocate(stored.MemorySize(),
+		stored.Alignment(), limit);
+	if (offset == r5_tls::StaticSpace::kNoSpace)
+		return false;
+	stored.SetStaticOffset(offset);
+	return true;
 }
 
 
 void
 TLSBlockTemplates::_PublishSlot(unsigned dso)
 {
-	// The placement is final: _AssignStaticOffset() ran, and it never moves.
 	// A slot the table cannot hold stays out of it; __tls_get_addr then
-	// finds it through HasStaticPlacement().
-	TLSBlockTemplate& stored = fTemplates[dso];
-	if (stored.HasStaticOffset())
-		sSlots.Publish(dso, fStaticBase + stored.StaticOffset());
+	// finds it through Placement().
+	uint64 placement;
+	r5_tls::SlotKind kind = Placement(dso, &placement);
+	sSlots.Publish(dso, placement, kind);
 	sSlots.SetCount((uint32)fTemplates.size());
 }
 
 
-addr_t
-TLSBlockTemplates::_GapFromThreadPointer() const
+// How many bytes the area of this thread's TLS slots goes on after the thread
+// pointer.
+size_t
+TLSBlockTemplates::_RoomFromThreadPointer() const
 {
 	addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
 	area_info info;
 	ssize_t cookie = 0;
 	while (_kern_get_next_area_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
 		addr_t start = (addr_t)info.address;
-		addr_t end = start + info.size;
-		if (threadPointer >= start && threadPointer < end) {
-			addr_t gap = end - threadPointer;
-			return (gap + 15) & ~(addr_t)15;
-		}
+		if (threadPointer >= start && threadPointer - start < info.size)
+			return info.size - (threadPointer - start);
 	}
-
-	// Past the 64 TLS slots when the stack area cannot be seen yet.
-	return 4096;
+	return 0;
 }
 
 
 bool
-TLSBlockTemplates::_EnsureMapped(addr_t threadPointer, addr_t bytesFromTp)
-{
-	area_info info;
-	ssize_t cookie = 0;
-	while (_kern_get_next_area_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
-		addr_t start = (addr_t)info.address;
-		addr_t end = start + info.size;
-		if (threadPointer < start || threadPointer >= end)
-			continue;
-
-		addr_t need = threadPointer + bytesFromTp;
-		if (need <= end)
-			return true;
-
-		size_t newSize = info.size + (need - end);
-		newSize = (newSize + B_PAGE_SIZE - 1) & ~(B_PAGE_SIZE - 1);
-		return _kern_resize_area(info.area, newSize) == B_OK;
-	}
-	return false;
-}
-
-
-bool
-TLSBlockTemplates::HasStaticPlacement(unsigned dso) const
+TLSBlockTemplates::IsLoaded(unsigned dso) const
 {
 	RecursiveLocker locker(sTemplatesLock);
-	return dso < fTemplates.size() && fTemplates[dso].HasStaticOffset();
+	return dso < fTemplates.size() && fTemplates[dso].IsPlaced();
 }
 
 
-uint64
-TLSBlockTemplates::StaticPlacement(unsigned dso) const
+r5_tls::SlotKind
+TLSBlockTemplates::Placement(unsigned dso, uint64* _placement) const
 {
 	RecursiveLocker locker(sTemplatesLock);
-	if (dso >= fTemplates.size() || !fTemplates[dso].HasStaticOffset())
-		return fStaticBase;
-	return fStaticBase + fTemplates[dso].StaticOffset();
+	*_placement = 0;
+	if (dso >= fTemplates.size())
+		return r5_tls::kSlotEmpty;
+	const TLSBlockTemplate& stored = fTemplates[dso];
+	if (stored.HasStaticOffset()) {
+		*_placement = stored.StaticOffset();
+		return r5_tls::kSlotStatic;
+	}
+	if (stored.HasDynamicIndex()) {
+		*_placement = stored.DynamicIndex();
+		return r5_tls::kSlotDynamic;
+	}
+	return r5_tls::kSlotEmpty;
 }
 
 
+// An initial-exec relocation names this image, so it has to be static. False
+// if there is no room, or if the image is in use already: another thread may
+// have a dynamic block of it.
 bool
-TLSBlockTemplates::Materialize(uint32* _copied)
+TLSBlockTemplates::RequireStatic(unsigned dso)
 {
-	*_copied = copied_slots();
-	if (*_copied >= sSlots.Count())
+	RecursiveLocker locker(sTemplatesLock);
+	if (dso >= fTemplates.size())
+		return false;
+	TLSBlockTemplate& stored = fTemplates[dso];
+	if (stored.HasStaticOffset())
 		return true;
+	// No thread has gone past a slot that is not relocated (Materialize()),
+	// and nobody has the address of its data yet.
+	if (!stored.HasDynamicIndex() || stored.IsRelocated()
+		|| !_PlaceStatic(dso, fStaticRoom))
+		return false;
+	fDynamicOwners[stored.DynamicIndex()] = kNoOwner;
+	stored.ClearDynamicIndex();
+	_PublishSlot(dso);
+	return true;
+}
 
-	// Resize the stack area without the template lock. resize and the
-	// area walk are syscalls; holding the lock across them made every
-	// other thread's __tls_get_addr wait, including malloc.
-	for (int attempt = 0; attempt < 4; attempt++) {
-		addr_t threadPointer;
-		addr_t bytes;
-		{
-			RecursiveLocker locker(sTemplatesLock);
-			if (!fStaticBaseReady
-				|| fStaticSpace.End()
-					<= (size_t)r5_tls::StaticSpace::kHeaderSize) {
-				// No image has bytes to copy.
-				*_copied = fTemplates.size();
-				return true;
-			}
-			threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-			bytes = fStaticBase + fStaticSpace.End();
-		}
 
-		if (!_EnsureMapped(threadPointer, bytes))
+bool
+TLSBlockTemplates::CreateBlock(unsigned dso, DynamicBlock& _block)
+{
+	// The lock keeps the image where it is during the copy.
+	RecursiveLocker locker(sTemplatesLock);
+	if (dso >= fTemplates.size())
+		return false;
+	const TLSBlockTemplate& stored = fTemplates[dso];
+	size_t size = std::max(stored.MemorySize(), (size_t)1);
+	size_t alignment = stored.Alignment();
+	size_t total = size + alignment;
+	if (total < size)
+		return false;
+
+	_block.dso = dso;
+	_block.isArea = total >= kMinAreaBlockSize;
+	if (_block.isArea) {
+		_block.memory = NULL;
+		area_id area = _kern_create_area("tls block", &_block.memory,
+			B_RANDOMIZED_ANY_ADDRESS,
+			(total + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1), B_NO_LOCK,
+			B_READ_AREA | B_WRITE_AREA);
+		if (area < 0)
 			return false;
-
-		RecursiveLocker locker(sTemplatesLock);
-		if (!fStaticBaseReady
-			|| fStaticSpace.End()
-				<= (size_t)r5_tls::StaticSpace::kHeaderSize) {
-			*_copied = fTemplates.size();
-			return true;
-		}
-		if (fStaticBase + fStaticSpace.End() > bytes)
-			continue;
-
-		uint8* base = (uint8*)(threadPointer + fStaticBase);
-		uint64 done = *(uint64*)base;
-		unsigned count = fTemplates.size();
-		for (unsigned i = 0; i < fTemplates.size(); i++) {
-			if ((uint64)i < done)
-				continue;
-			TLSBlockTemplate& templ = fTemplates[i];
-			if (!templ.HasStaticOffset())
-				continue;
-		if (!templ.IsRelocated()) {
-			// Still being loaded. This thread walks the areas again on
-			// the next call, until the image is relocated or the load
-			// fails. A failed load Unregister()s the template
-			// (elf_load_image.cpp): the cleared template has no static
-			// offset, so it is skipped above and the next call finishes
-			// and marks the thread ready. A template left unrelocated
-			// would keep the walk.
-			count = i;
-			break;
-		}
-			uint8* dest = base + templ.StaticOffset();
-			if (templ.Address() != NULL && templ.FileSize() > 0)
-				memcpy(dest, templ.Address(), templ.FileSize());
-			if (templ.MemorySize() > templ.FileSize()) {
-				memset(dest + templ.FileSize(), 0,
-					templ.MemorySize() - templ.FileSize());
-			}
-		}
-		*(uint64*)base = count;
-		// Every slot below count is in this thread's block, also when a
-		// later one is still being loaded.
-		*_copied = count;
-		return true;
+	} else {
+		_block.memory = malloc(total);
+		if (_block.memory == NULL)
+			return false;
+		memset(_block.memory, 0, total);
 	}
-	return false;
+	_block.data = (void*)(((addr_t)_block.memory + alignment - 1)
+		& ~(addr_t)(alignment - 1));
+	// The rest is zero: a new area is, and so is the memory above.
+	if (stored.Address() != NULL && stored.FileSize() > 0)
+		memcpy(_block.data, stored.Address(), stored.FileSize());
+	return true;
+}
+
+
+void
+TLSBlockTemplates::Materialize()
+{
+	if (copied_slots() >= sSlots.Count())
+		return;
+
+	RecursiveLocker locker(sTemplatesLock);
+	if (fStaticSpace.End() <= (size_t)r5_tls::StaticSpace::kHeaderSize) {
+		// No image has bytes to copy.
+		mark_copied(_LoadedSlots(copied_slots()));
+		return;
+	}
+
+	uint8* base = (uint8*)static_block();
+	uint64 done = *(uint64*)base;
+	unsigned count = _LoadedSlots((unsigned)done);
+	for (unsigned i = (unsigned)done; i < count; i++) {
+		const TLSBlockTemplate& templ = fTemplates[i];
+		if (!templ.HasStaticOffset())
+			continue;
+		uint8* dest = base + templ.StaticOffset();
+		if (templ.Address() != NULL && templ.FileSize() > 0)
+			memcpy(dest, templ.Address(), templ.FileSize());
+		if (templ.MemorySize() > templ.FileSize()) {
+			memset(dest + templ.FileSize(), 0,
+				templ.MemorySize() - templ.FileSize());
+		}
+	}
+	*(uint64*)base = count;
+	// Every slot below count is in this thread's block, also when a later
+	// one is still being loaded.
+	mark_copied(count);
+}
+
+
+// The first slot from start on that is still being loaded, or the number of
+// slots. A thread does not go past that one: its image cannot be copied yet,
+// and RequireStatic() may still move it. A failed load Unregister()s the
+// template (elf_load_image.cpp), which is then skipped here. The caller holds
+// the lock.
+unsigned
+TLSBlockTemplates::_LoadedSlots(unsigned start) const
+{
+	unsigned slot = start;
+	while (slot < fTemplates.size()
+		&& (!fTemplates[slot].IsPlaced() || fTemplates[slot].IsRelocated()))
+		slot++;
+	return slot;
 }
 
 
@@ -676,20 +637,26 @@ tls_reinit_after_fork()
 void
 materialize_initial_exec_tls()
 {
-	uint32 copied;
-	if (TLSBlockTemplates::Get().Materialize(&copied))
-		mark_copied(copied);
+	TLSBlockTemplates::Get().Materialize();
 }
 
 
-uint64
-r5_initial_exec_offset(unsigned dso, uint64 symbolOffset, int64 addend)
+// The offset from the thread pointer of an initial-exec symbol. An error if the
+// image cannot be at the same offset in every thread; the load then fails.
+status_t
+r5_initial_exec_offset(unsigned dso, uint64 symbolOffset, int64 addend,
+	uint64* _offset)
 {
 	uint64 placement = 0;
-	if (dso != unsigned(-1))
-		placement = TLSBlockTemplates::Get().StaticPlacement(dso);
-	return r5_tpoff_offset(placement, symbolOffset, addend);
+	if (dso != unsigned(-1)) {
+		TLSBlockTemplates& templates = TLSBlockTemplates::Get();
+		if (!templates.RequireStatic(dso))
+			return B_NO_MEMORY;
+		templates.Placement(dso, &placement);
+		placement += TLS_STATIC_BLOCK_OFFSET;
+	}
+	*_offset = r5_tpoff_offset(placement, symbolOffset, addend);
+	return B_OK;
 }
 
 // SPDX-SnippetEnd
-

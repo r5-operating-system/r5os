@@ -749,13 +749,12 @@ remove_thread_from_team(Team *team, Thread *thread)
 static status_t
 enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 {
-	status_t status = arch_thread_init_tls(thread);
-	if (status != B_OK) {
-		dprintf("Failed to init TLS for new userland thread \"%s\" (%" B_PRId32
-			")\n", thread->name, thread->id);
-		free(args->forkArgs);
-		return status;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// thread->user_local_storage was set with the stack
+	// (create_thread_user_stack(), or fork_team()).
+	// SPDX-SnippetEnd
 
 	user_debug_update_new_thread_flags(thread);
 
@@ -784,7 +783,11 @@ enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 		// This is a fork()ed thread.
 
 		addr_t* userTls = (addr_t*)thread->user_local_storage;
-		status = lock_memory(userTls, sizeof(tls), B_READ_DEVICE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = lock_memory(userTls, sizeof(tls), B_READ_DEVICE);
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -917,16 +920,42 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 {
 	area_id stackArea = -1;
 	uint8* stackBase = (uint8*)_stackBase;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	addr_t localStorage;
+	STATIC_ASSERT(TLS_SIZE <= TLS_STATIC_BLOCK_OFFSET);
+	// SPDX-SnippetEnd
 
 	if (stackBase != NULL) {
-		// A stack has been specified. It must be large enough to hold the
-		// TLS space at least. Guard pages are ignored for existing stacks.
-		STATIC_ASSERT(TLS_SIZE < MIN_USER_STACK_SIZE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A stack has been specified. Guard pages are ignored for existing
+		// stacks. The TLS space gets an area of its own (#6615): nobody can
+		// know if there is room for it in or behind this stack. That area
+		// takes the place of the stack area, and goes with the thread.
 		if (stackSize < MIN_USER_STACK_SIZE)
 			return B_BAD_VALUE;
 
-		stackSize -= TLS_SIZE;
 		guardSize = 0;
+
+		snprintf(nameBuffer, B_OS_NAME_LENGTH, "%s_%" B_PRId32 "_tls",
+			thread->name, thread->id);
+
+		virtual_address_restrictions virtualRestrictions = {};
+		virtualRestrictions.address_specification = B_RANDOMIZED_BASE_ADDRESS;
+		virtualRestrictions.address = (void*)USER_STACK_REGION;
+
+		physical_address_restrictions physicalRestrictions = {};
+
+		stackArea = create_area_etc(team->id, nameBuffer, TLS_AREA_SIZE,
+			B_NO_LOCK, B_READ_AREA | B_WRITE_AREA | B_STACK_AREA, 0, 0,
+			&virtualRestrictions, &physicalRestrictions,
+			(void**)&localStorage);
+		if (stackArea < 0)
+			return stackArea;
+		// SPDX-SnippetEnd
 	} else {
 		// No user-defined stack -- allocate one. For non-main threads the stack
 		// will be between USER_STACK_REGION and the main thread stack area. For
@@ -946,8 +975,12 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 			stackSize = PAGE_ALIGN(stackSize);
 		}
 
-		size_t areaSize = PAGE_ALIGN(guardSize + stackSize + TLS_SIZE
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		size_t areaSize = PAGE_ALIGN(guardSize + stackSize + TLS_AREA_SIZE
 			+ additionalSize);
+		// SPDX-SnippetEnd
 
 		snprintf(nameBuffer, B_OS_NAME_LENGTH, "%s_%" B_PRId32 "_stack",
 			thread->name, thread->id);
@@ -966,6 +999,11 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 			(void**)&stackBase);
 		if (stackArea < 0)
 			return stackArea;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		localStorage = (addr_t)stackBase + guardSize + stackSize;
+		// SPDX-SnippetEnd
 	}
 
 	// set the stack
@@ -977,6 +1015,11 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 #endif
 	thread->user_stack_size = stackSize;
 	thread->user_stack_area = stackArea;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	thread->user_local_storage = localStorage;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

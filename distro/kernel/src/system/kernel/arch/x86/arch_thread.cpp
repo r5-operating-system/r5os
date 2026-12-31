@@ -193,15 +193,6 @@ arch_team_init_team_struct(Team* p, bool kernel)
 }
 
 
-status_t
-arch_thread_init_tls(Thread *thread)
-{
-	thread->user_local_storage =
-		thread->user_stack_base + thread->user_stack_size;
-	return B_OK;
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
