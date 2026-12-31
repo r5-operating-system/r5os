@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What the host tests of the graphics drivers need of Haiku's header on a PC.
+ * What the host tests of the makers' drivers need of Haiku's header on a PC.
  */
 #ifndef START_HOST_SUPPORT_DEFS_H
 #define START_HOST_SUPPORT_DEFS_H

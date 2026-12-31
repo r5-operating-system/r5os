@@ -38,7 +38,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Broxton, Gemini Lake and Jasper Lake** also start without video. They were refused without it, so one bad start with video would have turned off the driver; now they get two tries like the others.
 - **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. An AMD card that fails after its driver took the screens leaves the screen dark until the computer is switched off. That can happen in two starts; from the third on the picture of the computer's firmware is there, in one size, and the processor renders. On Intel the picture stays. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
 - **Tested on a PC only:** a card of every family, on and off (95 cases); a start that is cut off twice, and the mark of another card; a second card of another maker; the driver `intel_extreme` on a model of a card. Both makers' drivers compile and link against Haiku's kernel, and `radeon_hd` compiles. The made-up cards still start: three of Intel, of which Meteor Lake now also without video, and 43 of 43 starts of AMD, with sleep. Not in an image, not in QEMU and not on a real computer yet. No Ice Lake, Broxton, Gemini Lake or Jasper Lake has started with `i915`, also not a made-up one.
-
 ## 2026-12-31 - All sizes and rates of a screen with the maker's driver
 
 Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. Settings showed one resolution for both.
@@ -233,6 +232,14 @@ input_server looks at who sent a message, or at the disk, before it acts on it. 
 - **What changed:** the script looks in the package of the image. When the driver is there, that one is used and the given file is left out. `OWN_COPY=intel_gpu` plants a file that differs after all, and blocks the one of the image. It works the same for `amd_gpu` when that is in the image one day.
 - **`check-pre-stick.py`** refuses an image with two that can both start, and one where the only copy is blocked.
 - **Tested** on a copy of the image of 30 Dec, on a PC: with and without a file, with `OWN_COPY`, one stick after another on the same image, and an image with two copies, which is refused. No computer started from it.
+
+## 2026-12-29 - Icons for fonts, e-books, old Office files and Recovery
+
+- **Problem:** fonts, DOC, XLS and PPT files and the program Recovery had no icon of their own. OpenType fonts (`OTTO`), WOFF2 and EPUB were not known as types; an EPUB was a ZIP archive.
+- **Found on the way:** R5 looks at the contents before the name, and Haiku's rule for Word matches every old Office file (compound file). So an XLS and a PPT were Word documents.
+- **What changed:** new icons for fonts, e-books, DOC, XLS, PPT and Recovery, chosen by the owner (`docs/design/ICON-PERSPECTIVE.md`, section 35), written by `scripts/generate-file-type-icons.py`. New types (#6438) `application/x-font-otf`, `application/font-woff2` and `application/epub+zip`. DOC, XLS and PPT each have a rule for their own first sector; without that mark the extension decides.
+- **Limits:** a file that already has a type keeps it until its type is found again. An old Word file without the mark and without `.doc` is now a plain file. An EPUB no longer opens as a folder, and R5 has no program for e-books. XLSX and PPTX keep Haiku's flag.
+- **Tested:** the generators' `--check` and the measured black line at 32 pixels. Not built, and the rules were not tried on files in R5.
 
 ## 2026-12-29 - Intel's own driver renders the desktop on the panel that it runs itself (step L4b), off by default
 

@@ -33,7 +33,7 @@ mkdir -p "$keep"
 
 other_settings() {
 	grep -v '^gpu_maker_screen\|^gpu_present \|^gpu_opengl \|^gpu_compositor' \
-		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_'
+		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_\|^gpu_maker_core '
 }
 
 # the usual ones of the stick: what every R5 does
