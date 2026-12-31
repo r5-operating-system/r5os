@@ -19,8 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Controller.h"
-
 
 // The largest place a cover is shown in, sharp on a desktop at 200 %.
 static const float kSide = 256;
@@ -149,22 +147,4 @@ load_cover(const entry_ref& song, const entry_ref* image,
 		return thread;
 	}
 	return resume_thread(thread);
-}
-
-
-bool
-has_film(Controller* controller)
-{
-	const int32 count = controller->VideoTrackCount();
-	if (controller->AudioTrackCount() == 0)
-		return count != 0;
-	for (int32 i = 0; i < count; i++) {
-		BMessage metaData;
-		// B_BAD_INDEX: a picture beside the file (MediaFileTrackSupplier).
-		if (controller->GetVideoMetaData(i, &metaData) != B_BAD_INDEX
-			&& !metaData.GetBool("cover", false)) {
-			return true;
-		}
-	}
-	return false;
 }

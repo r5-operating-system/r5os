@@ -1882,12 +1882,8 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 		// SPDX-SnippetEnd
 	} else {
 		fHasFile = true;
+		fHasVideo = fController->VideoTrackCount() != 0;
 		fHasAudio = fController->AudioTrackCount() != 0;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		fHasVideo = has_film(fController);
-		// SPDX-SnippetEnd
 		SetTitle(item->Name().String());
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

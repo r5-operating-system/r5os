@@ -20,18 +20,8 @@ enum {
 
 
 // Reads in a thread of its own and sends MSG_COVER_LOADED. image can be NULL.
-class Controller;
-
-
 status_t load_cover(const entry_ref& song, const entry_ref* image,
 	const BMessenger& target);
-
-
-/*!	Whether there is a film to show. The cover of a song is a picture in the
-	file, or beside it, and not a film; pictures alone are shown as one.
-	The controller is locked.
-*/
-bool has_film(Controller* controller);
 
 
 #endif	// COVER_LOADER_H

@@ -397,7 +397,7 @@ InfoWin::_UpdateFile()
 			path.SetTo(&file->Ref());
 		fPictureView->SetTo(path.Path(),
 			status == B_OK ? fileFormat.mime_type : NULL);
-		if (file != NULL && !has_film(fController))
+		if (file != NULL && fController->VideoTrackCount() == 0)
 			load_cover(file->Ref(), &file->ImageRef(), BMessenger(this));
 		// SPDX-SnippetEnd
 
@@ -432,8 +432,7 @@ InfoWin::_UpdateVideo()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The cover of a song is not a film.
-	bool visible = has_film(fController);
+	bool visible = fController->VideoTrackCount() > 0;
 	BMessage metaData;
 	const bool hdr = visible
 		&& fController->GetVideoMetaData(fController->CurrentVideoTrack(),
@@ -638,7 +637,7 @@ InfoWin::_UpdateKind()
 {
 	BString kind;
 	if (fController->HasFile()) {
-		if (has_film(fController))
+		if (fController->VideoTrackCount() > 0)
 			kind = B_TRANSLATE("Video");
 		else if (fController->AudioTrackCount() > 0)
 			kind = B_TRANSLATE("Audio");
@@ -670,8 +669,10 @@ InfoWin::_CoverLoaded(BMessage* message)
 		const FilePlaylistItem* file = fController->HasFile()
 			? dynamic_cast<const FilePlaylistItem*>(fController->Item())
 			: NULL;
-		if (file == NULL || file->Ref() != ref || has_film(fController))
+		if (file == NULL || file->Ref() != ref
+			|| fController->VideoTrackCount() > 0) {
 			return;
+		}
 	}
 	BBitmap* cover = new BBitmap(&archive);
 	if (cover->InitCheck() == B_OK)
