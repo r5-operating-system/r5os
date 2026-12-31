@@ -370,6 +370,12 @@ R5 now goes by the monitor's EDID and CTA-861:
 
 `scripts/test-display-edid.c` tests the video codes on a host.
 
+## What a screen says about HDR (31 Dec 2026)
+
+`r5_display_edid_hdr()` in `libr5display` reads it from the whole EDID, for every maker: the HDR static metadata block and the colorimetry block of CTA-861, also inside a DisplayID block. It answers yes for a screen that takes the PQ curve in the colours of BT.2020, which is how R5 will send HDR (`docs/design/HDR.md`). A block with a wrong checksum is not used.
+
+The accelerant gives it to app_server with the hook `R5_GET_DISPLAY_HDR` (`r5_display_outputs.h`). Settings, Display asks app_server with `AS_R5_GET_SCREEN_HDR`, and changes it with `AS_R5_SET_SCREEN_HDR` and `AS_R5_SET_SCREEN_WHITE` (`R5ServerProtocol.h`). app_server shows its 10-bit picture with the hook `R5_SET_DISPLAY_HDR`; `R5_SET_DISPLAY_HDR_WHITE` is the light of the pointer. `scripts/test-display-edid.c` has the blocks of two real screens, and damaged ones.
+
 ## Around a sleep (26 Dec 2026)
 
 `r5_display_power()` turns all screens off for a sleep in S0ix, and sets the display engine up again after it. Who calls it and when: `docs/POWER.md`, "The screens". It has not run on a computer.

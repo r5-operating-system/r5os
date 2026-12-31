@@ -209,6 +209,7 @@ Compositor::_FlipStart(CompositorVulkan* vk, RenderingBuffer* back)
 	if (extra != NULL)
 		flip_free_parked(extra->flip, 0);
 	if (extra == NULL || !GPUCopy::PageFlipWanted() || fOnLavapipe
+		|| HDRScreen::Exists(fScreen)
 		|| back == NULL || vk == NULL || !vk->scanActive)
 		return;
 	compositor_flip& flip = extra->flip;
@@ -465,6 +466,39 @@ Compositor::_FlipFree(CompositorVulkan* vk, const char* why)
 		Damage(BRegion(BRect(0, 0, (float)flip.width - 1,
 			(float)flip.height - 1)));
 	}
+}
+
+
+void
+Compositor::HDRStarting()
+{
+	BAutolock composeSlot(fComposeSlot);
+	if (fVulkan == NULL || fHidden || !_FlipActive())
+		return;
+	if (_AnySlotInFlight())
+		_DrainComposeSlots();
+	_FlipFree(fVulkan, "the screen goes to HDR");
+}
+
+
+void
+Compositor::HDRChanged()
+{
+	{
+		BAutolock composeSlot(fComposeSlot);
+		CompositorVulkan* vk = fVulkan;
+		if (vk != NULL && !fHidden && fScreen != NULL) {
+			// a frame from before the change tells the screens nothing
+			if (_AnySlotInFlight())
+				_DrainComposeSlots();
+			if (fScanExtra != NULL && !_FlipActive()
+				&& !HDRScreen::Exists(fScreen) && !_MultiScanActive()) {
+				fScanExtra->flip.failedGeneration = 0;
+				_FlipStart(vk, fScreen->BackBuffer());
+			}
+		}
+	}
+	HDRScreen::DamageAll();
 }
 
 

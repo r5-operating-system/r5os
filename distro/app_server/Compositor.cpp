@@ -308,6 +308,18 @@ safe_mode_option(const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+compositor_safe_mode()
+{
+	return safe_mode_option(B_SAFEMODE_SAFE_MODE)
+		|| safe_mode_option(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE);
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - Shared Vulkan / Skia device (fast user switching)
 
 
@@ -689,8 +701,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 			sShared.failed = true;
 			return NULL;
 		}
-		if (safe_mode_option(B_SAFEMODE_SAFE_MODE)
-			|| safe_mode_option(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE)) {
+		if (compositor_safe_mode()) {
 			log_line("gpu compositor off: safe mode");
 			sShared.failed = true;
 			return NULL;
@@ -5069,8 +5080,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// (_HoldFrame() holds the closing windows, the slide buffers wait for
 	// both slots before a new size), and with gpu_debug's timestamps (one
 	// query range per slot). A2: a flip waits for its frame's fence.
+	// HDR: a screen in HDR converts a frame that is ready.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
-		&& !compare && !fOnLavapipe && !_FlipActive();
+		&& !compare && !fOnLavapipe && !_FlipActive() && !HDRScreen::Any();
 	if (asyncScanout) {
 		sAsyncFrames++;
 		if (fFrameAnimating)

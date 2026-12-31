@@ -224,6 +224,14 @@ start_watch_screens_closed()
 }
 
 
+bool
+start_watch_has_passed()
+{
+	MutexLocker locker(sLock);
+	return sCheck != NULL && sCheck->IsOver();
+}
+
+
 // #pragma mark - programs
 
 

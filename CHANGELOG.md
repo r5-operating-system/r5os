@@ -12,6 +12,35 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - HDR, step H3: the desktop on a screen in HDR (off)
+
+- **What changed:** app_server can show the ordinary desktop on a screen in HDR. A new last step, apart from the compositor, turns what changed in the picture into BT.2020 with the PQ curve in 10 bits (`HDRScreen.cpp`, `hdr.comp`). The accelerant shows that picture, the pointer gets the same colours, and the kernel debugger can write on it. The design is `docs/design/HDR.md`.
+- **Settings, Display:** the row "HDR" has a check box "On" and, while it is on, a slider "Brightness" on the same line (owner's choice). The check box waits for the lock; turning HDR on asks to keep the picture and goes back after 12 seconds. The slider is for the person and works at once.
+- **Off by default:** without `gpu_hdr_desktop true` in the settings of the graphics driver the row stays "HDR: Supported". With HDR off, app_server only looks at one number after each copy to the screen.
+- **Ways back:** a new mode, sleep, a failing card, an old full-screen program (`BWindowScreen`), Safe mode, and a start that did not get far with HDR (section "H3 as it is written").
+- **After a review of the code:** when the display does not take the ordinary picture back, R5 asks three times, the driver turns HDR off on all screens, and Settings shows the error. A screen that cannot have HDR any more does not stop the others. HDR that fails four times in an hour stays off until somebody turns it on. Storing HDR, or anything else that is no place of a screen, does not set the mode of another screen again. The colours of the pointer are worked out once for each brightness, and R5's own driver for AMD refuses a 10-bit screen buffer.
+- **Limits:** the ordinary desktop only; a film or a game in HDR gets no brighter light yet (H4). It uses more memory traffic and power while it is on. After a start that does not get 30 seconds far with HDR, also because the computer was switched off, HDR stays off until somebody turns it on in Settings. The new texts are not translated yet.
+- **Mistakes, found before a build:** the makers' drivers refused a screen buffer from a program that does not say the format, as R5's own screen test; that is an ordinary picture again. And app_server had no monitor key for the main screen, so HDR would never have started there.
+- **Tested on a PC:** `scripts/test-hdr-shader.sh` runs the shader on llvmpipe: every number is within one step of 1023 of the standards. The host tests of the screens, of Linux's screen code and of the drivers pass (`test-r5-screens.cpp`, `test-display-edid.c`, `test-linux-screen.sh`, `test-linux-amdgpu.sh`, `test-linux-i915.sh`, `test-linux-layer.sh`). The changed files of app_server and Settings compile with R5's compiler.
+- **Not tested:** nothing of this has run in R5, in QEMU or on a real screen. No picture in HDR was seen.
+
+## 2026-12-31 - HDR, step H2: the makers' drivers can send a picture in HDR (off)
+
+- **What changed:** the calls between the accelerant and the makers' screen drivers (`r5_screen_calls.h`, version 7) know a 10-bit picture and the settings of HDR: BT.2020, the depth and the note about the light. The answer says how many bits really go to the screen, because `amdgpu` takes 8 when 10 do not fit and does not say so. The design is `docs/design/HDR.md`.
+- **Nothing stays behind:** every commit puts the settings of each connector right, also of a screen that goes off and when app_server ends. Linux keeps them until somebody writes them.
+- **For every maker:** what a card can do is asked from its driver and the screen; there is no list. The depth is read back on AMD only.
+- **A test picture:** `gpu_hdr_test true` in the settings `radeon_hd` (AMD) or `intel_extreme` (Intel) shows one for ten seconds, and then the desktop comes back by itself (`distro/graphics/gpu-driver/README.md`). It comes once for each time that the settings are written, and only after the start has passed its checks. The log lines start with `radeon_hd: HDR test:` or `intel_extreme: HDR test:`. Off by default. Without that line no screen gets HDR.
+- **Limits:** app_server and Settings do not use it yet. `i915` does not tell its depth yet. The screen goes black for a moment at each change.
+- **Tested on a PC:** R5's screen code on Linux's own DRM with a made-up card, with new cases for HDR (`scripts/test-linux-screen.sh`, also with the address and thread sanitizers); Intel's screen code on its made-up panel; AMD's driver on its made-up cards, 43 of 43 starts, with sleep; and `amd_gpu` and `intel_gpu_screen` compile and link against Haiku's kernel.
+- **Not tested:** nothing of this has run in R5, in QEMU or on a real screen. No test picture was seen.
+
+## 2026-12-31 - Settings, Display says when a screen can show HDR
+
+- **Problem:** nothing in R5 told whether a screen can show HDR. R5 decoded only the first block of a screen's EDID, and the facts about HDR are in a later one. This is step H1 of `docs/design/HDR.md`.
+- **What changed:** `r5_display_edid_hdr()` in `libr5display` reads them, the same for every maker. The accelerant passes them on with the new private hook `R5_GET_DISPLAY_HDR`, and Settings, Display shows the row "HDR: Supported" as the last one of the selected screen (owner's choice). The design no longer begins with a recording from Linux, because R5 runs the makers' own drivers; the measuring is done in R5 in H2 and H3.
+- **Limits:** it is only information. The desktop is not shown in HDR yet. A screen whose driver does not give its EDID to R5's screen code, as in Safe mode and in QEMU, never has the row. The new texts are not translated yet.
+- **Tested:** on a host, `scripts/test-display-edid.c` with the blocks of two real screens and with damaged and cut-off ones, also with the address and undefined behaviour sanitizers, and `scripts/test-r5-screens.cpp` for the hook. The changed files compile with R5's compiler. Not run in R5 yet: neither the row nor the hook on a real screen.
+
 ## 2026-12-31 - The new MediaPlayer
 
 The owner's design of 18 November, with the choices of 31 December. The approved picture is `docs/design/mediaplayer-mockup/`.

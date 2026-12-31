@@ -6,6 +6,7 @@
  */
 #include "R5Display.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -331,6 +332,165 @@ r5_display_edid_modes(const uint8_t *edid, size_t size,
 		}
 	}
 	return count;
+}
+
+
+/*
+ * CTA-861, "HDR Static Metadata Data Block": the light of the code "value" is
+ * 50 * 2^(value / 32) cd/m2. Here in 1/1000 cd/m2, for value / 32 below 1.
+ */
+static const uint32_t kLight[32] = {
+	50000, 51095, 52214, 53357, 54525, 55719, 56939, 58186,
+	59460, 60762, 62093, 63453, 64842, 66262, 67713, 69195,
+	70711, 72259, 73841, 75458, 77111, 78799, 80525, 82288,
+	84090, 85931, 87813, 89735, 91700, 93708, 95760, 97857
+};
+
+
+static uint32_t
+light_of(uint8_t value)
+{
+	return value == 0 ? 0 : kLight[value % 32] << (value / 32);
+}
+
+
+/* The data blocks of CTA-861 from "at" up to "end". */
+static void
+parse_cta_hdr(const uint8_t* at, const uint8_t* end, struct r5_display_hdr* hdr)
+{
+	for (; at < end; at += 1 + (at[0] & 0x1f)) {
+		uint32_t length = at[0] & 0x1f;
+		if (length >= (uint32_t)(end - at))
+			return;
+		/* 7: the first byte says which block it is */
+		if (at[0] >> 5 != 7 || length < 3)
+			continue;
+		const uint8_t* data = at + 1;
+		if (data[0] == 0x05) {
+			hdr->bt2020 = (data[1] & 0x80) != 0;
+		} else if (data[0] == 0x06) {
+			hdr->pq = (data[1] & 0x04) != 0;
+			hdr->hlg = (data[1] & 0x08) != 0;
+			uint32_t brightest = length >= 4 ? light_of(data[3]) : 0;
+			uint32_t full = length >= 5 ? light_of(data[4]) : 0;
+			hdr->brightest = (uint16_t)((brightest + 500) / 1000);
+			hdr->brightestFull = (uint16_t)((full + 500) / 1000);
+			/* brightest * (value / 255)^2 / 100 */
+			hdr->darkest = 0;
+			if (length >= 6) {
+				hdr->darkest = (uint32_t)(((uint64_t)brightest * data[5]
+					* data[5] + 325125) / 650250);
+			}
+		}
+	}
+}
+
+
+/*
+ * The data blocks are in a CTA-861 extension block (tag 0x02), from byte 4 up
+ * to the detailed timings, or in a DisplayID one (tag 0x70), in its data
+ * blocks with tag 0x81. A block with a wrong checksum is not used.
+ */
+bool
+r5_display_edid_hdr(const uint8_t* edid, size_t size,
+	struct r5_display_hdr* hdr)
+{
+	memset(hdr, 0, sizeof(*hdr));
+	if (!edid_header_valid(edid, size))
+		return false;
+	for (size_t block = 1; block < size / 128; block++) {
+		const uint8_t* b = edid + block * 128;
+		uint8_t sum = 0;
+		for (size_t i = 0; i < 128; i++)
+			sum += b[i];
+		if (sum != 0)
+			continue;
+		if (b[0] == 0x02 && b[1] >= 3 && b[2] >= 4 && b[2] <= 127) {
+			parse_cta_hdr(b + 4, b + b[2], hdr);
+		} else if (b[0] == 0x70) {
+			/* version, length, 2 bytes; then tag, revision, length, data */
+			size_t end = 5 + (size_t)b[2];
+			if (end > 126)
+				end = 126;
+			for (size_t at = 5; at + 3 <= end; at += 3 + (size_t)b[at + 2]) {
+				size_t last = at + 3 + b[at + 2];
+				if (last > end)
+					break;
+				if (b[at] == 0x81)
+					parse_cta_hdr(b + at + 3, b + last, hdr);
+			}
+		}
+	}
+	return hdr->pq && hdr->bt2020;
+}
+
+
+/* SMPTE ST 2084: from cd/m2 to a number from 0 to 1 */
+static double
+light_to_pq(double light)
+{
+	const double y = pow(light / 10000.0, 2610.0 / 16384.0);
+	return pow((3424.0 / 4096.0 + 2413.0 / 128.0 * y)
+		/ (1.0 + 2392.0 / 128.0 * y), 2523.0 / 32.0);
+}
+
+
+void
+r5_display_hdr_table_make(struct r5_display_hdr_table* table, float white)
+{
+	table->white = white;
+	for (int i = 0; i < 256; i++) {
+		const double value = i / 255.0;
+		table->light[i] = value <= 0.04045 ? value / 12.92
+			: pow((value + 0.055) / 1.055, 2.4);
+	}
+	/* by the square root of the light, because the curve is steep near black */
+	for (int i = 0; i <= R5_DISPLAY_HDR_STEPS; i++) {
+		const double root = (double)i / R5_DISPLAY_HDR_STEPS;
+		table->curve[i] = light_to_pq(root * root * white) * 255.0;
+	}
+}
+
+
+void
+r5_display_image_to_hdr(uint32_t* pixels, size_t count,
+	const struct r5_display_hdr_table* table)
+{
+	enum { kSteps = R5_DISPLAY_HDR_STEPS };
+	const float* light = table->light;
+	const float* curve = table->curve;
+
+	for (size_t i = 0; i < count; i++) {
+		/* from BT.709 to BT.2020 (ITU-R BT.2087) */
+		static const float kMatrix[3][3] = {
+			{ 0.6274039f, 0.3292830f, 0.0433131f },
+			{ 0.0690973f, 0.9195404f, 0.0113623f },
+			{ 0.0163914f, 0.0880133f, 0.8955953f }
+		};
+		const uint32_t alpha = pixels[i] >> 24;
+		uint32_t out = alpha << 24;
+		float rgb[3];
+		if (alpha == 0) {
+			pixels[i] = 0;
+			continue;
+		}
+		for (int c = 0; c < 3; c++) {
+			uint32_t value = (pixels[i] >> (16 - 8 * c)) & 0xff;
+			value = (value * 255 + alpha / 2) / alpha;
+			rgb[c] = light[value > 255 ? 255 : value];
+		}
+		for (int c = 0; c < 3; c++) {
+			float at = sqrtf(kMatrix[c][0] * rgb[0] + kMatrix[c][1] * rgb[1]
+				+ kMatrix[c][2] * rgb[2]) * kSteps;
+			int step = (int)at;
+			if (step > kSteps - 1)
+				step = kSteps - 1;
+			const float value = curve[step]
+				+ (curve[step + 1] - curve[step]) * (at - step);
+			out |= (uint32_t)(value * alpha / 255.0f + 0.5f) << (16 - 8 * c);
+		}
+		pixels[i] = out;
+	}
 }
 
 

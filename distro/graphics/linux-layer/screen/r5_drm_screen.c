@@ -25,8 +25,10 @@
 #include <drm/drm_modes.h>
 #include <drm/drm_modeset_lock.h>
 #include <drm/drm_print.h>
+#include <drm/drm_property.h>
 #include <drm/drm_vblank.h>
 #include <linux/file.h>
+#include <linux/hdmi.h>
 #include <linux/iosys-map.h>
 #include <linux/pci.h>
 
@@ -57,12 +59,22 @@ struct buffer {
 	bool isMapped;
 };
 
+/* a picture of the part that draws, for the debugger of the kernel */
+struct seen {
+	struct drm_gem_object* memory;	/* NULL: none here */
+	u32 number;
+	u32 bytesPerRow;
+	struct iosys_map kernel;
+};
+
 struct r5_drm_screen {
 	struct drm_device* device;
 	struct r5_drm_file file;
 	struct mutex lock;
 	u32 connectorCount;
 	struct drm_connector* connectors[R5_SCREEN_MAX_CONNECTORS];
+	/* the depth that the core asks for by itself */
+	u8 depths[R5_SCREEN_MAX_CONNECTORS];
 	struct list_head buffers;
 	/* by the number of the connector, since the last commit */
 	struct drm_crtc* pipes[R5_SCREEN_MAX_CONNECTORS];
@@ -72,7 +84,12 @@ struct r5_drm_screen {
 	 * buffer back while a screen shows it. */
 	struct drm_framebuffer* shown[R5_SCREEN_MAX_CONNECTORS];
 	u32 shownNumbers[R5_SCREEN_MAX_CONNECTORS];
+	/* the same, for r5_drm_screen_keep() */
+	struct drm_framebuffer* kept[R5_SCREEN_MAX_CONNECTORS];
+	u32 keptNumbers[R5_SCREEN_MAX_CONNECTORS];
 	struct drm_crtc* first;			/* of the last commit, or NULL */
+	/* two take turns on a screen in HDR, and one more while they change */
+	struct seen seen[3];
 	/* smaller sizes in the commit that is described now (small_mode()) */
 	struct drm_display_mode small[R5_SCREEN_MAX_OUTPUTS];
 };
@@ -83,6 +100,7 @@ struct offered {
 	struct drm_gem_object* memory;
 	u32 number;
 	u32 width, height, bytesPerRow;
+	u32 format;						/* of DRM */
 	struct drm_framebuffer* picture;	/* once it was shown */
 };
 
@@ -106,6 +124,8 @@ static int (*sPin)(struct drm_gem_object* memory);
 static void (*sUnpin)(struct drm_gem_object* memory);
 /* of a core that does not tell DRM about a bad link, or NULL */
 static int (*sLink)(struct drm_connector* connector);
+/* of a core that tells how many bits it sends, or NULL */
+static int (*sDepth)(const struct drm_crtc_state* pipe);
 
 
 /* #pragma mark - connectors */
@@ -150,6 +170,9 @@ find_connectors(struct r5_drm_screen* screen)
 		if (screen->connectorCount == R5_SCREEN_MAX_CONNECTORS)
 			break;
 		drm_connector_get(connector);
+		/* nobody shows anything now, so nobody changed it: set_colors() */
+		screen->depths[screen->connectorCount]
+			= connector->state->max_requested_bpc;
 		screen->connectors[screen->connectorCount++] = connector;
 	}
 	drm_connector_list_iter_end(&all);
@@ -178,6 +201,34 @@ to_r5_mode(const struct drm_display_mode* mode, struct r5_screen_mode* to)
 	if ((mode->flags & DRM_MODE_FLAG_PVSYNC) != 0)
 		to->flags |= R5_SCREEN_MODE_VSYNC_POSITIVE;
 	return true;
+}
+
+
+/*	Whether HDR can go over this connector to the screen that is there now. The core
+	says what it can by the properties that it gave the connector. Whether it fits is
+	for a commit. */
+static bool
+can_hdr(struct drm_connector* connector)
+{
+	const struct drm_display_info* info = &connector->display_info;
+	const struct drm_property* colors = connector->colorspace_property;
+	const struct drm_property* light
+		= connector->dev->mode_config.hdr_output_metadata_property;
+	const struct drm_property_enum* one;
+
+	if ((info->hdr_sink_metadata.hdmi_type1.eotf
+				& BIT(HDMI_EOTF_SMPTE_ST2084)) == 0
+			|| info->bpc < 10
+			|| connector->max_bpc_property == NULL
+			|| light == NULL || colors == NULL
+			|| drm_mode_obj_find_prop_id(&connector->base, light->base.id) == NULL
+			|| drm_mode_obj_find_prop_id(&connector->base, colors->base.id) == NULL)
+		return false;
+	list_for_each_entry(one, &colors->enum_list, head) {
+		if (one->value == DRM_MODE_COLORIMETRY_BT2020_RGB)
+			return true;
+	}
+	return false;
 }
 
 
@@ -253,6 +304,7 @@ r5_drm_screen_detect(struct r5_drm_screen* screen,
 	if (about->connected) {
 		const struct drm_property_blob* edid = connector->edid_blob_ptr;
 
+		about->hdr = can_hdr(connector);
 		/* DRM has them in order, with the preferred one first */
 		list_for_each_entry(mode, &connector->modes, head) {
 			if (about->mode_count == R5_SCREEN_MAX_MODES)
@@ -275,6 +327,21 @@ r5_drm_screen_detect(struct r5_drm_screen* screen,
 	}
 	mutex_unlock(&device->mode_config.mutex);
 	return R5_CORE_OK;
+}
+
+
+int
+r5_drm_screen_can_hdr(struct r5_drm_screen* screen, uint32_t connector)
+{
+	struct drm_device* device = screen->device;
+	bool can;
+
+	if (connector >= screen->connectorCount)
+		return 0;
+	mutex_lock(&device->mode_config.mutex);
+	can = can_hdr(screen->connectors[connector]);
+	mutex_unlock(&device->mode_config.mutex);
+	return can;
 }
 
 
@@ -322,12 +389,12 @@ next_number(void)
 /* a picture in memory that "file" has a handle for; the size is checked */
 static struct drm_framebuffer*
 make_picture(struct drm_device* device, struct drm_file* file, u32 handle,
-	u64 bytes, u32 width, u32 height, u32 bytesPerRow)
+	u64 bytes, u32 width, u32 height, u32 bytesPerRow, u32 format)
 {
 	struct drm_mode_fb_cmd2 wanted = {
 		.width = width,
 		.height = height,
-		.pixel_format = DRM_FORMAT_XRGB8888,
+		.pixel_format = format,
 		.handles[0] = handle,
 		.pitches[0] = bytesPerRow
 	};
@@ -374,7 +441,7 @@ picture_of(struct r5_drm_screen* screen, u32 number)
 				offered->memory, &handle) == 0) {
 			picture = make_picture(screen->device, file, handle,
 				offered->memory->size, offered->width, offered->height,
-				offered->bytesPerRow);
+				offered->bytesPerRow, offered->format);
 			/* the picture itself keeps the memory */
 			drm_gem_handle_delete(file, handle);
 			if (!IS_ERR(picture))
@@ -413,7 +480,7 @@ picture_for(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		}
 		picture = make_picture(screen->device, screen->file.drm, buffer->handle,
 			buffer->picture->obj[0]->size, output->width, output->height,
-			output->bytes_per_row);
+			output->bytes_per_row, buffer->picture->format->format);
 		return IS_ERR(picture) ? NULL : picture;
 	}
 	picture = picture_of(screen, output->buffer);
@@ -422,6 +489,8 @@ picture_for(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 	/* The part that draws gave it back after a flip. The screen still has it. */
 	if (screen->shownNumbers[output->connector] == output->buffer)
 		picture = screen->shown[output->connector];
+	else if (screen->keptNumbers[output->connector] == output->buffer)
+		picture = screen->kept[output->connector];
 	if (picture != NULL)
 		drm_framebuffer_get(picture);
 	else if (which == 0 && commit->main_buffer != 0)
@@ -465,6 +534,26 @@ note_shown(struct r5_drm_screen* screen, u32 connector, u32 number,
 	screen->shownNumbers[connector] = number;
 	if (before != NULL)
 		drm_framebuffer_put(before);
+}
+
+
+void
+r5_drm_screen_keep(struct r5_drm_screen* screen, int keep)
+{
+	u32 i;
+
+	mutex_lock(&screen->lock);
+	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++) {
+		struct drm_framebuffer* before = screen->kept[i];
+
+		screen->kept[i] = keep != 0 ? screen->shown[i] : NULL;
+		screen->keptNumbers[i] = keep != 0 ? screen->shownNumbers[i] : 0;
+		if (screen->kept[i] != NULL)
+			drm_framebuffer_get(screen->kept[i]);
+		if (before != NULL)
+			drm_framebuffer_put(before);
+	}
+	mutex_unlock(&screen->lock);
 }
 
 
@@ -534,9 +623,9 @@ forget_buffer(struct buffer* buffer)
 }
 
 
-int
-r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
-	struct r5_screen_buffer* about)
+static int
+make_buffer(struct r5_drm_screen* screen, struct r5_screen_buffer* about,
+	bool forProgram)
 {
 	struct drm_device* device = screen->device;
 	struct drm_file* file = screen->file.drm;
@@ -552,6 +641,9 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	u64 offset;
 	int status;
 
+	if (about->format != R5_SCREEN_FORMAT_8
+			&& about->format != R5_SCREEN_FORMAT_10)
+		return R5_CORE_BAD_VALUE;
 	buffer = kzalloc_obj(*buffer);
 	if (buffer == NULL)
 		return R5_CORE_NO_MEMORY;
@@ -561,19 +653,23 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	if (status != 0)
 		goto noMemory;
 	picture = make_picture(device, file, memory.handle, memory.size,
-		about->width, about->height, memory.pitch);
+		about->width, about->height, memory.pitch,
+		about->format == R5_SCREEN_FORMAT_10 ? DRM_FORMAT_XBGR2101010
+			: DRM_FORMAT_XRGB8888);
 	status = PTR_ERR_OR_ZERO(picture);
 	if (status != 0)
 		goto noPicture;
 
-	if (device->driver->dumb_map_offset != NULL) {
+	if (!forProgram)
+		offset = 0;
+	else if (device->driver->dumb_map_offset != NULL) {
 		status = device->driver->dumb_map_offset(file, device, memory.handle,
 			&offset);
 	} else {
 		status = drm_gem_dumb_map_offset(file, device, memory.handle,
 			&offset);
 	}
-	if (status == 0) {
+	if (status == 0 && forProgram) {
 		status = lx_haiku_mmap(screen->file.file, offset, memory.size, 1,
 			&address, &area);
 	}
@@ -601,6 +697,22 @@ noPicture:
 noMemory:
 	kfree(buffer);
 	return r5_drm_answer(status);
+}
+
+
+int
+r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
+	struct r5_screen_buffer* about)
+{
+	return make_buffer(screen, about, true);
+}
+
+
+int
+r5_drm_screen_buffer_create_kernel(struct r5_drm_screen* screen,
+	struct r5_screen_buffer* about)
+{
+	return make_buffer(screen, about, false);
 }
 
 
@@ -641,14 +753,79 @@ r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number)
 }
 
 
+/*	Where the kernel sees a picture with 10 bits of the part that draws. That part may
+	give it back; the memory stays until forget_seen(). */
+static const struct seen*
+see_offered(struct r5_drm_screen* screen, u32 number)
+{
+	struct seen* seen = NULL;
+	struct offered* offered;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++) {
+		if (screen->seen[i].memory == NULL)
+			seen = &screen->seen[i];
+		else if (screen->seen[i].number == number)
+			return screen->seen + i;
+	}
+	if (seen == NULL)
+		return NULL;
+	mutex_lock(&sLock);
+	list_for_each_entry(offered, &sOffered, ofAll) {
+		if (offered->number != number
+				|| offered->memory->dev != screen->device
+				|| offered->format != DRM_FORMAT_XBGR2101010)
+			continue;
+		seen->memory = offered->memory;
+		drm_gem_object_get(seen->memory);
+		seen->number = number;
+		seen->bytesPerRow = offered->bytesPerRow;
+		break;
+	}
+	mutex_unlock(&sLock);
+	if (seen->memory == NULL)
+		return NULL;
+	if (sPin == NULL || sPin(seen->memory) == 0) {
+		if (drm_gem_vmap(seen->memory, &seen->kernel) == 0)
+			return seen;
+		if (sUnpin != NULL)
+			sUnpin(seen->memory);
+	}
+	drm_gem_object_put(seen->memory);
+	memset(seen, 0, sizeof(*seen));
+	return NULL;
+}
+
+
+static void
+forget_seen(struct seen* seen)
+{
+	if (seen->memory == NULL)
+		return;
+	drm_gem_vunmap(seen->memory, &seen->kernel);
+	if (sUnpin != NULL)
+		sUnpin(seen->memory);
+	drm_gem_object_put(seen->memory);
+	memset(seen, 0, sizeof(*seen));
+}
+
+
 void*
 r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 	uint32_t* _bytesPerRow)
 {
 	struct buffer* buffer;
+	const struct seen* seen = NULL;
 	void* address = NULL;
 
 	mutex_lock(&screen->lock);
+	if (number >= OFFERED)
+		seen = see_offered(screen, number);
+	if (seen != NULL) {
+		address = seen->kernel.is_iomem
+			? (void __force*)seen->kernel.vaddr_iomem : seen->kernel.vaddr;
+		*_bytesPerRow = seen->bytesPerRow;
+	}
 	buffer = buffer_of(screen, number);
 	if (buffer != NULL && !buffer->isMapped) {
 		struct drm_gem_object* memory = buffer->picture->obj[0];
@@ -675,11 +852,16 @@ void
 r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number)
 {
 	struct buffer* buffer;
+	int i;
 
 	mutex_lock(&screen->lock);
 	buffer = buffer_of(screen, number);
 	if (buffer != NULL)
 		unmap(buffer);
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++) {
+		if (screen->seen[i].number == number)
+			forget_seen(&screen->seen[i]);
+	}
 	mutex_unlock(&screen->lock);
 }
 
@@ -768,8 +950,94 @@ take_pointer_off(struct drm_atomic_commit* state, struct drm_crtc* pipe)
 }
 
 
-/*	Describes the whole of it to DRM: a mode, a connector and a picture for each
-	pipe in use, and nothing for the others. All locks are held. */
+/* What HDR10 says about the picture: made for a screen with the colours of BT.2020
+ * (in 0.00002) and the white of daylight, D65. */
+static void
+describe_light(const struct r5_screen_colors* colors,
+	struct hdr_output_metadata* light)
+{
+	struct hdr_metadata_infoframe* to = &light->hdmi_metadata_type1;
+
+	memset(light, 0, sizeof(*light));
+	light->metadata_type = HDMI_STATIC_METADATA_TYPE1;
+	to->metadata_type = HDMI_STATIC_METADATA_TYPE1;
+	to->eotf = HDMI_EOTF_SMPTE_ST2084;
+	to->display_primaries[0].x = 35400;		/* red */
+	to->display_primaries[0].y = 14600;
+	to->display_primaries[1].x = 8500;		/* green */
+	to->display_primaries[1].y = 39850;
+	to->display_primaries[2].x = 6550;		/* blue */
+	to->display_primaries[2].y = 2300;
+	to->white_point.x = 15635;
+	to->white_point.y = 16450;
+	to->max_display_mastering_luminance = min(colors->brightest, 65535u);
+	to->min_display_mastering_luminance = min(colors->darkest, 65535u);
+	to->max_cll = min(colors->brightest, 65535u);
+	to->max_fall = min(colors->brightest_average, 65535u);
+}
+
+
+/*	The colours, the depth and the light of a connector. DRM keeps all three until
+	somebody writes them, also while the screen is off. "colors" NULL: ordinary, for a
+	screen that this commit turns off. */
+static int
+set_colors(struct r5_drm_screen* screen, struct drm_atomic_commit* state,
+	u32 which, const struct r5_screen_colors* colors)
+{
+	struct drm_connector* connector = screen->connectors[which];
+	const bool hdr = colors != NULL && colors->hdr != 0;
+	const struct drm_connector_state* now = connector->state;
+	struct drm_property_blob* light = NULL;
+	struct drm_connector_state* next;
+
+	if (hdr && !can_hdr(connector))
+		return -EOPNOTSUPP;
+	if (!hdr && now->hdr_output_metadata == NULL
+			&& now->colorspace == DRM_MODE_COLORIMETRY_DEFAULT
+			&& now->max_requested_bpc == screen->depths[which])
+		return 0;
+	next = drm_atomic_get_connector_state(state, connector);
+	if (IS_ERR(next))
+		return PTR_ERR(next);
+	if (hdr) {
+		struct hdr_output_metadata about;
+
+		describe_light(colors, &about);
+		light = drm_property_create_blob(screen->device, sizeof(about), &about);
+		if (IS_ERR(light))
+			return PTR_ERR(light);
+	}
+	next->colorspace = hdr ? DRM_MODE_COLORIMETRY_BT2020_RGB
+		: DRM_MODE_COLORIMETRY_DEFAULT;
+	next->max_requested_bpc = hdr ? 10 : screen->depths[which];
+	drm_property_replace_blob(&next->hdr_output_metadata, light);
+	drm_property_blob_put(light);
+	return 0;
+}
+
+
+/* ordinary again, on every connector that the commit does not name */
+static int
+clear_colors(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
+	struct drm_atomic_commit* state)
+{
+	u32 i, j;
+	int status = 0;
+
+	for (i = 0; i < screen->connectorCount && status == 0; i++) {
+		for (j = 0; j < commit->count; j++) {
+			if (commit->outputs[j].connector == i)
+				break;
+		}
+		if (j == commit->count)
+			status = set_colors(screen, state, i, NULL);
+	}
+	return status;
+}
+
+
+/*	Describes the whole of it to DRM: a mode, a connector, a picture and its colours for
+	each pipe in use, and nothing for the others. All locks are held. */
 static int
 describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 	struct drm_atomic_commit* state, struct drm_mode_set* sets)
@@ -799,6 +1067,10 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 				|| set->fb->width < set->mode->hdisplay
 				|| set->fb->height < set->mode->vdisplay)
 			return -EINVAL;
+		/* the wrong way round, one is far too bright and the other grey */
+		if ((set->fb->format->format == DRM_FORMAT_XBGR2101010)
+				!= (output->colors.hdr != 0))
+			return -EINVAL;
 		set->connectors = &connectors[which];
 		set->num_connectors = 1;
 		set->crtc = pipe_for(connector, taken);
@@ -823,16 +1095,20 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		status = __drm_atomic_helper_set_config(&sets[i], state);
 		if (status == 0 && connectors[i]->state->crtc != sets[i].crtc)
 			status = take_pointer_off(state, sets[i].crtc);
+		if (status == 0) {
+			status = set_colors(screen, state, commit->outputs[i].connector,
+				&commit->outputs[i].colors);
+		}
 		if (status != 0)
 			return status;
 	}
-	return 0;
+	return clear_colors(screen, commit, state);
 }
 
 
 int
 r5_drm_screen_commit(struct r5_drm_screen* screen,
-	const struct r5_screen_commit* commit, int test)
+	struct r5_screen_commit* commit, int test)
 {
 	struct drm_device* device = screen->device;
 	struct drm_modeset_acquire_ctx locks;
@@ -866,6 +1142,13 @@ r5_drm_screen_commit(struct r5_drm_screen* screen,
 			if (status == 0) {
 				status = test != 0 ? drm_atomic_check_only(state)
 					: drm_atomic_commit(state);
+			}
+			for (i = 0; i < commit->count; i++) {
+				const struct drm_crtc_state* pipe = status == 0
+					? drm_atomic_get_new_crtc_state(state, sets[i].crtc) : NULL;
+
+				commit->outputs[i].colors.depth = pipe != NULL && sDepth != NULL
+					? sDepth(pipe) : 0;
 			}
 			drm_atomic_commit_put(state);
 		}
@@ -986,6 +1269,13 @@ r5_drm_screen_set_link(int (*link)(struct drm_connector* connector))
 }
 
 
+void
+r5_drm_screen_set_depth(int (*depth)(const struct drm_crtc_state* pipe))
+{
+	sDepth = depth;
+}
+
+
 /* #pragma mark - flips and the pointer */
 
 
@@ -1030,7 +1320,8 @@ r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
 			const struct drm_framebuffer* now = pipe->primary->state->fb;
 
 			if (now == NULL || picture->width != now->width
-					|| picture->height != now->height)
+					|| picture->height != now->height
+					|| picture->format->format != now->format->format)
 				status = -EINVAL;
 			else
 				status = wait_for_change(pipe);
@@ -1202,6 +1493,8 @@ r5_drm_screen_offer(struct drm_gem_object* memory,
 	offered->width = picture->width;
 	offered->height = picture->height;
 	offered->bytesPerRow = picture->bytes_per_row;
+	offered->format = picture->format == R5_SCREEN_FORMAT_10
+		? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_XRGB8888;
 	offered->number = OFFERED | next_number();
 	mutex_lock(&sLock);
 	list_add(&offered->ofAll, &sOffered);
@@ -1303,15 +1596,16 @@ r5_drm_screen_close(struct r5_drm_screen* screen)
 	struct buffer* buffer;
 	struct buffer* next;
 	struct offered* offered;
-	static const struct r5_screen_commit kNothing = {};
+	struct r5_screen_commit nothing = {};
 	u32 i;
 
 	/* DRM itself would leave them on, without a picture */
-	if (r5_drm_screen_commit(screen, &kNothing, 0) != R5_CORE_OK)
+	if (r5_drm_screen_commit(screen, &nothing, 0) != R5_CORE_OK)
 		drm_err(screen->device, "the screens do not go off\n");
 	forget_flips(screen);
 	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++)
 		note_shown(screen, i, 0, NULL);
+	r5_drm_screen_keep(screen, 0);
 	set_own(NULL);
 	/* the part that draws may stay */
 	mutex_lock(&sLock);
@@ -1325,6 +1619,8 @@ r5_drm_screen_close(struct r5_drm_screen* screen)
 	mutex_unlock(&sLock);
 	list_for_each_entry_safe(buffer, next, &screen->buffers, ofScreen)
 		forget_buffer(buffer);
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++)
+		forget_seen(&screen->seen[i]);
 	fput(screen->file.file);
 	flush_delayed_fput();
 	for (i = 0; i < screen->connectorCount; i++)

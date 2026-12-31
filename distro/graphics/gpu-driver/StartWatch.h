@@ -38,6 +38,8 @@ void start_watch_screen(int frames, int (*link)(r5_drm_screen* screen),
 /*	After looking at a connector, and when app_server gives the screens back. */
 void start_watch_connector(const r5_screen_connector& connector);
 void start_watch_screens_closed();
+/*	Whether this start has passed, so that nothing later counts against the driver. */
+bool start_watch_has_passed();
 
 /*	R5_START_TELL, from a program. Any thread. */
 status_t start_watch_tell(void* buffer, size_t length);

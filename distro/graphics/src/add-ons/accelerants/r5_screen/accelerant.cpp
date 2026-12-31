@@ -107,6 +107,20 @@ r5_screens_memory_size()
 }
 
 
+bool
+r5_screens_can_hdr(uint32 connector)
+{
+	return r5_display_kernel_can_hdr(sDisplay, connector);
+}
+
+
+uint32
+r5_screens_depth(uint32 connector)
+{
+	return r5_display_kernel_depth(sDisplay, connector);
+}
+
+
 uint32
 r5_screens_modes(const core_output& output, r5_display_mode* modes, uint32 max)
 {

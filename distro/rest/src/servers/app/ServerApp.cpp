@@ -4845,6 +4845,55 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		// Settings > Display (docs/design/HDR.md)
+		case AS_R5_GET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			Desktop::screen_hdr hdr;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK)
+				status = fDesktop->R5GetHDR(id, hdr);
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<bool>(hdr.supported);
+				fLink.Attach<bool>(hdr.canSwitch);
+				fLink.Attach<bool>(hdr.on);
+				fLink.Attach<int32>(hdr.white);
+				fLink.Attach<int32>(hdr.chosenWhite);
+				fLink.Attach<int32>(hdr.mostWhite);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			bool on = false;
+			link.Read<int32>(&id);
+			status_t status = link.Read<bool>(&on);
+			if (status == B_OK)
+				status = fDesktop->R5SetHDR(id, on);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_WHITE:
+		{
+			int32 id = -1;
+			int32 white = 0;
+			bool store = false;
+			link.Read<int32>(&id);
+			link.Read<int32>(&white);
+			status_t status = link.Read<bool>(&store);
+			if (status == B_OK)
+				status = fDesktop->R5SetWhite(id, white, store);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		case AS_R5_SET_SHARP_BITMAP:
 		{
 			int32 token = -1;

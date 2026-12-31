@@ -1269,6 +1269,39 @@ DesktopSettingsPrivate::ScreenScale(const char* key) const
 	}
 	return 0;
 }
+
+
+status_t
+DesktopSettingsPrivate::SetScreenWhite(const char* key, int32 white)
+{
+	// in the same file as the scale
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("white", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) == 0)
+			fScreenScales.RemoveData("white", i--);
+	}
+	if (white != 0) {
+		BMessage light;
+		light.AddString("monitor", key);
+		light.AddInt32("light", white);
+		fScreenScales.AddMessage("white", &light);
+	}
+	return Save(kDisplayScaleSettings);
+}
+
+
+int32
+DesktopSettingsPrivate::ScreenWhite(const char* key) const
+{
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("white", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) == 0)
+			return entry.GetInt32("light", 0);
+	}
+	return 0;
+}
 // SPDX-SnippetEnd
 
 
