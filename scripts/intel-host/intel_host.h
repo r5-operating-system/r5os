@@ -14,6 +14,7 @@
 #ifndef INTEL_HOST_H
 #define INTEL_HOST_H
 
+#include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdarg.h>
@@ -60,6 +61,7 @@ typedef uint64 phys_size_t;
 enum {
 	B_OK = 0,
 	B_ERROR = -1,
+	B_IO_ERROR = -2000,
 	B_NO_MEMORY = -1000,
 	B_BAD_VALUE,
 	B_BAD_INDEX,
