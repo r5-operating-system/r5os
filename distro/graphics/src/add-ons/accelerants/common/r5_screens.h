@@ -93,6 +93,8 @@ void output_take_edid(core_output& output, const r5_display_connector_info& info
 void output_display_mode(const r5_display_mode& m, display_mode* mode);
 status_t outputs_poll_thread(void*);
 status_t retrace_thread(void*);
+/* Wakes who waits for the retrace now. */
+void retrace_wake_waiters();
 
 /* Of a picture in this mode. */
 uint32 r5_screens_row_bytes(const r5_display_mode& mode);

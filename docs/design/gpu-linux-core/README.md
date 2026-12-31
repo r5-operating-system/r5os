@@ -134,7 +134,7 @@ Two more GPL files are missing from the table because the script leaves them out
 - When a program closes its file, Linux's core first waits for the work of that program in a call (`flush`) that the layer does not make. The release that follows cleans up too; whether that is enough has not been tested.
 - A card in partitions, as in servers, is refused.
 - Memory of a program that the card uses directly (`userptr`) is refused. The shell does not offer it.
-- Sleep is not built, as for Intel.
+- Sleep is written, as for Intel: `AMD-START.md`, "What R5 still has to write". Nothing of it has run on a real card.
 - Linux's lists of computers whose panel needs something else are not there. Such a panel can stand on its side or have a wrong brightness.
 - Protection against copying (HDCP) is not offered.
 - On an OLED or mini LED panel of newer chips AMD can lower the power with what it calls CACP. That is not done; the ordinary brightness goes another way.

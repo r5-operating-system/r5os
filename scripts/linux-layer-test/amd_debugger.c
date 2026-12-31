@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The picture that the kernel's debugger writes in, on amdgpu's own memory. This one
+ * The picture that the kernel's debugger writes in, on amdgpu's own memory, and a
+ * buffer that has to outlive a sleep. This one
  * looks inside amdgpu, so it is compiled as a file of amdgpu.
  */
 
@@ -63,4 +64,48 @@ amd_debugger(struct r5_core_card* card)
 	r5_drm_screen_close(screen);
 	printk("program: %llu KB stay in their place for the debugger\n",
 		(pinned - before) >> 10);
+}
+
+
+#define KEPT		(256u << 10)
+
+static struct amdgpu_bo* sKept;
+
+
+void
+amd_keep(struct r5_core_card* card)
+{
+	struct amdgpu_device* amd = drm_to_adev(r5_amdgpu_screen_device(card));
+	u32* words = NULL;
+	u32 i;
+
+	/* pinned while it is made, and not after that */
+	CHECK(amdgpu_bo_create_reserved(amd, KEPT, PAGE_SIZE, AMDGPU_GEM_DOMAIN_VRAM,
+		&sKept, NULL, (void**)&words) == 0);
+	if (words == NULL)
+		return;
+	for (i = 0; i < KEPT / 4; i++)
+		words[i] = i * 2654435761u;
+	amdgpu_bo_kunmap(sKept);
+	amdgpu_bo_unpin(sKept);
+	amdgpu_bo_unreserve(sKept);
+}
+
+
+void
+amd_kept(struct r5_core_card* card)
+{
+	u32* words = NULL;
+	u32 i, wrong = 0;
+
+	if (sKept == NULL)
+		return;
+	CHECK(amdgpu_bo_reserve(sKept, true) == 0);
+	CHECK(amdgpu_bo_kmap(sKept, (void**)&words) == 0);
+	for (i = 0; words != NULL && i < KEPT / 4; i++)
+		wrong += words[i] != i * 2654435761u;
+	CHECK(wrong == 0);
+	amdgpu_bo_kunmap(sKept);
+	amdgpu_bo_unreserve(sKept);
+	amdgpu_bo_unref(&sKept);
 }
