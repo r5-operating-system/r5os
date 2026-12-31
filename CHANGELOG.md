@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - A program no longer holds the folder it was built in
+
+- **Problem:** GCC writes the full path of a source file into a program for `__FILE__`. `app_server`, `libr5display_amd.so`, `PDFTranslator` and the makers' drivers had the home folder of the build in them, and so had the packages `vulkan_tools`, `vulkan_loader`, `wpa_supplicant` and `pdfium_devel`.
+- **Change:** the whole build uses `-ffile-prefix-map=$HOME/=`, also the scripts that build those packages. `vulkan_loader` was configured with the folder of the build as its install folder and looked there for drivers; it now uses `/boot/system`. `wpa_supplicant` and `vulkaninfo` no longer carry the debug information of GCC's own library.
+- **Limits:** the packages that are already published have not been built again.
+
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 
 - **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
