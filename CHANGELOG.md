@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Appsolutely: Atomic Tanks
+
+- **What changed:** Atomic Tanks 1.0 is in the store, a new version of a BeOS game of 2000 (r5-apps pull request 27). What's new has a section (build 10134), which also names AMD's own driver (#6551).
+- **Licence:** the program, the pictures and the sounds are R5's own, MIT. No licence was found for the original, so nothing of it is used but the name, the idea and the names of the weapons. The report is in `docs/LICENSING.md` of r5-apps.
+- **Tested:** in QEMU with software rendering, the package that is published: the game started from the Deskbar menu and played turns against two computer players, in R5 light. **Not tested:** the sound, a game controller, the translations on the screen, and a real graphics card.
+
 ## 2026-12-31 - The plan: a maker's driver is on for every card it knows (documents only)
 
 - The owner decided on 31 Dec that AMD's and Intel's own drivers are to be on by default on every card they know, with checks at each start that nobody sees (#6561). `docs/design/GPU-LINUX-CORE.md`, section 16, has the order and the cards that stay off. Nothing in the image changes: only the cards in `r5_gpu_maker.h` are on. The rule in `AGENTS.md` changes later, with the owner's yes on the text.
