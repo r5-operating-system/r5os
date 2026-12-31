@@ -94,6 +94,10 @@ int r5_amdgpu_video_take(struct r5_core_file* file,
 	struct amdgpu_cs_parser* parser);
 void r5_amdgpu_video_sent(struct r5_core_file* file, struct dma_fence* fence);
 
+/* r5_amdgpu_link.c: 1: the panel receives the signal, 0: not, -1: nobody knows */
+struct drm_connector;
+int r5_amdgpu_link(struct drm_connector* connector);
+
 /* r5_amdgpu_jobs.c */
 int amdgpu_new_context(struct r5_core_file* file);
 void amdgpu_old_contexts_put(struct r5_core_file* file, bool all);

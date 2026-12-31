@@ -34,6 +34,7 @@
 #include "r5_screen_calls.h"
 #include "Shell.h"
 #include "StartTrail.h"
+#include "StartWatch.h"
 
 #include <r5_layer_haiku.h>
 
@@ -205,6 +206,7 @@ commit(const r5_screen_commit& what)
 		start_trail_add("R5: the screen shows it, the start is good\n");
 		gpu_driver_start_is_good();
 	}
+	start_watch_screen(frames, r5_drm_screen_link, sScreen);
 	return answer;
 }
 

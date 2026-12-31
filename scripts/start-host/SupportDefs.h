@@ -1,0 +1,28 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * What scripts/test-gpu-start-check.cpp needs of Haiku's header on a PC.
+ */
+#ifndef START_HOST_SUPPORT_DEFS_H
+#define START_HOST_SUPPORT_DEFS_H
+
+
+#include <errno.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t uint8;
+typedef int32_t int32;
+typedef int64_t int64;
+typedef uint64_t uint64;
+typedef int32 status_t;
+
+#define B_OK				0
+#define B_IO_ERROR			EIO
+#define B_NOT_ALLOWED		EPERM
+#define B_PRId64			PRId64
+
+
+#endif	// START_HOST_SUPPORT_DEFS_H

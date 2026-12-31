@@ -195,7 +195,7 @@ The path of `amd-flips`, read in the source on 30 Dec 2026. It ran on a card the
 
 **Caches (the streaks on Intel, #5649).** The same fault cannot come from a copy on this chip. Mesa turns the copy into one between addresses here too, but `amdgpu` ends every job with a write of the whole second cache to memory (`gfx_v9_0_ring_emit_fence()`, `EOP_TC_WB_ACTION_EN`), and the flip comes after that. Pictures that may be in the computer's memory are mapped without the processor's cache (`AMDGPU_GEM_CREATE_CPU_GTT_USWC`), and app_server's second picture is in video memory. Read in the source, not measured.
 
-**The way back.** The driver's own mark (`radeon_hd_screen_start`) helps only until the first picture. After it a desktop that stays black or wrong comes again at the next start. Then:
+**The way back.** Since 31 Dec 2026 R5 checks each start by itself (`START-CHECKS.md`). A card that renders wrong, a panel without a signal and two bad starts in a row turn AMD's driver off. By hand:
 
 - With a desktop that can be used: `amd-next amd` (the processor renders, AMD's driver keeps the screen) or `amd-next r5`, and restart. `r5` also takes the lines for the desktop out of the settings.
 - Without one: hold Shift at the start and turn on "Disable user add-ons" in the safe mode options. That leaves `amd_gpu` out, and the picture is that of the firmware. Then `amd-next r5`.

@@ -64,6 +64,7 @@
 #include "SkiaDrawingEngine.h"
 #include "SkiaGpu.h"
 #include "SkiaOffscreen.h"
+#include "SkiaStartCheck.h"
 
 
 static const bigtime_t kFenceSlice = 100000;

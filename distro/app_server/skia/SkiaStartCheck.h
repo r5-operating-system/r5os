@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef SKIA_START_CHECK_H
+#define SKIA_START_CHECK_H
+
+
+#include <SupportDefs.h>
+
+class SkiaGpu;
+
+
+/*!	Has the card render a small picture that nobody sees, compares it with what it has
+	to be, and tells the driver (docs/design/gpu-linux-core/START-CHECKS.md). False
+	when the card must not render the desktop. The device's draw thread runs.
+*/
+bool start_check_card(SkiaGpu* gpu);
+
+/*!	The first picture of a desktop is on the screen. */
+void start_check_desktop(bool onCard, uid_t user);
+
+
+#endif	// SKIA_START_CHECK_H

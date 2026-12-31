@@ -781,6 +781,17 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		// was gone for a moment
 		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A card that renders wrong gets no restart on the same device: the step
+		// below goes to Skia CPU at once
+		if (!sShared.onLavapipe && sShared.skia != NULL
+			&& !start_check_card(sShared.skia)) {
+			sShared.restarted = true;
+			sShared.skia->Abandon();
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// 7 Dec 2026 (audit 3.7): a new desktop after the shared Skia was
@@ -3669,6 +3680,11 @@ Compositor::_ComposeLoop()
 			} else
 				log_line("first desktop frame (no start splash)");
 			SkiaGpu::SetDesktopShown();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			start_check_desktop(OnGraphicsCard(), fDesktop->UserID());
+			// SPDX-SnippetEnd
 		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)

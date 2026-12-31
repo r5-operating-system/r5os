@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - R5 checks at each start that the graphics card really works
+
+For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with the reasons: `docs/design/gpu-linux-core/START-CHECKS.md`. Nothing of it is visible, and no other card is turned on by it.
+
+**What R5 looks at.**
+
+- **A test picture.** Before the first frame of the desktop, app_server has the card render 64 by 64 pixels into memory and compares them with what they have to be. Three wrong pictures in a row, or a card that does not finish, and this same start goes on with the processor.
+- **The link to the built-in panel.** After each new mode the panel is asked whether it receives the signal. `amdgpu` goes on after a failed link without telling anybody, so R5 reads the panel's own answer.
+- **How the start ended.** A start has passed when somebody signed in, after three minutes, or when the computer restarted or went off in order. When it was switched off with the button before that, it has not.
+
+**What happens then.** A wrong picture or a panel without a signal turns the maker's driver off for that card. After anything else, such as a freeze or a power cut, it is tried once more, and turned off after the second one in a row. The reason is in the syslog, in lines with `start check`. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_core false`.
+
+**What is different from before.**
+
+- AMD's screens were not tried again after one start without a picture. Now they get a second try, so a card that freezes the computer does that twice. In return, one power cut no longer turns off a good card.
+- For Intel nothing kept a card off that froze the start. Now two such starts do.
+- `radeon_hd_screen_start` keeps its name and its text. New is `<driver>_start_try`, for a start that has not passed yet. A failure report has it too.
+
+**Left out:** the checksum of the pipe (`amdgpu_dm_crc.c`). R5 cannot calculate what it should be, and it says nothing about the panel.
+
+**Tested on a PC:** the decision (`scripts/test-gpu-start-check.cpp`), the judgement of the picture (`scripts/test-start-picture.cpp`) and the question about the link with a made-up card (`scripts/test-linux-screen.sh`). **Not tested:** a real card, an image, and how long the test picture takes on one. The panel's answer on AMD has only been compiled.
+
 ## 2026-12-30 - Tracker: click anywhere in a row to select the file
 
 - **Problem:** in a list the whole row is blue when a file is selected, but only the icon and the text itself reacted to a click (`BPose::PointInPose()`).

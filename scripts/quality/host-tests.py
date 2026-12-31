@@ -220,6 +220,10 @@ HOST_TESTS = [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
+    ("scripts/test-gpu-start-check.cpp", [
+        "scripts/start-host",
+        "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-start-picture.cpp", ["distro/apps/vulkanteapot"]),
     ("scripts/test-r5-late-picture.cpp", ["distro/mesa/wsi"]),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-scale.cpp", [

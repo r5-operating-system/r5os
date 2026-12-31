@@ -1,0 +1,490 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Host test of the decision whether the maker's driver may use a card (StartCheck).
+ * Each "Start" is one start of the computer. When it goes out of scope without an
+ * end, that computer was switched off, or it froze.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+
+#include "../distro/graphics/gpu-driver/StartCheck.cpp"
+
+
+#define CHECK(what) \
+	do { \
+		if (!(what)) { \
+			fprintf(stderr, "fail line %d: %s\n%s", __LINE__, #what, sLog); \
+			exit(1); \
+		} \
+	} while (false)
+
+
+static std::string sFolder;
+static std::string sFirmware;
+static const char* sFolders[1];
+static const char* sVersion = "r5-10200";
+static int64 sBoot = 1000;
+
+
+static std::string
+file(const char* name)
+{
+	return sFolder + "card_" + name;
+}
+
+
+static bool
+is_there(const char* name)
+{
+	return access(file(name).c_str(), F_OK) == 0;
+}
+
+
+static bool
+is_clean()
+{
+	return !is_there("start_try") && !is_there("screen_start");
+}
+
+
+static void
+fresh()
+{
+	unlink(file("start_try").c_str());
+	unlink(file("screen_start").c_str());
+	sVersion = "r5-10200";
+}
+
+
+struct Start : StartCheck {
+	Start(bool newBoot = true)
+		:
+		StartCheck("card", sFolder.c_str(), sFolders, 1, "maker", sVersion,
+			newBoot ? ++sBoot : sBoot)
+	{
+		sLog[0] = '\0';
+		status = Begin();
+	}
+
+	// as on a card that is well
+	void Good()
+	{
+		Picture(true);
+		Link(true);
+		CheckBegins();
+		CardRenders();
+	}
+
+	status_t	status;
+};
+
+
+static void
+test_good_card()
+{
+	fresh();
+	{
+		Start start;
+		CHECK(start.status == B_OK && is_there("start_try"));
+		CHECK(!is_there("screen_start"));
+		start.Good();
+		CHECK(!start.IsCardOff() && !start.IsOver());
+		start.TimeIsUp();
+		CHECK(start.IsOver() && is_clean());
+		// later news changes nothing
+		start.PowerButton();
+		start.Link(false);
+		start.EndsInOrder();
+		CHECK(is_clean());
+	}
+	for (int i = 0; i < 5; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.Person();
+		CHECK(is_clean());
+	}
+	// a restart, an update, an empty battery: soon after the start, many times
+	for (int i = 0; i < 5; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.EndsInOrder();
+		CHECK(is_clean());
+	}
+	// before the test picture, too
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.EndsInOrder();
+		CHECK(is_clean());
+	}
+}
+
+
+static void
+test_good_card_with_bad_luck()
+{
+	// one power cut
+	fresh();
+	{
+		Start start;
+	}
+	CHECK(is_there("start_try") && !is_there("screen_start"));
+	{
+		Start start;
+		CHECK(start.status == B_OK && is_there("screen_start"));
+		start.Good();
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	// one now and then, with a good start in between
+	for (int i = 0; i < 4; i++) {
+		{
+			Start start;
+			CHECK(start.status == B_OK && !is_there("screen_start"));
+		}
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.EndsInOrder();
+	}
+	// signs in quickly, and pulls the plug each time
+	for (int i = 0; i < 4; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.Person();
+	}
+	// the driver is loaded again in the same start
+	{
+		Start start;
+	}
+	for (int i = 0; i < 3; i++) {
+		Start start(false);
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+	}
+	// The card had not been touched.
+	fresh();
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.NothingTouched();
+		CHECK(is_clean());
+	}
+	// the check itself could not be done
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.CheckBegins();
+		start.NotChecked();
+		CHECK(!start.IsCardOff());
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	// a mark that is not whole
+	FILE* half = fopen(file("start_try").c_str(), "w");
+	fputs("R5 r5-10", half);
+	fclose(half);
+	Start start;
+	CHECK(start.status == B_OK && !is_there("screen_start"));
+}
+
+
+static void
+test_crashes()
+{
+	fresh();
+	{
+		Start start;
+	}
+	{
+		Start start;
+		CHECK(start.status == B_OK);
+		CHECK(strstr(sLog, "last try") != NULL);
+	}
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED && start.IsOver());
+		CHECK(strstr(sLog, "stays off") != NULL);
+		start.EndsInOrder();
+		start.TimeIsUp();
+	}
+	// a new version of R5 has two tries again
+	sVersion = "r5-10201";
+	{
+		Start start;
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_OK);
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+	}
+	// so has new firmware
+	FILE* added = fopen((sFirmware + "maker/new.bin").c_str(), "w");
+	fputs("new", added);
+	fclose(added);
+	{
+		Start start;
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+	}
+	{
+		Start start;
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+		// and somebody who turns it off and on
+		start.Forget();
+		CHECK(is_clean());
+	}
+	Start start;
+	CHECK(start.status == B_OK);
+}
+
+
+static void
+test_older_mark()
+{
+	// what AMD's driver, or intel_extreme's reader, has always used
+	fresh();
+	char text[R5_START_MARK_SIZE];
+	r5_start_mark_text(text, sVersion, sFolders, 1, "maker");
+	FILE* mark = fopen(file("screen_start").c_str(), "w");
+	fputs(text, mark);
+	fclose(mark);
+	CHECK(r5_start_mark_is_there(file("screen_start").c_str(), text));
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+	}
+	fresh();
+	{
+		Start start;
+	}
+	Start start;
+	CHECK(r5_start_mark_is_there(file("screen_start").c_str(), text));
+}
+
+
+static void
+test_wrong_pixels()
+{
+	fresh();
+	{
+		Start start;
+		start.Picture(true);
+		start.CheckBegins();
+		start.WrongPicture();
+		CHECK(start.IsCardOff() && is_there("screen_start"));
+		// nothing takes proof back
+		start.Link(false);
+		start.Link(true);
+		start.Person();
+		start.TimeIsUp();
+		start.EndsInOrder();
+		CHECK(is_there("screen_start"));
+	}
+	Start start;
+	CHECK(start.status == B_NOT_ALLOWED);
+	CHECK(strstr(sLog, "stays off") != NULL);
+}
+
+
+static void
+test_hang()
+{
+	fresh();
+	{
+		Start start;
+		start.CheckBegins();
+		start.CardHangs();
+		CHECK(start.IsCardOff() && !is_there("screen_start"));
+		// The processor renders now, so this says nothing about the card.
+		start.Person();
+		start.TimeIsUp();
+		start.EndsInOrder();
+		CHECK(is_there("start_try"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_OK);
+		CHECK(strstr(sLog, "did not finish") != NULL);
+		start.CheckBegins();
+		start.CardHangs();
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+		CHECK(strstr(sLog, "did not finish") != NULL);
+	}
+	// a hang of app_server or the kernel: no answer at all
+	fresh();
+	{
+		Start start;
+		start.CheckBegins();
+		start.TimeIsUp();
+		CHECK(!start.IsOver() && is_there("start_try"));
+	}
+	// one hang and then a good start
+	Start start;
+	CHECK(start.status == B_OK);
+	start.Good();
+	start.TimeIsUp();
+	CHECK(is_clean());
+}
+
+
+static void
+test_no_link()
+{
+	fresh();
+	{
+		Start start;
+		start.Good();
+		start.Link(false);
+		CHECK(!start.IsCardOff() && is_there("screen_start"));
+		start.TimeIsUp();
+		start.EndsInOrder();
+		CHECK(is_there("screen_start"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+		CHECK(strstr(sLog, "does not receive") != NULL);
+	}
+	// the second mode works
+	fresh();
+	{
+		Start start;
+		start.Link(false);
+		start.Link(true);
+		CHECK(!is_there("screen_start") && is_there("start_try"));
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	// taken back in a last try: it stays one
+	{
+		Start start;
+	}
+	{
+		Start start;
+		start.Link(false);
+		start.Link(true);
+		CHECK(is_there("screen_start"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+	}
+	// somebody signs in all the same
+	fresh();
+	Start start;
+	start.Link(false);
+	start.Picture(false);
+	start.Person();
+	CHECK(is_clean());
+}
+
+
+static void
+test_dark_panel()
+{
+	// The card says that all is well. Somebody presses the button, twice.
+	fresh();
+	{
+		Start start;
+		start.Good();
+		start.PowerButton();
+		start.EndsInOrder();
+		CHECK(is_there("start_try") && !is_there("screen_start"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.PowerButton();
+		start.EndsInOrder();
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+		CHECK(strstr(sLog, "with the button") != NULL);
+	}
+	// after a sign in the button says nothing
+	fresh();
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Good();
+		start.Person();
+		start.PowerButton();
+		start.EndsInOrder();
+		CHECK(is_clean());
+	}
+	// a screen that counts no pictures does not pass by itself
+	Start start;
+	start.Picture(false);
+	start.TimeIsUp();
+	CHECK(!start.IsOver());
+	start.Picture(true);
+	start.TimeIsUp();
+	CHECK(start.IsOver() && is_clean());
+}
+
+
+static void
+test_no_place_to_write()
+{
+	const std::string folder = sFolder;
+	sFolder += "not there/";
+	{
+		Start start;
+		CHECK(start.status != B_OK && start.status != B_NOT_ALLOWED);
+		CHECK(start.IsOver());
+		// the driver may go on without a mark
+		start.Good();
+		start.TimeIsUp();
+		start.EndsInOrder();
+	}
+	sFolder = folder;
+}
+
+
+int
+main()
+{
+	char folder[] = "/tmp/r5-start-check-XXXXXX";
+	CHECK(mkdtemp(folder) != NULL);
+	sFolder = std::string(folder) + "/";
+	sFirmware = sFolder + "firmware/";
+	CHECK(mkdir(sFirmware.c_str(), 0755) == 0);
+	CHECK(mkdir((sFirmware + "maker").c_str(), 0755) == 0);
+	sFolders[0] = sFirmware.c_str();
+
+	test_good_card();
+	test_good_card_with_bad_luck();
+	test_crashes();
+	test_older_mark();
+	test_wrong_pixels();
+	test_hang();
+	test_no_link();
+	test_dark_panel();
+	test_no_place_to_write();
+
+	fresh();
+	unlink((sFirmware + "maker/new.bin").c_str());
+	rmdir((sFirmware + "maker").c_str());
+	rmdir(sFirmware.c_str());
+	rmdir(folder);
+	puts("gpu start check ok");
+	return 0;
+}
