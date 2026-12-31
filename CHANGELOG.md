@@ -15,7 +15,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
 
 - `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
-- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with an answer that R5 sets behind the store.
+- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
 - Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
 
 ## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own

@@ -49,7 +49,7 @@ An app that needs one of these can still be sent in. The check then stops, and a
 
 | File | What it is |
 |---|---|
-| `app.json` | Name, one line about the app, the description, the category, the website, where to report a problem, and the GitHub names of the people who may send an update. The same fields as `apps.json` now, so the store needs no second format |
+| `app.json` | Name, one line about the app, the description, the category, the website, where to report a problem, on which systems it works, and the GitHub names of the people who may send an update. The same fields as `apps.json` now, so the store needs no second format |
 | `<name>-<version>.recipe` | How it is built, in the format of HaikuPorter that Haiku developers know. It names the source and its checksum |
 | `icon.hvif` | The icon |
 | `screenshots/` | One to five pictures of the app in R5 |
@@ -84,7 +84,7 @@ In the store a person sees one shop, not three. The page of an app gets two thin
 
 ## Works on: R5, Haiku, RenkuOS and air/OS
 
-Owner, 31 Dec 2026: the page of an app says on which systems it works, and R5 can set that behind the store. Mockup: `docs/design/appsolutely/works-on-mockup.html`, with made-up apps.
+Owner, 31 Dec 2026: the page of an app says on which systems it works. The maker says so when the app is sent in, the check compares it, and R5 can correct it behind the store. Mockup: `docs/design/appsolutely/works-on-mockup.html`, with made-up apps.
 
 **Why.** The systems are close to each other and not the same. An old app that was built with gcc2 runs only on 32-bit Haiku, and R5 has only 64-bit versions. An app that uses the R5 kits needs R5. air/OS has calls of its own (owner); which ones was not looked into.
 
@@ -92,7 +92,7 @@ Owner, 31 Dec 2026: the page of an app says on which systems it works, and R5 ca
 
 | Sign | Answer | When |
 |---|---|---|
-| Green check mark | Works | Somebody started this app on that system and used it. The tool tip says who: we, or the maker |
+| Green check mark | Works | The maker or somebody of R5 started this app on that system and used it. The tool tip says who |
 | Red cross | Does not work | The check found the reason, or somebody tried it |
 | Gray dash | Not checked | Everything else. We never guess |
 
@@ -105,7 +105,11 @@ The three signs have different shapes, so nobody has to see the colours. A scree
 
 A missing library or call proves that an app does not work. When nothing is missing that proves little, so the check never says "Works". For R5 the app is started. For the other systems it needs a list of libraries and calls of a released version, made from that system's own packages.
 
-**Behind the store** a person of R5 sees what the check found, picks the answer and writes the reason. The maker can propose one in `app.json`:
+**The maker answers it when the app is sent in:** for each system "Works", "Does not work" or "I don't know". That is part of `app.json`, and an app without these answers is not complete. "Works" means that the maker started the app there and used it.
+
+**The check compares.** When the maker says "Works" and a library or call is missing, the check says which one, and the maker changes the app or the answer. For R5 we always start the app ourselves.
+
+**Behind the store** a person of R5 can correct an answer later, for example after a report. The store then follows that, until the maker sends a new version.
 
 ```json
 "works_on": {
@@ -116,7 +120,7 @@ A missing library or call proves that an app does not work. When nothing is miss
 }
 ```
 
-An answer belongs to a version. With a new version of the app "Does not work" stays until the check finds nothing missing, and "Works" stays with the version that was tried, so the tool tip says "Tried with version 1.2".
+An answer belongs to a version. An update shows the earlier answers and asks whether they still hold. The tool tip names the version that was tried, such as "Tried with version 1.2".
 
 **What R5's store does with it.** An app that does not work in R5 can still be found. Its button is gray and says "Not for R5", with the reason. It is not on the front page and not in a category.
 
