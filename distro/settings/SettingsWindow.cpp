@@ -10,7 +10,6 @@
 #include "HomeView.h"
 #include "SettingsFont.h"
 #include "SettingsHost.h"
-#include "SettingsIcon.h"
 #include "SettingsIndex.h"
 #include "SettingsManager.h"
 #include "SettingsMessages.h"
@@ -1047,8 +1046,6 @@ SettingsWindow::ModulesLoaded()
 		card->SetSummary(B_TRANSLATE_NOCOLLECT(kCategories[i].summary));
 		card->SetTagColor(ui_color(kCategories[i].tint));
 		BBitmap* icon = category_icon(kCategories[i], side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
 		card->SetIcon(icon);
 		delete icon;
 		BMessage* tags = new BMessage(kMsgOpenPage);
@@ -1320,7 +1317,7 @@ about_page_icon(const char* moduleId, float side)
 	if (strcmp(moduleId, "licenses") == 0)
 		return r5_vector_icon_bitmap(kIconScroll, sizeof(kIconScroll), side);
 	if (strcmp(moduleId, "softwareupdate") == 0) {
-		// 13 Dec 2026: Haiku's SoftwareUpdater icon, no wrench (About R5).
+		// 13 Dec 2026: Haiku's SoftwareUpdater icon
 		return r5_vector_icon_bitmap(kIconSoftwareUpdater,
 			sizeof(kIconSoftwareUpdater), side);
 	}
@@ -1328,20 +1325,19 @@ about_page_icon(const char* moduleId, float side)
 }
 
 
-/*!	The icon of a page outside About R5: its program's icon with the
-	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
-	Haiku's Locale globe with People at the lower left, where the wrench
-	would be, and no wrench (docs/design/MAIL.md, decision 21). Exception
-	(owner, 25 Dec 2026): Touch screen is the flat screen with a hand on the
-	glass, and no wrench.
+/*!	The icon of a page outside About R5: a picture of its own, or its
+	program's icon. Nothing is laid over it (owner, 31 Dec 2026), except on
+	Online accounts (owner, 9 Dec 2026), which is Haiku's Locale globe with
+	People at the lower left (docs/design/MAIL.md, decision 21).
 */
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
 {
 	// Five pages have a picture of their own, as they had the icon of another
-	// page or of their category (owner, 31 Dec 2026, page_icons.inc).
-	// Input's touchpad picture is a resource of Input, not a MIME type
-	// (#5670).
+	// page or of their category (owner, 31 Dec 2026, page_icons.inc). Touch
+	// screen is the flat screen with a hand on the glass (owner, 25 Dec
+	// 2026). Input's touchpad picture is a resource of Input, not a MIME
+	// type (#5670).
 	static const struct {
 		const char*		id;
 		const uint8*	icon;
@@ -1353,7 +1349,8 @@ module_page_icon(const char* moduleId, float side)
 		{ "discovery", kDiscoveryIcon, sizeof(kDiscoveryIcon) },
 		{ "gamecontrollers", kGameControllersIcon,
 			sizeof(kGameControllersIcon) },
-		{ "touchpad", kTouchpadIcon, sizeof(kTouchpadIcon) }
+		{ "touchpad", kTouchpadIcon, sizeof(kTouchpadIcon) },
+		{ "touchscreen", kTouchscreenIcon, sizeof(kTouchscreenIcon) }
 	};
 
 	if (moduleId != NULL && strcmp(moduleId, "online") == 0) {
@@ -1370,23 +1367,14 @@ module_page_icon(const char* moduleId, float side)
 		}
 		return icon;
 	}
-	if (moduleId != NULL && strcmp(moduleId, "touchscreen") == 0) {
-		return r5_vector_icon_bitmap(kTouchscreenIcon,
-			sizeof(kTouchscreenIcon), side);
-	}
-	BBitmap* icon = NULL;
-	for (size_t i = 0; moduleId != NULL && icon == NULL
+	for (size_t i = 0; moduleId != NULL
 			&& i < sizeof(kPageIcons) / sizeof(kPageIcons[0]); i++) {
 		if (strcmp(moduleId, kPageIcons[i].id) == 0) {
-			icon = r5_vector_icon_bitmap(kPageIcons[i].icon,
+			return r5_vector_icon_bitmap(kPageIcons[i].icon,
 				kPageIcons[i].size, side);
 		}
 	}
-	if (icon == NULL)
-		icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
-	if (icon != NULL)
-		r5_settings_apply_prefs_overlay(icon);
-	return icon;
+	return r5_mime_icon_bitmap(module_icon(moduleId), side);
 }
 
 
@@ -1540,8 +1528,6 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	}
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
 	BBitmap* icon = category != NULL ? category_icon(*category, side) : NULL;
-	if (icon != NULL)
-		r5_settings_apply_prefs_overlay(icon);
 	_SetHeader(NULL, _CategoryName(categoryId),
 		_CategorySummary(categoryId), icon);
 	delete icon;
@@ -1570,7 +1556,6 @@ SettingsWindow::_ShowModule(const char* moduleId)
 	BBitmap* icon = NULL;
 	const char* eyebrow = _CategoryName(module->Category());
 	if (is_about_module(module)) {
-		// Exception (30 Nov 2026): About R5 pages get no wrench.
 		icon = about_page_icon(module->Identifier(), side);
 		if (strcmp(module->Identifier(), "about") == 0)
 			eyebrow = NULL;
@@ -2384,8 +2369,6 @@ SettingsWindow::_ReloadIcons()
 				continue;
 			BBitmap* icon = category_icon(kCategories[i],
 				cardSide);
-			if (icon != NULL)
-				r5_settings_apply_prefs_overlay(icon);
 			card->SetIcon(icon);
 			delete icon;
 		}
@@ -2434,8 +2417,6 @@ SettingsWindow::_ReloadIcons()
 		}
 		BBitmap* icon = category != NULL
 			? category_icon(*category, headerSide) : NULL;
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
 		if (fHeader != NULL)
 			fHeader->SetIcon(icon);
 		delete icon;
@@ -2452,9 +2433,10 @@ SettingsWindow::_ReloadIcons()
 
 /*!	The newest modification time, in seconds, of the add-ons/Settings
 	folders and the files in them: the folders of
-	SettingsManager::LoadAddOns(). libr5ui's r5_settings_find_pages() uses
+	SettingsManager::LoadAddOns(), and of settings-index, which has the
+	pictures of the pages in it. libr5ui's r5_settings_find_pages() uses
 	the same rule (newest_settings_addon() in distro/ui/R5UI.cpp) to see
-	that the index is older than an add-on. A change of either is a change
+	that the index is older than those. A change of either is a change
 	of the index format.
 */
 static int64
@@ -2483,6 +2465,13 @@ newest_settings_addon()
 			if (entry.GetStat(&st) == B_OK)
 				newest = std::max(newest, (int64)st.st_mtime);
 		}
+	}
+	BPath helper;
+	struct stat st;
+	if (find_directory(B_SYSTEM_BIN_DIRECTORY, &helper) == B_OK
+		&& helper.Append("settings-index") == B_OK
+		&& stat(helper.Path(), &st) == 0) {
+		newest = std::max(newest, (int64)st.st_mtime);
 	}
 	return newest;
 }

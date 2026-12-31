@@ -5,8 +5,7 @@
 pages with an icon of their own"; docs/design/ICON-PERSPECTIVE.md, section 36;
 owner, 31 Dec 2026): Theme, Fonts, Connections, Discovery and Game controllers.
 
-The A of Fonts is Haiku's, from its FontDemo program. They are complete
-without the preferences wrench, which Settings lays over the lower left.
+The A of Fonts is Haiku's, from its FontDemo program.
 
 Writes distro/settings/page_icons.inc.
 
@@ -226,8 +225,8 @@ HEAD = """\
 // SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-FileCopyrightText: Haiku, Inc.
 // SPDX-License-Identifier: MIT
-// The icons of five pages of Settings (owner, 31 Dec 2026; docs/ICONS.md),
-// without the wrench. The letter of kFontsIcon is from Haiku's FontDemo.
+// The icons of five pages of Settings (owner, 31 Dec 2026; docs/ICONS.md).
+// The letter of kFontsIcon is from Haiku's FontDemo.
 // Written by scripts/generate-settings-page-icons.py; do not edit the bytes
 // by hand.
 """

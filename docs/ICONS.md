@@ -29,11 +29,11 @@ The devel package lists every library from `HaikuImageGetSystemLibs` and every h
 
 These calls do not open Tracker, and they do not read `libtracker.so`. Tracker’s resource ids are not a public interface. A program that needs an arrow or a home picture calls the function below and passes one of the names.
 
-None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, and the Online accounts icon, the Locale globe with People at the lower left, which get no wrench; owner, 30 Nov and 10 Dec 2026).
+The preferences wrench is not used in R5: Settings took it off its icons on 31 Dec 2026 (owner).
 
 ## Overlays
 
-`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it). `r5_icon_apply_overlay_at(icon, data, size, fraction, corner)` (added 10 Dec 2026) is the same in a chosen corner, `R5_ICON_CORNER_TOP_LEFT`, `_TOP_RIGHT`, `_BOTTOM_LEFT` or `_BOTTOM_RIGHT`: the Settings page Online accounts lays Haiku's People icon (`application/x-vnd.Be-PEPL`) at 0.5 over the lower left of the Locale globe (`application/x-vnd.Haiku-Locale`), with no wrench (owner, 9 Dec 2026).
+`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (such as Haiku's `Overlay_prefs`), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it). `r5_icon_apply_overlay_at(icon, data, size, fraction, corner)` (added 10 Dec 2026) is the same in a chosen corner, `R5_ICON_CORNER_TOP_LEFT`, `_TOP_RIGHT`, `_BOTTOM_LEFT` or `_BOTTOM_RIGHT`: the Settings page Online accounts lays Haiku's People icon (`application/x-vnd.Be-PEPL`) at 0.5 over the lower left of the Locale globe (`application/x-vnd.Haiku-Locale`) (owner, 9 Dec 2026).
 
 ## Thumbnails
 
@@ -121,7 +121,7 @@ Three calls take an icon the program already knows. Each returns a new bitmap of
 - `r5_file_icon_bitmap(path, side)` draws the icon of a file or folder through `BNodeInfo`. This is the public node API.
 - `r5_mime_icon_bitmap(type, side)` draws the icon of a MIME type through `BMimeType`. Example: `"application/x-vnd.Haiku-About"`.
 
-A file or type that has no icon returns `NULL`. The bitmap is not given the preferences wrench.
+A file or type that has no icon returns `NULL`.
 
 ## Buttons
 
@@ -146,7 +146,7 @@ The same height is accepted by:
 
 Each returns `B_OK` when the icon was set. The button is still resized to the square when the pointer is valid, including when the picture itself could not be loaded, so the row does not jump. A `NULL` button or a height below 1 returns `B_BAD_VALUE` and does not resize.
 
-Settings links `libr5icons.so` and calls `r5_button_set_lock()` for the lock, after the plain font is applied, so the height matches Revert and Defaults. The lock, Revert, and Defaults do not get the preferences wrench.
+Settings links `libr5icons.so` and calls `r5_button_set_lock()` for the lock, after the plain font is applied, so the height matches Revert and Defaults.
 
 ## Line glyphs
 
@@ -364,9 +364,9 @@ Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nv
 
 The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
 
-The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
+The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon.
 
-The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`). It gets **no** wrench on the page, the card and the list row, like Online accounts.
+The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`).
 
 `scripts/generate-screen-icons.py` writes them with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
@@ -475,9 +475,9 @@ Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec
 
 ## The Settings application icon
 
-The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. It has no wrench. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
+The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
 
-The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble. The wrench on a page icon is still drawn by Settings when the page is shown.
+The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble.
 
 ## The Writan program icon
 
@@ -578,7 +578,7 @@ Since 31 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 36). Theme 
 | Discovery | A radar with the devices it found | `kDiscoveryIcon` |
 | Game controllers | A light controller | `kGameControllersIcon` |
 
-`module_page_icon()` in `SettingsWindow.cpp` draws them and lays the wrench over them, as on the other pages; the pictures are complete without it. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
+`module_page_icon()` in `SettingsWindow.cpp` draws them. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
 
 ## Document icons
 
@@ -591,4 +591,4 @@ Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5
 
 The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Unlike the rest of `distro/artwork/`, these files are MIT: Haiku's MIT icon with an R5 label (`docs/LICENSING.md`).
 
-These are document icons, not the line glyphs above, and they do not get the preferences wrench.
+These are document icons, not the line glyphs above.

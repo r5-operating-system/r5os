@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-FileCopyrightText: Haiku, Inc.
 // SPDX-License-Identifier: MIT
-// The icons of five pages of Settings (owner, 31 Dec 2026; docs/ICONS.md),
-// without the wrench. The letter of kFontsIcon is from Haiku's FontDemo.
+// The icons of five pages of Settings (owner, 31 Dec 2026; docs/ICONS.md).
+// The letter of kFontsIcon is from Haiku's FontDemo.
 // Written by scripts/generate-settings-page-icons.py; do not edit the bytes
 // by hand.
 

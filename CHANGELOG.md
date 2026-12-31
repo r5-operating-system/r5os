@@ -17,6 +17,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** in Settings, Theme and Fonts both had the glasses of Haiku's Appearance, Connections and Discovery the icon of the Network category, and Game controllers the icon of Devices.
 - **What changed:** Theme is a window that is half light and half dark, Fonts the blue A of Haiku's FontDemo, Connections a network switch with cables, Discovery a radar, and Game controllers a light controller (owner's choice from sketches). They are in `distro/settings/page_icons.inc`, written by `scripts/generate-settings-page-icons.py`, and `module_page_icon()` draws them, with the wrench as on the other pages. The Deskbar's search takes them from the index that Settings writes. They are in `icons/` too, which now has 157.
 - **Tested:** the scripts' own checks; at 32 pixels the black line goes round the whole edge of each icon. **Not tested:** nothing is built or seen in R5 yet.
+
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
 - **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".

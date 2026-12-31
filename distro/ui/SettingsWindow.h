@@ -83,8 +83,7 @@ public:
 	virtual	void				Defaults();
 	virtual	void				PageSelected(const char* id);
 			// A new bitmap of `side` pixels for the page, or NULL. The
-			// default is the program's own icon. No preferences wrench: that
-			// is only for the Settings program.
+			// default is the program's own icon.
 	virtual	BBitmap*			PageIcon(const char* id, float side);
 
 private:
