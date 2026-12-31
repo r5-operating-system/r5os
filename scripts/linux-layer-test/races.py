@@ -72,6 +72,10 @@ KNOWN = {
 	# is one word, changed while nobody may call it. Who looks at it only asks whether
 	# there is one, and calls it later, after the lock and the look whether it may
 	("execlists_reset_cancel", "__intel_engine_flush_submission"),
+	# a look at the panel says that it cannot keep a picture, while a picture asks for
+	# that. It is one byte, and the picture then asks under a lock whether that is on.
+	# In R5 it is off
+	("intel_dp_detect", "intel_encoder_can_psr"),
 	# a pointer that moves copies the state of the screen, while the picture before it
 	# still puts its list of registers away there. The copy forgets that list at once
 	("intel_atomic_commit_tail", "intel_crtc_duplicate_state"),
