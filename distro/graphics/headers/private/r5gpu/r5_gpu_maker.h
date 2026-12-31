@@ -19,6 +19,7 @@
 	without a setting, except on the families below. R5's own driver never takes such a
 	card, also when the maker's does not start or "gpu false" turns it off: then the
 	processor renders, and an AMD card shows the picture of the computer's firmware.
+	A start that fails after amdgpu took over the screen is dark, two starts at most.
 	Whether a card works is looked at in each start
 	(docs/design/gpu-linux-core/START-CHECKS.md). Only two cards have run on a real
 	computer: 8086:9b41 and 1002:15e7.
@@ -62,9 +63,6 @@ r5_gpu_maker_family_is_off(uint8 family)
 		// intel_extreme cannot share a Cherryview.
 		case R5_GPU_INTEL_BDW:
 		case R5_GPU_INTEL_CHV:
-		// Ice Lake: intel_extreme drives it as an older chip and would not see the
-		// interrupts of the engines
-		case R5_GPU_INTEL_ICL:
 		// no driver of R5 can show the picture: no rows in intel_extreme
 		case R5_GPU_INTEL_EHL:
 		case R5_GPU_INTEL_RKL:

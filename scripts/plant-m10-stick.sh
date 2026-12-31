@@ -20,7 +20,7 @@
 # "plant-m10-stick.sh p7" plants the #5567 P6 stick: the HP's p7h,
 # one start with every P6 switch on (boot-next, "HP p7h").
 # "INTEL_GPU=FILE plant-m10-stick.sh maker" plants the first start of the GPU
-# Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
+# Driver Kit: Intel's own core renders, on the Intel laptop only. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
 # stick, and the command film-test, which compares them. With PLAY=FOLDER it puts
@@ -33,8 +33,8 @@
 # (step L4b), and the command intel-next that turns it on for the next start.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
-# "Turn off driver" in Device Manager does it, and app_server draws in software.
-# "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
+# "Turn off driver" in Device Manager does it, and app_server renders in software.
+# "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card rendering
 # the desktop, and every new picture shown with a flip.
 # "PLAY=FOLDER plant-m10-stick.sh amd-default" asks whether AMD's own driver can be
 # on by default, with the command amd-check: the driver is the one in the image, and
@@ -70,7 +70,7 @@ p7)
 	;;
 maker|video|hang)
 	# The first start of the GPU Driver Kit on the Intel laptop (step L4 of
-	# docs/design/GPU-LINUX-CORE.md): Intel's own core draws. INTEL_GPU is the
+	# docs/design/GPU-LINUX-CORE.md): Intel's own core renders. INTEL_GPU is the
 	# add-on that check-linux-layer-haiku.sh -d builds from this tree. It goes in
 	# non-packaged: the boot menu's "Disable user add-ons" leaves it out.
 	wants=intel_gpu
@@ -103,7 +103,7 @@ maker|video|hang)
 	[ -z "${INTEL_GPU:-}" ] || cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
 amd | amd-flips)
-	# With "amd" only the screen is new, so the card does not draw the desktop.
+	# With "amd" only the screen is new, so the card does not render the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.

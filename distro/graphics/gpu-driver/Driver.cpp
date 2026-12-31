@@ -325,8 +325,8 @@ start_thread(void* /*data*/)
 
 	snprintf(sVideoMark, sizeof(sVideoMark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.marks);
-	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
-		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
+	VideoStart videoStart(kMaker.name, sVideoMark, sFound.vendor, sFound.device,
+		kFolders, B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
 	lx_haiku_stack_fill();
 	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);

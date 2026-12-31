@@ -209,7 +209,7 @@ This changes a driver that works today, so it is a step of its own (L2b), tested
 | `interrupt_done(index)` | The core's thread has cleared the interrupt registers of the GT; the master may go on. Once for each call of the hook, from any thread |
 | `release(index)` | Hook gone, no handler still running, counter down |
 
-**As built (step L2b, 29 Dec 2026):** `intel_extreme_share.h` has the exact contract. Version 1 has no `set_power_hook()`: that comes when `intel_extreme` has a sleep hook. `acquire()` also refuses three things that were not foreseen here: Ice Lake, which the device table drives as a chip of version 9; Cherryview, whose page table gives its size in other bits; and a screen that is already open with the old ring.
+**As built (step L2b, 29 Dec 2026):** `intel_extreme_share.h` has the exact contract. Version 1 has no `set_power_hook()`: that comes when `intel_extreme` has a sleep hook. `acquire()` also refuses three things that were not foreseen here: Ice Lake, which the device table drove as a chip of version 9 (repaired the same day, #6404, and shared since then); Cherryview, whose page table gives its size in other bits; and a screen that is already open with the old ring.
 
 So the screen works when the core is missing, refuses the card or fails to start.
 
@@ -217,7 +217,7 @@ So the screen works when the core is missing, refuses the card or fails to start
 
 Cards that `i915` knows and whose screen `intel_extreme` drives. R5's own drawing side knew one of them, `9b41`, until it was taken out. Tiger Lake and older need no GuC firmware (`uc_expand_default_options()`); newer chips such as Alder Lake-P do. The screen code of `intel_extreme` has been tested by R5 on one computer; for the others Haiku's experience counts.
 
-This first step leaves out everything before graphics version 8, Cherryview, Ice Lake, the chips that `intel_extreme` has no row for, and everything from version 12.10 on: DG1, the first Arc cards, Meteor Lake, Arrow Lake, and all that needs `xe`. They come back in step L6 (section 12, "All cards, old and new").
+This first step leaves out everything before graphics version 8, Cherryview, the chips that `intel_extreme` has no row for, and everything from version 12.10 on: DG1, the first Arc cards, Meteor Lake, Arrow Lake, and all that needs `xe`. They come back in step L6 (section 12, "All cards, old and new").
 
 ## 6. AMD: why the same split is wrong for new cards
 
@@ -500,7 +500,7 @@ The goal is every AMD and Intel card (section 17). These tables say which driver
 | Cherryview | 8 | `i915` | L6 | One row. Sharing is refused: its page table gives its size in other bits | `hasvk` | None in the table | None |
 | Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake | 9 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | GuC and HuC exist; `i915` starts without GuC | None |
 | **Comet Lake** | 9 | `i915` | **L4** | `intel_extreme`, tested by R5 | `anv` | The same | **Yes** |
-| Ice Lake | 11 | `i915` | L6 | `intel_extreme` treats it as version 9. Sharing is refused: it would never see the interrupt of the drawing side | `anv` | GuC and HuC exist; starts without GuC | None |
+| Ice Lake | 11 | `i915` | L4, when a computer is there | `intel_extreme` has rows for six models, and treats them as version 11 since 29 Dec 2026 (#6404) | `anv` | GuC and HuC exist; starts without GuC | None |
 | Jasper Lake | 11 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | The same | None |
 | Elkhart Lake | 11 | `i915` | L6 | No row | `anv` | The same | None |
 | Tiger Lake | 12.0 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | The same | None |
@@ -710,7 +710,7 @@ Built on 31 Dec 2026. **Only two cards have run on a real computer:** Comet Lake
 
 - **What the drivers know** is in `r5_gpu_cards.h`. `scripts/gpu-cards.py` writes it from the tables of `amdgpu` and `i915` themselves and from R5's two tables for the picture on Intel, and the build of the image stops when it is not the same any more. `r5_gpu_maker.h` has only the families that are off, each with its reason.
 - **RDNA 3 and newer have no number in `amdgpu`.** It takes every graphics card of AMD that it has no row for and reads on the card what it is. R5 does the same, so an AMD card with a number that nobody knows is on too. An unknown Intel card is off.
-- **Intel, on:** Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Jasper Lake, Tiger Lake and Alder Lake-P, and of those only the models that have a row in both `intel_extreme` and `intel_gart`. `intel_extreme` keeps the screen.
+- **Intel, on:** Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Ice Lake, Jasper Lake, Tiger Lake and Alder Lake-P, and of those only the models that have a row in both `intel_extreme` and `intel_gart`. `intel_extreme` keeps the screen.
 - **AMD, on:** every family from GCN 1 on, except those below.
 - **Video** is on where the shell can check a job: on AMD VCN 2 and newer. On Intel it is on for every card that is on; `i915` says what the card can play.
 
@@ -721,7 +721,6 @@ Built on 31 Dec 2026. **Only two cards have run on a real computer:** Comet Lake
 | Lunar Lake and Arc B | The way around seven faults in the chip is built, on the owner's choice, but it has run on no real card. One of the seven can damage memory. R5 has two guards against it and no proof that they are enough, and a check at the start does not see that fault (section 18) | A real card has shown that the way around holds, or Intel has said what the fault is; and `intel_xe` is in the image |
 | The other cards of `xe`: Arc A, Panther Lake, Nova Lake | `intel_xe` is in no image | It is in the image, and one of them starts on a real computer |
 | Intel from before Skylake | R5 does not build the Mesa drivers they need (`hasvk` for Broadwell), and no made-up card has started. Cherryview cannot be shared either | Both are there |
-| Ice Lake | `intel_extreme` drives it as an older chip and would not see the interrupts of the engines | That is repaired |
 | Elkhart Lake, Rocket Lake, Alder Lake-S, Raptor Lake, Meteor Lake, Arrow Lake, and models of other families without a row | No driver of R5 shows their picture | They have a row, or Intel's screen code is on |
 | DG1 | It has memory of its own, which R5's part of `i915` does not give out | That is there |
 | AMD from before GCN (2012) | `radeon` is not taken over | They stay with the processor |
@@ -730,12 +729,14 @@ Built on 31 Dec 2026. **Only two cards have run on a real computer:** Comet Lake
 
 Three newer kinds of AMD card (graphics 11.5.4, 11.5.6 and 12.1) have no published firmware in the image and no number to put on a list. `amdgpu` asks for those files before it touches the screen, so such a card keeps the firmware's picture and the processor renders.
 
-**When a card does not pass,** the picture is the firmware's, in one size, and the processor renders until R5 or the firmware has a new version. `radeon_hd` never takes such a card, also not for the screen alone (owner, 31 Dec 2026: one way). On newer AMD cards that is what `radeon_hd` showed before too, except on `1002:15e7`. **On GCN 1 and 2 it is less:** there `radeon_hd` could change the resolution.
+**When a card does not pass,** the picture is the firmware's from the third start on, in one size, and the processor renders until R5 or the firmware has a new version. The one or two bad starts before that can be dark: `gpu-linux-core/START-CHECKS.md`, "What a person sees in a bad start". That counts for this card only. The same disk in another computer, or another card in this one, begins again. `radeon_hd` never takes such a card, also not for the screen alone (owner, 31 Dec 2026: one way). On newer AMD cards that is what `radeon_hd` showed before too, except on `1002:15e7`. **On GCN 1 and 2 it is less:** there `radeon_hd` could change the resolution.
 
 **Two cards in one computer:**
 
 - Two of AMD: `amd_gpu` takes the one that the computer's firmware shows its picture on, or else the first on the bus. The other one is not used.
-- One of AMD and one of Intel: each has its own driver. Programs and the desktop render on the AMD card (`r5_gpu_node.h`). When the screen is on the Intel card, the processor copies each picture over. No such computer has been tried.
+- **One of AMD and one of another maker: the card that shows the firmware's picture renders** (31 Dec 2026). When that is the other card, `amd_gpu` does not take the AMD card and no other driver does, so **the second card is not used**. That is the laptop with an Intel processor and a small AMD chip without a screen: Intel renders, and the processor does not have to copy every picture. `gpu_maker_core true` in the settings of `radeon_hd` still turns the AMD card on. Programs and the desktop then render on it (`r5_gpu_node.h`), and the processor copies each picture over.
+- When the picture is on the AMD card, or there is no picture, or it is in the memory of no card, each card has its own driver, and programs and the desktop render on the AMD card.
+- No computer with two cards has been tried.
 
 **R5's own driver for a card** leaves only after the maker's driver has worked on that card, on a real computer. A passed start check on somebody's computer is not enough for that.
 
@@ -1047,8 +1048,8 @@ What `i915` needs for each, read in `i915_pci.c`, `gt/` and `gt/uc/intel_uc.c` o
 | Graphics 2 to 4, and 5 | None | Ring | Linux's AGP code, which R5 left out (`intel_ggtt_gmch.c`). **All programs share one address space, so R5 could not keep them apart.** Mesa has only OpenGL there, and none for graphics 2 |
 | Sandy Bridge, Ivy Bridge, Haswell, Valleyview (6 and 7) | Not of its own in Linux's setting (`INTEL_PPGTT_ALIASING`) | Ring | The same question of keeping programs apart. `crocus` for 6, `hasvk` for 7; neither is built |
 | Broadwell, Cherryview (8) | Yes, 48 and 32 bits | Execlists | `hasvk`, which is not built; for Cherryview also the sharing of the card |
-| Ice Lake, Elkhart Lake (11) | Yes; 36 bits for Elkhart Lake | Execlists | A card without a screen side: `intel_extreme` cannot share, or has no row. Step L4b solves it |
-| Rocket Lake, Alder Lake, Raptor Lake (12.0) | Yes | Execlists for Rocket Lake and Alder Lake-S; GuC for the others | The screen, as for Ice Lake. The start with GuC runs on a made-up Alder Lake-P since 31 Dec 2026 |
+| Ice Lake, Elkhart Lake (11) | Yes; 36 bits for Elkhart Lake | Execlists | Elkhart Lake and the Ice Lake models without a row: nothing shows their picture. Step L4b solves it |
+| Rocket Lake, Alder Lake, Raptor Lake (12.0) | Yes | Execlists for Rocket Lake and Alder Lake-S; GuC for the others | The screen, as for Elkhart Lake. The start with GuC runs on a made-up Alder Lake-P since 31 Dec 2026 |
 | DG1 (12.10) | Yes | GuC | Memory on the card: the shell's `i915` side makes every buffer in the computer's memory. Arc A has that problem no longer, because it goes through `xe` ("Arc A on `xe`" above) |
 | Meteor Lake, Arrow Lake (12.70 to 12.74) | Yes | GuC, one for each GT | The screen from L4b. The start, and jobs on both GTs, run on a made-up Meteor Lake since 31 Dec 2026. Arrow Lake has the same row in `i915_pci.c` and was not tried by itself |
 

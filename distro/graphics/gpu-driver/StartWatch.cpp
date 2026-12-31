@@ -53,8 +53,8 @@ static thread_id sWatch = -1;
 static StartCheck*
 new_check()
 {
-	return new(std::nothrow) StartCheck(kMaker.marks, kFolder, kFirmware,
-		B_COUNT_OF(kFirmware), kMaker.firmware, get_haiku_revision(),
+	return new(std::nothrow) StartCheck(kMaker.marks, kFolder, sCard.vendor,
+		sCard.device, kFirmware, B_COUNT_OF(kFirmware), kMaker.firmware, get_haiku_revision(),
 		rtc_boot_time());
 }
 

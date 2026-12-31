@@ -16,6 +16,7 @@
 #include "r5_core.h"
 
 struct drm_device;
+struct pci_info;
 #ifdef R5_SCREEN_TEST
 struct r5_drm_screen;
 struct r5_screen_test;
@@ -142,6 +143,8 @@ status_t gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down,
 #endif
 
 // Tested.cpp
+/*!	Whether the picture of the computer's firmware is in the memory of this card. */
+bool gpu_driver_shows_picture(const pci_info& info);
 bool gpu_driver_has_default_card();
 
 

@@ -15,8 +15,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include <boot_item.h>
-#include <frame_buffer_console.h>
 #include <KernelExport.h>
 #include <PCI.h>
 
@@ -55,37 +53,10 @@ radeon_hd_is_there()
 }
 
 
-/*!	Whether the picture of the computer's firmware is in the memory of this card. */
-static bool
-shows_picture(const pci_info& info)
-{
-	const frame_buffer_boot_info* picture = (const frame_buffer_boot_info*)
-		get_boot_item(FRAME_BUFFER_BOOT_INFO, NULL);
-	if (picture == NULL || picture->physical_frame_buffer == 0)
-		return false;
-	for (int bar = 0; bar < 6; bar++) {
-		const uint8 flags = info.u.h0.base_register_flags[bar];
-		if ((flags & PCI_address_space) != 0)
-			continue;
-		uint64 start = info.u.h0.base_registers[bar] & PCI_address_memory_32_mask;
-		uint64 size = info.u.h0.base_register_sizes[bar];
-		if ((flags & PCI_address_type) == PCI_address_type_64 && bar < 5) {
-			bar++;
-			start |= (uint64)info.u.h0.base_registers[bar] << 32;
-			size |= (uint64)info.u.h0.base_register_sizes[bar] << 32;
-		}
-		if (picture->physical_frame_buffer >= start
-			&& picture->physical_frame_buffer - start < size) {
-			return true;
-		}
-	}
-	return false;
-}
-
-
 /*!	One card: there is one render node. In a computer with two it is the one that the
 	firmware shows its picture on, because the screen is there. A laptop often has the
-	other one first on the bus, without a screen.
+	other one first on the bus, without a screen. When the picture is in a card of
+	another maker, this driver is not on without the setting (Tested.cpp).
 */
 static status_t
 find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
@@ -98,7 +69,7 @@ find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
 				info.class_base, info.class_sub))) {
 			continue;
 		}
-		const bool shows = shows_picture(info);
+		const bool shows = gpu_driver_shows_picture(info);
 		if (status != B_OK || shows)
 			_info = info;
 		status = B_OK;

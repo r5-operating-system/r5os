@@ -83,11 +83,13 @@ static const Expected kExpected[] = {
 	{ 0x8086, 0x3185, R5_GPU_INTEL_GLK, true, true },
 	{ 0x8086, 0x5916, R5_GPU_INTEL_KBL, true, true },
 	{ 0x8086, 0x3e92, R5_GPU_INTEL_CFL, true, true },
+	{ 0x8086, 0x8a52, R5_GPU_INTEL_ICL, true, true },
 	{ 0x8086, 0x4e55, R5_GPU_INTEL_JSL, true, true },
 	{ 0x8086, 0x9a49, R5_GPU_INTEL_TGL, true, true },
 	{ 0x8086, 0x46a6, R5_GPU_INTEL_ADL_P, true, true },
 
 	// models of those families without a row in intel_extreme or intel_gart
+	{ 0x8086, 0x8a50, R5_GPU_INTEL_ICL, false, false },
 	{ 0x8086, 0x46a8, R5_GPU_INTEL_ADL_P, false, false },
 	{ 0x8086, 0x1932, R5_GPU_INTEL_SKL, false, false },
 
@@ -117,7 +119,6 @@ static const Expected kExpected[] = {
 	{ 0x8086, 0x0f31, R5_GPU_INTEL_VLV, false, false },
 	{ 0x8086, 0x1616, R5_GPU_INTEL_BDW, false, false },
 	{ 0x8086, 0x22b1, R5_GPU_INTEL_CHV, false, false },
-	{ 0x8086, 0x8a52, R5_GPU_INTEL_ICL, false, false },
 	{ 0x8086, 0x4555, R5_GPU_INTEL_EHL, false, false },
 	{ 0x8086, 0x4c8a, R5_GPU_INTEL_RKL, false, false },
 	{ 0x8086, 0x4680, R5_GPU_INTEL_ADL_S, false, false },
