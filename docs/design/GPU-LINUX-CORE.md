@@ -942,7 +942,7 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 | The whole renderer after a hang | 5 seconds more until a job that hangs is ended. Any program that had a job running at the reset loses that job and gets a new queue; jobs that wait go on | A job that hangs ends after 10.0 seconds. With the safe way switched off that is 5.0 on the same card, and 5.0 on the made-up Arc A. After a wrong address the reset comes at once: the program heard of it after 12 to 16 ms, and after 6 ms the old way |
 | The clock | Three reads of memory at each start of a context | Seen at each start; no time was measured |
 
-The made-up card has no table of recent addresses, no sleep and no real speed. It shows that the driver keeps to the safe way, not that the way is safe or how slow it is. It calls it a fault when the driver asks for a range, lets the card sleep, resets a part of it, or starts a job of a program without forgetting first. With the safe way switched off in a copy, it reported each of them, a missing setting for the resets, and a clock that was not read again.
+The made-up card has no table of recent addresses, no sleep and no real speed. It shows that the driver keeps to the safe way, not that the way is safe or how slow it is. It calls it a fault when the driver asks for a range, lets the card sleep, resets a part of it, or starts a job of a program without forgetting first. With the safe way switched off in a copy, it reported a range, sleep, jobs that had not forgotten, a missing setting for the resets, and a clock that was not read again. A reset of one part did not happen there either: only GuC would do that, and it does not run here.
 
 An answer from Intel, or a free list, would give the costs back.
 
