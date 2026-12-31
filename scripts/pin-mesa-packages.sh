@@ -96,34 +96,52 @@ src="$(r5_pkg_fetch "$R5SERVO_PKG" "$R5SERVO_SHA256" "$R5SERVO_URL")" || exit 1
 r5_copy_if_changed "$src" "$DL/$R5SERVO_PKG"
 needed+=("$R5SERVO_PKG")
 
+# The staging tree of a build-only library belongs to one package version.
+# Its name is in <stage>.from; a new pin unpacks the tree again (31 Dec 2026:
+# until then an old library stayed in use after the pin had moved).
+staging_is() {
+	[[ -f "$1/develop/lib/$2" && "$(cat "$1.from" 2> /dev/null)" == "$3" ]]
+}
+
+
+unpack_staging() {
+	rm -rf "$1.new"
+	mkdir -p "$1.new"
+	"$PKG_TOOL" extract -C "$1.new" "$4"
+	# the file keeps the time of its package; Jam has to see that it is new
+	touch "$1.new/develop/lib/$2"
+	rm -rf "$1"
+	mv "$1.new" "$1"
+	echo "$3" > "$1.from"
+}
+
+
 # Skia is build-only: app_server links the staging tree of
-# distro/skia/pack-skia.sh. Without that tree, unpack the pinned package.
+# distro/skia/pack-skia.sh. The tree is that of the pinned package.
 SKIA_STAGE="$HOME/r5os/skia-build/pkg-root"
 PKG_TOOL="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 for name in $(r5_pkg_list skia); do
 	src="$(r5_pkg_fetch "$name")" || exit 1
-	if [[ ! -f "$SKIA_STAGE/develop/lib/libskia.a" ]]; then
+	if ! staging_is "$SKIA_STAGE" "libskia.a" "$name"; then
 		if [[ ! -x "$PKG_TOOL" ]]; then
 			echo "ERROR: $PKG_TOOL missing; cannot unpack $name" >&2
 			exit 1
 		fi
-		mkdir -p "$SKIA_STAGE"
-		"$PKG_TOOL" extract -C "$SKIA_STAGE" "$src"
+		unpack_staging "$SKIA_STAGE" "libskia.a" "$name" "$src"
 		echo "skia staging tree unpacked from $name"
 	fi
 done
 # PDFium is build-only too: the PDF translator links the staging tree of
-# distro/pdfium/pack-pdfium.sh. Without that tree, unpack the pinned package.
+# distro/pdfium/pack-pdfium.sh. The tree is that of the pinned package.
 PDFIUM_STAGE="$HOME/r5os/pdfium-build/pkg-root"
 for name in $(r5_pkg_list pdfium); do
 	src="$(r5_pkg_fetch "$name")" || exit 1
-	if [[ ! -f "$PDFIUM_STAGE/develop/lib/libpdfium.a" ]]; then
+	if ! staging_is "$PDFIUM_STAGE" "libpdfium.a" "$name"; then
 		if [[ ! -x "$PKG_TOOL" ]]; then
 			echo "ERROR: $PKG_TOOL missing; cannot unpack $name" >&2
 			exit 1
 		fi
-		mkdir -p "$PDFIUM_STAGE"
-		"$PKG_TOOL" extract -C "$PDFIUM_STAGE" "$src"
+		unpack_staging "$PDFIUM_STAGE" "libpdfium.a" "$name" "$src"
 		echo "pdfium staging tree unpacked from $name"
 	fi
 done
@@ -154,8 +172,8 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/mesa-26.3.2-10-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-10-x86_64.hpkg" "$DL/mesa_radv-26.3.2-10-x86_64.hpkg" "$DL/mesa_anv-26.3.2-10-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-11-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-11-x86_64.hpkg" "$DL/mesa_radv-26.3.2-11-x86_64.hpkg" "$DL/mesa_anv-26.3.2-11-x86_64.hpkg" \
 	"$DL/libdrm-2.4.134-1-x86_64.hpkg" "$DL/libdrm-2.4.134-2-x86_64.hpkg" "$DL/libdrm-2.4.134-3-x86_64.hpkg" "$DL/libdrm-2.4.134-4-x86_64.hpkg" "$DL/libdrm-2.4.134-5-x86_64.hpkg" "$DL/libdrm-2.4.134-6-x86_64.hpkg" "$DL/libdrm-2.4.134-7-x86_64.hpkg" "$DL/libdrm-2.4.134-8-x86_64.hpkg" "$DL/libdrm-2.4.134-9-x86_64.hpkg" \
-	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
-	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
+	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-5-x86_64.hpkg" \
+	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" "$DL/vulkan_tools-1.4.367-2-x86_64.hpkg" \
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-8-x86_64.hpkg"
 
 # The HaikuPorts list itself: scripts/pin-haikuports-list.sh (#4968), also

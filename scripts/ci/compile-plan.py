@@ -157,8 +157,14 @@ def haiku_copies(root, path, byName):
 		same = [c for c in candidates if same_bytes(src, c)]
 		if same:
 			return same
-	if len(candidates) == 1:
-		return candidates
+	# Only the name matches: a guess. Haiku's old test programs are left out of
+	# it, because a new file can have the name of one (ScreenTest.cpp) and many
+	# of them no longer compile.
+	tests = os.path.join(haiku, "src", "tests") + os.sep
+	guesses = [c for c in candidates
+		if "/tests/" in path or not c.startswith(tests)]
+	if len(guesses) == 1:
+		return guesses
 	return []
 
 
