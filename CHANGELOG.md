@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 — Stack and Tile: windows that close while they are used (#6576)
+
+**Problem.** Stack and Tile kept pointers to windows that were closed, and app_server used them later. Then the whole desktop goes down. Found by reading the code after Haiku's `2733eb2f35`; not reproduced here. These cases are repaired:
+
+- the window that is being dragged with the Option key closes;
+- the window or group where it would snap to closes, is hidden or gets another shape;
+- a window that was moved by its program during such a drag remembered a place to snap to, and used it at its own next drag;
+- the active window of a group closes, and Option with Page Up or Page Down then goes to that group;
+- a window went from one group to another with `BWindowStack::AddWindow()` or a saved group. The first group kept it in its list.
+
+**Changed.** A group forgets its active window when that leaves, as in Haiku. All places to snap to are forgotten when a window leaves its group, when a window closes and when the drag ends. If another window closed, the search for a place runs again and the drag goes on. A window that enters a group first leaves the one it was in. `GroupIterator` skips a window for which there was no memory.
+
+A window that is to come after itself in a stack is refused (found in review). The search for its place never ended, and app_server stopped. A saved group that names the same window twice in a row got there; that entry is skipped now.
+
+One part is not as in Haiku. There, the dragged window snaps at the moment that any window closes, and is made active. When the closed window is the dragged one, `Desktop::ActivateWindow()` puts it back into the lists of windows, just before it is deleted. R5 does not snap then.
+
+The files `SATGroup.cpp`, `SATWindow.cpp`, `SATWindow.h`, `StackAndTile.h`, `Stacking.h` and `Tiling.h` are now in `distro/rest`.
+
+**#2829** (Haiku #17661) is a crash report about Stack and Tile without any detail in our issue. These faults can give such a crash, but nothing shows that it is the same one. It stays open.
+
+**Tested.** Compiled only. `scripts/stack-tile-close-guest.sh` with `stack_tile_close_test` is ready for QEMU and has not run yet.
+
 ## 2026-12-31 — BFS: reading a page of a file that the same thread has locked (#6577)
 
 **Problem.** `bfs_io()` takes the read lock of the file, and another thread releases it when the disk is ready. That does not work when the caller already has the write lock of that file: the count of the lock goes wrong and the kernel stops, or the file stays locked. Not reproduced here. Haiku found the same in `9d5d73b3f0`.

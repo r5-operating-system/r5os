@@ -128,6 +128,9 @@
 #   bfs_attr_mapped_test           an attribute whose data is a mapped part of
 #                                  the same file; two processors (GitHub
 #                                  #6577; scripts/bfs-attr-mapped-root.sh)
+#   stack_tile_close_test          windows that close during Stack and Tile
+#                                  (GitHub #6576;
+#                                  scripts/stack-tile-close-guest.sh)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -301,6 +304,10 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/stack_tile_close_test" \
+	-I"$HAIKU/headers/private/app" -I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/stack_tile_close_test.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
 	-I"$HAIKU/headers/private/interface" \
