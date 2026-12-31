@@ -843,7 +843,7 @@ test_probe(int fd)
 		CHECK(errno != EINVAL && errno != 0);
 	}
 
-	CHECK(getparam(fd, I915_PARAM_MMAP_GTT_VERSION, &value) == 0 && value == 4);
+	CHECK(getparam(fd, I915_PARAM_MMAP_GTT_VERSION, &value) == 0 && value == 5);
 	CHECK(getparam(fd, I915_PARAM_HAS_USERPTR_PROBE, &value) == 0 && value == 0);
 	CHECK(getparam(fd, I915_PARAM_HAS_CONTEXT_ISOLATION, &value) == 0 && value == 1);
 	CHECK(getparam(fd, 59 /* HAS_CONTEXT_FREQ_HINT */, &value) == 0 && value == 0);
@@ -1062,6 +1062,28 @@ test_device(int fd)
 		CHECK(count_ops(mark, fd, R5_GPU_VA_MAP) == 0);
 		cs = last_op(fd, R5_GPU_CS_SUBMIT);
 		CHECK(cs->bytes == 4096 / 4);	/* batch_len 0: the whole buffer */
+		/* A batch that is a part of a larger buffer, as ANV makes them
+		 * (#6383): it starts at its own place, and batch_len 0 runs to
+		 * the end of the large buffer. */
+		{
+			struct drm_i915_gem_execbuffer2 part = {
+				.buffers_ptr = (uintptr_t)objects,
+				.buffer_count = 3,
+				.batch_start_offset = 1024,
+				.flags = ANV_FLAGS,
+				.rsvd1 = ctx,
+			};
+			CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &part) == 0);
+			cs = last_op(fd, R5_GPU_CS_SUBMIT);
+			CHECK(cs->va == 0x200000 + 1024 && cs->bytes == 3072 / 4);
+			part.batch_len = 8;
+			CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &part) == 0);
+			cs = last_op(fd, R5_GPU_CS_SUBMIT);
+			CHECK(cs->va == 0x200000 + 1024 && cs->bytes == 2);
+			part.batch_start_offset = 4096;
+			FAILS_WITH(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &part),
+				EINVAL);
+		}
 		objects[0].offset = 0x0000000200000000ull;
 		mark = gLogCount;
 		CHECK(execbuf(fd, ctx, objects, 3, 8, ANV_FLAGS, NULL, 0) == 0);

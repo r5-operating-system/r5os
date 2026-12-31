@@ -13,14 +13,32 @@
  * more than one thread.
  * MEDIA_THREADS sets the threads of the processor, 8 by itself.
  * With MEDIA_VULKAN=1 it also lets the Vulkan driver of the computer decode.
+ * With --check and a folder it tests the check of a graphics card
+ * (VideoCheck.h) in that folder, on the Vulkan driver of the computer.
  */
 #include "AVCodecDecoder.h"
 #include "Utilities.h"
 
+#include <sys/ioctl.h>
+
+// The kernel's answer about the rings of a card.
+extern "C" int test_ioctl(int fd, unsigned long what, ...);
+#define ioctl test_ioctl
+// for what is static in it
+#include "HardwareVideo.cpp"
+#undef ioctl
+#include "VideoCheck.cpp"
+
 #include <math.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+
+#include <fstream>
+#include <iterator>
 
 #include <algorithm>
 #include <map>
+#include <numeric>
 #include <vector>
 
 extern "C" {
@@ -561,9 +579,400 @@ test_one_by_one(Video& video, bool sameAsTrack)
 }
 
 
+// #pragma mark - the check of a graphics card
+
+
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+
+
+static r5_gpu_engine_table sEngines;
+static uint32 sVendorBlock = sizeof(r5_gpu_intel_info);
+static int sAsked;
+
+
+int
+test_ioctl(int, unsigned long what, ...)
+{
+	va_list arguments;
+	va_start(arguments, what);
+	uint8* answer = va_arg(arguments, uint8*);
+	const size_t size = va_arg(arguments, size_t);
+	va_end(arguments);
+	sAsked++;
+	r5_gpu_info info;
+	memcpy(&info, answer, sizeof(info));
+	check(what == R5_GPU_GET_INFO && info.size == sizeof(info), "the question to the kernel");
+	info.vendor_block_size = sVendorBlock;
+	memcpy(answer, &info, sizeof(info));
+	const size_t offset = sizeof(info) + (size_t)sVendorBlock;
+	if (offset < size) {
+		memcpy(answer + offset, &sEngines, std::min(size - offset, sizeof(sEngines)));
+	}
+	return 0;
+}
+
+
+/*!	Who uses the graphics card without a line in the person's file, and that a
+	computer without a video engine does not even load Vulkan.
+*/
+static void
+test_default(const char* folder)
+{
+	check(chdir(folder) == 0, "the folder");
+	struct {
+		const char*	signature;
+		const char*	line;
+		bool		enabled;
+	} const kCases[] = {
+		{"application/x-vnd.Haiku-MediaPlayer", NULL, true},
+		{"application/x-vnd.Haiku-MediaPlayer", "true", true},
+		{"application/x-vnd.Haiku-MediaPlayer", "false", false},
+		{"application/x-vnd.R5-Thumbnailer", NULL, false},
+		{"application/x-vnd.R5-Thumbnailer", "true", true}
+	};
+	hardware_video_settings settings;
+	for (const auto& test : kCases) {
+		for (bool file : {false, true}) {
+			if (!file && test.line != NULL)
+				continue;
+			gHostSettings.clear();
+			if (file)
+				gHostSettings["show"] = "true";
+			if (test.line != NULL)
+				gHostSettings["hardware"] = test.line;
+			BApplication app(test.signature);
+			HardwareVideo::GetSettings(settings);
+			check(settings.enabled == test.enabled, std::string("the default of ")
+				+ test.signature + (test.line != NULL ? test.line : ""));
+		}
+	}
+	gHostSettings.clear();
+	HardwareVideo::GetSettings(settings);
+	check(!settings.enabled, "the default without an application");
+
+	// R5's own film of H.264, long enough to see that no picture is lost
+	const video_check_film& film = kVideoCheckFilms[0];
+	check(film.codec == AV_CODEC_ID_H264, "the film of H.264");
+	Video video;
+	video.name = "h264";
+	video.parameters->codec_type = AVMEDIA_TYPE_VIDEO;
+	video.parameters->codec_id = film.codec;
+	video.parameters->width = film.width;
+	video.parameters->height = film.height;
+	video.parameters->extradata = (uint8_t*)av_mallocz(film.headerSize
+		+ AV_INPUT_BUFFER_PADDING_SIZE);
+	if (film.headerSize > 0)
+		memcpy(video.parameters->extradata, film.header, film.headerSize);
+	video.parameters->extradata_size = film.headerSize;
+	const uint8* data = film.packets;
+	for (int32 i = 0; i < film.packetCount; i++) {
+		AVPacket* packet = av_packet_alloc();
+		av_new_packet(packet, film.packetSizes[i]);
+		memcpy(packet->data, data, packet->size);
+		data += packet->size;
+		packet->pts = packet->dts = i * 40000;
+		if (i == 0)
+			packet->flags |= AV_PKT_FLAG_KEY;
+		video.packets.push_back(packet);
+	}
+	const Settings none = {"no line", false, false, 0};
+	const Pictures expected = decode(video, none);
+	check((int32)expected.size() == film.pictureCount, "the pictures of H.264: "
+		+ std::to_string(expected.size()));
+
+	// Without Vulkan a decoder that asks for it leaves sBroken behind.
+	BApplication app(kPlayer);
+	const r5_gpu_ring drawing = {R5_GPU_ENGINE_3D, 0, R5_GPU_RING_USABLE, 4, 4, 0};
+	const r5_gpu_ring engine = {R5_GPU_ENGINE_VIDEO_DEC, 1, R5_GPU_RING_USABLE, 4, 4, 0};
+	auto asks = [&](const std::string& what, bool vulkan) {
+		sBroken = false;
+		gShim.noVulkan = true;
+		compare(video, expected, decode(video, none), what);
+		check(sBroken == vulkan, what + (vulkan ? ": Vulkan is not tried" : ": Vulkan is tried"));
+		gShim.noVulkan = false;
+		sBroken = false;
+	};
+	asks("no GPU at all", false);
+	check(sAsked == 0, "a node that is not there");
+	mkdir(R5_GPU_NODE_DIR, 0755);
+	asks("a folder without a driver", false);
+	mkdir(R5_GPU_NODE_DIR "/radeon_hd", 0755);
+	std::ofstream(R5_GPU_NODE_DIR "/radeon_hd/0") << "";
+	asks("a driver without a table", false);
+	check(sAsked == 1, "the kernel is asked " + std::to_string(sAsked) + " times");
+	sEngines.size = sizeof(sEngines);
+	sEngines.ring_count = 1;
+	sEngines.ring[0] = drawing;
+	asks("only a 3D engine", false);
+	sEngines.ring_count = 2;
+	sEngines.ring[1] = engine;
+	sEngines.ring[1].flags = 0;
+	asks("a video engine that takes no work", false);
+	sEngines.ring[1] = engine;
+	asks("a video engine", true);
+	sVendorBlock = sizeof(r5_gpu_amd_info);
+	asks("a video engine of AMD", true);
+	sVendorBlock = 0xffffffff;
+	asks("a block that is too large", false);
+	sVendorBlock = sizeof(r5_gpu_intel_info);
+	sEngines.ring_count = R5_GPU_RING_MAX + 1;
+	asks("too many rings", false);
+	sEngines.ring_count = 2;
+
+	// a card that says it has the engine, and a driver that has no video
+	compare(video, expected, decode(video, none), "a driver without video");
+	check(sBroken, "a driver without video is asked for every film");
+	sBroken = false;
+
+	const bigtime_t start = system_time();
+	for (int i = 0; i < 1000; i++)
+		HardwareVideo::HasEngine();
+	printf("asking for a video engine: %d us\n", (int)((system_time() - start) / 1000));
+	unlink(R5_GPU_NODE_DIR "/radeon_hd/0");
+}
+
+
+/*!	The checksums of R5's own films, from the decoders of this FFmpeg. */
+static void
+test_films()
+{
+	for (int32 i = 0; i < VideoCheck::sFilmCount; i++) {
+		const video_check_film& film = VideoCheck::sFilms[i];
+		const std::string name = std::string(avcodec_get_name(film.codec)) + " "
+			+ std::to_string(film.bits) + " bit";
+		// FFmpeg's own decoder of AV1 has only the graphics card
+		const AVCodec* codec = film.codec == AV_CODEC_ID_AV1
+			? avcodec_find_decoder_by_name("libdav1d") : avcodec_find_decoder(film.codec);
+		if (codec == NULL) {
+			printf("%s: not tested, this FFmpeg has no decoder\n", name.c_str());
+			continue;
+		}
+		AVCodecContext* context = avcodec_alloc_context3(codec);
+		check(avcodec_open2(context, codec, NULL) == 0, name + ": the decoder");
+		AVPacket* packet = av_packet_alloc();
+		AVFrame* frame = av_frame_alloc();
+		const uint8* data = film.packets;
+		int32 count = 0;
+		int32 right = 0;
+		for (int32 j = 0; j <= film.packetCount; j++) {
+			if (j < film.packetCount) {
+				av_new_packet(packet, film.packetSizes[j]);
+				memcpy(packet->data, data, packet->size);
+				data += packet->size;
+			}
+			avcodec_send_packet(context, j < film.packetCount ? packet : NULL);
+			av_packet_unref(packet);
+			while (avcodec_receive_frame(context, frame) == 0) {
+				uint8 sum[16];
+				check(VideoCheck::Checksum(frame, sum), name + ": the checksum");
+				if (count < film.pictureCount)
+					right += memcmp(sum, film.checksums[count], sizeof(sum)) == 0;
+				count++;
+			}
+		}
+		printf("%s: %d of %d pictures right\n", name.c_str(), (int)right, (int)film.pictureCount);
+		check(count == film.pictureCount && right == count, name + ": the pictures");
+		av_frame_free(&frame);
+		av_packet_free(&packet);
+		avcodec_free_context(&context);
+	}
+}
+
+
+static std::string
+read_answers()
+{
+	std::ifstream file(gHostFolder + "/cache/video_check");
+	return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+
+static void
+write_answers(const std::string& text)
+{
+	std::ofstream(gHostFolder + "/cache/video_check") << text;
+}
+
+
+/*!	What a new program does: it knows nothing yet. */
+static video_check_answer
+ask(BString& fault, AVPixelFormat pixels = AV_PIX_FMT_YUV420P)
+{
+	sAnswers.clear();
+	sBroken = false;
+	fault = BString();
+	hardware_video_settings settings = {};
+	settings.testAnyCodec = true;
+	AVBufferRef* device = HardwareVideo::GetDevice(settings);
+	if (device == NULL) {
+		printf("FAIL no Vulkan device\n");
+		exit(1);
+	}
+	video_check_answer answer = VideoCheck::Ask(device, AV_CODEC_ID_FFV1, pixels, fault);
+	HardwareVideo::PutDevice(device);
+	return answer;
+}
+
+
+/*!	FFV1 on Lavapipe stands in for a codec of a graphics card. */
+static void
+test_check(const char* folder)
+{
+	gHostFolder = folder;
+	for (const char* part : {"/cache", "/data", "/data/firmware", "/data/firmware/i915",
+			"/data/firmware/amdgpu"}) {
+		mkdir((gHostFolder + part).c_str(), 0755);
+	}
+	test_films();
+	test_default(folder);
+
+	Video video;
+	make_video(video, AV_CODEC_ID_FFV1, AV_PIX_FMT_YUV420P, 320, 192, 12, 0);
+	std::vector<uint8> packets;
+	std::vector<int32> sizes;
+	std::vector<uint8> sums;
+	AVCodecContext* context = avcodec_alloc_context3(NULL);
+	avcodec_parameters_to_context(context, video.parameters);
+	avcodec_open2(context, avcodec_find_decoder(AV_CODEC_ID_FFV1), NULL);
+	AVFrame* frame = av_frame_alloc();
+	for (size_t i = 0; i <= video.packets.size(); i++) {
+		AVPacket* packet = i < video.packets.size() ? video.packets[i] : NULL;
+		if (packet != NULL) {
+			packets.insert(packets.end(), packet->data, packet->data + packet->size);
+			sizes.push_back(packet->size);
+		}
+		avcodec_send_packet(context, packet);
+		while (avcodec_receive_frame(context, frame) == 0) {
+			sums.resize(sums.size() + 16);
+			VideoCheck::Checksum(frame, &sums[sums.size() - 16]);
+		}
+	}
+	av_frame_free(&frame);
+	avcodec_free_context(&context);
+	video_check_film film = {AV_CODEC_ID_FFV1, 8, NULL, 320, 192, video.parameters->extradata,
+		video.parameters->extradata_size, packets.data(), sizes.data(), (int32)sizes.size(),
+		(const uint8 (*)[16])sums.data(), (int32)(sums.size() / 16)};
+	check(film.pictureCount == 12, "the film");
+	VideoCheck::sFilms = &film;
+	VideoCheck::sFilmCount = 1;
+
+	BString fault;
+	const std::string where = gHostFolder + "/cache/video_check";
+	check(ask(fault) == VIDEO_CHECK_GOOD, "a good card: " + fault);
+	const std::string good = read_answers();
+	printf("%s", good.c_str());
+	check(good.find("\nffv1 8 good\n") != std::string::npos, "good is not kept");
+	const std::string versions = good.substr(0, good.find("ffv1"));
+	check(std::count(versions.begin(), versions.end(), '\n') == 3, "the versions");
+
+	// formats without a film, and one that the driver does not have
+	check(ask(fault, AV_PIX_FMT_YUV420P10) == VIDEO_CHECK_NO_FILM, "10 bit");
+	check(ask(fault, AV_PIX_FMT_YUV444P) == VIDEO_CHECK_NO_FILM, "4:4:4");
+	film.extension = "VK_KHR_video_decode_none";
+	check(ask(fault) == VIDEO_CHECK_NOT_OFFERED, "without the extension");
+	film.extension = NULL;
+
+	// a wrong picture; the answer of before counts until something changes
+	sums[16 * 4] ^= 1;
+	check(ask(fault) == VIDEO_CHECK_GOOD, "the answer is not kept");
+	unlink(where.c_str());
+	check(ask(fault) == VIDEO_CHECK_FAILED
+		&& fault == "ffv1 8 bit: picture 5 of 12 is wrong", "a wrong picture: " + fault);
+	sums[16 * 4] ^= 1;
+	check(ask(fault) == VIDEO_CHECK_FAILED
+		&& fault == "ffv1 8 bit: picture 5 of 12 is wrong", "a failure is not kept: " + fault);
+
+	// the decoder goes to the processor without a picture less
+	const Pictures expected = decode(video, {"processor", false, false, 0});
+	std::string name;
+	compare(video, expected, decode(video, {"Vulkan", true, false, 0}, 0, 0, &name),
+		"a card that fails");
+	check(name.find("graphics card") == std::string::npos, "a card that fails is used: " + name);
+	unlink(where.c_str());
+	compare(video, expected, decode(video, {"Vulkan", true, false, 0}, 0, 0, &name),
+		"a good card");
+	check(name.find("graphics card") != std::string::npos, "a good card is not used: " + name);
+
+	// new firmware, another R5, a check that did not end, a damaged file
+	sums[0] ^= 1;
+	for (const char* maker : {"i915", "amdgpu"})
+		std::ofstream(gHostFolder + "/data/firmware/" + maker + "/new.bin") << "new";
+	printf("firmware of Lavapipe: none, so its number stays\n");
+	check(ask(fault) == VIDEO_CHECK_GOOD, "firmware of another maker");
+	check(firmware_number(0x8086) != 0 && firmware_number(0x8086) != firmware_number(0x1002)
+		&& firmware_number(0x10005) == 0, "the number of the firmware");
+	write_answers("system old\n" + good.substr(good.find('\n') + 1));
+	check(ask(fault) == VIDEO_CHECK_FAILED, "another R5 keeps the answer");
+	sums[0] ^= 1;
+	write_answers(versions + "ffv1 8 began\n");
+	check(ask(fault) == VIDEO_CHECK_FAILED && fault == "ffv1 8 bit: the check did not end",
+		"a check that did not end: " + fault);
+	write_answers(good.substr(0, 10));
+	check(ask(fault) == VIDEO_CHECK_GOOD && read_answers() == good, "a damaged file");
+	write_answers(versions + "hevc 8 picture 3 of 12 is wrong\n");
+	check(ask(fault) == VIDEO_CHECK_GOOD
+		&& read_answers() == good + "hevc 8 picture 3 of 12 is wrong\n", "another format");
+
+	// packets that are cut off, and pictures that are missing
+	unlink(where.c_str());
+	sizes[3] /= 2;
+	check(ask(fault) == VIDEO_CHECK_FAILED, "a damaged film");
+	printf("%s\n", fault.c_str());
+	sizes[3] *= 2;
+	sizes[3] += (int)(packets.size() - std::accumulate(sizes.begin(), sizes.end(), 0));
+	unlink(where.c_str());
+	film.pictureCount = 13;
+	sums.resize(16 * 13);
+	film.checksums = (const uint8 (*)[16])sums.data();
+	check(ask(fault) == VIDEO_CHECK_FAILED && fault == "ffv1 8 bit: it gives 12 of 13 pictures",
+		"a picture too few: " + fault);
+	film.pictureCount = 12;
+
+	// a device that is lost
+	unlink(where.c_str());
+	gShim.loseAfter = 6;
+	check(ask(fault) == VIDEO_CHECK_FAILED && read_answers() != good, "a lost device");
+	gShim.loseAfter = -1;
+	printf("%s\n", fault.c_str());
+
+	// another program is busy, and a folder that cannot be written
+	unlink(where.c_str());
+	int lock = open((where + ".lock").c_str(), O_RDWR);
+	check(lock >= 0 && flock(lock, LOCK_EX) == 0, "the lock");
+	check(ask(fault) == VIDEO_CHECK_FAILED && read_answers().empty(), "another program: " + fault);
+	printf("%s\n", fault.c_str());
+	close(lock);
+	check(ask(fault) == VIDEO_CHECK_GOOD, "after another program: " + fault);
+	gHostFolder += "/none";
+	check(ask(fault) == VIDEO_CHECK_FAILED, "a folder that is not there");
+	printf("%s\n", fault.c_str());
+}
+
+
+#endif	// LIBAVUTIL_VERSION_MAJOR >= 60
+
+
+#if LIBAVUTIL_VERSION_MAJOR < 60
+int
+test_ioctl(int, unsigned long, ...)
+{
+	return -1;
+}
+#endif
+
+
 int
 main(int argc, char** argv)
 {
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+	if (argc == 3 && strcmp(argv[1], "--check") == 0) {
+		av_log_set_level(AV_LOG_QUIET);
+		setvbuf(stdout, NULL, _IONBF, 0);
+		test_check(argv[2]);
+		printf("%s\n", sFailed == 0 ? "ok" : "FAILED");
+		return sFailed != 0;
+	}
+#endif
 	av_log_set_level(getenv("FFMPEG_LOG") != NULL ? AV_LOG_WARNING : AV_LOG_QUIET);
 	setvbuf(stdout, NULL, _IONBF, 0);
 	if (getenv("MEDIA_THREADS") != NULL)

@@ -11,6 +11,15 @@
 #define SHELL_I915
 #include "shell.cpp"
 
+extern "C" int shell_card_sleep(int lost);
+extern "C" int shell_card_wake(int lost);
+
+
+#ifdef __SANITIZE_ADDRESS__
+// of the compiler, whose own header is not installed everywhere
+extern "C" size_t __sanitizer_get_current_allocated_bytes();
+#endif
+
 
 static int
 map_buffer(r5_core_bo* bo, int32_t* _area)
@@ -56,6 +65,11 @@ i915_teams_gone(void)
 // #pragma mark - one thing after the other
 
 
+static status_t submit_commands(Program& a, uint64 va, uint32 bytes,
+	uint32 count);
+static void wait_for_last(Program& a);
+
+
 /* The caller goes on as this program. */
 static void
 go_on(Program& program, team_id team)
@@ -92,8 +106,9 @@ test_answers(Program& a)
 	go_on(a, 20);
 	r5_gpu_info info = make<r5_gpu_info>();
 	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
-	CHECK(info.vendor == 0x8086 && info.device == 0x9b41 && info.dev == 2);
-	CHECK(info.timestamp_hz == 12000000);
+	CHECK(info.vendor == 0x8086 && info.device == intel_card_kind()->device
+		&& info.dev == 2);
+	CHECK(info.timestamp_hz == intel_card_kind()->clock);
 
 	r5_gpu_read_reg clock = make<r5_gpu_read_reg>();
 	clock.offset = R5_GPU_INTEL_REG_TIMESTAMP;
@@ -101,9 +116,18 @@ test_answers(Program& a)
 	uint32 first = clock.value;
 	usleep(10000);
 	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) == B_OK);
-	CHECK(clock.value - first >= 120000);
+	CHECK(clock.value - first >= intel_card_kind()->clock / 100);
 	clock.offset = 0x2030;
 	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) != B_OK);
+
+	// the clock and nothing else: this card has no temperature of its own
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	sensors.version = R5_GPU_SENSORS_VERSION;
+	CHECK(gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors, sizeof(sensors))
+		== B_OK);
+	CHECK(sensors.count == 1
+		&& sensors.sensor[0].kind == R5_GPU_SENSOR_CLOCK_GFX);
+	CHECK(sensors.sensor[0].value >= 0 && sensors.sensor[0].value < 3000000);
 }
 
 
@@ -182,6 +206,58 @@ test_hang(Program& a, Program& b, uint32 kind)
 	a.Renew();
 	CHECK(a.Chain(false));
 }
+
+
+/* Only the time on the engine counts for the limit of a job. Two programs share the
+ * engine for 14 seconds, and the second job of one of them has to wait before that:
+ * nobody ran for 10 seconds, so nobody is ended. */
+static void
+test_waiting(Program& a, Program& b)
+{
+	go_on(b, 21);
+	hold_command(b.command, 0, false);
+	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
+	hold_command(b.command, 0, true);
+	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
+	go_on(a, 20);
+	for (uint32 i = 0; i < 2; i++) {
+		put_command(a.command, i, CARD_COUNT, 1, kData, 0);
+		hold_command(a.command, i, true);
+		CHECK(submit_commands(a, CARD_VA + i * kCommandBytes, kCommandBytes, 1)
+			== B_OK);
+	}
+	usleep(8000000);
+	hold_command(a.command, 0, false);
+	usleep(6000000);
+	hold_command(a.command, 1, false);
+	wait_for_last(a);
+	CHECK(a.Chain(false));
+	be_team(21);
+	hold_command(b.command, 0, false);
+	wait_for_last(b);
+	CHECK(b.Chain(false));
+}
+
+
+#ifndef R5_I915_SCREEN
+/* The computer goes off while a program draws. */
+static void
+test_rest(Program& a)
+{
+	go_on(a, 20);
+	CHECK(a.Chain(false));
+	put_command(a.command, 0, CARD_HANG, 0, kData, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	usleep(5000);
+	bigtime_t start = system_time();
+	shell_card_rest();
+	fprintf(stderr, "i915: the card was at rest after %d ms\n",
+		(int)((system_time() - start) / 1000));
+	CHECK(system_time() - start < 5000000);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == ECANCELED);
+	leave(a);
+}
+#endif
 
 
 /* A buffer at a place where another one was, while a job still has that one. */
@@ -425,6 +501,76 @@ test_two_handles(Program& a)
 }
 
 
+#ifdef R5_I915_SCREEN
+/*	app_server draws with the card into what the panel shows, and into a second
+	picture that comes on the panel with a flip. */
+static void
+test_pictures(Program& a)
+{
+	uid_t user = tHostUser;
+	const char* args = tHostArgs;
+	r5_gpu_scanout own = make<r5_gpu_scanout>();
+	own.which = R5_GPU_SCANOUT_MAIN;
+	go_on(a, 9);
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_NOT_ALLOWED);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_OK);
+	CHECK(own.width == INTEL_PANEL_WIDTH && own.height == INTEL_PANEL_HEIGHT
+		&& own.bytes_per_row >= own.width * 4 && own.handle != 0);
+
+	intel_card_picture_uncached(1);
+	uint32 there = intel_card_pixel(0, 0);
+	CHECK((there >> 16) != 0xdead);
+	put_command(a.command, 0, CARD_COUNT, 7, own.gpu_va, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	CHECK(intel_card_pixel(0, 0) == there * 3 + 7);
+
+	r5_gpu_scanout next = make<r5_gpu_scanout>();
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.width = own.width;
+	next.height = own.height;
+	next.bytes_per_row = own.bytes_per_row;
+	CHECK(a.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_OK);
+	CHECK(next.gpu_va != own.gpu_va && next.display_offset != 0
+		&& next.display_offset != own.display_offset);
+	for (uint32 i = 0; i < 6; i++) {
+		// what the panel does not show gets the next picture
+		const bool second = i % 2 == 0;
+		const uint64 va = second ? next.gpu_va : own.gpu_va;
+		put_command(a.command, 0, CARD_COUNT, 100 + i, va, 0);
+		CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+		wait_for_last(a);
+		uint32 before = intel_card_pixel(0, 0);
+		CHECK(i915_flip(second ? next.display_offset : 0) == R5_CORE_OK);
+		CHECK(intel_card_pixel(0, 0) != before);
+		if (i == 0)
+			CHECK(intel_card_pixel(0, 0) == 100);
+	}
+	// what the processor writes there goes past the caches too
+	uint32* word = look_into(a, next.handle);
+	put_word(word, 4711);
+	CHECK(i915_flip(next.display_offset) == R5_CORE_OK);
+	CHECK(intel_card_pixel(0, 0) == 4711);
+	intel_card_picture_uncached(0);
+
+	// it goes while the panel shows it, and stays on the panel until the next one
+	free_buffer(a, next.handle);
+	CHECK(intel_card_pixel(0, 0) == 4711);
+	word = look_into(a, own.handle);
+	put_word(word, there);
+	CHECK(i915_flip(0) == R5_CORE_OK);
+	CHECK(intel_card_pixel(0, 0) == there);
+	i915_pointer();
+	free_buffer(a, own.handle);
+	leave(a);
+	tHostUser = user;
+	tHostArgs = args;
+}
+#endif
+
+
 /* A program whose jobs hang one after the other makes a new context each time and
  * goes on. What it gave after the job that hung is not done. */
 static void
@@ -441,8 +587,12 @@ test_hang_often(Program& a)
 		r5_gpu_fence done = make<r5_gpu_fence>();
 		done.version = R5_GPU_SEQUENCE_VERSION;
 		done.sequence = a.last;
-		done.timeout_us = 20000000;
-		CHECK(a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == ECANCELED);
+		done.timeout_us = 60000000;
+		bigtime_t start = system_time();
+		status_t status = a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done));
+		fprintf(stderr, "i915: hang %d ended after %d ms (%x)\n", (int)i,
+			(int)((system_time() - start) / 1000), (int)status);
+		CHECK(status == ECANCELED);
 		usleep(20000);
 		CHECK(get_word(a.word) == 5);
 		a.Renew();
@@ -501,6 +651,70 @@ test_memory_of_buffers(Program& a)
 }
 
 
+/* What the tests take from malloc(), where the compiler counts it. */
+static size_t
+heap_used()
+{
+#ifdef __SANITIZE_ADDRESS__
+	return __sanitizer_get_current_allocated_bytes();
+#else
+	return 0;
+#endif
+}
+
+
+/* More buffers than R5's own drivers allow, all of them used by a job, and one
+ * larger than 64 MB. What one costs next to its pages is what the shell counts. */
+static void
+test_many_buffers(Program& a)
+{
+#ifdef __SANITIZE_THREAD__
+	// It compares every lock with all others that are held: minutes with 1000.
+	const uint32 kMany = 100;
+#else
+	const uint32 kMany = 5000;
+#endif
+	const uint64 va = CARD_VA + 0x10000000;
+	go_on(a, 20);
+	CHECK(a.Chain(false));
+	uint32* handles = (uint32*)malloc(kMany * sizeof(uint32));
+	const size_t before = heap_used();
+	bigtime_t start = system_time();
+	for (uint32 i = 0; i < kMany; i++) {
+		handles[i] = new_buffer(a, 1);
+		CHECK(place_buffer(a, R5_GPU_VA_MAP, handles[i], va + i * B_PAGE_SIZE, 0,
+			1) == B_OK);
+	}
+	bigtime_t made = system_time();
+	put_word(look_into(a, handles[kMany - 1]), 3);
+	put_command(a.command, 0, CARD_COUNT, 1, va + (kMany - 1) * B_PAGE_SIZE, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	bigtime_t first = system_time();
+	const size_t each = (heap_used() - before) / kMany;
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	bigtime_t second = system_time();
+	for (uint32 i = 0; i < kMany; i++)
+		free_buffer(a, handles[i]);
+	free(handles);
+	fprintf(stderr, "i915: %d buffers in %d ms, the first job with them %d ms, "
+		"the next %d ms; one costs %d bytes\n", kMany, (int)((made - start) / 1000),
+		(int)((first - made) / 1000), (int)((second - first) / 1000), (int)each);
+	CHECK(each <= R5Shell::kBufferCost);
+
+	const uint32 pages = 26129;		// what app_server's Skia asks for
+	uint32 handle = new_buffer(a, pages);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va, 0, pages) == B_OK);
+	// the PC has no room to show all of it
+	put_command(a.command, 0, CARD_COUNT, 1, va, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	free_buffer(a, handle);
+	CHECK(a.Chain(false));
+}
+
+
 /* The program ends while its job goes round and round. */
 static void
 test_close_while_busy(Program& a, Program& b, uint32 kind)
@@ -520,6 +734,66 @@ test_close_while_busy(Program& a, Program& b, uint32 kind)
 }
 
 
+/* The computer sleeps, with and without power for the card. What the programs had is
+ * there afterwards, and their contexts go on. */
+static void
+test_sleep(Program& a, Program& b)
+{
+	for (int round = 0; round < 6; round++) {
+		const int lost = round % 3 != 1;
+		go_on(a, 20);
+		CHECK(a.Chain(false));
+		go_on(b, 21);
+		begin(b);
+		put_word(b.word, 5);
+		put_command(b.command, 0, CARD_COUNT, 1, kData, 200);
+		CHECK(b.Submit(0, 0, 1, 2) == B_OK);
+
+		bigtime_t start = system_time();
+		CHECK(gCard->Sleep() == B_OK);
+		CHECK(get_word(b.word) == 16);
+		CHECK(shell_card_sleep(lost) == R5_CORE_OK);
+		const bigtime_t slept = system_time() - start;
+		// nothing of i915 comes along later
+		usleep(round == 0 ? 2500000 : 100000);
+		start = system_time();
+		CHECK(shell_card_wake(lost) == R5_CORE_OK);
+		gCard->WakeUp();
+		CHECK(!gCard->IsLost());
+		fprintf(stderr, "i915: asleep in %d ms, awake in %d ms%s\n",
+			(int)(slept / 1000), (int)((system_time() - start) / 1000),
+			lost ? ", the power was gone" : "");
+
+		CHECK(get_word(b.word) == 16);
+		put_command(b.command, 0, CARD_COUNT, 2, kData, 0);
+		CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
+		wait_for_last(b);
+		CHECK(get_word(b.word) == 50);
+		CHECK(b.Chain(false));
+		go_on(a, 20);
+		CHECK(a.Chain(false));
+	}
+
+	// a job that hangs: the sleep waits until i915 has ended it
+	go_on(a, 20);
+	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	begin(a);
+	CHECK(a.Submit(0, 0, 1, 2) == B_OK);
+	bigtime_t start = system_time();
+	status_t status = gCard->Sleep();
+	fprintf(stderr, "i915: the sleep waited %d ms for a job that hung: %d\n",
+		(int)((system_time() - start) / 1000), (int)status);
+	CHECK(status == B_OK);
+	CHECK(shell_card_sleep(1) == R5_CORE_OK);
+	CHECK(shell_card_wake(1) == R5_CORE_OK);
+	gCard->WakeUp();
+	a.Renew();
+	CHECK(a.Chain(false));
+	go_on(b, 21);
+	CHECK(b.Chain(false));
+}
+
+
 /* The card does not come back from the job of one program. The other one loses its
  * file as well, and hears that it was not its own fault. */
 static void
@@ -530,8 +804,14 @@ test_lost(Program& a, Program& b)
 	CHECK(b.Chain(false));
 	shell_card_lose();
 	be_team(20);
-	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	put_word(a.word, 0);
+	put_command(a.command, 0, CARD_HANG, 1 | kHangTells, kData, 0);
 	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	// the card may take the jobs in another order, and then the other one just ends
+	bigtime_t patience = system_time() + 20000000;
+	while (watch_word(a.word) == 0 && system_time() < patience)
+		usleep(1000);
+	CHECK(watch_word(a.word) == 1);
 	be_team(21);
 	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
 	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
@@ -657,10 +937,14 @@ test_core()
 	// not at once: the time of a job also runs while it waits for the engine
 	usleep(4000000);
 	second = submit_direct(b, CARD_COUNT, 1, NULL);
-	CHECK(end_of(first) == R5_CORE_GUILTY);
+	// with a small processor i915 does not learn whose job it was
+	CHECK(end_of(first) == (intel_card_kind()->hasSmall ? R5_CORE_INNOCENT
+		: R5_CORE_GUILTY));
 	CHECK(end_of(second) == R5_CORE_INNOCENT);
 	gI915Ops.fence_put(second);
 	gI915Ops.fence_put(first);
+	// such a card stays awake
+	CHECK(shell_card_sleep(1) != R5_CORE_OK);
 
 	for (int i = 0; i < 2; i++) {
 		gI915Ops.bo_put(a.bo[i]);
@@ -715,9 +999,14 @@ i915_one_by_one(void)
 	test_move(a);
 	test_commands_elsewhere(a);
 	test_memory_of_buffers(a);
+	test_many_buffers(a);
 	test_hang_often(a);
+	// the made-up cards with a small processor cannot go away
+	if (!intel_card_kind()->hasSmall)
+		test_sleep(a, b);
 	test_hang(a, b, 1);
 	test_hang(a, b, 0);
+	test_waiting(a, b);
 	test_close_while_busy(a, b, 1);
 	memset(gHostTeamGone, 0, sizeof(gHostTeamGone));
 	test_close_while_busy(a, b, 0);
@@ -725,6 +1014,9 @@ i915_one_by_one(void)
 	Program server;
 	memset(&server, 0, sizeof(server));
 	test_two_handles(server);
+#ifdef R5_I915_SCREEN
+	test_pictures(server);
+#endif
 	stop();
 
 	start();
@@ -732,6 +1024,14 @@ i915_one_by_one(void)
 	memset(&b, 0, sizeof(b));
 	test_lost(a, b);
 	stop();
+
+#ifndef R5_I915_SCREEN
+	// with the screens i915.c does this as its last thing, power_off()
+	start();
+	memset(&a, 0, sizeof(a));
+	test_rest(a);
+	stop();
+#endif
 }
 
 

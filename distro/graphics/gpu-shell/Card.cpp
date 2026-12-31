@@ -20,6 +20,26 @@
 namespace R5Shell {
 
 
+/*!	Rest() and the calls count in one number, so there is no moment between looking
+	and coming in.
+*/
+bool
+Card::_ComeIn()
+{
+	if (atomic_add(&fInside, 1) < kResting)
+		return true;
+	_Leave();
+	return false;
+}
+
+
+void
+Card::_Leave()
+{
+	atomic_add(&fInside, -1);
+}
+
+
 // #pragma mark - Card
 
 
@@ -35,11 +55,19 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fThread(-1),
 	fQuit(0),
 	fLost(false),
+	fInside(0),
+	fRests(false),
+	fAsleep(0),
+	fAsleepSince(0),
+	fSlept(0),
 	fFiles(NULL),
 	fParked(NULL),
 	fHandles(0),
 	fAllMemory(NULL),
 	fMemories(0),
+	fDesktopMemories(0),
+	fDesktopMost(0),
+	fDesktopLogged(0),
 	fTokens(0),
 	fHighest(0),
 	fWaiters(NULL),
@@ -47,25 +75,20 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 {
 	memset(&fFacts, 0, sizeof(fFacts));
 	memset(fUsed, 0, sizeof(fUsed));
+	memset(fDesktopUsed, 0, sizeof(fDesktopUsed));
 	memset(fJobs, 0, sizeof(fJobs));
 	memset(fBusy, 0, sizeof(fBusy));
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
-	memset(fFenceTeams, 0, sizeof(fFenceTeams));
+	fFenceTeams = NULL;
 	mutex_init(&fLock, "r5 gpu shell");
 	mutex_init(&fTeamLock, "r5 gpu shell teams");
 	fRoom.Init(this, "r5 gpu job");
 
 	fOps->facts(fCore, &fFacts);
-	r5_share_limits_default(&fLimits);
-	r5_share_limits limits = fLimits;
-	if (fFacts.max_buffers != 0)
-		limits.max_bo = fFacts.max_buffers;
-	if (fFacts.max_file_buffers != 0)
-		limits.max_file_bo = fFacts.max_file_buffers;
-	if (fFacts.max_buffer_bytes != 0)
-		limits.max_bo_bytes = fFacts.max_buffer_bytes;
-	if (r5_share_limits_ok(&limits))
-		fLimits = limits;
+	const uint64 memory = system_memory();
+	fMemoryLimit = memory / 2;
+	fDesktopPart = min_c(kDesktopPart, fMemoryLimit / 2);
+	fMaxMemories = (uint32)min_c(memory / 32 / kBufferCost, (uint64)INT32_MAX);
 
 	// what the rest of the shell may count on
 	r5_gpu_engine_table& engines = fFacts.engines;
@@ -97,10 +120,8 @@ Card::~Card()
 			_EndJob(&fJobs[i]);
 	}
 	_ReleaseParked();
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (fFenceTeams[i].live)
-			_DropPages(&fFenceTeams[i]);
-	}
+	while (fFenceTeams != NULL)
+		_DropPages(fFenceTeams);
 	_Unlock();
 
 	if (fWakeUp >= 0)
@@ -113,6 +134,12 @@ Card::~Card()
 status_t
 Card::Init()
 {
+	if (fMemoryLimit == 0)
+		return B_ERROR;
+	dprintf("%s: programs may hold %" B_PRIu64 " MB of the computer's memory, "
+		"app_server %" B_PRIu64 " MB more, all %" B_PRIu32 " buffers\n",
+		fSettings.driver, (fMemoryLimit - fDesktopPart) >> 20,
+		fDesktopPart >> 20, fMaxMemories);
 	fWakeUp = create_sem(0, "r5 gpu shell wake up");
 	if (fWakeUp < 0)
 		return fWakeUp;
@@ -127,6 +154,17 @@ Card::Init()
 status_t
 Card::Open(File** _file)
 {
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _Open(_file);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_Open(File** _file)
+{
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -136,11 +174,7 @@ Card::Open(File** _file)
 	File* file = new(std::nothrow) File(team, uid);
 	if (file == NULL)
 		return B_NO_MEMORY;
-	status = file->Init(fLimits.max_file_bo);
-	if (status != B_OK) {
-		delete file;
-		return status;
-	}
+	file->fDesktop = caller_is_app_server();
 
 	_Lock();
 	uint32 ofTeam = 0;
@@ -179,8 +213,21 @@ Card::Open(File** _file)
 }
 
 
+/*!	At rest the file stays: the computer goes off, and its buffers may be on a
+	screen or in a job.
+*/
 void
 Card::Free(File* file)
+{
+	if (!_ComeIn())
+		return;
+	_Free(file);
+	_Leave();
+}
+
+
+void
+Card::_Free(File* file)
 {
 	_WaitToEnter();
 	_Lock();
@@ -209,6 +256,11 @@ Card::Free(File* file)
 
 	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++)
 		_RemoveExport(file, i);
+	// from the end, so that nothing has to move up
+	if (!r5_sched_any_live_up_to(fJobs, kMaxJobs, file->fLast)) {
+		for (uint32 i = file->fMappingCount; i > 0; i--)
+			_RemoveMapping(file, i - 1);
+	}
 	for (uint32 i = 1; i <= file->fMaxHandles && file->fHandleCount > 0; i++) {
 		if (file->HandleFor(i) != NULL)
 			_RemoveHandle(file, i);
@@ -226,6 +278,10 @@ Card::Free(File* file)
 	}
 	_Remove(file);
 	_WakeWaiters();
+	if (file->fDesktop && fDesktopMost > 0) {
+		dprintf("%s: app_server closes a file; it held %" B_PRIu64 " MB at "
+			"most\n", fSettings.driver, fDesktopMost >> 20);
+	}
 	_Unlock();
 
 	fOps->file_close(file->fCore);
@@ -236,6 +292,17 @@ Card::Free(File* file)
 
 status_t
 Card::Control(File* file, uint32 op, void* buffer, size_t length)
+{
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _Control(file, op, buffer, length);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_Control(File* file, uint32 op, void* buffer, size_t length)
 {
 	status_t status = _Enter();
 	if (status != B_OK)
@@ -261,7 +328,7 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 		case R5_GPU_GET_SENSORS:
 		case R5_GPU_GET_ACTIVITY:
 		case R5_GPU_GET_CLIENTS:
-			return SensorControl(op, buffer, length);
+			return _SensorControl(op, buffer, length);
 	}
 	if (!fSettings.render)
 		return B_NOT_ALLOWED;
@@ -272,6 +339,8 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 			return _ReadRegister(buffer, length);
 		case R5_GPU_BO_CREATE:
 			return _CreateBuffer(file, buffer, length);
+		case R5_GPU_SCANOUT_BO:
+			return _Scanout(file, buffer, length);
 	}
 	_Lock();
 	status = _Dispatch(file, op, buffer, length);
@@ -283,8 +352,21 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 status_t
 Card::SensorControl(uint32 op, void* buffer, size_t length)
 {
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _SensorControl(op, buffer, length);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_SensorControl(uint32 op, void* buffer, size_t length)
+{
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
+	if (atomic_get(&fAsleep) != 0)
+		return B_BUSY;
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -300,13 +382,54 @@ Card::SensorControl(uint32 op, void* buffer, size_t length)
 }
 
 
+status_t
+Card::Rest(bigtime_t end)
+{
+	atomic_add(&fInside, kResting);
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	// Whoever has the lock may be in the core.
+	status = mutex_lock_with_timeout(&fLock, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+	// Every call that waits hears that the card is gone.
+	if (!fLost)
+		_LoseCard();
+	_Unlock();
+	while (atomic_get(&fInside) > kResting) {
+		if (system_time() >= end)
+			return B_TIMED_OUT;
+		snooze(1000);
+	}
+	return B_OK;
+}
+
+
 bigtime_t
 Card::Retire()
 {
+	if (!_ComeIn())
+		return B_INFINITE_TIMEOUT;
+	bigtime_t again = _Retire();
+	_Leave();
+	return again;
+}
+
+
+bigtime_t
+Card::_Retire()
+{
 	atomic_add(&fWakes, 1);
 	_Lock();
-	if (!fLost && fOps->lost(fCore) != 0)
+	if (atomic_get(&fAsleep) != 0) {
+		_Unlock();
+		return B_INFINITE_TIMEOUT;
+	}
+	if (!fLost && fOps->lost(fCore) != 0) {
+		dprintf("%s: the card is off until the next start\n", fSettings.driver);
 		_LoseCard();
+	}
 	_RetireJobs();
 	if (_Pump() > 0)
 		_RetireJobs();
@@ -327,6 +450,76 @@ Card::Retire()
 	}
 	_Unlock();
 	return again;
+}
+
+
+status_t
+Card::Sleep()
+{
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	_Lock();
+	fRests = true;
+	_Unlock();
+
+	const bigtime_t end = system_time() + kSleepWait;
+	while (true) {
+		Retire();
+		_Lock();
+		bool runs = false;
+		for (uint32 i = 0; i < kMaxJobs; i++)
+			runs = runs || (fJobs[i].live && fJobs[i].written);
+		const bool lost = fLost;
+		if (!runs && !lost) {
+			atomic_set(&fAsleep, 1);
+			fAsleepSince = system_time();
+		}
+		_Unlock();
+		if (!runs && !lost)
+			return B_OK;
+		if (lost || system_time() > end) {
+			dprintf("%s: no sleep, %s\n", fSettings.driver, lost
+				? "the card is off" : "a job still runs");
+			WakeUp();
+			return lost ? B_ERROR : B_BUSY;
+		}
+		snooze(1000);
+	}
+}
+
+
+void
+Card::WakeUp()
+{
+	_Lock();
+	fRests = false;
+	if (atomic_get(&fAsleep) != 0) {
+		fSlept += system_time() - fAsleepSince;
+		atomic_set(&fAsleep, 0);
+	}
+	_Unlock();
+	_Wake();
+}
+
+
+/*!	The clock may go on while the computer sleeps, and a program could not do then
+	what its job waits for. So the limits of those waits leave a sleep out.
+*/
+bigtime_t
+Card::_AwakeTime() const
+{
+	return system_time() - fSlept;
+}
+
+
+bool
+Card::IsLost()
+{
+	_Lock();
+	const bool lost = fLost;
+	_Unlock();
+	return lost;
 }
 
 
@@ -492,8 +685,7 @@ Card::_Dispatch(File* file, uint32 op, void* buffer, size_t length)
 		case R5_GPU_SYNCOBJ_FENCE:
 			return _SyncFence(file, buffer, length);
 
-		// These look inside R5's own drivers, or show a picture.
-		case R5_GPU_SCANOUT_BO:
+		// These look inside R5's own drivers.
 		case R5_GPU_SELFTEST:
 		case R5_GPU_STAGE_P:
 		case R5_GPU_STAGE_R1:

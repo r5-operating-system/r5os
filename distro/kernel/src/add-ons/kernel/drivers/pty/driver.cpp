@@ -444,8 +444,11 @@ pty_ioctl(void *_cookie, uint32 op, void *buffer, size_t length)
 			// SPDX-License-Identifier: MIT
 			// R5 (installer audit C1): devfs now enforces the chown() rules
 			// and the slave belongs to root, so the driver gives it directly.
+			// Only to the person, not to the group (#6512). POSIX lets the
+			// group write, for write(1) and wall(1). R5 has neither, and
+			// people share their first group.
 			status_t status = devfs_set_device_owner(path, getuid(), getgid(),
-				S_IRUSR | S_IWUSR | S_IWGRP);
+				S_IRUSR | S_IWUSR);
 			if (status != B_OK)
 				return status;
 			// SPDX-SnippetEnd

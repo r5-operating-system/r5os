@@ -126,6 +126,7 @@ ICONS = [
 		"vector_icon", "the drive (mount_server)"),
 	# the servers and daemons
 	("airplay_server", "distro/airplay/AirPlayServer.rdef", "vector_icon", None),
+	("cast_server", "distro/cast/CastServer.rdef", "vector_icon", None),
 	("app_server", "distro/desktop/src/servers/app/app_server.rdef",
 		"vector_icon", "the three blocks (the program file type)"),
 	("bluetooth_server", "distro/bluetooth/server/bluetooth_server.rdef", "vector_icon", None),

@@ -810,7 +810,7 @@ id	r5_status	branch	commit	notes
 9419	open			
 9428	open			
 9431	open			
-9434	fixed		2e1e6f12ccdb963ab2746c0e0cc1d74de79f285a	PR 4409: MakeDragBitmap InitCheck, attribute width 20-600. Owner boot: still works.
+9434	fixed		5f2f906b1330331653f77a7ec77336ef263ed509	PR 4409: MakeDragBitmap InitCheck, attribute width 20-600. Owner boot: still works.
 9438	fixed			Mixer resamples with cubic Hermite (four neighbours). Same-rate path is still a copy. Not measured on a loopback.
 9440	open			
 9441	open			
@@ -1024,7 +1024,7 @@ id	r5_status	branch	commit	notes
 11028	open			
 11029	fixed			Opening the parent keeps that folder selected
 11030	open			
-11031	fixed		2e1e6f12ccdb963ab2746c0e0cc1d74de79f285a	PR 4409: SelectPoses skips a NULL pose. Owner boot: still works.
+11031	fixed		5f2f906b1330331653f77a7ec77336ef263ed509	PR 4409: SelectPoses skips a NULL pose. Owner boot: still works.
 11032	open			
 11036	open			
 11037	open			
@@ -1501,7 +1501,7 @@ id	r5_status	branch	commit	notes
 13582	not-applicable			architecture R5 does not target (32-bit x86/PPC/SPARC/m68k/ARM32)
 13584	open			
 13591	open			
-13596	fixed	claude/issues-1-apps	47031c3136	The link check for file names uses its own word characters with +; selection is unchanged. Not built and not tested.
+13596	fixed	claude/issues-1-apps	578453fce2	The link check for file names uses its own word characters with +; selection is unchanged. Not built and not tested.
 13603	open			
 13612	open			
 13615	open			
@@ -1616,7 +1616,7 @@ id	r5_status	branch	commit	notes
 14161	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 14165	open			
 14176	open			
-14180	fixed		faeda08a66	BFS rejects a corrupt B+tree node size instead of dividing by zero (#4706)
+14180	fixed		cee34d2ac4	BFS rejects a corrupt B+tree node size instead of dividing by zero (#4706)
 14181	open			
 14188	open			
 14201	open			
@@ -1653,7 +1653,7 @@ id	r5_status	branch	commit	notes
 14372	open			
 14376	open			
 14378	open			
-14390	fixed		2e1e6f12ccdb963ab2746c0e0cc1d74de79f285a	PR 4409: GetFont under menu looper lock; ShowContextMenu takes the window lock. NavMenu.cpp still Haiku. Owner boot: still works.
+14390	fixed		5f2f906b1330331653f77a7ec77336ef263ed509	PR 4409: GetFont under menu looper lock; ShowContextMenu takes the window lock. NavMenu.cpp still Haiku. Owner boot: still works.
 14391	open			
 14399	open			
 14407	open			
@@ -1668,7 +1668,7 @@ id	r5_status	branch	commit	notes
 14432	open			
 14434	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 14438	open			
-14441	fixed	cursor/pop3-flush	65bb4b1a13	SendCommand stops flushing when Read returns 0, so a closed POP3 socket does not spin. jam -q POP3 exited 0 on 3 Nov 2026. No POP3 server was contacted.
+14441	fixed	cursor/pop3-flush	80dcfd42ea	SendCommand stops flushing when Read returns 0, so a closed POP3 socket does not spin. jam -q POP3 exited 0 on 3 Nov 2026. No POP3 server was contacted.
 14442	open			
 14448	open			
 14453	open			
@@ -1682,7 +1682,7 @@ id	r5_status	branch	commit	notes
 14475	open			
 14477	open			
 14483	open			
-14485	fixed	cursor/textsearch-line	61f7158e37	The grep scanset is limited to the file-name array, so a long line cannot walk off it. jam -q TextSearch exited 0 on 3 Nov 2026. No search was run.
+14485	fixed	cursor/textsearch-line	6d57e9b1ec	The grep scanset is limited to the file-name array, so a long line cannot walk off it. jam -q TextSearch exited 0 on 3 Nov 2026. No search was run.
 14488	open			
 14490	open			
 14507	open			
@@ -1914,7 +1914,7 @@ id	r5_status	branch	commit	notes
 15423	open			
 15424	open			
 15427	open			
-15432	fixed	cursor/tls-initial-exec-477a	23fe85fe56	The runtime loader accepts the x86_64 initial-exec TLS relocations (R_X86_64_TPOFF64 and the 32-bit form). Host check test-tpoff-offset passed. The combined x86-64 VirtualBox image reached the desktop on 9 Nov 2026 with no crash; a library that uses initial-exec TLS was not loaded in the guest. Limit: a library opened after other threads exist does not get its TLS in those threads.
+15432	fixed	cursor/tls-initial-exec-477a	86ca26378d	The runtime loader accepts the x86_64 initial-exec TLS relocations (R_X86_64_TPOFF64 and the 32-bit form). Host check test-tpoff-offset passed. The combined x86-64 VirtualBox image reached the desktop on 9 Nov 2026 with no crash; a library that uses initial-exec TLS was not loaded in the guest. Limit: a library opened after other threads exist does not get its TLS in those threads.
 15435	open			
 15437	open			
 15439	open			
@@ -2123,7 +2123,7 @@ id	r5_status	branch	commit	notes
 15993	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 15997	open			
 15998	open			
-16002	fixed	claude/issues-2-prefs	82184968c2	The three standard menu links go through B_TRANSLATE; Dutch catalog lines not added yet. Not built and not tested.
+16002	fixed	claude/issues-2-prefs	5b6e4c1d54	The three standard menu links go through B_TRANSLATE; Dutch catalog lines not added yet. Not built and not tested.
 16004	open			
 16005	open			
 16007	open			
@@ -2163,12 +2163,12 @@ id	r5_status	branch	commit	notes
 16097	open			
 16098	open			
 16100	open			
-16103	fixed	claude/issues-2-prefs	82184968c2	fPendingJobs is cleared before BStringFormat::Format, which appends. Not built and not tested.
+16103	fixed	claude/issues-2-prefs	5b6e4c1d54	fPendingJobs is cleared before BStringFormat::Format, which appends. Not built and not tested.
 16110	open			
 16111	open			
 16112	open			
 16113	open			
-16114	fixed	claude/issues-1-apps	47031c3136	The rest of the error output is passed to the window when the output ends. Listing still ignores errors. Not built and not tested.
+16114	fixed	claude/issues-1-apps	578453fce2	The rest of the error output is passed to the window when the output ends. Listing still ignores errors. Not built and not tested.
 16116	fixed			Desktop 48px default icon size (apply-ui-bugs.py)
 16117	open			
 16123	open			
@@ -2281,7 +2281,7 @@ id	r5_status	branch	commit	notes
 16394	open			
 16402	open			
 16403	open			
-16405	fixed	claude/issues-1-apps	47031c3136	open passes spaces as %20; BUrl encode flag left unchanged in libbe. Not built and not tested.
+16405	fixed	claude/issues-1-apps	578453fce2	open passes spaces as %20; BUrl encode flag left unchanged in libbe. Not built and not tested.
 16406	open			
 16409	open			
 16410	open			
@@ -2351,7 +2351,7 @@ id	r5_status	branch	commit	notes
 16589	open			
 16590	open			
 16593	open			
-16600	fixed	claude/issues-1-apps	47031c3136	Controller guards _FrameDuration() == 0 for clips shorter than one video frame. Not built and not tested.
+16600	fixed	claude/issues-1-apps	578453fce2	Controller guards _FrameDuration() == 0 for clips shorter than one video frame. Not built and not tested.
 16604	open			
 16605	open			
 16606	open			
@@ -2589,7 +2589,7 @@ id	r5_status	branch	commit	notes
 17301	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17304	open			
 17312	open			
-17317	fixed	claude/game-controllers-fixes	c5bd328319	Settings > Devices > Game controllers lists HID game controllers (USB and Bluetooth) with a live test, a Layout menu and Set up buttons (#4335, #4345). 8BitDo M30 tested on the 5625U (stick 52, 17 Nov 2026) over Bluetooth (name, buttons, D-pad) and over USB, by the owner. The old Joysticks preferences are unchanged.
+17317	fixed	claude/game-controllers-fixes	cd67012619	Settings > Devices > Game controllers lists HID game controllers (USB and Bluetooth) with a live test, a Layout menu and Set up buttons (#4335, #4345). 8BitDo M30 tested on the 5625U (stick 52, 17 Nov 2026) over Bluetooth (name, buttons, D-pad) and over USB, by the owner. The old Joysticks preferences are unchanged.
 17320	open			
 17321	open			
 17322	open			
@@ -2799,7 +2799,7 @@ id	r5_status	branch	commit	notes
 17828	open			
 17832	open			
 17833	open			
-17837	fixed		2e1e6f12ccdb963ab2746c0e0cc1d74de79f285a	PR 4409: TryUpdatingBrokenLinks only StopWatching a model that still has a pose. Owner boot: still works.
+17837	fixed		5f2f906b1330331653f77a7ec77336ef263ed509	PR 4409: TryUpdatingBrokenLinks only StopWatching a model that still has a pose. Owner boot: still works.
 17842	open			
 17849	open			
 17852	open			
@@ -2881,7 +2881,7 @@ id	r5_status	branch	commit	notes
 18079	open			
 18085	open			
 18094	open			
-18095	fixed		faeda08a66	BTextView clamps a stale offset in word/char lookups (#4706)
+18095	fixed		cee34d2ac4	BTextView clamps a stale offset in word/char lookups (#4706)
 18097	open			
 18106	open			
 18108	open			
@@ -2908,7 +2908,7 @@ id	r5_status	branch	commit	notes
 18176	open			
 18177	open			
 18178	open			
-18182	fixed		faeda08a66	thread_local destructors run in libroot and keep their library loaded (#4706)
+18182	fixed		cee34d2ac4	thread_local destructors run in libroot and keep their library loaded (#4706)
 18184	open			
 18186	open			
 18188	open			
@@ -3193,7 +3193,7 @@ id	r5_status	branch	commit	notes
 18837	open			
 18839	open			
 18840	open			
-18842	fixed	main	5440628b7e	EHCI callback no longer takes the isochronous lock it already holds. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
+18842	fixed	main	04c9968bc7	EHCI callback no longer takes the isochronous lock it already holds. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 18843	open			
 18846	open			
 18847	open			
@@ -3206,7 +3206,7 @@ id	r5_status	branch	commit	notes
 18862	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18863	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18866	open			
-18869	fixed	claude/issues-1-apps	47031c3136	The zoom button fits the window to the image; full screen stays on the View menu, toolbar and Enter. Not built and not tested.
+18869	fixed	claude/issues-1-apps	578453fce2	The zoom button fits the window to the image; full screen stays on the View menu, toolbar and Enter. Not built and not tested.
 18870	open			
 18878	open			
 18879	open			
@@ -3247,7 +3247,7 @@ id	r5_status	branch	commit	notes
 18987	open			
 18991	open			
 18993	open			
-18994	fixed	main	5440628b7e	Same EHCI unlock and SetAltInterface pointer check. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
+18994	fixed	main	04c9968bc7	Same EHCI unlock and SetAltInterface pointer check. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 18995	open			
 18996	open			
 18998	open			
@@ -3301,7 +3301,7 @@ id	r5_status	branch	commit	notes
 19124	open			
 19126	open			
 19127	open			
-19128	fixed	claude/issues-2-prefs	82184968c2	The Version column shows major.middle.minor instead of short_info. Not built and not tested.
+19128	fixed	claude/issues-2-prefs	5b6e4c1d54	The Version column shows major.middle.minor instead of short_info. Not built and not tested.
 19129	open			
 19131	open			
 19133	open			
@@ -3433,7 +3433,7 @@ id	r5_status	branch	commit	notes
 19433	fixed			Get Info can be resized
 19434	open			
 19437	open			
-19440	fixed	cursor/pci-segments-477a	563a89e2c9	The x86_64 PCI bus manager reads every segment of the MCFG table; segment 0 is unchanged. The combined x86-64 VirtualBox image reached the desktop on 9 Nov 2026 with no PCI error. VirtualBox has one segment, so a second segment was not exercised. Limit: no free virtual bus number when segment 0 uses all of them.
+19440	fixed	cursor/pci-segments-477a	c523a3ee79	The x86_64 PCI bus manager reads every segment of the MCFG table; segment 0 is unchanged. The combined x86-64 VirtualBox image reached the desktop on 9 Nov 2026 with no PCI error. VirtualBox has one segment, so a second segment was not exercised. Limit: no free virtual bus number when segment 0 uses all of them.
 19442	open			
 19444	open			
 19447	open			
@@ -3452,7 +3452,7 @@ id	r5_status	branch	commit	notes
 19466	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 19468	open			
 19470	open			
-19472	fixed	main	5440628b7e	EHCI drops the isochronous lock before the audio callback. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
+19472	fixed	main	04c9968bc7	EHCI drops the isochronous lock before the audio callback. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 19473	open			
 19474	open			
 19475	open			
@@ -3736,7 +3736,7 @@ id	r5_status	branch	commit	notes
 20097	open			
 20099	fixed			One menu bar closes the other before tracking (apply-deskbar-bugs.py)
 20101	open			
-20105	open			
+20105	fixed	claude/webpositive-fixes-ba81fb	f69563f2c8	Keys and wheel turns that still wait when WebPositive quits no longer reach a view that is gone. Found by reading; the crash was not reproduced.
 20106	open			
 20108	open			
 20114	open			
@@ -3753,7 +3753,7 @@ id	r5_status	branch	commit	notes
 20143	open			
 20146	open			
 20147	open			
-20149	fixed	main	5440628b7e	xHCI resets a halted endpoint after babble or stall. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
+20149	fixed	main	04c9968bc7	xHCI resets a halted endpoint after babble or stall. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 20150	open			
 20151	open			
 20152	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3831,14 +3831,14 @@ id	r5_status	branch	commit	notes
 20289	open			
 20290	open			
 20292	open			
-20293	fixed	main	7566a1804ac	app_server: ~ServerApp waits for all its windows (GitHub #3933, PR #4910); app_quit_stress PASS in QEMU (Painter, Skia on Lavapipe)
+20293	fixed	main	177efbde1d2	app_server: ~ServerApp waits for all its windows (GitHub #3933, PR #4910); app_quit_stress PASS in QEMU (Painter, Skia on Lavapipe)
 20294	open			
 20295	open			
 20296	open			
 20299	open			
 20301	open			
 20304	open			
-20306	fixed	claude/issues-1-apps	47031c3136	The window takes Alt+C: filter-field selection is copied as before, otherwise the character. Not built and not tested.
+20306	fixed	claude/issues-1-apps	578453fce2	The window takes Alt+C: filter-field selection is copied as before, otherwise the character. Not built and not tested.
 20307	fixed			BTimeSource scales a wide time span with double and no longer enters the debugger.
 20308	open			
 20309	open			
@@ -3848,14 +3848,14 @@ id	r5_status	branch	commit	notes
 20314	fixed			Scan remaining mixer params for B_MUTE (apply-deskbar-bugs.py)
 20317	open			
 20318	open			
-20319	fixed	cursor/webpositive-url	8b251bbb0e	LoadNegotiating leaves the address bar alone for a tab that is not selected. jam -q WebPositive exited 0 on 3 Nov 2026. A background tab was not opened.
+20319	fixed	cursor/webpositive-url	2cbad72eae	LoadNegotiating leaves the address bar alone for a tab that is not selected. jam -q WebPositive exited 0 on 3 Nov 2026. A background tab was not opened.
 20320	open			
 20321	open			
 20322	open			
-20323	fixed	main	5440628b7e	SetAltInterface uses the caller's alternate pointer. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
+20323	fixed	main	04c9968bc7	SetAltInterface uses the caller's alternate pointer. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 20325	open			
-20326	open			
-20327	open			
+20326	fixed	claude/webpositive-fixes-ba81fb	f69563f2c8	WebPositive shows an error when a page cannot be saved. Saving pages works in QEMU; a folder that cannot be written was not tried.
+20327	fixed	claude/webpositive-fixes-ba81fb	f69563f2c8	A slash in the page title becomes a dash in the proposed file name. Tried in QEMU.
 20328	open			
 20329	open			
 20330	open			
@@ -3908,7 +3908,7 @@ id	r5_status	branch	commit	notes
 20405	fixed			Settings replaces the Network window and ends when closed
 20406	open			
 20407	open			
-20409	fixed	cursor/terminal-wheel	63a9499701	Alternate-screen wheel is a mouse button 64/65 report when mouse tracking is on. Arrow keys remain when tracking is off. jam -q Terminal exited 0 on 3 Nov 2026. The wheel was not turned in a running Terminal.
+20409	fixed	cursor/terminal-wheel	17c5828472	Alternate-screen wheel is a mouse button 64/65 report when mouse tracking is on. Arrow keys remain when tracking is off. jam -q Terminal exited 0 on 3 Nov 2026. The wheel was not turned in a running Terminal.
 20412	open			
 20413	open			
 20414	open			
@@ -3918,16 +3918,16 @@ id	r5_status	branch	commit	notes
 20419	fixed			Keep Arrange by on the Desktop menu; lazily create it so DeskWindow context menu does not SIGSEGV
 20422	open			
 20423	fixed			MIDI 2.0 is in libmidi2. The 12 Nov follow-up selects the USB MIDI 2.0 alternate and translates to MIDI 1.0 bytes. No MIDI 2.0 device was attached. GitHub #4022.
-20425	fixed	cursor/media-no-output	245585e854	LateNoticeReceived and CreateBufferGroup no longer follow a missing mixer output. jam -q mixer.media_addon exited 0 on 3 Nov 2026. No guest without a sound device was booted.
+20425	fixed	cursor/media-no-output	911ec6bcc9	LateNoticeReceived and CreateBufferGroup no longer follow a missing mixer output. jam -q mixer.media_addon exited 0 on 3 Nov 2026. No guest without a sound device was booted.
 20426	open			
 20429	open			
 20433	open			
 20434	open			
 20435	open			
-20436	fixed	cursor/http-timeout	4167412d09	SetTimeout stores the value and applies it when the HTTP socket is created, before connect. jam -q libnetservices.a exited 0 on 3 Nov 2026. No timed request was run.
+20436	fixed	cursor/http-timeout	20d543f812	SetTimeout stores the value and applies it when the HTTP socket is created, before connect. jam -q libnetservices.a exited 0 on 3 Nov 2026. No timed request was run.
 20438	open			
 20439	open			
-20440	fixed	cursor/mail-ut-date	719de92c32	A trailing UT zone is rewritten to GMT before parsedate. jam -q libmail.so exited 0 on 3 Nov 2026. The date string was not parsed in a running mail daemon.
+20440	fixed	cursor/mail-ut-date	729923d966	A trailing UT zone is rewritten to GMT before parsedate. jam -q libmail.so exited 0 on 3 Nov 2026. The date string was not parsed in a running mail daemon.
 20442	open			
 20443	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 20444	open			

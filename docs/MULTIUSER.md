@@ -37,7 +37,9 @@ More than one account can now be signed in at the same time, each on its own `ap
 - **Shutdown and restart.** When other accounts are signed in, `r5_show_shutdown_warning()` (`libr5ui`) lists the signed-in accounts and how many apps each has open; only an administrator (or an unlocked grant via `r5_admin_prompt_unlock()`) may proceed, and the registrar enforces this for `uid != 0`. From the Lock screen or Sign in, nobody at the keyboard is authenticated yet, so shutting down while any session is signed in requires an administrator unlock. On a one-account shutdown from Deskbar, the shown desktop stays on screen so apps can show "Save changes?" and Cancel still works (implemented; not yet verified end-to-end in VirtualBox).
 - **Shared and Guest.** The shared folder `/boot/home/users/Shared` is handed to the administrator whose desktop is currently shown (at sign-in and on every switch). Guest may be one of several signed-in sessions and is still wiped at its log out and after guest teams stop at shut down.
 - **Sound and notifications.** Sound from a hidden account's apps is muted in the audio mixer (`MixerInput` checks the in-process active desktop uid set by Login via `r5_admin_send()` to `media_addon_server`) until it returns (live playback muting not yet verified in VirtualBox; `system_beep()` plays as uid 0). Notifications arriving for a hidden account are queued in that account's `notification_server` and shown when it returns (implemented; replay not yet verified in VirtualBox). System-service (uid 0) notification lookups are routed to the active account's `notification_server`. An account's `notification_server` has its own message port: `BApplication` takes the port the launch_daemon keeps for the system job only when its own team or a team of the same uid owns it (29 Nov 2026; before, both copies read the uid 0 job's port and each notification went to one of them by chance). `BMessenger(signature)` also prefers the caller's own copy over the launch data of a job that runs as another uid, so an account's `notify` reaches its own server. For the notification server the registrar always decides, not the launch data (30 Nov 2026): a system service (uid 0) reaches the shown account's copy (`TRoster::HandleGetAppInfo`), and the uid 0 copy only when nobody is signed in; an account whose own copy is not registered yet (sign in, a restart after a crash) gets `B_BAD_VALUE`, never the hidden uid 0 copy.
-- **Key store and desktop isolation (intended, not yet verified).** `keystore_server` uses a kernel-verified port proxy (`get_port_message_info_etc()` + per-process secret). `app_server` has no proxy: launch_daemon pre-registers it, so its looper always owns the launch port. Its `AS_GET_DESKTOP` only returns a desktop port and grants nothing. The intent is that non-root teams cannot get another account's key store or desktop. `Desktop` `AS_CREATE_APP` also checks the kernel sender uid/team of the port message it came from, and refuses an `AS_CREATE_APP` that is not the first link message of its port message. Shared uid 0 UI system services (`print_server`, `debug_server`, `bluetooth_server`, `registrar`) attach to whichever desktop is shown when they first connect, and when `AppServer::_ActivateDesktop()` switches to a user desktop (`uid >= 1000`), they are handed from any hidden desktop to the newly shown desktop via `Desktop::HandoffSystemApps()` and `Desktop::_AdoptApp()`. Every other uid 0 program — including `Login`, `input_server`, the uid 0 `notification_server`, headless daemons, and any user-launched root program — stays bound to the desktop it attached to and never moves to another person's screen. When a person's desktop is destroyed at log out, any remaining uid 0 `ServerApp` on it is closed and handed to the shown desktop (the server keeps running, without its windows there). (Not compiled, booted or tested; nothing of this is verified in QEMU or VirtualBox.)
+- **AirPlay.** `airplay_server` runs once for each signed-in person, as that person (30 Dec 2026, #6510; it was a root service before). Login starts it after the Deskbar, not in Safe mode. There is one port, TCP 7000: the server listens only while its person's desktop is on the screen. Login says so with `r5_admin_send()` (`_NotifySessionVisible()`, the same message as for `notification_server`), and only uid 0 may. When the desktop leaves the screen, the port and all connections close, and sending stops. Not started in R5 yet.
+- **Play on a TV.** `cast_server` runs as the person who plays something on a TV, started by the program that asks for it (30 Dec 2026). Its port for requests refuses every other uid, also uid 0. While the TV plays, it listens on one port for the TV alone. It plays on while the screen is locked or another person is on the screen, and Log out ends it with the person's other programs. Not started in R5 yet.
+- **Key store and desktop isolation.** Tested in QEMU on 25 Nov 2026: one account got no key from the key store of another (`B_BAD_TEAM_ID`) and no program on its desktop (`B_PERMISSION_DENIED`; `docs/changelog/2026-W48.md`). `keystore_server` uses a kernel-verified port proxy (`get_port_message_info_etc()` + per-process secret). `app_server` has no proxy: launch_daemon pre-registers it, so its looper always owns the launch port. Its `AS_GET_DESKTOP` only returns a desktop port and grants nothing. The intent is that non-root teams cannot get another account's key store or desktop. `Desktop` `AS_CREATE_APP` also checks the kernel sender uid/team of the port message it came from, and refuses an `AS_CREATE_APP` that is not the first link message of its port message. Shared uid 0 UI system services (`print_server`, `debug_server`, `bluetooth_server`, `registrar`) attach to whichever desktop is shown when they first connect, and when `AppServer::_ActivateDesktop()` switches to a user desktop (`uid >= 1000`), they are handed from any hidden desktop to the newly shown desktop via `Desktop::HandoffSystemApps()` and `Desktop::_AdoptApp()`. Every other uid 0 program — including `Login`, `input_server`, the uid 0 `notification_server`, headless daemons, and any user-launched root program — stays bound to the desktop it attached to and never moves to another person's screen. When a person's desktop is destroyed at log out, any remaining uid 0 `ServerApp` on it is closed and handed to the shown desktop (the server keeps running, without its windows there). (The hand-over at log out was tested in QEMU on 26 Nov 2026, with the registrar.)
 - **Per-uid registrar behavior.** Lookups by signature, `B_EXCLUSIVE_LAUNCH` / `B_SINGLE_LAUNCH`, `GetAppList`, `Broadcast`, active app, watchers, and clipboards are isolated per uid (uid 0 system services remain visible; uid 0 still sees all). Haiku apps keep their `libbe` ABI unchanged.
 
 ## Devices (installer security audit C1, 8 Dec 2026)
@@ -49,8 +51,9 @@ Haiku is single-user: every device node was published `0644`, devfs never enforc
   | Path under `/dev` | Mode | Why |
   |---|---|---|
   | `null`, `zero`, `random`, `urandom`, `dprintf`, `tty`, `ptmx`, `pt/*` | `0666` | everyone; a pty master belongs to whoever opens it |
-  | `tt/*` | `0600` root, `0620` the account after `grantpt()` | the pty driver gives the slave (`devfs_set_device_owner()`), and takes it back when a new master opens |
+  | `tt/*` | `0600` root, `0600` the account after `grantpt()` | the pty driver gives the slave (`devfs_set_device_owner()`), and takes it back when a new master opens. POSIX lets the group write too (`0620`), for `write` and `wall`; R5 has neither, and accounts share a group (30 Dec 2026, #6512) |
   | `gpu/*` (the R5 GPU interface render node) | `0666` | every Vulkan and OpenGL program; the driver keeps them apart |
+  | `sensors/gpu/*` | `0644` | the temperature, the use and the driver of a graphics card, for ActivityMonitor and Settings; the driver opens it for reading only, and answers the same questions on the render node |
   | `power/*` (not `power/button/*`), `misc/r5_pstate` | `0644` | battery, lid, thermal and CPU speed for the account's programs; the self-test ioctl of `r5_pstate` needs root |
   | `graphics/*`, `joystick/*`, `ports/*`, `sensor/accelerometer/*` | `0600`, the shown account (seat) | `BWindowScreen` clones the accelerant, `BJoystick` and `BSerialPort` open them in the program, and so do programs that read the accelerometer; app_server runs as root |
   | `bus/usb/*` | `0666` | Devices and listusb read descriptors; `usb_raw` allows a configuration change and every transfer only to root |
@@ -146,7 +149,9 @@ Every home has the standard folders Desktop, Documents, Pictures, Videos, Downlo
 - Tracker keeps them where they are, as it keeps the Desktop (owner's choice: always no, no Shift override): "Move to Trash" and the rename are not offered, and a drag to another folder or to the Trash, or Shift+Delete, shows "… is one of the standard folders of your account. It cannot be moved, renamed or deleted." Copying the folder and making a link to it still work. The check is `FSIsStandardUserFolder()` in Tracker's `FSUtils.cpp`, next to `FSIsDeskDir()`, at the places that check the Desktop (`ConfirmChangeIfWellKnownDirectory()`, `MoveTask()`, `BPoseView::CanEditName()`, `CanMoveToTrashOrDuplicate()`) and in the delete task. Since then Shift+Delete does not delete the Desktop folder either; before, that path had no check.
 - Only Tracker and the file panel (both `libtracker.so`) keep them. The file system does not: BFS has no flag for that, and the person owns the folder. Making them undeletable on disk would be kernel work.
 
-## Current system (audit, 2026-10-29)
+## Current system (audit of 2026-10-29, with later changes)
+
+Written in October 2026 and extended since. A date in a line says when it was added; the parts without one are of October and may be history. What holds today for homes, sign-in and switching is in the sections above and in "Chosen home layout".
 
 ### Accounts and desktop
 
@@ -316,6 +321,8 @@ Add/Delete/Disable currently spawn `useradd` only if `geteuid()==0`. After the d
 
 ## Overlay inventory
 
+Made in October 2026, with 18 scripts. There are 69 `apply-*.py` scripts now; most only copy files from `distro/`. This table is not kept up to date.
+
 `scripts/apply-*.py` plus `scripts/apply-overlay.sh`. Python here is a **checkout installer**, not the OS feature.
 
 | Script | Purpose | Native home | Keep as tool? |
@@ -332,6 +339,7 @@ Add/Delete/Disable currently spawn `useradd` only if `geteuid()==0`. After the d
 | `apply-desktop-enh.py` | desktop polish | mixed | Yes |
 | `apply-zeroconf.py` | mDNS / #1042 | `distro/zeroconf` | Yes (copy-in) |
 | `apply-airplay.py` | AirPlay 1 | `distro/airplay` | Yes (copy-in) |
+| `apply-cast.py` | "Play on" a TV | `distro/cast` | Yes (copy-in) |
 | `apply-wifi.py` | Wi-Fi autoconfig and launch hooks | Haiku `AutoconfigLooper.cpp`, launch data | Yes |
 | `apply-vboxclip.py` | COM1 clipboard | `distro/vboxclip` | Yes (copy-in) |
 | `apply-ipv6.py` | SLAAC/DAD/DHCPv6 + kernel IPv6 | `distro/network` + kernel patches | Yes; kernel hunks are the riskiest to absorb |
@@ -349,9 +357,9 @@ Longer term: vendor or submodule the Haiku tree under `haiku/` in `origin` so co
 
 | Role | Source |
 |---|---|
-| Marketing version | `distro/VERSION` (`2026.1-dev`) |
-| Build number | `distro/BUILD` (this work: **10007**) |
-| Jam revision | `r5-${VERSION}` via `scripts/r5-version.sh --revision` → `UserBuildConfig` `HAIKU_REVISION` |
+| Marketing version | `distro/VERSION` |
+| Build number | `distro/BUILD` |
+| Jam revision | `r5-<BUILD>-<VERSION>` via `scripts/r5-version.sh --revision` → `UserBuildConfig` `HAIKU_REVISION` |
 | About / generated header | `headers/private/system/r5_os_version.h` (`R5_OS_VERSION`, `R5_OS_BUILD`) written by `apply-overlay.sh` / `jam-r5-raw.sh` |
 | What’s new text | `distro/WHATSNEW` copied to About `r5_whatsnew.txt` |
 | Stale copy | `scripts/wsl-install-branding.sh` used to hardcode `10001` — must follow `r5-version.sh` |
@@ -418,7 +426,7 @@ VBox 2026-10-29 14:30 Europe/Amsterdam: 1–4 confirmed (`nicky`; uid 0 `user` s
 Call it isolation only if `ls` of another home is denied.
 
 1. Sign in as `user`: `id` is not uid 0; `$HOME` is `/boot/home`. VBox 17:14: `uid=1001(user)`.
-2. If a standard user exists: `ls /boot/home/users/<name>` is permission denied. VBox: `ls /boot/home/users/nick` denied. `su <name>` listing that home and `su <name> -c 'ls /boot/home/Desktop'` denied were not captured.
+2. If a standard user exists: `ls /boot/home/users/<name>` is permission denied. VBox: `ls /boot/home/users/sam` denied. `su <name>` listing that home and `su <name> -c 'ls /boot/home/Desktop'` denied were not captured.
 3. Sign in as the standard user (build 10008): `id` is that name and `$HOME` is `/boot/home/users/<name>`. See “Testing a second account”.
 4. Administrator can still add a standard user (Users talks to Login).
 5. Log out, Sign in again. VBox 18:14: Log out and Restart worked. `launch_daemon root` was still present until autologin was removed from the image.
@@ -428,8 +436,8 @@ Call it isolation only if `ls` of another home is denied.
 
 Sign in as that account (build 10008). Tracker runs as its uid. Not a second app_server.
 
-1. Preferences → Users & Accounts (as `user`): add `nick` (standard) if missing. Home must be `/boot/home/users/nick`.
-2. Deskbar → Log out → Sign in, choose `nick`, password, Sign in.
+1. Preferences → Users & Accounts (as `user`): add `sam` (standard) if missing. Home must be `/boot/home/users/sam`.
+2. Deskbar → Log out → Sign in, choose `sam`, password, Sign in.
 3. Terminal:
 
 ```
@@ -439,13 +447,13 @@ ls
 ls /boot/home/Desktop
 ```
 
-`id` is `nick`, not `user`. `$HOME` is `/boot/home/users/nick`. `ls` shows that home (Desktop, Documents, …). `ls /boot/home/Desktop` is permission denied.
+`id` is `sam`, not `user`. `$HOME` is `/boot/home/users/sam`. `ls` shows that home (Desktop, Documents, …). `ls /boot/home/Desktop` is permission denied.
 
-4. Log out, Sign in as `user`. Terminal `id` is `user` and `$HOME` is `/boot/home`. `ls /boot/home/users/nick` is permission denied.
+4. Log out, Sign in as `user`. Terminal `id` is `user` and `$HOME` is `/boot/home`. `ls /boot/home/users/sam` is permission denied.
 
 VBox 2026-10-29 20:16 Europe/Amsterdam (guest 7:16 PM, UTC), account `nicky`: `$HOME` was `/boot/home/users/nicky`, no profile error, `ls /boot/home/Desktop` permission denied, desktop icons Home, Quick Tour, User Guide, and Trash. Tracker window title `nicky`. At 20:17, Sign in as `user`: `uid=1001(user)` and `ls /boot/home/users/nicky` permission denied.
 
-Still one screen. Preferences are not filtered. Trash is `$h/trash` for the signed-in account (the image’s `/boot/trash` moves to `/boot/home/trash` once). `autologin` still starts `launch_daemon user`. Shell `HOME` comes from `finddir B_USER_DIRECTORY`, not a hardcoded `/boot/home`. Each account has `~/config/settings/mime_db_changes`, with only what was changed on that account about a file type; everything else is read from the system each time (`docs/design/MIME-OWN-CHANGES.md`, 23 Dec 2026). Until then an account had whole copies of types in `~/config/settings/mime_db`; the first sign-in takes the changes out of those (`distro/users/MimeDatabaseConversion.cpp`) and leaves that folder as it is, for an older R5. Ordinary folders use the yellow directory icon. The leaf menu’s Applications, Demos, Desktop applets, and Preferences are merged folders (`application/x-vnd.haiku-virtual-directory`); that type uses the same yellow icon. VBox 20:47 Europe/Amsterdam: `nicky` was yellow and had `mime_db`; `user` was still blue. VBox 21:16 Europe/Amsterdam (guest 8:16 PM, UTC), fresh disk: those four leaf-menu folders were yellow for the first account (`user`).
+One desktop is shown at a time ("Fast user switching"). Preferences are not filtered. Trash is `$h/trash` for the signed-in account (the image’s `/boot/trash` moves to `/boot/home/trash` once). `autologin` starts the launch_daemon of `root`, which starts Login. Shell `HOME` comes from `finddir B_USER_DIRECTORY`, not a hardcoded `/boot/home`. Each account has `~/config/settings/mime_db_changes`, with only what was changed on that account about a file type; everything else is read from the system each time (`docs/design/MIME-OWN-CHANGES.md`, 23 Dec 2026). Until then an account had whole copies of types in `~/config/settings/mime_db`; the first sign-in takes the changes out of those (`distro/users/MimeDatabaseConversion.cpp`) and leaves that folder as it is, for an older R5. Ordinary folders use the yellow directory icon. The leaf menu’s Applications, Demos, Desktop applets, and Preferences are merged folders (`application/x-vnd.haiku-virtual-directory`); that type uses the same yellow icon. VBox 20:47 Europe/Amsterdam: `nicky` was yellow and had `mime_db`; `user` was still blue. VBox 21:16 Europe/Amsterdam (guest 8:16 PM, UTC), fresh disk: those four leaf-menu folders were yellow for the first account (`user`).
 
 Earlier check, still as `user`:
 
@@ -456,7 +464,7 @@ su nicky -c 'echo HOME=$HOME; id; ls /boot/home/users/nicky'
 su nicky -c 'ls /boot/home/Desktop'
 ```
 
-That `su` check is older than Sign in as `nick`. `$HOME` as `user` is `/boot/home`. As `nicky` it is `/boot/home/users/nicky`. Listing `/boot/home/Desktop` as `nicky` should be permission denied. After build 10007, `user` is not uid 0; `ls /boot/home/users/nick` as `user` is permission denied (VBox).
+That `su` check is older than Sign in as `sam`. `$HOME` as `user` is `/boot/home`. As `nicky` it is `/boot/home/users/nicky`. Listing `/boot/home/Desktop` as `nicky` should be permission denied. After build 10007, `user` is not uid 0; `ls /boot/home/users/sam` as `user` is permission denied (VBox).
 
 Do not run MidiPlayer/Joysticks via `su nicky` and expect a separate GUI: `app_server` is still the first session.
 
@@ -517,6 +525,8 @@ Native copies in `distro/user-paths` (MidiPlayer, Joysticks, PoorMan). Apply onl
 
 ### Preference apps (accepted 2026-10-29)
 
+Since 10 Dec 2026 most of these programs only open their page in Settings (`docs/design/SETTINGS-LAUNCHERS.md`). Which values belong to a person and which to the computer still holds. The lock is the one at the bottom left of Settings, and it stays open until Settings quits, the screen is locked, or the person switches or logs out (`docs/SETTINGS.md`), not for 5 minutes.
+
 Deskbar shows the same Preferences list to everyone (build 10009). Nothing is hidden. A second user gets their own `~/config/settings` when they sign in (build 10008). Personal preflets write that account's settings. Network, Screen, Time, and Users & Accounts stay in the list and are locked for a standard account.
 
 **Personal (already `B_USER_*`).** A normal account should keep their own:
@@ -556,11 +566,11 @@ Deskbar shows the same Preferences list to everyone (build 10009). Nothing is hi
 
 | Preflet | Visible today | Decision |
 |---|---|---|
-| Users | yes, in Preferences | own card until Unlock; Add, Disable, and Delete need the lock |
+| Users & Accounts | a page of Settings | own card until the lock is open; Add, Disable, and Delete need the lock |
 
 **Not this pass:** one combined Preferences window; rebuild `webpositive.hpkg`. Printers, Repositories, and VirtualMemory are locked and machine-wide as of build 10012.
 
-VBox 2026-10-29 22:04 Europe/Amsterdam (guest 9:04 PM, UTC): as `nick` (uid 1002), Network stayed locked with the gray buttons at the bottom right. Users unlocked for a few minutes in the same session. The grant is per preference window. Screen and Time at 22:06: Locked, Revert/Apply gray.
+VBox 2026-10-29 22:04 Europe/Amsterdam (guest 9:04 PM, UTC): as `sam` (uid 1002), Network stayed locked with the gray buttons at the bottom right. Users unlocked for a few minutes in the same session. The grant is per preference window. Screen and Time at 22:06: Locked, Revert/Apply gray.
 
 CodyCam / Icon-O-Matic / TextSearch / MediaConverter only fall back to `/boot/home` after `find_directory`. Leave them.
 

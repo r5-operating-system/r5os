@@ -23,6 +23,7 @@
 #undef dprintf
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/types.h>
 
 typedef int8_t int8;
@@ -78,6 +79,7 @@ enum {
 
 #define B_INFINITE_TIMEOUT INT64_MAX
 #define B_RELATIVE_TIMEOUT 0x8
+#define B_ABSOLUTE_TIMEOUT 0x10
 #define B_CAN_INTERRUPT 0x1
 #define B_DO_NOT_RESCHEDULE 0x2
 #define B_NORMAL_PRIORITY 10
@@ -92,6 +94,9 @@ enum {
 #define min_c(a, b) ((a) > (b) ? (b) : (a))
 #define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_ANY_KERNEL_ADDRESS 4
+#define B_EXACT_ADDRESS 1
+#define B_SYSTEM_TEAM 1
+#define CREATE_AREA_DONT_WAIT 1
 #define B_FULL_LOCK 2
 #define B_READ_AREA 1
 #define B_WRITE_AREA 2
@@ -307,6 +312,42 @@ get_memory_map_etc(team_id, const void*, size_t, physical_entry*, uint32*)
 }
 
 #endif	/* !HOST_KERNEL_AREAS */
+
+
+struct virtual_address_restrictions {
+	void*	address;
+	uint32	address_specification;
+};
+
+struct physical_address_restrictions {
+	uint64	low_address;
+};
+
+
+/* Addresses without memory. */
+static inline status_t
+vm_reserve_address_range(team_id, void** address, uint32, size_t size, uint32)
+{
+	void* at = mmap(NULL, size, PROT_NONE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	if (at == MAP_FAILED)
+		return B_NO_MEMORY;
+	*address = at;
+	return B_OK;
+}
+
+
+/* Only for memory in such a range, which stays until the end. */
+static inline area_id
+create_area_etc(team_id, const char*, size_t size, uint32, uint32, uint32,
+	uint32, const virtual_address_restrictions* where,
+	const physical_address_restrictions*, void** address)
+{
+	if (mprotect(where->address, size, PROT_READ | PROT_WRITE) != 0)
+		return B_NO_MEMORY;
+	*address = where->address;
+	return INT32_MAX;
+}
 
 
 static inline status_t

@@ -16,6 +16,11 @@
 
 #include <stdlib.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <unistd.h>
@@ -473,7 +478,22 @@ _user_unregister_file_device(partition_id deviceID, const char *_filename)
 	if (error != B_OK)
 		return error;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// The directory of a deleted image may be gone as well. The path cannot be
+	// normalized then, but if it was given in full, it is still the one the
+	// device was registered with. (InitCheck() does not tell whether that
+	// worked.) A relative one would be looked up from the kernel's current
+	// directory, not from the caller's.
+	KPath path;
+	error = path.SetTo(filename, KPath::NORMALIZE);
+	if (error == B_OK)
+		return manager->DeleteFileDevice(path.Path());
+	if (filename.value[0] != '/')
+		return error;
 	return manager->DeleteFileDevice(filename);
+	// SPDX-SnippetEnd
 }
 
 
@@ -490,18 +510,30 @@ _user_get_file_disk_device_path(partition_id id, char* buffer,
 	KDiskDevice *device = manager->RegisterDevice(id, true);
 	if (device != NULL) {
 		PartitionRegistrar _(device, true);
-		if (DeviceReadLocker locker = device) {
-			KFileDiskDevice* fileDevice
-				= dynamic_cast<KFileDiskDevice*>(device);
-			if (fileDevice == NULL)
-				return B_BAD_VALUE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
+		if (fileDevice == NULL)
+			return B_BAD_VALUE;
 
+		// The file may have been renamed. Do not return its old path if that
+		// belongs to another file now. (The path and the file of a device do
+		// not change, so do not keep it locked while looking up the path.)
+		struct stat st;
+		if (stat(fileDevice->FilePath(), &st) == 0
+			&& !fileDevice->IsForFile(st.st_dev, st.st_ino)) {
+			return B_ENTRY_NOT_FOUND;
+		}
+
+		if (DeviceReadLocker locker = device) {
 			ssize_t copied = user_strlcpy(buffer, fileDevice->FilePath(),
 				bufferSize);
 			if (copied < 0)
 				return copied;
 			return (size_t)copied < bufferSize ? B_OK : B_BUFFER_OVERFLOW;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	return B_ERROR;

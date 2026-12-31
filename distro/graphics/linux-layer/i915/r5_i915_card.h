@@ -9,8 +9,7 @@
 #define R5_I915_CARD_H
 
 
-#include <linux/dma-fence.h>
-
+#include "r5_drm_core.h"
 #include "r5_i915.h"
 
 
@@ -31,6 +30,12 @@ struct r5_core_card {
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;
+	/* the jobs that were given to i915, the oldest first; also under "lock" */
+	struct list_head jobs;
+	struct delayed_work watch;	/* looks how long they run */
+	/*	For good: no job goes to i915 any more. Written with both locks. */
+	bool resting;
+	struct mutex submitting;	/* a job is on its way to i915 */
 	/* shows buffers to programs; no job goes through it */
 	struct file* viewer;
 	u64 submitted;			/* under the shell's lock */
@@ -45,41 +50,30 @@ struct ring_context {
 
 struct r5_core_file {
 	struct r5_core_card* card;
-	struct file* file;
-	struct drm_file* drm;
+	struct r5_drm_file own;
 	u32 addresses;			/* i915's number of the address space */
 	struct ring_context ring[R5_GPU_RING_MAX];
-	struct list_head names;	/* of buffers, under the card's lock */
-};
-
-/* the number that a buffer has in one file */
-struct name {
-	struct list_head ofBuffer;
-	struct list_head ofFile;
-	struct r5_core_file* file;
-	u32 number;
 };
 
 struct r5_core_bo {
 	struct r5_core_card* card;
 	struct drm_i915_gem_object* object;
-	struct list_head names;
+	struct r5_drm_bo own;
 	u64 lastJob;			/* the last one that lists it */
+	bool isForScreen;		/* no cache keeps what is written */
+	bool isOffered;			/* to the screens, r5_drm_screen.h */
 };
 
 struct r5_core_fence {
-	struct dma_fence* fence;
-	struct dma_fence_cb callback;
+	struct r5_core_card* card;
+	struct r5_drm_fence own;
 	struct i915_gem_context* context;
-	void (*hook)(void* cookie);
-	void* cookie;
+	struct list_head link;	/* in "jobs" of the card */
+	u64 ranBefore;			/* of its context, when its turn came */
+	bool hasTurn;
+	bool ranTooLong;		/* the last time that somebody looked */
 };
 
-
-/* r5_i915.c */
-int to_answer(int status);
-bool try_again(int status);
-int name_of(struct r5_core_file* file, struct r5_core_bo* bo, u32* _number);
 
 /* r5_i915_jobs.c */
 int i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
@@ -88,6 +82,7 @@ int i915_fence_state(struct r5_core_fence* fence);
 void i915_fence_hook(struct r5_core_fence* fence, void (*hook)(void* cookie),
 	void* cookie);
 void i915_fence_put(struct r5_core_fence* fence);
+void i915_watch_jobs(struct work_struct* work);
 
 
 #endif	/* R5_I915_CARD_H */

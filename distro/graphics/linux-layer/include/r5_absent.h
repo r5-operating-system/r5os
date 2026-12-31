@@ -42,6 +42,10 @@ struct component_ops {
 };
 #define component_add_typed(device, operations, type) \
 	((void)(device), (void)(operations), (void)(type), -ENODEV)
+/*	As in Linux without a driver for the sound of a screen: the driver is on the list,
+	and nobody ever binds to it. amdgpu does not start its screens after an error. */
+#define component_add(device, operations) \
+	((void)(device), (void)(operations), 0)
 #define component_del(device, operations) \
 	((void)(device), (void)(operations))
 
@@ -112,6 +116,15 @@ d_inode(const struct dentry* entry)
 		return getter != NULL ? getter(data, value) : setter(data, *value); \
 	} \
 	static const struct file_operations variable = { .owner = THIS_MODULE }
+
+#define DEFINE_SHOW_ATTRIBUTE(name) \
+	static int __maybe_unused \
+	name##_lx_unused(struct seq_file* text) \
+	{ \
+		return name##_show(text, NULL); \
+	} \
+	static const struct file_operations name##_fops __maybe_unused \
+		= { .owner = THIS_MODULE }
 
 /* a log that a program reads while it is written */
 struct rchan_buf;
@@ -261,7 +274,7 @@ struct hmm_range {
 };
 #define hmm_pfn_to_page(frame)	pfn_to_page(frame)
 struct dev_pagemap {
-	int lx_unused;
+	void* owner;
 };
 
 /* looking for memory that nobody gave back */

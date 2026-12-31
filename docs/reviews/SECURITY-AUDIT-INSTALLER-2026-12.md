@@ -4,7 +4,7 @@
 # Security audit of the installer (December 2026)
 
 Independent review of the R5 installer and what it relies on, on `origin/main`
-at `edc015d666` (8 Dec 2026), plus the open pull requests #5034 and #5022
+at `f456f3f328` (8 Dec 2026), plus the open pull requests #5034 and #5022
 (marked **not on main yet**). Review only: no code was changed. Every finding
 below was read in the source; none was reproduced in a run (see "Not checked").
 

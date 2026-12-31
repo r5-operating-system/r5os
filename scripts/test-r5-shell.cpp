@@ -72,6 +72,7 @@ r5_gpu_backend_ops gR5GpuOps;
 static bool gUsable = true;
 static bool gFull;
 static bool gFails;
+static bool gNoMemory;		// buffers without memory, for the limits
 static bool gComparing;		// the jobs of the two are the same
 
 
@@ -452,8 +453,8 @@ core_bo_create(r5_core_file*, uint32_t, uint32_t* flags, uint64_t bytes,
 	void* address;
 	bo->refs = 1;
 	bo->bytes = bytes;
-	bo->area = create_area("bo", &address, B_ANY_KERNEL_ADDRESS, bytes,
-		B_FULL_LOCK, 0);
+	bo->area = gNoMemory ? -1 : create_area("bo", &address,
+		B_ANY_KERNEL_ADDRESS, bytes, B_FULL_LOCK, 0);
 	*flags &= ~R5_GPU_BO_WC;
 	*_bo = bo;
 	gBuffers++;
@@ -645,6 +646,7 @@ new_init(bool lists)
 {
 	gLists = lists;
 	memset(&gCoreOps, 0, sizeof(gCoreOps));
+	gCoreOps.name = "made up core";
 	gCoreOps.facts = core_facts;
 	gCoreOps.lost = core_lost;
 	gCoreOps.enter = core_enter;
@@ -973,7 +975,7 @@ sync_number()
 static bool
 create(Pair* pair, uint32 pages = 0)
 {
-	static const uint64 kSizes[] = { 1, 4096, 5000, 16384, 32768, 0, 1ull << 50 };
+	static const uint64 kSizes[] = { 1, 4096, 5000, 16384, 32768, 0, ~0ull - 9 };
 	r5_gpu_bo in = make<r5_gpu_bo>();
 	in.domain = random_below(20) == 0 ? 7 : R5_GPU_DOMAIN_GTT;
 	in.bytes = kSizes[random_below(random_below(10) == 0 ? 7 : 5)];
@@ -1055,10 +1057,11 @@ address(Pair* pair, uint32 op)
 		in.bo_offset += 8;
 	if (random_below(40) == 0)
 		in.gpu_va = kVa + kPages * 4096ull - 4096;
-	// R5's own core has 32 of these for all files, the shell for each file.
+	// R5's own core and the shell have 32 of these for each file.
 	uint32 empty = 0;
+	const gpu_prt* prts = gpu_prt_table(gpu_vm(pair->old));
 	for (uint32 i = 0; i < kMaxPrt; i++)
-		empty += sPrt[i].live ? 1 : 0;
+		empty += prts[i].live ? 1 : 0;
 	if (!gLists && empty < kMaxPrt - 1 && random_below(5) == 0) {
 		in.handle = 0;
 		in.flags = random_below(8) == 0 ? 0 : R5_GPU_VA_PRT;
@@ -1818,7 +1821,7 @@ test_info()
 		CHECK("the card", info.vendor == 0x1234 && info.device == 0x5678
 			&& info.size == sizeof(info) && info.version == 1
 			&& info.capabilities == R5_GPU_CAP_RENDER
-			&& info.gtt_bytes == R5Shell::file_memory_limit());
+			&& info.gtt_bytes == R5Shell::system_memory() / 4);
 		const char* block = (char*)buffer + sizeof(info);
 		CHECK("the vendor's block", (memcmp(block, "abc", 4) == 0)
 			== (length >= sizeof(info) + 4));
@@ -2439,6 +2442,10 @@ test_enter()
 	gNoRoom = 1;
 	CHECK("sensors", gCard->SensorControl(R5_GPU_GET_ACTIVITY, &activity,
 		sizeof(activity)) == B_NO_MEMORY);
+	activity = make<r5_gpu_activity>();
+	CHECK("the driver's name", gCard->SensorControl(R5_GPU_GET_ACTIVITY,
+		&activity, sizeof(activity)) == B_OK
+		&& strcmp(activity.driver, "made up core") == 0);
 	gNoRoom = 3;
 	gEntered = 0;
 	gCard->Free(file);
@@ -2490,12 +2497,9 @@ simple_page(R5Shell::File* file, status_t expected = B_OK)
 static void
 test_pages()
 {
-	const uint32 teams = R5Shell::Card::kFenceTeams;
 	// what the tests before this one left
-	for (uint32 i = 0; i < teams; i++) {
-		if (gCard->fFenceTeams[i].live)
-			gCard->_DropPages(&gCard->fFenceTeams[i]);
-	}
+	while (gCard->fFenceTeams != NULL)
+		gCard->_DropPages(gCard->fFenceTeams);
 	const int before = host_areas_left();
 	tHostTeam = 40;
 	R5Shell::File* file = NULL;
@@ -2545,27 +2549,42 @@ test_pages()
 	delete_area(child);
 	CHECK("two areas", host_areas_left() == before + 2);
 
-	// More programs than there are places, each with a file.
+	// Two accounts with 40 programs each: neither is in the way of the other.
+	const uint32 kPrograms = 40;
 	std::vector<R5Shell::File*> files;
-	tHostUser = 0;
-	for (uint32 i = 0; i < teams; i++) {
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
 		tHostTeam = 41 + i;
+		tHostUser = i < kPrograms ? 1000 : 1001;
 		CHECK("open", gCard->Open(&file) == B_OK);
 		simple_page(file);
 		files.push_back(file);
 	}
-	tHostTeam = 40;
-	CHECK("open", gCard->Open(&file) == B_OK);
-	simple_page(file, B_NO_MEMORY);
-	gCard->Free(files.back());
-	files.pop_back();
-	// it had another place before
-	CHECK("a new number", simple_page(file).generation > generation);
-	files.push_back(file);
-	for (R5Shell::File* each : files)
-		gCard->Free(each);
+	// The first goes on, with programs that close their file. At its limit it
+	// loses pages of its own that are not in use.
+	const uint32 kMore = 40;
+	tHostUser = 1000;
+	for (uint32 i = 0; i < kMore; i++) {
+		tHostTeam = 41 + 2 * kPrograms + i;
+		CHECK("open", gCard->Open(&file) == B_OK);
+		simple_page(file);
+		gCard->Free(file);
+	}
+	uint32 ofUser[2] = {};
+	for (R5Shell::FenceTeam* team = gCard->fFenceTeams; team != NULL;
+			team = team->next) {
+		if (team->uid == 1000 || team->uid == 1001)
+			ofUser[team->uid - 1000]++;
+	}
+	CHECK("its limit", ofUser[0] == R5Shell::Card::kMaxUserFenceTeams);
+	CHECK("not of the other", ofUser[1] == kPrograms);
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
+		tHostTeam = 41 + i;
+		simple_page(files[i]);
+		gCard->Free(files[i]);
+	}
 
 	// what ended leaves nothing
+	const uint32 teams = 2 * kPrograms + kMore;
 	for (uint32 i = 0; i <= teams; i++)
 		host_team_ends(40 + i);
 	tHostTeam = 39;
@@ -2620,6 +2639,60 @@ test_lost()
 	CHECK("closed", block->flags == (R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED));
 	gCardLost = false;
 	core_finish(fence, R5_CORE_INNOCENT);
+}
+
+
+/* Around sleep: the core gets its jobs done first, and is then left alone. */
+static void
+test_sleep()
+{
+	gHostWait = NULL;
+	R5Shell::File* file = simple_file(3);
+	uint64 first, second;
+	CHECK("jobs", simple_submit(file, 0, 0, 7, &first) == B_OK
+		&& simple_submit(file, 0, 0, 8, &second) == B_OK);
+
+	// they do not end: the computer stays awake, and the card goes on
+	const bigtime_t start = gHostNow;
+	CHECK("busy", gCard->Sleep() == B_BUSY);
+	CHECK("not for ever", gHostNow - start < 6000000);
+	CHECK("still there", live_jobs(true) == 2);
+	uint64 third;
+	CHECK("goes on", simple_submit(file, 0, 0, 9, &third) == B_OK
+		&& live_jobs(true) == 3);
+	core_finish(new_job(first)->fence, R5_CORE_DONE);
+
+	// now they end while it looks
+	gAsked = new_job(second)->fence;
+	gWithIt = new_job(third)->fence;
+	CHECK("asleep", gCard->Sleep() == B_OK && live_jobs(true) == 0);
+	const int entered = gEntered;
+	CHECK("nothing to look at", gCard->Retire() == B_INFINITE_TIMEOUT);
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	CHECK("not now", gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors,
+		sizeof(sensors)) == B_BUSY);
+	CHECK("the core is left alone", gEntered == entered);
+
+	// a job from just before waits until it wakes
+	CHECK("taken", simple_submit(file, 0, 0, 10, &third) == B_OK);
+	// and one for a point that nobody has given yet; the clock goes on
+	uint64 waits;
+	CHECK("taken, too", simple_submit(file, 0, 90, 0, &waits) == B_OK);
+	CHECK("not given", live_jobs(false) == 2 && live_jobs(true) == 0);
+	gHostNow += 3 * R5Shell::kFreeWait;
+	gCard->WakeUp();
+	gCard->Retire();
+	CHECK("given", live_jobs(true) == 1);
+	CHECK("the other still waits", live_jobs(false) == 1 && !file->fLost);
+	CHECK("its point", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 90) == B_OK);
+	gCard->Retire();
+	CHECK("given, too", live_jobs(true) == 2);
+	core_finish(new_job(waits)->fence, R5_CORE_DONE);
+	core_finish(new_job(third)->fence, R5_CORE_DONE);
+	gCard->Retire();
+	CHECK("done", simple_wait(file, third) == B_OK);
+	CHECK("not lost", !gCard->IsLost());
+	gCard->Free(file);
 }
 
 
@@ -2963,35 +3036,315 @@ test_empty_areas()
 }
 
 
-/* While the core makes a buffer another call can use up the room. The limit of
- * a file also counts what only its exports keep. */
+/* How many buffers of this size the file gets before it is refused. */
+static uint32
+fill(R5Shell::File* file, uint64 bytes, uint32 most = ~0u)
+{
+	uint32 count = 0;
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = bytes;
+	while (count < most) {
+		status_t status = call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo));
+		CHECK("made or full", status == B_OK || status == B_NO_MEMORY);
+		if (status != B_OK)
+			break;
+		count++;
+	}
+	return count;
+}
+
+
+static R5Shell::File*
+desktop_file(team_id team)
+{
+	tHostUser = 0;
+	tHostArgs = "/system/servers/app_server --x";
+	R5Shell::File* file = simple_file(team);
+	tHostArgs = "/bin/test";
+	tHostUser = 1000;
+	return file;
+}
+
+
+static uint64
+gtt_of(R5Shell::File* file)
+{
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK("GET_INFO", call(file, R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	return info.gtt_bytes;
+}
+
+
+/* Memory is the limit. The computer has 4 GB, so all programs have 2 GB, and the
+ * last one of that is for app_server. The core keeps no memory for this. */
 static void
 test_room()
 {
+	const uint64 kMB = 1 << 20;
+	const uint64 kGB = 1024 * kMB;
+	gNoMemory = true;
 	R5Shell::File* file = simple_file(3);
-	const uint64 limit = R5Shell::file_memory_limit();
-	// The host has no 1 GB for this, so the shell is told a lie.
-	file->fHeld[R5_GPU_DOMAIN_GTT] += limit - 8192;
+	CHECK("what a program may hold", gtt_of(file) == kGB);
+	CHECK("more than 4096", fill(file, 4096, 9000) == 9000);
 	r5_gpu_bo bo = make<r5_gpu_bo>();
 	bo.domain = R5_GPU_DOMAIN_GTT;
-	bo.bytes = 4096;
-	CHECK("the last page", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo))
-		== B_OK);
-	uint32 last = bo.handle;
-	CHECK("full", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	bo.bytes = 1000 * kMB;
+	CHECK("a large one", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	bo.bytes = 107024384;
+	CHECK("over 64 MB", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	bo.bytes = 1ull << 50;
+	CHECK("no memory, so that a program tries another way",
+		call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+
+	// tiny ones: a quarter of the places stays for app_server
+	const uint32 most = 4 * kGB / 32 / R5Shell::kBufferCost;
+	CHECK("the stop", fill(file, 1) == most * 3 / 4 - 9000 - 1 - 1);
+	R5Shell::File* server = desktop_file(5);
+	CHECK("not for app_server", fill(server, 4096) == most / 4 - 1);
+	gCard->Free(server);
+	gCard->Free(file);
+	CHECK("all back", gCard->fMemories == 0 && gCard->fDesktopMemories == 0
+		&& gCard->fUsed[R5_GPU_DOMAIN_GTT] == 0);
+
+	// one that takes all it can, then two together
+	for (int programs = 1; programs <= 2; programs++) {
+		file = simple_file(3);
+		R5Shell::File* other = programs == 2 ? simple_file(4) : NULL;
+		uint32 count = 0;
+		if (other != NULL) {
+			tHostTeam = 4;
+			count = fill(other, 16 * kMB, 30);
+			CHECK("the first", count == 30);
+			tHostTeam = 3;
+		}
+		count += fill(file, 16 * kMB);
+		CHECK("all of its part", count == 63);
+		tHostTeam = 4;
+		if (other != NULL)
+			CHECK("nor the other", fill(other, 16 * kMB) == 0);
+		// who says it is app_server, but is not root
+		tHostArgs = "/system/servers/app_server";
+		R5Shell::File* liar = simple_file(6);
+		tHostArgs = "/bin/test";
+		CHECK("not app_server", !liar->fDesktop && gtt_of(liar) == kGB
+			&& fill(liar, 16 * kMB) == 0);
+
+		server = desktop_file(5);
+		CHECK("app_server may have all", gtt_of(server) == 2 * kGB);
+		CHECK("its part is there", fill(server, 16 * kMB) == 64);
+		CHECK("what it holds", gCard->fDesktopUsed[R5_GPU_DOMAIN_GTT] >= kGB
+			&& gCard->fDesktopMost >= kGB);
+		// a child of app_server is a program
+		tHostTeam = 6;
+		CHECK("not its child", fill(server, 16 * kMB, 1) == 0);
+		tHostTeam = 3;
+		gCard->Free(file);
+		if (other != NULL)
+			gCard->Free(other);
+		tHostTeam = 5;
+		CHECK("and the rest when nobody wants it", fill(server, 16 * kMB) > 60);
+		tHostTeam = 3;
+		file = simple_file(3);
+		CHECK("a program then waits", fill(file, 64 * kMB) == 0);
+		gCard->Free(server);
+		CHECK("until it is back", fill(file, 64 * kMB) == 15);
+		gCard->Free(liar);
+		gCard->Free(file);
+		CHECK("nothing left", gCard->fMemories == 0
+			&& gCard->fUsed[R5_GPU_DOMAIN_GTT] == 0
+			&& gCard->fDesktopUsed[R5_GPU_DOMAIN_GTT] == 0
+			&& gCard->fDesktopMemories == 0);
+	}
+
+	// what only its export keeps still counts, and goes when nobody takes it
+	file = simple_file(3);
+	fill(file, 16 * kMB);
 	r5_gpu_bo_export in = make<r5_gpu_bo_export>();
-	in.handle = last;
+	in.handle = 2;
 	in.target = R5_GPU_SHARE_COMPOSITOR;
 	CHECK("export", call(file, R5_GPU_BO_EXPORT, &in, sizeof(in)) == B_OK);
-	bo.handle = last;
+	bo.handle = 2;
 	CHECK("free", call(file, R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
-	CHECK("still full", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo))
-		== B_NO_MEMORY);
+	CHECK("still full", fill(file, 16 * kMB, 1) == 0);
 	gHostNow += R5_SHARE_LIFE_US + 1;
 	gCard->Retire();
-	CHECK("now it fits", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
-	file->fHeld[R5_GPU_DOMAIN_GTT] -= limit - 8192;
+	CHECK("now it fits", fill(file, 16 * kMB) == 1);
 	gCard->Free(file);
+
+	// the card's own memory: also what only an export keeps
+	gCard->fFacts.info.vram_bytes = 64 * kMB;
+	file = simple_file(3);
+	bo.domain = R5_GPU_DOMAIN_VRAM;
+	bo.bytes = 64 * kMB;
+	CHECK("all of the card", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+		== B_OK);
+	in.handle = bo.handle;
+	CHECK("export", call(file, R5_GPU_BO_EXPORT, &in, sizeof(in)) == B_OK
+		&& call(file, R5_GPU_BO_EXPORT, &in, sizeof(in)) == B_OK);
+	CHECK("free", call(file, R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+	bo.bytes = 4096;
+	CHECK("full", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	gHostNow += R5_SHARE_LIFE_US + 1;
+	gCard->Retire();
+	bo.bytes = 64 * kMB;
+	CHECK("fits", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	gCard->Free(file);
+	gCard->fFacts.info.vram_bytes = 0;
+	gNoMemory = false;
+}
+
+
+// each flag has a bit of its own: two makers once took the same one
+static_assert((R5_GPU_VA_READ ^ R5_GPU_VA_WRITE ^ R5_GPU_VA_EXEC ^ R5_GPU_VA_PRT
+	^ R5_GPU_VA_MEMORY_TYPE ^ R5_GPU_VA_UNCACHED) == 63, "flags of an address");
+static_assert((R5_GPU_BO_NO_CPU ^ R5_GPU_BO_WC ^ R5_GPU_BO_VRAM_CLEARED
+	^ R5_GPU_BO_CPU_ACCESS) == 30, "flags of a buffer");
+
+
+/* What AMD's cards of other kinds need: a part of a buffer at two addresses, and
+   memory that is only counted. */
+static void
+test_other_cards()
+{
+	R5Shell::File* file = simple_file(3);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 8192;
+	CHECK("a buffer", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	r5_gpu_va va = make<r5_gpu_va>();
+	va.context = 1;
+	va.handle = bo.handle;
+	va.map_bytes = 8192;
+	va.gpu_va = kVa + 16 * 4096;
+	CHECK("one address", call(file, R5_GPU_VA_MAP, &va, sizeof(va)) == B_OK);
+	r5_gpu_va second = va;
+	second.gpu_va = va.gpu_va + 8192;
+	second.bo_offset = 4096;
+	second.map_bytes = 4096;
+	CHECK("no second one", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	gCard->fFacts.more_addresses = 1;
+	CHECK("a second one", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_OK);
+	CHECK("not over another", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	CHECK("the first goes", call(file, R5_GPU_VA_UNMAP, &va, sizeof(va)) == B_OK);
+	CHECK("the second stays", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	CHECK("and comes back", call(file, R5_GPU_VA_MAP, &va, sizeof(va)) == B_OK);
+	gCard->fFacts.more_addresses = 0;
+
+	bo.domain = R5_GPU_DOMAIN_OA;
+	bo.bytes = 4096;
+	CHECK("the counted kind", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+		== B_OK);
+	bo.domain = R5_GPU_DOMAIN_OA | R5_GPU_DOMAIN_GTT;
+	CHECK("two kinds", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != B_OK);
+	gCard->Free(file);
+}
+
+
+/* The same rule in R5's own core (#6444), with small numbers: a buffer has real
+ * memory here. */
+static gpu_client*
+old_file(team_id team, const char* args, uid_t user)
+{
+	tHostTeam = team;
+	tHostArgs = args;
+	tHostUser = user;
+	void* cookie = NULL;
+	CHECK("open", gpu_open("", 0, &cookie) == B_OK);
+	tHostArgs = "/bin/test";
+	tHostUser = 1000;
+	return (gpu_client*)cookie;
+}
+
+
+static uint32
+old_fill(gpu_client* file, uint64 bytes, uint32 most = ~0u)
+{
+	uint32 count = 0;
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = bytes;
+	while (count < most) {
+		status_t status = gpu_control(file, R5_GPU_BO_CREATE, &bo, sizeof(bo));
+		CHECK("made or full", status == B_OK || status == B_NO_MEMORY);
+		if (status != B_OK)
+			break;
+		count++;
+	}
+	return count;
+}
+
+
+static void
+test_old_room()
+{
+	const uint64 kMB = 1 << 20;
+	const char* kServer = "/system/servers/app_server";
+	CHECK("half of 4 GB", sMemoryLimit == 2048 * kMB
+		&& sDesktopPart == 1024 * kMB && sBufferLimits.max_bo == 16384);
+	CHECK("nothing yet", sMemories == 0 && sBoLive == 0);
+	const r5_share_limits limits = sBufferLimits;
+	const uint64 part = sDesktopPart;
+	const uint64 all = sMemoryLimit;
+	sMemoryLimit = 64 * kMB;
+	sDesktopPart = 32 * kMB;
+	sBufferLimits.max_bo = 3000;
+	sBufferLimits.reserve = 750;
+	sBufferLimits.max_file_bo = 2250;
+
+	// many small ones: the tables grow, and what is there stays there
+	gpu_client* file = old_file(3, "/bin/test", 1000);
+	CHECK("one", old_fill(file, 4096, 1) == 1);
+	const gpu_bo* first = gpu_bo_get(file, 1);
+	CHECK("its place", first != NULL);
+	CHECK("until the reserve", old_fill(file, 4096) == 2249);
+	CHECK("grown", sMaxBo >= 2250 && sMaxBo <= 3000
+		&& gpu_bo_get(file, 1) == first && first->live
+		&& gpu_bo_get(file, 2250) != NULL && file->handleCount == 2250);
+	gpu_client* server = old_file(5, kServer, 0);
+	CHECK("app_server has the rest", server->desktop
+		&& old_fill(server, 4096) == 750 && sMaxBo == 3000);
+	gpu_free(server);
+	tHostTeam = 3;
+	gpu_free(file);
+	CHECK("all back", sMemories == 0 && sDesktopMemories == 0
+		&& sMemoryUsed[R5_GPU_DOMAIN_GTT] == 0 && sBoLive == 0
+		&& sBackingLive == 0);
+
+	// large ones: a program meets the part of app_server
+	file = old_file(3, "/bin/test", 1000);
+	CHECK("a program", gpu_gtt_limit(file) == 32 * kMB
+		&& old_fill(file, 1 * kMB) == 31);
+	gpu_client* liar = old_file(6, kServer, 1000);
+	CHECK("not app_server", !liar->desktop && old_fill(liar, 1 * kMB) == 0);
+	server = old_file(5, kServer, 0);
+	CHECK("app_server", gpu_gtt_limit(server) == 64 * kMB
+		&& old_fill(server, 1 * kMB) == 32);
+	tHostTeam = 6;
+	CHECK("not its child", old_fill(server, 1 * kMB, 1) == 0);
+	tHostTeam = 3;
+	gpu_free(file);
+	tHostTeam = 6;
+	gpu_free(liar);
+	tHostTeam = 5;
+	CHECK("what is free", old_fill(server, 1 * kMB) == 31);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 1ull << 50;
+	CHECK("no memory, so that a program tries another way",
+		gpu_control(server, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	gpu_free(server);
+	CHECK("nothing left", sMemories == 0 && sDesktopMemories == 0
+		&& sMemoryUsed[R5_GPU_DOMAIN_GTT] == 0
+		&& sDesktopUsed[R5_GPU_DOMAIN_GTT] == 0 && sBackingLive == 0);
+	sBufferLimits = limits;
+	sDesktopPart = part;
+	sMemoryLimit = all;
+	tHostTeam = 1;
 }
 
 
@@ -3028,6 +3381,7 @@ main(int argc, char** argv)
 	gCard->fHighest = sHighestSched;
 	test_copies();
 	test_info();
+	test_old_room();
 	test_destroyed();
 	test_mark();
 	test_both();
@@ -3040,13 +3394,19 @@ main(int argc, char** argv)
 	test_teams();
 	test_pages();
 	test_details();
+	test_sleep();
 	test_lost();
+	gCardLost = true;
+	CHECK("a lost card does not sleep", gCard->Sleep() != B_OK
+		&& gCard->IsLost());
+	gCardLost = false;
 	delete gCard;
 	gCard = NULL;
 	new_init(false);
 	test_limits();
 	test_room();
 	test_empty_areas();
+	test_other_cards();
 	gCard->Retire();
 	CHECK("nothing left", gFences == 0 && gBuffers == 0 && gCoreFiles == 0
 		&& gCard->fMemories == 0 && gCard->fHandles == 0);

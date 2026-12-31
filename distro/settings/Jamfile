@@ -273,7 +273,7 @@ Addon settings_display :
 	DisplayScreens.cpp
 	NetworkPage.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs)
+	: $(r5SettingsLibs) libr5power.so
 	;
 
 Addon settings_wifi :

@@ -33,6 +33,7 @@ class File;
 static const uint32 kMaxSync = R5_GPU_FENCE_SLOTS;
 static const uint32 kMaxJobs = 64;
 static const uint32 kMaxList = 8;
+static const uint32 kDomains = R5_GPU_DOMAIN_OA + 1;
 static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
 static const uint32 kMaxRanges = 8;		// per buffer
 static const uint32 kMaxEmptyRanges = 32;	// per file, without a buffer
@@ -42,8 +43,21 @@ static const uint32 kMaxUserFiles = 64;
 static const uint32 kMaxUses = 32;
 // next to R5_GPU_WAIT_*: until the point itself is there, whatever still runs
 static const uint32 kWaitForPoint = 1u << 31;
+/*	What a buffer costs the kernel next to its memory, the shell's part and the
+	core's. With i915 that is 5635 bytes for a buffer of one page that a job used
+	(scripts/linux-layer-test/i915_shell.cpp), and here two pages. All buffers
+	together may cost 1/32 of the memory, so that a program with a fault cannot
+	fill the kernel with tiny ones: 8 GB / 32 / 8 KB = 32768 buffers, of which a
+	quarter is only for app_server. */
+static const uint64 kBufferCost = 8192;
+/*	The most that is measured of app_server is 679 MB, with five programs on a
+	screen of 1920x1080 (#6383). That and half as much again. With less than 4 GB
+	of memory it is a quarter of all. */
+static const uint64 kDesktopPart = 1024ull * 1024 * 1024;
+static const uint64 kDesktopLogStep = 64ull * 1024 * 1024;
 static const bigtime_t kFreeWait = 15000000;
 static const bigtime_t kRoomWait = 100000;
+static const bigtime_t kSleepWait = 5000000;
 
 
 struct Settings {
@@ -77,6 +91,8 @@ struct Memory {
 	uint64		ready;						// BO_PRESENT_MARK, ring 0's job
 	uint64		exported[R5_GPU_RING_MAX];	// the exporter's last jobs then
 	File*		creator;					// NULL when that is closed
+	uint32		creatorHandles;				// of that file, not parked
+	bool		desktop;					// app_server made it
 };
 
 
@@ -85,6 +101,7 @@ struct Handle {
 	File*		file;			// NULL when that is closed
 	Memory*		memory;
 	uint32		ranges;			// where it is mapped
+	uint64		firstVa;		// and none of them is before this
 	area_id		area;
 	team_id		areaTeam;
 	uint64		parkedFor;		// a job
@@ -99,7 +116,7 @@ struct Job {
 	uint64			sched;
 	File*			owner;			// NULL when that is closed
 	r5_core_fence*	fence;
-	bigtime_t		queued;
+	bigtime_t		queued;			// this and the next in _AwakeTime()
 	bigtime_t		roomSince;
 	bigtime_t		submitted;
 
@@ -146,8 +163,9 @@ struct TeamUse {
 
 
 struct FenceTeam {
-	bool		live;
+	FenceTeam*	next;
 	team_id		team;
+	uid_t		uid;
 	area_id		kernelArea;
 	area_id		userArea;
 	uint8*		pages;
@@ -173,12 +191,36 @@ public:
 			status_t			SensorControl(uint32 op, void* buffer,
 									size_t length);
 
+	// The computer restarts or goes off, and programs still run. From here on
+	// every call is refused and every wait ends. B_OK: no call is in the core any
+	// more, and none comes. What the files have stays as it is.
+			status_t			Rest(bigtime_t end);
+
 	// Looks at all jobs. Answers after how much time it has to again; before
 	// that the core says so. The card's own thread does this.
 			bigtime_t			Retire();
 
+	// Around sleep, while the programs are stopped. Sleep() waits until the core
+	// has no job left; after it the core is not called before WakeUp(). The jobs
+	// that wait stay in their queues.
+			status_t			Sleep();
+			void				WakeUp();
+			bool				IsLost();
+
 private:
+	// Whether it may go to the core. If so, _Leave() afterwards.
+			bool				_ComeIn();
+			void				_Leave();
+	// what the calls above do then
+			status_t			_Open(File** _file);
+			void				_Free(File* file);
+			status_t			_Control(File* file, uint32 op, void* buffer,
+									size_t length);
+			status_t			_SensorControl(uint32 op, void* buffer,
+									size_t length);
+			bigtime_t			_Retire();
 			status_t			_Enter();
+			bigtime_t			_AwakeTime() const;
 			void				_WaitToEnter();
 			void				_Lock();
 			void				_Unlock();
@@ -204,11 +246,18 @@ private:
 	// Buffers.cpp: buffers and addresses
 			status_t			_CreateBuffer(File* file, void* buffer,
 									size_t length);
+	// for a screen when there is a picture; then it says how large it is.
+	// B_OK: with the lock
+			status_t			_MakeBuffer(File* file, const char* call,
+									uint32 domain, uint32* flags, uint64* _bytes,
+									r5_core_picture* picture, bool own,
+									uint32* _number);
+			status_t			_Scanout(File* file, void* buffer,
+									size_t length);
 			status_t			_FreeBuffer(File* file, void* buffer,
 									size_t length);
-			status_t			_CheckRoom(File* file, uint32 domain,
-									uint64 bytes);
-			status_t			_CheckHandles(File* file, const char* call);
+			status_t			_CheckRoom(File* file, const Memory* memory);
+			void				_Count(const Memory* memory, bool add);
 			status_t			_AddHandle(File* file, Memory* memory,
 									uint32* _number);
 			void				_RemoveHandle(File* file, uint32 number);
@@ -218,6 +267,7 @@ private:
 			status_t			_MapBuffer(File* file, void* buffer,
 									size_t length);
 			bool				_AddressFits(uint64 va, uint64 bytes) const;
+			bool				_TypeFits(const r5_gpu_va& in) const;
 			bool				_MapsWhole(const File* file,
 									const Handle* handle, const r5_gpu_va& in,
 									bool replaces) const;
@@ -313,7 +363,7 @@ private:
 			void				_ClosePage(File* file);
 			void				_ReapPages();
 			void				_DropPages(FenceTeam* team);
-			FenceTeam*			_NewFenceTeam();
+			bool				_MakeFenceRoom(uid_t uid);
 
 	// Info.cpp: what it says about itself
 			status_t			_Info(File* file, void* buffer, size_t length);
@@ -326,14 +376,21 @@ private:
 			status_t			_Clients(void* buffer, size_t length);
 
 private:
-	static	const uint32		kFenceTeams = 32;
+	// of one account other than root: as many as it has files
+	static	const uint32		kMaxUserFenceTeams = kMaxUserFiles;
 	static	const uint32		kFenceBlocks = 4;
+	// in fInside when the card is at rest, above any number of calls
+	static	const int32			kResting = 1 << 30;
 
 			r5_core_card*		fCore;
 			const r5_core_ops*	fOps;
 			Settings			fSettings;
 			r5_core_facts		fFacts;
-			r5_share_limits		fLimits;
+	// of the computer: for all programs, the part of it for app_server, and the
+	// number of buffers that is never needed
+			uint64				fMemoryLimit;
+			uint64				fDesktopPart;
+			uint32				fMaxMemories;
 
 			mutex				fLock;
 	// while a team comes or goes; never together with fLock
@@ -345,13 +402,23 @@ private:
 			thread_id			fThread;
 			int32				fQuit;
 			bool				fLost;
+			int32				fInside;		// calls that may use the core
+			bool				fRests;		// no job goes to the core
+			int32				fAsleep;	// nothing does
+			bigtime_t			fAsleepSince;
+			bigtime_t			fSlept;		// in all
 
 			File*				fFiles;
 			Handle*				fParked;
 			uint32				fHandles;		// with the parked ones
 			Memory*				fAllMemory;
 			uint32				fMemories;
-			uint64				fUsed[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fUsed[kDomains];
+	// app_server's part of both
+			uint32				fDesktopMemories;
+			uint64				fDesktopUsed[kDomains];
+			uint64				fDesktopMost;
+			uint64				fDesktopLogged;
 			uint64				fTokens;
 
 			Job					fJobs[kMaxJobs];
@@ -361,7 +428,7 @@ private:
 			uint64				fBusy[R5_GPU_RING_MAX];
 			bigtime_t			fBusyEdge[R5_GPU_RING_MAX];
 
-			FenceTeam			fFenceTeams[kFenceTeams];
+			FenceTeam*			fFenceTeams;
 			bool				fAllDirty;
 			r5_gpu_fence_slot	fSlots[kMaxSync];
 };
@@ -373,8 +440,7 @@ public:
 								File(team_id team, uid_t uid);
 								~File();
 
-			status_t			Init(uint32 maxHandles);
-
+			bool				HasRoomFor(uint32 number);
 			Handle*				HandleFor(uint32 number) const;
 			SyncObject*			SyncFor(uint32 number);
 
@@ -398,6 +464,7 @@ public:
 			r5_core_file*		fCore;
 			team_id				fTeam;
 			uid_t				fUid;
+			bool				fDesktop;		// app_server opened it
 			int32				fContexts;
 	// another one each time that the first context comes
 			uint32				fContextNumber;
@@ -410,9 +477,8 @@ public:
 			uint32				fMaxHandles;
 			uint32				fHandleCount;
 			uint32				fFreeNumber;	// none below this one is free
-			uint32				fPending;		// buffers being made
-			uint64				fHeld[R5_GPU_DOMAIN_GTT + 1];
-			uint64				fMade[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fHeld[kDomains];
+			uint64				fMade[kDomains];
 			r5_share_export		fExports[R5_SHARE_EXPORTS_PER_FILE];
 			Memory*				fExported[R5_SHARE_EXPORTS_PER_FILE];
 
@@ -450,8 +516,8 @@ status_t copy_list_in(void* local, uint64 address, size_t bytes);
 status_t copy_list_out(uint64 address, const void* local, size_t bytes);
 status_t to_status(int answer);
 bool caller_is_app_server();
-// all the memory of the computer that one file may lock, or 0
-uint64 file_memory_limit();
+// all of the computer, or 0
+uint64 system_memory();
 
 
 }	// namespace R5Shell

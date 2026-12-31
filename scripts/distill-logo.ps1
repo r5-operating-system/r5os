@@ -1,7 +1,7 @@
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path $PSScriptRoot
-if (-not $root) { $root = "C:\Users\nickr\Projects\R5OS" }
+if (-not $root) { throw "Run this script from its file, not from the prompt." }
 $art = Join-Path $root "distro\artwork"
 New-Item -ItemType Directory -Force -Path $art | Out-Null
 

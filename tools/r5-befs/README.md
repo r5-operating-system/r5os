@@ -50,8 +50,8 @@ tools\r5-befs\r5-befs.exe drives
 `path` is relative to the volume root, with `/` separators. A raw BeFS image is detected from the superblock. An anyboot image is detected from an MBR partition of type `eb`, or from a GPT entry whose type starts with the BeFS bytes. `--offset BYTES` skips that search.
 
 ```text
-py -3 tools/r5-befs/r5_befs.py ls C:\Users\nickr\AppData\Local\Temp\r5-os-anyboot.iso /
-py -3 tools/r5-befs/r5_befs.py export -r C:\Users\nickr\AppData\Local\Temp\r5-os-anyboot.iso home C:\Temp\r5-home
+py -3 tools/r5-befs/r5_befs.py ls $env:TEMP\r5-os-anyboot.iso /
+py -3 tools/r5-befs/r5_befs.py export -r $env:TEMP\r5-os-anyboot.iso home C:\Temp\r5-home
 py -3 tools/r5-befs/r5_befs.py drives
 ```
 

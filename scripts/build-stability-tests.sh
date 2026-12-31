@@ -112,6 +112,9 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   clone_rights_test              a clone of a read-only file mapping
+#                                  does not become writable (GitHub #6573,
+#                                  scripts/clone-rights-guest.sh)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -134,9 +137,9 @@
 #
 # Usage: scripts/build-stability-tests.sh [OUT]
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-/home/nickr/r5os/stability-tests}"
+OUT="${1:-$HOME/r5os/stability-tests}"
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 LIBS="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
 
@@ -258,6 +261,8 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/clone_rights_test" \
+	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
@@ -301,7 +306,7 @@ for folder in private/kernel private/kernel/arch/x86 private/libroot \
 	includes="$includes -I$HAIKU/headers/$folder"
 done
 "$CXX" -O2 -Wall -Wno-multichar -ffreestanding -fno-exceptions \
-	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone \
+	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone -mno-avx \
 	-fno-omit-frame-pointer -fPIC -D_KERNEL_MODE -DARCH_x86_64 \
 	-I"$HAIKU/build/config_headers" $includes \
 	-shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=r5_sleep_test \

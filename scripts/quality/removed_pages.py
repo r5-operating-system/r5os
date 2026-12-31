@@ -49,7 +49,7 @@ FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
 KERNEL_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
     debug.h file_cache.h fs_cache.h fs_info.h fs_interface.h fs_volume.h
     io_requests.h kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
-    util/kernel_cpp.h StorageDefs.h vfs.h""".split()
+    util/kernel_cpp.h StorageDefs.h vfs.h vm/VMCache.h""".split()
 
 # (how the file is cut, its size after that): removed-pages.cpp
 CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
@@ -255,7 +255,7 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
             ",--wrap=fssh_wait_for_thread"
     if name == "bfs":
         wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb" \
-            ",--wrap=fssh_rw_lock_write_unlock"
+            ",--wrap=fssh_rw_lock_write_unlock,--wrap=malloc"
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)

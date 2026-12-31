@@ -57,17 +57,11 @@
 #define DHCP_CLIENT_PORT	68
 #define DHCP_SERVER_PORT	67
 
-#define DEFAULT_TIMEOUT		0.25	// secs
-#define MAX_TIMEOUT			64		// secs
-
 #define AS_USECS(t) (1000000 * t)
 
-#define MAX_RETRIES			5
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// After a DISCOVER round without an answer, try again this much later.
-#define FAILED_RETRY_DELAY	60		// secs
 // NetServer normally answers at once. A bounded reply wait keeps interface
 // teardown from deadlocking when NetServer is itself waiting for this
 // autoconfiguration looper to stop.
@@ -192,18 +186,27 @@ struct dhcp_message {
 } _PACKED;
 
 struct socket_timeout {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	socket_timeout(int socket)
 		:
-		timeout(time_t(AS_USECS(DEFAULT_TIMEOUT))),
+		timeout(kDHCPFirstTimeout),
 		tries(0)
 	{
 		UpdateSocket(socket);
 	}
+	// SPDX-SnippetEnd
 
 	bigtime_t timeout; // in micro secs
 	uint8 tries;
 
-	bool Shift(int socket, bigtime_t stateMaxTime, const char* device);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool Shift(int socket, bigtime_t stateMaxTime, dhcp_state state,
+		const char* device);
+	// SPDX-SnippetEnd
 	void UpdateSocket(int socket) const;
 };
 
@@ -665,25 +668,21 @@ socket_timeout::UpdateSocket(int socket) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
-socket_timeout::Shift(int socket, bigtime_t stateMaxTime, const char* device)
+socket_timeout::Shift(int socket, bigtime_t stateMaxTime, dhcp_state state,
+	const char* device)
 {
 	if (tries == UINT8_MAX)
 		return false;
 
 	tries++;
 
-	if (tries > MAX_RETRIES) {
-		bigtime_t now = system_time();
-		if (stateMaxTime == -1 || stateMaxTime < now)
-			return false;
-		bigtime_t remaining = (stateMaxTime - now) / 2 + 1;
-		timeout = std::max(remaining, bigtime_t(AS_USECS(60)));
-	} else
-		timeout += timeout;
-
-	if (timeout > AS_USECS(MAX_TIMEOUT))
-		timeout = AS_USECS(MAX_TIMEOUT);
+	// _TimeoutShift() has checked that the time is not up.
+	timeout = dhcp_next_timeout(timeout, tries, state,
+		std::max(stateMaxTime - system_time(), (bigtime_t)0));
 
 	syslog(LOG_DEBUG, "%s: Timeout shift: %" B_PRIdTIME " msecs (try %" B_PRIu8 ")\n",
 		device, timeout / 1000, tries);
@@ -691,6 +690,7 @@ socket_timeout::Shift(int socket, bigtime_t stateMaxTime, const char* device)
 	UpdateSocket(socket);
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -879,7 +879,7 @@ DHCPClient::_FailNegotiation()
 
 	// Keep looking for a DHCP server. The looper may configure a
 	// link-local address meanwhile; a later lease replaces it.
-	_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+	_RestartLease(system_time() + kDHCPFailedRetryDelay);
 	Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);
 }
 
@@ -1023,9 +1023,9 @@ DHCPClient::_Negotiate()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// _TimeoutShift() moves a timed-out SELECTING to REBINDING, so the
+		// _TimeoutShift() moves a timed-out SELECTING back to INIT, so the
 		// state alone never shows that a whole DISCOVER round went
-		// unanswered, and the loop ran forever. Remember where the
+		// unanswered, and the loop would run forever. Remember where the
 		// transition started instead.
 		dhcp_state previous = state;
 		status = _StateTransition(socket, state);
@@ -1682,19 +1682,31 @@ DHCPClient::_TimeoutShift(int socket, dhcp_state& state,
 	// over. As long as the timeout is not expired, we repeat the message with
 	// increasing delays (the delay is computed in timeout.shift below, and is
 	// at most equal to the timeout, but usually much shorter).
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (state == RENEWING)
 		stateMaxTime = fRebindingTime;
 	else if (state == REBINDING)
 		stateMaxTime = fLeaseTime;
 	else if (state == SELECTING || state == REQUESTING)
-		stateMaxTime = fRequestTime + AS_USECS(MAX_TIMEOUT);
+		stateMaxTime = fRequestTime + kDHCPMaxTimeout;
+	// SPDX-SnippetEnd
 
 	if (system_time() > stateMaxTime) {
-		state = state == REBINDING ? INIT : REBINDING;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		state = dhcp_state_after_timeout(state);
+		// SPDX-SnippetEnd
 		return false;
 	}
 
-	return timeout.Shift(socket, stateMaxTime, Device());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return timeout.Shift(socket, stateMaxTime, state, Device());
+	// SPDX-SnippetEnd
 }
 
 

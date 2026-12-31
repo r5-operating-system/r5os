@@ -1,6 +1,6 @@
 # R5 download, installer and updates: design choices
 
-Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term, item 9). Build brief: `docs/briefs/INSTALL-UPDATE.md`. Background: gap 1 of the daily-driver research of 23 Nov 2026 (kept outside git in `generated/`).
+Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term, item 9). Build brief: `docs/archive/INSTALL-UPDATE-BRIEF.md`. Background: gap 1 of the daily-driver research of 23 Nov 2026 (kept outside git in `generated/`).
 
 ## Decided
 
@@ -74,10 +74,10 @@ The final mockups (Software update, both views, and the six installer screens) u
 
 The clone is shallow (one commit, `a4ddc481`, 8 Nov 2026), so there are no per-commit hashes or authors for this work.
 
-- **Installer:** still Haiku's Installer, with a "whole disk" mode: "Erase a whole disk and set it up for UEFI". It refuses the disk the system runs from, the source disk, read-only disks and disks that are too small. A beta warning and a second confirmation come first, and Cancel is the default. Then it unmounts the disk, writes an empty GPT, creates a 256 MiB FAT32 `EFI` partition and BFS for the rest, installs, and copies `haiku_loader.efi` to `EFI/BOOT/BOOTX64.EFI` with no NVRAM entry (`src/apps/installer/WorkerThread.cpp:970`, `:259-275`; `docs/airos/INSTALLER.md`). MIT headers, unchanged.
+- **Installer:** still Haiku's Installer, with a "whole disk" mode: "Erase a whole disk and set it up for UEFI". It refuses the disk the system runs from, the source disk, read-only disks and disks that are too small. A beta warning and a second confirmation come first, and Cancel is the default. Then it unmounts the disk, writes an empty GPT, creates a 256 MiB FAT32 `EFI` partition and BFS for the rest, installs, and copies `haiku_loader.efi` to `EFI/BOOT/BOOTX64.EFI` with no NVRAM entry (`src/apps/installer/WorkerThread.cpp:970`, `:259-275`; `docs/airos/INSTALLER.md` in air/OS's own repository). MIT headers, unchanged.
 - **No dual boot:** no NTFS shrinking, no Windows in a boot menu, no BitLocker check found.
 - **Live media:** a hybrid ISO always boots read-only with a write overlay (`src/system/kernel/fs/vfs_boot.cpp:164`). Settings from the live session go to the installed system.
-- **Updates:** its own updater `src/apps/systemupdater/` (MIT, "air/OS contributors") downloads whole releases from GitHub Releases (`https://github.com/airos-works/haiku/releases/download/updates-<target>/`). The release images contain **no Haiku package repository**, so Haiku's `haiku` package cannot replace air/OS's (`docs/airos/SYSTEM-UPDATER.md:254-257`). HaikuPorts stays for HaikuDepot. Each release ships an `airos_release` package whose version is the build time.
+- **Updates:** its own updater `src/apps/systemupdater/` (MIT, "air/OS contributors") downloads whole releases from GitHub Releases (`https://github.com/airos-works/haiku/releases/download/updates-<target>/`). The release images contain **no Haiku package repository**, so Haiku's `haiku` package cannot replace air/OS's (`docs/airos/SYSTEM-UPDATER.md:254-257` in air/OS's own repository). HaikuPorts stays for HaikuDepot. Each release ships an `airos_release` package whose version is the build time.
 
 What R5 can take: the whole-disk mode (our second choice), the read-only live overlay, and removing Haiku's repository from the image. Different from R5's choice: air/OS updates whole releases; R5 chose per-package updates from its own package server.
 
@@ -88,7 +88,7 @@ What R5 can take: the whole-disk mode (our second choice), the read-only live ov
 - HaikuPorts: `https://eu.hpkg.haiku-os.org/haikuports/master/x86_64/current`.
 - R5's own repository `R5OpenGL` (Mesa, RADV, Lavapipe, the Vulkan loader; `scripts/pin-mesa-packages.sh`) has a placeholder `baseurl` (HaikuPorts build-packages). Since 25 Dec 2026 R5's own source `R5 apps` is online at `apps.r5os.org`, for apps only; system packages are not in it.
 - Versions: R5's system package is `haiku-r1~beta6_r5_2026.1_dev-1`; Haiku's server serves `r1~beta6_hrev60455` (its `repo.info`, 23 Nov 2026). Haiku compares versions with `NaturalCompare` (`haiku/src/kits/package/PackageVersion.cpp`), so `beta6_r5…` sorts above `beta6_hrev…` and Haiku's package is older **today**.
-- **Fixed on branch `claude/no-haiku-repo` (commit 80e5950875, 23 Nov 2026): the image no longer contains the Haiku repository.** Risk it removes (reasoning from that code, not tested): when Haiku's master moves to `r1~beta7` or a final `r1` (no `~` part sorts above any pre-release), SoftwareUpdater on an installed R5 would see Haiku's system package as newer and could replace R5's system with plain Haiku. The same holds for R5's Mesa if HaikuPorts ever ships a higher Mesa version. The R5 package server must replace the Haiku repository config, and R5's versions must always sort above Haiku's.
+- **Fixed on branch `claude/no-haiku-repo` (commit f5f2eaea8c, 23 Nov 2026): the image no longer contains the Haiku repository.** Risk it removes (reasoning from that code, not tested): when Haiku's master moves to `r1~beta7` or a final `r1` (no `~` part sorts above any pre-release), SoftwareUpdater on an installed R5 would see Haiku's system package as newer and could replace R5's system with plain Haiku. The same holds for R5's Mesa if HaikuPorts ever ships a higher Mesa version. The R5 package server must replace the Haiku repository config, and R5's versions must always sort above Haiku's.
 
 ## Package sizes (partly measured, 23 Nov 2026)
 

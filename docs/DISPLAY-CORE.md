@@ -11,6 +11,12 @@ R5 drives AMD screens with AMD's own Display Core, unmodified, behind an R5 inte
 | AMD Display Core | `drivers/gpu/drm/amd/display` of Linux 7.2.11, fetched by `fetch-dc.sh` at a pinned commit; the files built for DCN 2.1 are listed in `sources-dcn21.txt`. Not kept in this repository. | MIT notice (AMD) | fetched |
 | The PC test ("Display Core in a box") | Runs the AMD engine on the PC against a fake 5625U and writes the register accesses in mmiotrace format. | MIT, R5 | `distro/display/amd/host` |
 
+### Two engines, one at a time
+
+There is a second engine behind `R5Display.h`: `r5_display_engine_kernel` (`distro/display/lib/r5_display_kernel.c`). It has no screen code of its own. It passes the calls to a driver in the kernel, where the maker's whole driver runs the screens (`docs/design/GPU-LINUX-CORE.md`, step L5). For AMD that is the same Display Core, from Linux 7.3.11 and for every generation, with AMD's own part around it instead of R5's `dm/`.
+
+Which one is used follows from the driver of the card: `radeon_hd` has the engine of this page; `amd_gpu` has the other one, and has the cards that are on in `r5_gpu_maker.h` (`0x15e7` since 30 Dec 2026, for a test stick). They are never on one card together. The findings on this page about real hardware count for both.
+
 A later Intel engine (`libr5display_intel`) sits behind the same `R5Display.h`. Intel's Linux display code is not built to run outside Linux the way AMD's is, so for Intel the shared part is the interface, not the engine.
 
 ### Status of the interface
@@ -129,7 +135,7 @@ make -C distro/display/amd/host                    # in WSL
 - R5 has no display interrupt. A thread (`radeon_hd retrace`) reads where the main screen is scanned out with `r5_display_scanout_position()`; the AMD engine answers with Display Core's own `dc_stream_get_scanoutpos()` (`OTG_V_BLANK_START_END` and the OTG position), as `amdgpu_dm_crtc_get_scanoutpos()` does on Linux. Register reads only; nothing is written and no interrupt is turned on.
 - It sleeps until the blank starts, reads the line again, and then wakes only the threads that wait at that moment, as `intel_extreme`'s `release_vblank_sem()` does. One wake per frame; a wake that came too late for the blank still counts after a frame, so no refresh is left out.
 - The main screen is the panel when there is one, else the first screen of the boot commit. Without a position it wakes the waiters once per refresh by the clock and writes `retrace: no scanout position` in the report.
-- `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before.
+- `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before. The makers' own drivers (`amd_gpu`, `intel_gpu_screen`) have the card's interrupt for it instead of this thread, and the same line in their settings turns that off.
 - With further screens on, the compositor still paces by the clock (`R5CountOutputs() > 0`); the semaphore follows the main screen only.
 
 **Hardware pointer (16 Dec 2026, #5609):** with `hardware_cursor true` in the radeon_hd settings the display hardware draws the mouse pointer, as Linux does on this chip. It is off by default until a stick passes.
@@ -199,8 +205,8 @@ The report:
 The owner saw the picture on both. Still open:
 - the DMCUB error with DMUB on (`display_core_dmub true`);
 - the SMU clock table;
-- extended desktop in app_server (now a mirror of the boot frame buffer);
-- making it the default on the 5625U.
+
+Extended desktop and the default on the 5625U came on 1 Dec 2026 (below).
 
 ## Extended desktop
 
@@ -217,7 +223,7 @@ The panel and HDMI can form one desktop: windows move across, and the Display pa
 
 Comments in those files that say "step 4", "round 10" or "round 11" refer to the history of #4712.
 
-**The accelerant side is new**, in `r5_display_core.cpp`, on `libr5display`.
+**The accelerant side is new**, on `libr5display`. Since 29 Dec 2026 the part that knows nothing of AMD is in `accelerants/common/r5_screens.cpp`; `r5_display_core.cpp` has the start, the first screens and the settings.
 - **The main screen:** the panel, or the first screen of the boot commit when there is no panel. It keeps the boot frame buffer.
 - **The outputs:** every other connector (HDMI; DP over USB-C) is an output, also when nothing is plugged in.
 - **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, at most 8.
@@ -445,9 +451,9 @@ What only Linux writes:
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.
 2. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`, and the watermark ranges to the SMU. The box then compares bandwidth values with Linux one-to-one.
-3. **Extended desktop** in app_server (now both screens mirror the boot frame buffer), reusing the upper layers of #4712.
+3. **Extended desktop** in app_server: built on 1 Dec 2026 ("Extended desktop").
 4. **The black flash** at start (seamless boot refused for this panel), issue #4732. The hook tried on 1 Dec froze the machine and was removed; a next try needs a reference first.
 5. **The GART window** passed to the engine, before any scanout or DMUB fetch through it.
-6. **Default on** for the 5625U, then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
+6. **Default on** for the 5625U: done on 1 Dec 2026. Then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
 
 Done 30 Nov: the engine in the `radeon_hd` accelerant (opt-in); QEMU boot without an AMD display (no panic); sticks 71 to 73 on the 5625U (stick 73: picture on the panel and on HDMI); the notices in `THIRD_PARTY_NOTICES.md`.

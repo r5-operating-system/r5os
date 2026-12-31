@@ -8,20 +8,21 @@
 |---|---|
 | `i915-7.3.11.tsv` | Every file of Linux 7.3.11 that `i915` needs without its screen code, with its licence: take it, or replace it |
 | `i915-7.3.11-screen.tsv` | The same with the screen code |
-| `amdgpu-7.3.11.tsv` | The same for `amdgpu`, without its screen code |
+| `amdgpu-7.3.11.tsv` | The same for `amdgpu`, with its screen code |
+| `xe-7.3.11.tsv` | The same for `xe`, without its screen code |
 | `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
 
-`scripts/linux-core.py list` writes the first three (`--driver amdgpu` for AMD's). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+`scripts/linux-core.py list` writes the first four (`--driver amdgpu --screen` for AMD's, `--driver xe` for that of `xe`). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
 
 ## The size
 
 | | Without the screen | With the screen |
 |---|---|---|
-| Own files of `i915` | 158, 112,258 lines | 306, 287,665 lines |
-| Shared source files, taken | 25, 20,305 lines | 64, 79,591 lines |
-| Headers taken as they are | 362 | 550 |
-| **GPL source files to replace** | **6** | **11** |
-| Headers the layer answers for | 182 | 228 |
+| Own files of `i915` | 158, 112,258 lines | 294, 276,418 lines |
+| Shared source files, taken | 25, 20,305 lines | 64, 79,646 lines |
+| Headers taken as they are | 362 | 543 |
+| **GPL source files to replace** | **6** | **10** |
+| Headers the layer answers for | 182 | 220 |
 
 ## The screen: left out first, then taken along
 
@@ -38,6 +39,18 @@ More than half of `i915` is screen code. The rest of `i915` uses 90 of its funct
 
 The price is five more GPL files and the DRM screen half in the layer. Only one of the two may drive the screen at a time, so `intel_extreme` steps aside for that card, and the driver falls back to it when the start fails.
 
+**Built on 29 Dec 2026 (step L4b, first part): the built-in panel with one picture.** It is a second add-on, `intel_gpu_screen`, next to `intel_gpu`, which ran on the real card without the screen and stays as it was. It has not run on a card. How to turn it on and what happens when it fails is in `distro/graphics/gpu-driver/README.md`. The PC test has a made-up panel (`distro/graphics/linux-layer/README.md`).
+
+**Left out, and why.** `CUT_SCREEN` in `scripts/linux-core.py` has the names; `i915_screen/r5_i915_left_out.c` answers for them. What has to come still is in [#6461](https://github.com/r5-operating-system/r5os/issues/6461).
+
+| What | Why | What a person notices |
+|---|---|---|
+| Protected films (HDCP), 4 files and the shared one | DRM's helper for it is GPL and has no free version | A film that asks for protection does not play in full quality. The picture is there |
+| Panels on DSI, 6 files | `drm_mipi_dsi.h` is GPL | Some tablets and small laptops. This driver says so and leaves the screen alone. `intel_extreme` has no part for these panels either, so R5 does not support them, and they are no reason to keep R5's own screen code. They are too rare to build it (owner, 29 Dec 2026) |
+| `intel_lpe_audio.c` | Sound of Valleyview and Cherryview, which R5 does not start here | Nothing |
+| `intel_ggtt_gmch.c` | Cards from before 2010 | Nothing: they are not started here |
+| The memory that the firmware keeps for graphics | R5's first picture is in it. `i915` hears that there is none | No compressed picture in memory (FBC), so a little more power used |
+
 ## The GPL files and what takes their place
 
 | Linux file | Lines | Replacement | Licence |
@@ -49,8 +62,8 @@ The price is five more GPL files and the DRM screen half in the layer. Only one 
 | `sync_file.c` | 407 | FreeBSD, without its calls for programs. Done | BSD-2-Clause |
 | `dma-buf.c` | 1,876 | FreeBSD, changed and without its calls for programs. Done. Mapping for the CPU is R5's own: FreeBSD's text of that is almost Linux's, word for word | BSD-2-Clause, MIT |
 | `drm_managed.c`, `drm_managed.h` | 321, 153 | R5's own, `r5_drm_managed.c`. Done. OpenBSD's version (public domain) was read, but it has no lock while the device goes away. FreeBSD's file has no licence text and is not used | MIT |
-| With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | FreeBSD's and OpenBSD's versions, 33 and 12 lines. They do less, so they are checked against what `i915` calls | Public domain |
-| With the screen: `drm_sysfs.c` | 623 | R5's hotplug message; FreeBSD has one of 402 lines | MIT, or BSD-2-Clause |
+| With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | R5's own: `screen/r5_drm_picture.c`, and `i915_screen/r5_i915_left_out.c`. The second only gives names of screens to the firmware, which R5 does not use. Done | MIT |
+| With the screen: `drm_sysfs.c` | 623 | R5's own, `drm/r5_drm_entry.c`. Done | MIT |
 | With the screen: `drm_hdcp_helper.c`, `drm_writeback.c` | 421, 599 | **None free.** Both are left out: copy protection of films, and writing the picture back to memory. Their callers get "not supported" | MIT |
 
 A free licence at the top is not enough by itself: some functions in FreeBSD's files stand almost word for word in Linux's. R5 wrote its own for those (`distro/third_party/linux-layer/README.R5.md`).
@@ -86,23 +99,26 @@ air/OS's column counts only files that carry their own licence text. Of its 285 
 
 ## AMD's core
 
-Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run.** On new cards AMD's driver runs the screen as well (owner, 29 Dec 2026; section 6 of the design). That part is not in this build yet.
+Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run.** On new cards AMD's driver runs the screen as well (owner, 29 Dec 2026; section 6 of the design), so since 29 Dec 2026 its screen code, Display Core, is in the build: 963 files, 11.6 MB of code, no file refused of the 2,794 that the compiler read.
 
-| | Without the screen |
-|---|---|
-| Own files of `amdgpu` | 363, 393,875 lines |
-| Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler |
-| Headers taken as they are | 1,033, most of them lists of registers |
-| **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) |
-| Headers the layer answers for | 185 |
+| | Without the screen (before) | With it |
+|---|---|---|
+| Own files of `amdgpu` | 363, 393,875 lines | 958, 937,214 lines: since 30 Dec 2026 with GCN 1, GCN 2 and the screens of the cards before Raven |
+| Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler | 67, 81,687 lines: DRM's screen half comes along |
+| Headers taken as they are | 1,033, most of them lists of registers | 1,852 |
+| **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) | **13**: also `drm_sysfs.c`, `drm_writeback.c`, `drm_gem_atomic_helper.c`, `drm_gem_framebuffer_helper.c`, `drm_gem_ttm_helper.c` and `drm_hdcp_helper.c` |
+| Headers the layer answers for | 185 | 213 |
 
 Two more GPL files are missing from the table because the script leaves them out by name or does not see the call: `amdgpu_vkms.c`, a screen that is not real, and `ttm_range_manager.c`, which gives out addresses in a row. The second has a version of R5's own, `src/r5_ttm_range.c`, on Linux's MIT `drm_mm.c`. It is written from the MIT header and from how `amdgpu_gtt_mgr.c` does the same.
 
-**What is left out, and why.** `CUT_AMD` in `scripts/linux-core.py` has the names.
+**What is left out, and why.** `CUT_AMD_SCREEN` in `scripts/linux-core.py` has the names.
 
 | Part | Reason |
 |---|---|
-| Display Core, and the screen code of before it | Comes in step L5 (section 6 of the design). Until then a block with the name "no_screen" takes its place, so that the core still finds one |
+| The screen code of before Display Core (`dce_v*.c`, `atombios_crtc.c` and what goes with it) | Only for old cards, and only when Display Core is off. **Step L7 has to look at it for analog screens on old cards** |
+| `amdgpu_dm_wb.c`, `amdgpu_dm_debugfs.c` | A screen that is memory, and files to find faults |
+| `dmub_abm_cacp.c` | No licence text (`AMD-START.md`) |
+| `dc_fpu.c` | Counts per processor; R5's `r5_dc_fpu.c` counts per thread (`KERNEL-FLOAT.md`) |
 | `amdkfd` | Programs that calculate through `/dev/kfd`. R5 has no such call |
 | `amdgpu_pm.c` | Only files in sysfs. The clocks themselves are in `pm/` and are built |
 | The cards from before 2015 (SI, CIK) | Off in Linux's own build too, unless one asks |
@@ -118,7 +134,31 @@ Two more GPL files are missing from the table because the script leaves them out
 - When a program closes its file, Linux's core first waits for the work of that program in a call (`flush`) that the layer does not make. The release that follows cleans up too; whether that is enough has not been tested.
 - A card in partitions, as in servers, is refused.
 - Memory of a program that the card uses directly (`userptr`) is refused. The shell does not offer it.
-- Sleep is not built, as for Intel.
+- Sleep is written, as for Intel: `AMD-START.md`, "What R5 still has to write". Nothing of it has run on a real card.
+- Linux's lists of computers whose panel needs something else are not there. Such a panel can stand on its side or have a wrong brightness.
+- Protection against copying (HDCP) is not offered.
+- On an OLED or mini LED panel of newer chips AMD can lower the power with what it calls CACP. That is not done; the ordinary brightness goes another way.
+
+## Intel's second core, `xe`
+
+30 Dec 2026, for step L6. The answers to the questions of that step are in section 18 of the design.
+
+| | Without the screen | With the screen |
+|---|---|---|
+| Own files, with those of `i915` that `xe` builds along | 119, 83,128 lines | 239, 231,020 lines |
+| Shared source files, taken | 32, 27,097 lines | 71, 88,238 lines |
+| Headers taken as they are | 379 | 622 |
+| **GPL source files to replace** | **6 shared ones**, all answered for `i915` already | 12: the same as with `i915`'s screen, and `drm_gem_ttm_helper.c`, which was answered for AMD |
+
+Beside those, the script leaves these GPL files of `xe` out by name:
+
+| Linux file | What R5 does |
+|---|---|
+| `xe_pt_walk.c`, `xe_pt_walk.h` | R5's own walker through a page table, written from the MIT file that calls it, `xe_pt.c`, and from `xe_pt_types.h` |
+| `xe_trace*.c`, `xe_trace*.h` | Empty macros, as for `i915` |
+| `xe_vsec.c`, `xe_amc.c` and their headers | Sensors and parts outside the graphics chip. "Not there" |
+| `xe_heci_gsc.c`, `xe_nvm.c` | They give the security processor and the flash memory of an Arc B to two other drivers of Linux, and without those the start fails. Nobody asks for them, so `r5_xe_support.c` says "not there" |
+| `xe_wa_oob.rules`, `xe_device_wa_oob.rules` | No licence text. R5 writes its own list. For Lunar Lake and Arc B **eleven repairs are open**, and R5 can reach seven of them: section 18, "The list of repairs" |
 
 ## What is left of L1
 

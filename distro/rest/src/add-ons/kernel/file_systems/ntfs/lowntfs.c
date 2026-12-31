@@ -45,8 +45,6 @@ static const char ntfs_bad_reparse[] = "unsupported reparse tag 0x%08lx";
 static const char ghostformat[] = ".ghost-ntfs-3g-%020llu";
 #define GHOSTLTH 40 /* max length of a ghost file name - see ghostformat */
 
-static u32 ntfs_sequence = 0;
-
 
 static void
 set_fuse_error(int *err)
@@ -920,15 +918,120 @@ exit:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* Counts the names of a file, or returns -1. A short (DOS) name does not count:
+   it belongs to a long one, and goes with it. */
+static int
+count_names(ntfs_inode *ni)
+{
+	int count = 0;
+	ntfs_attr_search_ctx *actx = ntfs_attr_get_search_ctx(ni, NULL);
+	if (!actx)
+		return -1;
+
+	while (!ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0, CASE_SENSITIVE, 0,
+			NULL, 0, actx)) {
+		const FILE_NAME_ATTR *fn = (const FILE_NAME_ATTR*)((u8*)actx->attr
+			+ le16_to_cpu(actx->attr->value_offset));
+		if (fn->file_name_type != FILE_NAME_DOS)
+			count++;
+	}
+	if (errno != ENOENT)
+		count = -1;
+	ntfs_attr_put_search_ctx(actx);
+	return count;
+}
+
+
+/* Whether the directory has this name for the file: 1, 0, or -1 when that cannot be
+   found out. It asks the directory itself: the cache for lookups may be behind.
+   Neither of the two may be open. */
+static int
+has_name(struct lowntfs_context *ctx, ino_t parent, const char *name, ino_t ino)
+{
+	int found = -1;
+	ntfschar *uname = NULL;
+	ntfs_inode *dir_ni;
+	const int uname_len = ntfs_mbstoucs(name, &uname);
+	if (uname_len < 0)
+		return -1;
+
+	dir_ni = ntfs_inode_open(ctx->vol, INODE(parent));
+	if (dir_ni) {
+		const u64 iref = ntfs_inode_lookup_by_name(dir_ni, uname, uname_len);
+		if (iref != (u64)-1)
+			found = MREF(iref) == (u64)ino;
+		else if (errno == ENOENT)
+			found = 0;
+		ntfs_inode_close(dir_ni);
+	}
+	free(uname);
+	return found;
+}
+
+
+/* Whether a file is gone after a removal that failed: ntfs_delete() can free it and
+   still return an error. The name alone does not tell: a short name goes first, and
+   the file can still have the long one. Neither of the two may be open. */
+static BOOL
+is_gone(struct lowntfs_context *ctx, ino_t parent, const char *name, ino_t ino)
+{
+	BOOL gone;
+	ntfs_inode *ni;
+	if (has_name(ctx, parent, name, ino) != 0)
+		return FALSE;
+
+	ni = ntfs_inode_open(ctx->vol, INODE(ino));
+	if (!ni)
+		return errno == ENOENT;
+	gone = ni->mrec->link_count == const_cpu_to_le16(0);
+	ntfs_inode_close(ni);
+	return gone;
+}
+
+
+/* Whether this is the name of a ghost, and which one. (u64)-1 is none: it stands for
+   "no ghost". */
+static BOOL
+is_ghost_name(const char *name, u64 *ghost)
+{
+	static const size_t prefix = sizeof(".ghost-ntfs-3g-") - 1;
+	char ghostname[GHOSTLTH];
+	u64 number;
+
+	if (strlen(name) != prefix + 20 || strncmp(name, ghostformat, prefix) != 0)
+		return FALSE;
+	number = strtoull(name + prefix, NULL, 10);
+	sprintf(ghostname, ghostformat, number);
+	if (number == (u64)-1 || strcmp(name, ghostname) != 0)
+		return FALSE;
+	*ghost = number;
+	return TRUE;
+}
+
+
+/* A ghost that does not exist yet in the directory. After a crash there may be old
+   ones, and one can even be the file to be removed. */
+static u64
+new_ghost(struct lowntfs_context *ctx, ntfs_inode *dir_ni, char *ghostname)
+{
+	do {
+		sprintf(ghostname, ghostformat, ++ctx->latest_ghost);
+	} while (ntfs_inode_lookup_by_mbsname(dir_ni, ghostname) != (u64)-1);
+	return ctx->latest_ghost;
+}
+// SPDX-SnippetEnd
+
+
 int
 ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 	enum RM_TYPES rm_type)
 {
 	ntfschar *uname = NULL;
-	ntfschar *ugname;
 	ntfs_inode *dir_ni = NULL, *ni = NULL;
 	int res = 0, uname_len;
-	int ugname_len;
 	u64 iref;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -936,8 +1039,10 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 	ino_t ino = 0;
 #ifdef __HAIKU__
 	int* close_state = NULL;
-	u64 close_ghost = (u64)-1;
 	BOOL is_directory = FALSE;
+	BOOL last_name = FALSE;
+	BOOL ghost_made = FALSE;
+	u64 ghost = (u64)-1;
 #endif
 // SPDX-SnippetEnd
 	char ghostname[GHOSTLTH];
@@ -955,6 +1060,30 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 		res = -EPERM;
 		goto exit;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef __HAIKU__
+	if (!no_check_open) {
+		/* If the vnode isn't in memory, this loads it, which opens the file and
+		   the directories above it. An inode must not be opened twice, so this
+		   has to be done before they are opened here. */
+		u64 target = ntfs_fuse_inode_lookup(ctx, parent, name);
+		if (target == (u64)-1) {
+			res = -errno;
+			goto exit;
+		}
+		if (target >= FILE_first_user) {
+			close_state = ntfs_haiku_get_close_state(ctx, target);
+			if (close_state == NULL) {
+				res = -errno;
+				goto exit;
+			}
+		}
+	}
+#endif
+	// SPDX-SnippetEnd
 	/* Open parent directory. */
 	dir_ni = ntfs_inode_open(ctx->vol, INODE(parent));
 	if (!dir_ni) {
@@ -1030,94 +1159,61 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 		goto exit;
 	}
 #endif
-#ifndef __HAIKU__
-		/*
-		 * We keep one open_file record per opening, to avoid
-		 * having to check the list of open files when opening
-		 * and closing (which are more frequent than unlinking).
-		 * As a consequence, we may have to create several
-		 * ghosts names for the same file.
-		 * The file may have been opened with a different name
-		 * in a different parent directory. The ghost is
-		 * nevertheless created in the parent directory of the
-		 * name being unlinked, and permissions to do so are the
-		 * same as required for unlinking.
-		 */
-	for (of=ctx->open_files; of; of = of->next) {
-		if ((of->ino == ino) && !(of->state & CLOSE_GHOST)) {
-#else
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: GPL-2.0-or-later
+	/* No close_state with RM_NO_CHECK_OPEN: the file has another name then, or
+	   this is the ghost itself. */
 	is_directory = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
-	if (!no_check_open) {
-		close_state = ntfs_haiku_get_close_state(ctx, ino);
-		if (!is_directory && close_state && (*close_state & CLOSE_GHOST) == 0) {
-// SPDX-SnippetEnd
-#endif
-			/* file was open, create a ghost in unlink parent */
-			ntfs_inode *gni;
-			u64 gref;
+	if (close_state) {
+		const int names = count_names(ni);
+		if (names < 0) {
+			res = -errno;
+			goto exit;
+		}
+		last_name = names <= 1;
+	}
+	/* With a ghost for its last name, the file is hidden already. */
+	if (last_name && !is_directory && is_ghost_name(name, &ghost))
+		goto exit;
+	if (last_name && !is_directory) {
+		/* A program can have the file open: it gets a hidden name, a ghost,
+		   in the same directory, until nobody uses it any more. While it has
+		   another name, nothing happens to its data, and it needs none.
+		   Both have to be closed for that. */
+		res = ntfs_inode_close(ni) ? -errno : 0;
+		ni = NULL;
+		if (res)
+			goto exit;
 
-			/* ni has to be closed for linking ghost */
-			if (ni) {
-				if (ntfs_inode_close(ni)) {
-					res = -errno;
-					goto exit;
-				}
-				ni = (ntfs_inode*)NULL;
-			}
-			*close_state |= CLOSE_GHOST;
-			u64 ghost = ++ctx->latest_ghost;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			close_ghost = ghost;
-// SPDX-SnippetEnd
+		ghost = new_ghost(ctx, dir_ni, ghostname);
 
-			sprintf(ghostname,ghostformat,ghost);
-				/* Generate unicode filename. */
-			ugname = (ntfschar*)NULL;
-			ugname_len = ntfs_mbstoucs(ghostname, &ugname);
-			if (ugname_len < 0) {
-				res = -errno;
-				goto exit;
-			}
-			/* sweep existing ghost if any, ignoring errors */
-			gref = ntfs_inode_lookup_by_mbsname(dir_ni, ghostname);
-			if (gref != (u64)-1) {
-				gni = ntfs_inode_open(ctx->vol, MREF(gref));
-				ntfs_delete(ctx->vol, (char*)NULL, gni, dir_ni,
-					 ugname, ugname_len);
-				/* ntfs_delete() always closes gni and dir_ni */
-				dir_ni = (ntfs_inode*)NULL;
-			} else {
-				if (ntfs_inode_close(dir_ni)) {
-					res = -errno;
-					goto out;
-				}
-				dir_ni = (ntfs_inode*)NULL;
-			}
-			free(ugname);
-			res = ntfs_fuse_newlink(ctx, ino, parent, ghostname,
-					(struct fuse_entry_param*)NULL);
-			if (res)
-				goto out;
+		res = ntfs_inode_close(dir_ni) ? -errno : 0;
+		dir_ni = NULL;
+		if (res)
+			goto exit;
 
-#ifdef __HAIKU__
-			// We have to do this before the parent directory is reopened.
-			ntfs_haiku_put_close_state(ctx, ino, ghost);
-			close_state = NULL;
-#endif
+		ghost_made = TRUE;
+		res = ntfs_fuse_newlink(ctx, ino, parent, ghostname, NULL);
+		if (res == -ENOSPC && !ntfs_haiku_is_used(ctx)
+			&& has_name(ctx, parent, ghostname, ino) == 0) {
+			/* The disk is too full for another name. Nobody uses the data,
+			   so it can go right now. */
+			ghost_made = FALSE;
+			ghost = (u64)-1;
+			res = 0;
+		}
+		if (res)
+			goto exit;
 
-				/* now reopen then parent directory */
-			dir_ni = ntfs_inode_open(ctx->vol, INODE(parent));
-			if (!dir_ni) {
-				res = -errno;
-				goto exit;
-			}
+		dir_ni = ntfs_inode_open(ctx->vol, INODE(parent));
+		if (!dir_ni) {
+			res = -errno;
+			goto exit;
 		}
 	}
+	// SPDX-SnippetEnd
 	if (!ni) {
 		ni = ntfs_inode_open(ctx->vol, ino);
 		if (!ni) {
@@ -1135,6 +1231,12 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 #else /* DISABLE_PLUGINS */
 		errno = EOPNOTSUPP;
 		res = -errno;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* nobody else closes them */
+		goto exit;
+		// SPDX-SnippetEnd
 #endif /* DISABLE_PLUGINS */
 	} else {
 		if (ntfs_delete(ctx->vol, (char*)NULL, ni, dir_ni,
@@ -1148,19 +1250,27 @@ exit:
 		res = -errno;
 	if (ntfs_inode_close(dir_ni) && !res)
 		res = -errno;
-out :
 #ifdef __HAIKU__
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	/* When the name is still there, the ghost has to go. When it is not, the
+	   ghost may be all that leads to the data: it stays. */
+	if (ghost_made && res != 0 && has_name(ctx, parent, name, ino) == 1)
+		ntfs_fuse_rm(ctx, parent, ghostname, RM_ANY | RM_NO_CHECK_OPEN);
+
 	if (close_state) {
-		/* Directories do not need ghost hard links: there is no file data
-		   to preserve for an open file. Mark the vnode as unlinked only
-		   after the delete succeeded, so put_close_state() removes it
-		   without recursively creating or deleting a ghost first. */
-		if (is_directory && res == 0)
-			*close_state |= CLOSE_UNLINKED;
-		ntfs_haiku_put_close_state(ctx, ino, close_ghost);
+		/* Only now is it sure that the file has no name any more. This can
+		   delete it, so nothing may be open here. Directories do not need a
+		   ghost: there is no file data to preserve for an open file. */
+		const BOOL removed = last_name && (res == 0
+			|| (ghost == (u64)-1 && is_gone(ctx, parent, name, ino)));
+		if (removed && ghost == (u64)-1) {
+			/* nothing is left that has to be done at the release */
+			*close_state = CLOSE_UNLINKED;
+		} else if (removed)
+			*close_state |= CLOSE_GHOST;
+		ntfs_haiku_put_close_state(ctx, removed, parent, ghost);
 	}
 // SPDX-SnippetEnd
 #endif
@@ -1229,6 +1339,12 @@ out:
 		if (state & CLOSE_GHOST) {
 			sprintf(ghostname,ghostformat,ghost);
 			ntfs_fuse_rm(ctx, parent, ghostname, RM_ANY | RM_NO_CHECK_OPEN);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/* a program can have looked it up meanwhile */
+			ntfs_haiku_forget_name(ctx, parent, ghostname);
+			// SPDX-SnippetEnd
 		}
 #ifndef __HAIKU__
 			/* remove from open files list */
@@ -1264,7 +1380,19 @@ static int ntfs_fuse_safe_rename(struct lowntfs_context *ctx, ino_t ino,
 	if (ret)
 		return ret;
 
-	ret = ntfs_fuse_rm(ctx, newparent, newname, RM_ANY);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* The file still has the name tmp, so this deletes only a name. */
+	ret = ntfs_fuse_rm(ctx, newparent, newname, RM_ANY | RM_NO_CHECK_OPEN);
+	if (ret) {
+		const int found = has_name(ctx, newparent, newname, xino);
+		if (found == 0)
+			goto restore;
+		if (found < 0)
+			goto err;
+	}
+	// SPDX-SnippetEnd
 	if (!ret) {
 
 		ret = ntfs_fuse_newlink(ctx, ino, newparent, newname,
@@ -1274,8 +1402,23 @@ static int ntfs_fuse_safe_rename(struct lowntfs_context *ctx, ino_t ino,
 
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
 		if (ret) {
-			if (ntfs_fuse_rm(ctx, newparent, newname, RM_ANY))
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/* the new name may be the only one now */
+			const int found = has_name(ctx, parent, name, ino);
+			if (found == 0)
+				goto cleanup;
+			if (found < 0)
 				goto err;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+			// SPDX-License-Identifier: GPL-2.0-or-later
+			if (ntfs_fuse_rm(ctx, newparent, newname,
+					RM_ANY | RM_NO_CHECK_OPEN))
+				goto err;
+			// SPDX-SnippetEnd
 			goto restore;
 		}
 	}
@@ -1295,9 +1438,16 @@ cleanup:
 		 * fail (unless concurrent access to directories when fuse
 		 * is multithreaded)
 		 */
-		if (ntfs_fuse_rm(ctx, newparent, tmp, RM_ANY) < 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* If this is the last name, the file goes, and a program can have it
+		   open. rename_locked() has the vnode, so it cannot be busy now. The
+		   name is a ghost already, so this needs no space on the disk. */
+		if (ntfs_fuse_rm(ctx, newparent, tmp, RM_ANY))
 			ntfs_log_perror("Rename failed. Existing file '%s' still present "
 				"as '%s'", newname, tmp);
+		// SPDX-SnippetEnd
 	}
 	return	ret;
 }
@@ -1307,60 +1457,27 @@ static int ntfs_fuse_rename_existing_dest(struct lowntfs_context *ctx, ino_t ino
 			ino_t xino, ino_t newparent,
 			const char *newname)
 {
-	int ret, len;
-	char *tmp;
-	const char *ext = ".ntfs-3g-";
-#if !KERNELPERMS | (POSIXACLS & !KERNELACLS)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* The replaced file gets a ghost for its name. It can stay that way until
+	   nobody uses the file. After a crash in between, the old file is only there
+	   under that name. */
+	char tmp[GHOSTLTH];
 	ntfs_inode *newdir_ni;
-	struct SECURITY_CONTEXT security;
-#endif
 
 	ntfs_log_trace("Entering\n");
 
-	len = strlen(newname) + strlen(ext) + 10 + 1; /* wc(str(2^32)) + \0 */
-	tmp = (char*)ntfs_malloc(len);
-	if (!tmp)
+	newdir_ni = ntfs_inode_open(ctx->vol, INODE(newparent));
+	if (!newdir_ni)
+		return -errno;
+	new_ghost(ctx, newdir_ni, tmp);
+	if (ntfs_inode_close(newdir_ni))
 		return -errno;
 
-	ret = snprintf(tmp, len, "%s%s%010d", newname, ext, ++ntfs_sequence);
-	if (ret != len - 1) {
-		ntfs_log_error("snprintf failed: %d != %d\n", ret, len - 1);
-		ret = -EOVERFLOW;
-	} else {
-#if !KERNELPERMS | (POSIXACLS & !KERNELACLS)
-			/*
-			 * Make sure existing dest can be removed.
-			 * This is only needed if parent directory is
-			 * sticky, because in this situation condition
-			 * for unlinking is different from condition for
-			 * linking
-			 */
-		newdir_ni = ntfs_inode_open(ctx->vol, INODE(newparent));
-		if (newdir_ni) {
-			if (!ntfs_fuse_fill_security_context(ctx,&security)
-				|| ntfs_allowed_dir_access(&security, newdir_ni,
-					xino, (ntfs_inode*)NULL,
-					S_IEXEC + S_IWRITE + S_ISVTX)) {
-				if (ntfs_inode_close(newdir_ni))
-					ret = -errno;
-				else
-					ret = ntfs_fuse_safe_rename(ctx, ino,
-							parent, name, xino,
-							newparent, newname,
-							tmp);
-			} else {
-				ntfs_inode_close(newdir_ni);
-				ret = -EACCES;
-			}
-		} else
-			ret = -errno;
-#else
-		ret = ntfs_fuse_safe_rename(ctx, ino, parent, name,
-					xino, newparent, newname, tmp);
-#endif
-	}
-	free(tmp);
-	return	ret;
+	return ntfs_fuse_safe_rename(ctx, ino, parent, name, xino, newparent,
+		newname, tmp);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1418,8 +1535,12 @@ int ntfs_fuse_rename(struct lowntfs_context *ctx, ino_t parent,
 			goto out;
 
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
-		if (ret)
-			ntfs_fuse_rm(ctx, newparent, newname, RM_ANY);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+		// SPDX-License-Identifier: GPL-2.0-or-later
+		if (ret && has_name(ctx, parent, name, ino) == 1)
+			ntfs_fuse_rm(ctx, newparent, newname, RM_ANY | RM_NO_CHECK_OPEN);
+		// SPDX-SnippetEnd
 	}
 out:
 #ifndef __HAIKU__

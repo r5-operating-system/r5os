@@ -24,8 +24,6 @@
 #define VIEWS		32
 #define VIEW_SIZE	0x1000000ul
 #define VIEWS_BASE	0x20000000ul
-/* as in host.c */
-#define FRAMES		16384ul
 #define CROWD		3
 
 struct buffer {
@@ -53,13 +51,15 @@ struct request {
 	bool unlocked, shown, refused;
 };
 
+char* (*gHostCardMemory)(unsigned long long physical);
+
 static struct view sViews[VIEWS];
 /* the program's address space: to read is to use it, to write to change it */
 static pthread_rwlock_t sSpace = PTHREAD_RWLOCK_INITIALIZER;
 static pthread_mutex_t sTypesLock = PTHREAD_MUTEX_INITIALIZER;
 static int sTypesRefused;
 static unsigned long sLargestBooks;
-static struct { int type, count; } sTypes[FRAMES];
+static struct { int type, count; } sTypes[RAM_FRAMES];
 static struct { char* address; unsigned long size; int stop, wrong;
 	lx_thread_id threads[CROWD]; int next; } sCrowd;
 
@@ -80,13 +80,15 @@ lx_haiku_frames_type(const unsigned long long* physical, unsigned long count,
 		error = -ENOMEM;
 	}
 	for (i = 0; i < count && type != LX_HAIKU_MAP_WB; i++) {
-		unsigned long frame = physical[i] / PAGE % FRAMES;
+		unsigned long frame = (physical[i] / PAGE - RAM_FIRST_FRAME)
+			% RAM_FRAMES;
 
 		if (sTypes[frame].count > 0 && sTypes[frame].type != type)
 			error = -EBUSY;
 	}
 	for (i = 0; i < count && error == 0; i++) {
-		unsigned long frame = physical[i] / PAGE % FRAMES;
+		unsigned long frame = (physical[i] / PAGE - RAM_FIRST_FRAME)
+			% RAM_FRAMES;
 
 		if (type != LX_HAIKU_MAP_WB) {
 			sTypes[frame].type = type;
@@ -125,7 +127,7 @@ host_frame_has_type(unsigned long frame)
 	bool has;
 
 	pthread_mutex_lock(&sTypesLock);
-	has = sTypes[frame % FRAMES].count != 0;
+	has = sTypes[(frame - RAM_FIRST_FRAME) % RAM_FRAMES].count != 0;
 	pthread_mutex_unlock(&sTypesLock);
 	return has;
 }
@@ -358,8 +360,13 @@ use_word_as(char* address, unsigned int* value, bool write, bool meanwhile)
 		pthread_mutex_lock(&request.buffer->lock);
 		frame = view->frames[page];
 		if (frame != 0 && frame != ~0ul) {
-			unsigned int* word = (unsigned int*)((char*)lx_haiku_physical_map()
-				+ frame * PAGE + (unsigned long)address % PAGE);
+			char* place = gHostCardMemory != NULL
+				? gHostCardMemory((unsigned long long)frame * PAGE) : NULL;
+			unsigned int* word;
+
+			if (place == NULL)
+				place = (char*)lx_haiku_physical_map() + frame * PAGE;
+			word = (unsigned int*)(place + (unsigned long)address % PAGE);
 
 			if (meanwhile && write)
 				__atomic_store_n(word, *value, __ATOMIC_RELEASE);

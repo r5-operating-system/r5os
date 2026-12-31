@@ -104,6 +104,10 @@ struct drm_device {
 	struct list_head			vblank_event_list;
 	/* the events of every open file, too */
 	spinlock_t					event_lock;
+	/* always NULL: a text console of Linux on the screen */
+	struct drm_fb_helper*		fb_helper;
+	/* R5's: a screen came or went. Called in a thread that may wait. */
+	void						(*lx_screens_changed)(struct drm_device* device);
 };
 
 

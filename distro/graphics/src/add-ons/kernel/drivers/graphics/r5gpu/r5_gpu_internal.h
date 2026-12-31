@@ -28,10 +28,9 @@
 #include <benaphore.h>
 
 /* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots").
- * Intel boot i7 (14 Dec 2026): the limits come from the vendor driver
- * (r5_gpu_backend_ops.buffer_limits, r5_share_limits); without one they
- * are AMD's, R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO. sMaxBo is the
- * number of slots in sBo and sBacking, set by r5_gpu_init(); 0 before. */
+ * #6444: the limits follow from the memory of the computer
+ * (r5_share_limits_for()). sMaxBo is the number of slots in sBo and sBacking
+ * now. It grows to sBufferLimits.max_bo; 0 before r5_gpu_init(). */
 extern uint32 sMaxBo;
 extern r5_share_limits sBufferLimits;
 static const uint32 kMaxSync = 128;
@@ -39,6 +38,7 @@ static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
 static const uint32 kMaxList = 8;
 static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
+/* Areas without contents, in one address space. */
 static const uint32 kMaxPrt = 32;
 /* Kernel audit K10: every open file costs kernel memory and page-table
  * pages in VRAM. A program of an account other than root opens at most
@@ -89,6 +89,13 @@ struct gpu_range {
 };
 
 
+struct gpu_prt {
+	bool			live;
+	uint64			va;
+	uint64			bytes;
+};
+
+
 /* The page table outlives the client while a parked buffer still
  * points at it. refs is the client plus each parked buffer. */
 struct r5_file_tree {
@@ -102,6 +109,8 @@ struct r5_file_tree {
 	r5_file_count	count;
 	r5_file_tree*	deferNext;
 	uint64			deferFence;
+	/* The areas without contents of this file. */
+	gpu_prt			prts[kMaxPrt];
 };
 
 
@@ -133,6 +142,10 @@ struct gpu_backing {
 	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
 	 * that file is closed. */
 	struct gpu_client*	creator;
+	/* The domain in which gpu_memory_count() counted it; 0 is not counted. */
+	uint32			counted;
+	/* app_server made it, so it may use the part that is only for that. */
+	bool			desktop;
 };
 
 
@@ -192,14 +205,6 @@ struct gpu_job {
 };
 
 
-struct gpu_prt {
-	bool			live;
-	uint64			va;
-	uint64			bytes;
-	r5_gpu_space*	vm;
-};
-
-
 /* The indirect buffer flushed on the last submit of this file. The next
  * submit flushes those lines only, after checking the range is still the
  * one that was remembered. A miss walks the handles once and remembers
@@ -218,8 +223,9 @@ static const uint32 kMaxIbCache = 32;
 
 struct gpu_client {
 	void*			info;
-	/* sBufferLimits.max_file_bo entries, allocated at open. */
+	/* Room for handleRoom handles; grows in gpu_slot_take(). */
 	uint32*			handles;
+	uint32			handleRoom;
 	uint32			handleCount;
 	/* Kernel audit K2: BO_CREATE drops the GPU lock while it clears VRAM.
 	 * A handle it will add is counted here until then, so a second
@@ -228,6 +234,8 @@ struct gpu_client {
 	/* Kernel audit K10: who opened this file, for the open limits. */
 	team_id			team;
 	uid_t			uid;
+	/* app_server opened it (gpu_caller_is_app_server()). */
+	bool			desktop;
 	int32			contexts;
 	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
@@ -259,6 +267,8 @@ struct gpu_client {
 	r5_share_export	exports[R5_SHARE_EXPORTS_PER_FILE];
 	/* "buffer limit <n> reached" was logged for this file. */
 	bool			limitLogged;
+	/* The "buffers: a file ... holds" lines so far (gpu_slot_take()). */
+	uint32			countSteps;
 	gpu_ib_cpu		ibCpu[kMaxIbCache];
 	uint32			ibCpuNext;
 	/* R5_GPU_FENCE_PAGE: this file's block in its team's fence area,
@@ -341,9 +351,9 @@ void gpu_log_bo(uint32 domain, uint32 requested, uint32 used, uint64 bytes,
 void gpu_log_cu(uint32 cc, uint32 user, uint32 active, uint32 bitmap);
 bool gpu_dump_begin();
 bool gpu_dump_line();
-// A file's GTT limit (a quarter of system memory), also what GET_INFO
-// reports as gtt_bytes. 0 when the system memory is unknown.
-uint64 gpu_gtt_limit();
+// The computer's memory that this file may hold in buffers, also what GET_INFO
+// reports as gtt_bytes. 0 when the size of the memory is unknown.
+uint64 gpu_gtt_limit(const gpu_client* client);
 bool gpu_render_enabled();
 bool gpu_selftest_enabled();
 void gpu_lock();

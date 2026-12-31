@@ -18,8 +18,10 @@ Application AboutSystem :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
+# The compiled resources hold these texts, so those have to be made again, not
+# only the program linked again.
 SEARCH on r5_whatsnew.txt = [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
-Depends AboutSystem : r5_whatsnew.txt ;
+Depends [ FGristFiles AboutSystem.rsrc ] : r5_whatsnew.txt ;
 SEARCH on r5_licenses.txt = [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
-Depends AboutSystem : r5_licenses.txt ;
+Depends [ FGristFiles AboutSystem.rsrc ] : r5_licenses.txt ;
 # SPDX-SnippetEnd

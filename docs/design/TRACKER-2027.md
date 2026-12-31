@@ -55,7 +55,7 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 - While you are typing a name to jump to (type-ahead), Space types a space, as now. Space previews only when no type-ahead is in progress.
 - A folder shows its icon, its size (from section 2) and how many items it has. A file the preview cannot show gets its icon and details: the same window, never an error.
 - A video plays with sound from the start. A click pauses it, and the bar gets a position slider. Audio is a cover (or the icon) with the same slider.
-- Writan documents, ODT, DOCX and RTF first appear as text with their styles (bold, headings, lists) in a white column. Once Writan's page layout is in a shared library (a Writan round, `docs/design/QUILL.md`, "Quill writes the Tracker preview"), the preview shows the real pages, as in `previewdoc-dark-glass.png`.
+- Writan documents, ODT, DOCX and RTF first appear as text with their styles (bold, headings, lists) in a white column. Once Writan's page layout is in a shared library (a Writan round, `docs/design/WRITAN.md`, "Quill writes the Tracker preview"), the preview shows the real pages, as in `previewdoc-dark-glass.png`.
 
 ### Built so far
 
@@ -84,7 +84,7 @@ A small program, **Quick Preview** (signature `application/x-vnd.R5-QuickPreview
 | Text files | `BTextView` with the stxt translator | none |
 | Documents as text | Writan's translators offer `B_STYLED_TEXT_FORMAT` (`distro/translators/README.R5.md`); `BTextView::SetStylable()` | none for the first version |
 | Documents as pages | Writan's layout, inside Writan | **Later**: layout in a shared library (Writan round) |
-| Pages and words line | `Document:Pages`, `Document:Words` attributes (Writan writes them, `docs/QUILL.md`) | none |
+| Pages and words line | `Document:Pages`, `Document:Words` attributes (Writan writes them, `docs/WRITAN.md`) | none |
 | Picture size line | `Media:Width`, `Media:Height` attributes (Tracker writes them, `Thumbnails.cpp`) | none |
 | Folder details | Section 2 | as section 2 |
 
@@ -257,7 +257,7 @@ Owner's choices: 7 Dec 2026 (read-only, with the iso9660 and UDF drivers, as a r
 | Delete with the file | Open: [#3214](https://github.com/r5-operating-system/r5os/issues/3214) (cache entry stays) | Prune the cache too |
 | Pictures | Translation Kit image translators | none |
 | PDF | none (PDF Writer in `distro/print` only writes) | **PDFium translator** |
-| Writan documents | Writan writes `Media:Thumbnail` on save (`docs/QUILL.md`) | none |
+| Writan documents | Writan writes `Media:Thumbnail` on save (`docs/WRITAN.md`) | none |
 | DOCX/ODT from elsewhere | ODT/DOCX translators (`distro/translators`) on miniz | Offer the embedded picture as a bitmap |
 | Video | Media Kit; no frame grabber in Haiku | **Video frame translator** |
 | Non-BFS disks | Haiku writes nothing there ([#2965](https://github.com/r5-operating-system/r5os/issues/2965)) | **The cache** |

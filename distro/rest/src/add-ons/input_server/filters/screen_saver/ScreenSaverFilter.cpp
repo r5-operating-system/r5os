@@ -81,6 +81,34 @@ ScreenSaverController::ScreenSaverController(ScreenSaverFilter *filter)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ScreenSaverController::DispatchMessage(BMessage* message, BHandler* handler)
+{
+	if (message->what == _QUIT_ && !fQuitting)
+		return;
+	BLooper::DispatchMessage(message, handler);
+}
+
+
+bool
+ScreenSaverController::QuitRequested()
+{
+	return false;
+}
+
+
+void
+ScreenSaverController::Quit()
+{
+	fQuitting = true;
+	BLooper::Quit();
+}
+// SPDX-SnippetEnd
+
+
 void
 ScreenSaverController::MessageReceived(BMessage *message)
 {
@@ -92,9 +120,17 @@ ScreenSaverController::MessageReceived(BMessage *message)
 		case B_SOME_APP_QUIT:
 		{
 			const char *signature;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (message->FindString("be:signature", &signature) == B_OK
-				&& strcasecmp(signature, SCREEN_BLANKER_SIG) == 0)
-				fFilter->SetIsRunning(message->what == B_SOME_APP_LAUNCHED);
+				&& strcasecmp(signature, SCREEN_BLANKER_SIG) == 0) {
+				// The message says only that something changed; the
+				// registrar knows whether it runs.
+				fFilter->SetIsRunning(
+					be_roster->IsRunning(SCREEN_BLANKER_SIG));
+			}
+// SPDX-SnippetEnd
 			break;
 		}
 

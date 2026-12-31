@@ -13,6 +13,7 @@
 #include "Utilities.h"
 
 #include "DecodedPicture.h"
+#include "HDRPicture.h"
 #include "VideoColors.h"
 
 #include <GraphicsKit.h>
@@ -27,7 +28,11 @@
 #include <vector>
 
 extern "C" {
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+	#include "csp.h"
+#endif
 	#include "imgutils.h"
+	#include "mastering_display_metadata.h"
 	#include "opt.h"
 	#include "pixdesc.h"
 }
@@ -80,6 +85,8 @@ colorspace_to_pixfmt(color_space)
 struct Video {
 	AVCodecParameters*		parameters = avcodec_parameters_alloc();
 	std::vector<AVPacket*>	packets;
+	packet_colors			colors = {};
+		// what the file says about them
 
 	~Video()
 	{
@@ -194,7 +201,8 @@ class TestDecoder : public AVCodecDecoder {
 public:
 	TestDecoder(const Video& video)
 		:
-		packets(video.packets)
+		packets(video.packets),
+		colors(video.colors)
 	{
 		media_format format = {};
 		format.codec = video.parameters->codec_id;
@@ -207,6 +215,7 @@ public:
 	}
 
 	const std::vector<AVPacket*>& packets;
+	const packet_colors colors;
 	size_t			next = 0;
 };
 
@@ -225,6 +234,7 @@ Decoder::GetNextChunk(const void** _chunk, size_t* _size, media_header* header)
 	data->dts = packet->dts;
 	data->flags = packet->flags;
 	data->duration = packet->duration;
+	*colors_of_packet(header) = decoder->colors;
 	header->start_time = packet->pts;
 	*_chunk = packet->data;
 	*_size = packet->size;
@@ -284,22 +294,24 @@ public:
 /*!	Gives one frame of FFmpeg. */
 class FrameTrack : public BMediaTrack {
 public:
-	FrameTrack(const AVFrame* frame, double aspect = 0)
+	FrameTrack(const AVFrame* frame, double aspect = 0, AVBufferRef* table = NULL)
 		:
 		frame(frame),
-		aspect(aspect)
+		aspect(aspect),
+		table(table)
 	{
 	}
 
 	virtual status_t Perform(int32, void* data)
 	{
 		decoder_picture_request* request = (decoder_picture_request*)data;
-		request->status = DecodedPicture::Get(frame, aspect, request->picture);
+		request->status = DecodedPicture::Get(frame, aspect, request->picture, table);
 		return request->status;
 	}
 
 	const AVFrame*	frame;
 	double			aspect;
+	AVBufferRef*	table;
 };
 
 
@@ -505,6 +517,178 @@ test_colors()
 			+ " is not one for the kit");
 		av_frame_free(&frame);
 	}
+}
+
+
+/*!	HDR films: the kit shows what the processor makes, for each format, and
+	films with other colors one after the other. With FFmpeg 8 the brightness
+	is also checked against the curves that FFmpeg has.
+*/
+static void
+test_hdr()
+{
+	const int width = 128, height = 96;
+	Screen screen(width, height);
+	int count = 0;
+	int worst = 0;
+	HDRPicture hdr;
+	for (AVPixelFormat format : {AV_PIX_FMT_P010LE, AV_PIX_FMT_YUV420P10LE, AV_PIX_FMT_YUV422P10LE,
+			AV_PIX_FMT_YUV444P12LE, AV_PIX_FMT_YUV444P16LE, AV_PIX_FMT_NV12, AV_PIX_FMT_NV21,
+			AV_PIX_FMT_YUV420P, AV_PIX_FMT_GRAY10LE, AV_PIX_FMT_GBRP10LE,
+			AV_PIX_FMT_YUV420P10BE}) {
+		AVFrame* frame = make_frame(format, width, height);
+		const AVPixFmtDescriptor* info = av_pix_fmt_desc_get(format);
+		for (AVColorTransferCharacteristic curve : {AVCOL_TRC_SMPTE2084, AVCOL_TRC_ARIB_STD_B67}) {
+			for (AVColorRange range : {AVCOL_RANGE_MPEG, AVCOL_RANGE_JPEG}) {
+				frame->color_trc = curve;
+				frame->color_primaries = AVCOL_PRI_BT2020;
+				frame->colorspace = (info->flags & AV_PIX_FMT_FLAG_RGB) != 0 ? AVCOL_SPC_RGB
+					: AVCOL_SPC_BT2020_NCL;
+				frame->color_range = range;
+				check(hdr.SetTo(frame), "an HDR film is not one");
+				std::vector<uint32> expected(width * height);
+				check(hdr.Convert(frame, (uint8*)expected.data(), width * 4) == B_OK, "Convert()");
+				if (!DecodedPicture::IsSupported(frame))
+					continue;
+				FrameTrack track(frame, 0, hdr.Table(format));
+				BVideoPicture picture;
+				check(picture.ReadFrom(&track) == B_OK, "ReadFrom()");
+				screen.view->SetPicture(picture);
+				const int most = compare_blocks(screen.Look(), expected);
+				worst = std::max(worst, most);
+				check(most <= 1, std::string("HDR, ") + info->name + ", curve " + std::to_string(curve)
+					+ ", range " + std::to_string(range) + ": " + std::to_string(most) + " off");
+				count++;
+			}
+		}
+		// An ordinary film between them is as before.
+		frame->color_trc = AVCOL_TRC_BT709;
+		check(!hdr.SetTo(frame), "an ordinary film is HDR");
+		av_frame_free(&frame);
+	}
+	printf("HDR: %d kinds, at most %d of 255 between the processor and the kit\n", count, worst);
+
+	AVFrame* frame = av_frame_alloc();
+	frame->format = AV_PIX_FMT_YUV420P10LE;
+	frame->width = 1024;
+	frame->height = 2;
+	av_frame_get_buffer(frame, 0);
+	for (int y = 0; y < 2; y++) {
+		for (int x = 0; x < 1024; x++)
+			((uint16*)(frame->data[0] + y * frame->linesize[0]))[x] = x;
+	}
+	for (int x = 0; x < 512; x++)
+		((uint16*)frame->data[1])[x] = ((uint16*)frame->data[2])[x] = 512;
+
+	// The file says it, and the film itself does not.
+	hdr.Unset();
+	check(!hdr.SetTo(frame), "a film that says nothing is HDR");
+	packet_colors colors = {};
+	colors.transfer = AVCOL_TRC_SMPTE2084 + 1;
+	colors.screen_peak = 203;
+	hdr.SetFileColors(colors);
+	check(hdr.SetTo(frame), "the file says that it is HDR");
+	std::vector<uint32> pixels(2048);
+	hdr.Convert(frame, (uint8*)pixels.data(), 4096);
+	const uint32 dark = pixels[64 + 438] & 255;
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+	int most = 0;
+	for (int x = 64; x <= 940; x++) {
+		double light[3];
+		for (double& c : light)
+			c = (x - 64) / 876.0;
+		av_csp_itu_eotf(AVCOL_TRC_SMPTE2084)(203, 0, light);
+		light[0] = light[1] = light[2] = std::min(light[0], 203.0);
+		av_csp_itu_eotf_inv(AVCOL_TRC_BT709)(203, 0, light);
+		most = std::max(most, abs((int)(pixels[x] & 255) - (int)lrint(light[0] * 255)));
+	}
+	printf("HDR: at most %d of 255 off the curves of FFmpeg\n", most);
+	check(most <= 4, "the curves of FFmpeg");
+#endif
+
+	// The film knows it better than the file, and the next picture need not
+	// say it again.
+	AVMasteringDisplayMetadata* display = av_mastering_display_metadata_create_side_data(frame);
+	display->has_luminance = 1;
+	display->max_luminance = {40000000, 10000};
+	hdr.SetTo(frame);
+	hdr.Convert(frame, (uint8*)pixels.data(), 4096);
+	const uint32 bright = pixels[64 + 438] & 255;
+	check(bright < dark, "the brightness of the film does nothing");
+	av_frame_remove_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+	const uint8* table = hdr.Table(AV_PIX_FMT_YUV420P10LE)->data;
+	hdr.SetTo(frame);
+	check(hdr.Table(AV_PIX_FMT_YUV420P10LE)->data == table, "another table for the same film");
+	av_frame_free(&frame);
+}
+
+
+static void test_video(const char* name, const Video& video, bool hardware);
+
+
+/*!	From the packets to the screen, with the colors only in the file. */
+static void
+test_hdr_video(bool hardware)
+{
+	Video video;
+	make_video(video, AV_CODEC_ID_FFV1, AV_PIX_FMT_YUV420P10, 320, 192, 14);
+	DecoderTrack ordinary(video);
+	std::vector<uint32> before, after;
+	media_header header;
+	ordinary.ReadFrame(before, header);
+
+	video.colors.primaries = AVCOL_PRI_BT2020 + 1;
+	video.colors.transfer = AVCOL_TRC_SMPTE2084 + 1;
+	video.colors.matrix = AVCOL_SPC_BT2020_NCL + 1;
+	DecoderTrack film(video);
+	film.ReadFrame(after, header);
+	check(before != after, "the colors of the file do nothing");
+	test_video(hardware ? "HDR on the card" : "HDR", video, hardware);
+}
+
+
+/*!	An ordinary film must have the numbers that libswscale makes of it, every
+	one, also when the file says what its colors are.
+*/
+static void
+test_ordinary_video(AVPixelFormat format)
+{
+	const int width = 320, height = 192;
+	Video video;
+	make_video(video, AV_CODEC_ID_FFV1, format, width, height, 1);
+	AVFrame* frame = make_frame(format, width, height);
+	SwsContext* context = sws_getContext(width, height, format, width, height, AV_PIX_FMT_BGR0,
+		SWS_FAST_BILINEAR, NULL, NULL, NULL);
+	set_video_colors(context, AVCOL_SPC_SMPTE170M, AVCOL_RANGE_MPEG);
+	std::vector<uint32> expected(width * height);
+	uint8* target[4] = {(uint8*)expected.data()};
+	int bytesPerRow[4] = {width * 4};
+	sws_scale(context, frame->data, frame->linesize, 0, height, target, bytesPerRow);
+	sws_freeContext(context);
+
+	for (int transfer : {0, AVCOL_TRC_BT709 + 1, AVCOL_TRC_BT2020_10 + 1}) {
+		video.colors.transfer = transfer;
+		DecoderTrack track(video);
+		std::vector<uint32> pixels;
+		media_header header;
+		check(track.ReadFrame(pixels, header) == B_OK && pixels == expected,
+			"an ordinary film has other numbers");
+		FrameTrack kit(frame);
+		decoder_picture_request request = {};
+		kit.Perform(0, &request);
+		check(request.picture.table == NULL, "an ordinary film has a table");
+		request.picture.release(request.picture.cookie);
+	}
+	av_frame_free(&frame);
+}
+
+
+static void
+test_hdr_processor()
+{
+	test_ordinary_video(AV_PIX_FMT_YUV420P);
+	test_ordinary_video(AV_PIX_FMT_YUV420P10);
+	test_hdr_video(false);
 }
 
 
@@ -878,7 +1062,7 @@ test_lost(const Video& video, int after)
 	gShim.loseAfter = -1;
 	delete track;
 
-	// A seek, or the next video.
+	// The next video: this program does not try the card again.
 	track = new DecoderTrack(video);
 	for (int i = 0; i < 3; i++)
 		picture.ReadFrom(track);
@@ -889,9 +1073,45 @@ test_lost(const Video& video, int after)
 		light += (pixel & 0xffffff) != 0;
 	const std::string name = "lost after " + std::to_string(after);
 	check(light > 1000, name + ": black after a new device");
-	check(picture.IsOnGPU(), name + ": the new device does not decode");
+	check(!picture.IsOnGPU(), name + ": the card is tried again");
 	delete track;
 	printf("%s submits: %d of %zu pictures\n", name.c_str(), count, video.packets.size());
+	gHostSettings.clear();
+}
+#endif
+
+
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+/*!	The decoder has a card that may not render in windows. The view is on
+	software, and gets the pictures in memory. */
+static void
+test_other_device()
+{
+	gHostSettings["hardware"] = "true";
+	gHostSettings["test_any_codec"] = "true";
+	gShim.pretendGPU = true;
+	gShim.gpuCannotPresent = true;
+	Video video;
+	make_video(video, AV_CODEC_ID_FFV1, AV_PIX_FMT_YUV420P, 320, 192, 6);
+	DecoderTrack* track = new DecoderTrack(video);
+	BVideoPicture picture;
+	for (int i = 0; i < 3; i++)
+		picture.ReadFrom(track);
+	check(picture.IsOnGPU(), "not on the GPU before there is a view");
+	{
+		Screen screen(128, 96);
+		screen.view->SetPicture(BVideoPicture());
+		screen.Look();
+		check(picture.ReadFrom(track) == B_OK && !picture.IsOnGPU(),
+			"a picture that the view cannot show");
+		screen.view->SetPicture(picture);
+		int light = 0;
+		for (uint32 pixel : screen.Look().pixels)
+			light += (pixel & 0xffffff) != 0;
+		check(light > 1000, "black with another device");
+	}
+	picture.Unset();
+	delete track;
 	gHostSettings.clear();
 }
 #endif
@@ -980,6 +1200,13 @@ test_gpu()
 }
 
 
+static void
+test_hdr_gpu()
+{
+	test_hdr_video(true);
+}
+
+
 // Each in a program of its own: after some losses the kit only takes software.
 template<int After>
 static void
@@ -1002,8 +1229,12 @@ static const Test kTests[] = {
 	{"formula", &test_formula},
 	{"colors", &test_colors},
 	{"processor", &test_processor},
+	{"hdr", &test_hdr},
+	{"hdr-video", &test_hdr_processor},
 #if LIBAVUTIL_VERSION_MAJOR >= 60
 	{"gpu", &test_gpu},
+	{"hdr-gpu", &test_hdr_gpu},
+	{"other-device", &test_other_device},
 	{"lost-0", &test_lost<0>},
 	{"lost-1", &test_lost<1>},
 	{"lost-2", &test_lost<2>},
@@ -1021,7 +1252,7 @@ main(int argc, char** argv)
 		return 1;
 	if (strcmp(argv[1], "--list") == 0) {
 		// Lavapipe only decodes when it is asked to.
-		const int count = getenv("MEDIA_VULKAN") != NULL ? B_COUNT_OF(kTests) : 4;
+		const int count = getenv("MEDIA_VULKAN") != NULL ? B_COUNT_OF(kTests) : 6;
 		for (int i = 0; i < count; i++)
 			printf("%s\n", kTests[i].name);
 		return 0;

@@ -24,7 +24,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5graphics.so</span>
 			<h1>The Graphics Kit</h1>
-			<p>A program that draws with Vulkan has to find a GPU, make a device, connect it to a window, keep a
+			<p>A program that renders with Vulkan has to find a GPU, make a device, connect it to a window, keep a
 			few images in step with the screen and begin again when the window gets another size.
 			<code class="inline">BVulkanView</code> does that work. The program puts the view in a window and
 			writes the function that draws a frame. The Interface Kit draws through app_server; this kit draws on
@@ -179,6 +179,8 @@ private:
 			<p>Like <code class="inline">BScreen</code>, this is an object on the stack that stands for something shared. All the objects in a program that exist at the same time have the same <code class="inline">VkDevice</code>, the one that the views draw with too. A program that only computes makes one without a view.</p>
 			<div class="member"><div class="sig">BGPUDevice();<br>status_t InitCheck() const;</div>
 				<p>Returns <code class="inline">B_OK</code>, <code class="inline">B_GPU_DEVICE_LOST</code>, or <code class="inline">B_NOT_SUPPORTED</code> when there is no Vulkan. Check it first.</p></div>
+			<div class="member"><div class="sig">explicit BGPUDevice(gpu_queue_type type);<br>bool IsForViews() const;</div>
+				<p>Use this constructor when you need a queue and not a window, for example to decode video. You get the shared device when it has a queue of this type, and otherwise another one that has it. That can be a GPU that is turned off for windows. <code class="inline">InitCheck()</code> returns <code class="inline">B_NOT_SUPPORTED</code> when no device has such a queue. <code class="inline">IsForViews()</code> tells whether the views of the program render on this device. If they do not, copy an image to memory before you give it to a view.</p></div>
 			<div class="member"><div class="sig">const char* Name() const;<br>bool IsSoftware() const;</div>
 				<p>The name of the device, and whether the processor does the work.</p></div>
 			<div class="member"><div class="sig">VkInstance Instance() const;<br>VkPhysicalDevice PhysicalDevice() const;<br>VkDevice Device() const;<br>PFN_vkVoidFunction GetProcAddress(const char* name) const;</div>
@@ -203,7 +205,7 @@ private:
 
 		<section class="entry" id="features">
 			<div class="entry-header"><h2 class="plain">What is always there</h2></div>
-			<p>The kit turns on every feature that the driver has, except <code class="inline">robustBufferAccess</code>, which costs speed, and <code class="inline">bufferDeviceAddressCaptureReplay</code>, which is for debugging tools. These are there with every driver of R5, also when the processor draws:</p>
+			<p>The kit turns on every feature that the driver has, except <code class="inline">robustBufferAccess</code>, which costs speed, and <code class="inline">bufferDeviceAddressCaptureReplay</code>, which is for debugging tools. These are there with every driver of R5, also with software rendering:</p>
 			<table class="spec">
 				<tr><th>Since</th><th>Features</th></tr>
 				<tr><td>Vulkan 1.0</td><td><code>depthClamp</code>, <code>dualSrcBlend</code>, <code>fillModeNonSolid</code>, <code>fragmentStoresAndAtomics</code>, <code>geometryShader</code>, <code>imageCubeArray</code>, <code>independentBlend</code>, <code>largePoints</code>, <code>multiDrawIndirect</code>, <code>multiViewport</code>, <code>sampleRateShading</code>, <code>samplerAnisotropy</code>, <code>shaderInt16</code>, <code>shaderInt64</code>, <code>tessellationShader</code>, <code>textureCompressionBC</code>, <code>vertexPipelineStoresAndAtomics</code>, <code>wideLines</code>.</td></tr>

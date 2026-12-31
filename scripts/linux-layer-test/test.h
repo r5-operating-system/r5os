@@ -13,6 +13,8 @@
 /* host.c: seen by both sides, so only plain C types */
 void host_fail(const char* what);
 void host_expect_warnings(int count);
+void host_allow_warnings(int count);
+void host_leaves(int blocks);
 /* false: this thread takes no signals, as in Haiku's kernel */
 _Bool host_signal(int thread);
 /* from now on, or no longer, this thread is being killed */
@@ -42,6 +44,8 @@ void host_empty_heap(void);
 _Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
 extern __thread int gHostInterrupt;
+/* memory that a card has itself, where a program may see it; NULL is the computer's */
+extern char* (*gHostCardMemory)(unsigned long long physical);
 
 /* calls entry() on a thread that the layer takes for one of that team. It is one
    of the kernel, so there is no program and no memory of one */
@@ -83,6 +87,11 @@ long host_program(int what, void* address, unsigned long size,
 /* how the program sees that page now: LX_HAIKU_MAP_*, or -1 when it is not
    there */
 int host_page_type(void* address);
+/* the computer goes off: after all checks, and the test ends with it */
+extern void (*gHostPowerOff)(void);
+/* the pages that the kernel of the tests has */
+#define RAM_FIRST_FRAME	0x140000ul
+#define RAM_FRAMES		49152ul
 _Bool host_frame_has_type(unsigned long frame);
 /* so many times there is no memory to give frames a type; the answer is how many
    were left of the last time */
@@ -104,6 +113,8 @@ _Bool host_word_meanwhile(void* address, unsigned int* value, _Bool write);
 void host_area_gone(void* address);
 /* LOOK is in the environment: who tests wants to see what happens */
 int host_looks(void);
+/* threads that nobody waited for: their code would go with the add-on */
+int host_threads_left(void);
 /* this thread is of that program from now on */
 void host_be_team(int team);
 /* the largest that a mapping asked for its books since the last call */
@@ -180,6 +191,14 @@ void test_memory(void);
 void test_scatterlist(void);
 void test_tree(void);
 void test_names(void);
+/* calculate.c */
+void test_calculating(void);
+/* what amd_clocks() gives in a program that starts */
+unsigned long long host_clocks(void);
+/* The program of host_in_program() rounds down, and wants a signal when
+   something is divided by zero */
+#define TEST_PROGRAM_MXCSR		0x3d80
+#define TEST_PROGRAM_CONTROL	0x067f
 /* amd.c */
 void test_amd_names(void);
 void test_xarray(void);

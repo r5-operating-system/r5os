@@ -18,18 +18,19 @@ AddResources airplay_server : AirPlayServer.rdef ;
 Application airplay_server :
 	AirPlayServer.cpp
 	AirPlayPlayer.cpp
+	AirPlayRequest.cpp
 	AirPlayCrypto.cpp
 	AirPlaySender.cpp
 	alac.c
 	aes.c
-	: be media network bnetapi $(opensslLib) [ TargetLibstdc++ ]
+	: be media network bnetapi libr5admin.so $(opensslLib) [ TargetLibstdc++ ]
 	;
 
 AddResources airplay_deskbar : AirPlayDeskbar.rdef ;
 
 Application airplay_deskbar :
 	AirPlayDeskbar.cpp
-	: be network bnetapi libr5ui.so libr5icons.so localestub
+	: be network bnetapi libr5ui.so libr5icons.so libr5media.so localestub
 		[ TargetLibstdc++ ]
 	;
 

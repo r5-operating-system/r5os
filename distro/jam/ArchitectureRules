@@ -56,6 +56,16 @@ rule ArchitectureSetup architecture
 	}
 	ccBaseFlags += $(archFlags) ;
 
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	# __FILE__ and debug information name a file from the home folder on, so that
+	# a program does not hold the name of the account that built it.
+	if $(HOME) {
+		ccBaseFlags += -ffile-prefix-map=$(HOME)/= ;
+	}
+	# SPDX-SnippetEnd
+
 	# activating graphite optimizations
 	if $(HAIKU_USE_GCC_GRAPHITE_$(architecture)) = 1 {
 		ccBaseFlags += -floop-nest-optimize -fgraphite-identity ;
@@ -470,6 +480,15 @@ rule KernelArchitectureSetup architecture
 			# are correct.
 			HAIKU_KERNEL_CCFLAGS += -mno-red-zone -fno-omit-frame-pointer ;
 			HAIKU_KERNEL_C++FLAGS += -mno-red-zone -fno-omit-frame-pointer ;
+
+			# SPDX-SnippetBegin
+			# SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
+			# SPDX-License-Identifier: MIT
+			# The kernel interrupt handler only saves x87/SSE state.
+			HAIKU_KERNEL_CCFLAGS += -mno-avx ;
+			HAIKU_KERNEL_C++FLAGS += -mno-avx ;
+			# SPDX-SnippetEnd
+
 			HAIKU_KERNEL_PIC_LINKFLAGS += -z max-page-size=0x1000 ;
 			HAIKU_KERNEL_ADDON_LINKFLAGS += -z max-page-size=0x1000 ;
 

@@ -6,7 +6,7 @@ X1 boot 54 (14 Dec 2026): on the first start one Skia pipeline took 4 to 10 s on
 
 ## On R5
 
-With `gpu_debug true` in the GPU driver's settings (`boot-next i7` and `boot-next i7p` write it), `distro/app_server/skia/PipelineDump.cpp` keeps the SPIR-V of every shader module, and what each render pass, descriptor set layout, pipeline layout and sampler was made with. A `vkCreateGraphicsPipelines` call of 250 ms or more is written to `/boot/system/var/log/r5-gpu/pipelines/run-<n>/`, at most 96 calls per boot. One run folder per boot. The syslog says `gpu draw pipeline dump: <folder>/pipeline-<n>-*.txt`. `scripts/read-stick-logs.py` copies `/boot/system/var/log/r5-gpu` to `generated/boot-5625u-<n>/r5-gpu/`.
+With `gpu_debug true` in the GPU driver's settings, `distro/app_server/skia/PipelineDump.cpp` keeps the SPIR-V of every shader module, and what each render pass, descriptor set layout, pipeline layout and sampler was made with. A `vkCreateGraphicsPipelines` call of 250 ms or more is written to `/boot/system/var/log/r5-gpu/pipelines/run-<n>/`, at most 96 calls per boot. One run folder per boot. The syslog says `gpu draw pipeline dump: <folder>/pipeline-<n>-*.txt`. `scripts/read-stick-logs.py` copies `/boot/system/var/log/r5-gpu` to `generated/boot-5625u-<n>/r5-gpu/`.
 
 ## On Linux
 
@@ -14,7 +14,7 @@ With `gpu_debug true` in the GPU driver's settings (`boot-next i7` and `boot-nex
 scripts/anv-replay-wsl.sh generated/boot-5625u-55/r5-gpu/pipelines/run-1
 ```
 
-The first run builds libdrm 2.4.134 and Mesa 26.3.2 for Linux (ANV and the intel_noop drm-shim) in `/home/nickr/r5os/mesa-build/linux-anv`. That takes a few minutes; later runs only replay. The drm-shim acts as the device of the dump (`INTEL_STUB_GPU_DEVICE_ID`, 0x9b41 on the X1 Carbon Gen 8). ANV's disk cache is off. One line per pipeline:
+The first run builds libdrm 2.4.134 and Mesa 26.3.2 for Linux (ANV and the intel_noop drm-shim) in `~/r5os/mesa-build/linux-anv`. That takes a few minutes; later runs only replay. The drm-shim acts as the device of the dump (`INTEL_STUB_GPU_DEVICE_ID`, 0x9b41 on the X1 Carbon Gen 8). ANV's disk cache is off. One line per pipeline:
 
 ```
 pipeline-3-0.txt: linux 41.2 ms (cpu 41.0 ms); R5 8197.0 ms (cpu 8193.0, kernel 1463.0); stages 0x1:3.1 ms 0x10:37.9 ms

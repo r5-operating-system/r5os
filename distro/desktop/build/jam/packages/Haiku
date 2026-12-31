@@ -240,6 +240,16 @@ AddDriversToPackage dvb :
 	;
 AddDriversToPackage graphics
 	: $(SYSTEM_ADD_ONS_DRIVERS_GRAPHICS) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's drivers with the makers' own core (docs/design/GPU-LINUX-CORE.md). In this
+# package, because they only work with the kernel of the same build.
+AddDriversToPackage graphics :
+	intel_gpu@x86_64
+	amd_gpu@x86_64
+	;
+# SPDX-SnippetEnd
 AddDriversToPackage input :
 	ps2_hid
 	usb_hid
@@ -537,6 +547,7 @@ AddBootModuleSymlinksToPackage
 # add-ons
 AddFilesToPackage add-ons accelerants :
 	framebuffer.accelerant
+	r5_screen.accelerant
 	virtio_gpu.accelerant
 	$(SYSTEM_ADD_ONS_ACCELERANTS) ;
 AddFilesToPackage add-ons locale catalogs :

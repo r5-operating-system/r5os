@@ -1,6 +1,6 @@
 # R5 Operating System Security Audit: Accounts, Passwords, and Privilege
 
-- **Target:** `origin/main` (`6b5acc9091`) of `r5-operating-system/r5os`
+- **Target:** `origin/main` (`e44e31ab90`) of `r5-operating-system/r5os`
 - **Date:** 2026-12-09
 - **Scope:** Review-only, end-to-end audit of accounts, password handling, privilege elevation, lock screen, fast user switching, admin-port services, keystore, and security cryptography. No code was modified.
 - **Threat Model:** A signed-in standard user, a program run by a standard user or Guest, a person with physical access at the Sign-in or Lock screen (no account), or a person with offline disk access.

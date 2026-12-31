@@ -3,8 +3,8 @@
 # Apache-2.0. The program loads libvulkan at run time. It does not talk to a GPU.
 # This script compiles and packs. It does not run vulkaninfo.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/mesa-build
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 TARBALL="$SRCROOT/Vulkan-Tools-1.4.367.tar.gz"
@@ -13,7 +13,7 @@ SRC="$SRCROOT/Vulkan-Tools-1.4.367/vulkaninfo"
 SYS="$SRCROOT/sysroot"
 STAGE="$SRCROOT/vulkaninfo-out"
 ROOT="$SRCROOT/vulkaninfo-pkg"
-OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/vulkan_tools-1.4.367-1-x86_64.hpkg"
+OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/vulkan_tools-1.4.367-3-x86_64.hpkg"
 
 if [[ ! -f "$TARBALL" ]]; then
 	curl -L --fail -o "$TARBALL" "$URL"
@@ -23,7 +23,7 @@ if [[ ! -f "$SRC/vulkaninfo.cpp" ]]; then
 fi
 
 mkdir -p "$STAGE"
-"$CXX" -std=c++17 -O2 \
+"$CXX" -std=c++17 -O2 -s -ffile-prefix-map="$HOME/=" \
 	-DVK_ENABLE_BETA_EXTENSIONS -DVK_NO_PROTOTYPES -DVK_USE_PLATFORM_DISPLAY_KHR \
 	-I"$SRC" -I"$SRC/generated" -I"$SYS/develop/headers" \
 	-o "$STAGE/vulkaninfo" "$SRC/vulkaninfo.cpp"
@@ -35,7 +35,7 @@ chmod 755 "$ROOT/bin/vulkaninfo"
 
 cat > "$ROOT/.PackageInfo" <<'EOF'
 name			vulkan_tools
-version			1.4.367-1
+version			1.4.367-3
 architecture		x86_64
 summary			"vulkaninfo for the Vulkan loader"
 description		"Prints the Vulkan devices the loader can open. On this image that is Lavapipe, the Mesa software driver, until a GPU ICD exists."

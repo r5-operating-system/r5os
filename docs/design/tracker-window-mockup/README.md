@@ -3,7 +3,7 @@
 
 # A tidier Tracker window (29 Dec 2026)
 
-A design with pictures. Nothing here is built. Building needs a separate yes from the owner.
+A design with pictures. **Built** the same day (`CHANGELOG.md`, 29 Dec 2026; `docs/LOOK.md`, "Tracker").
 
 Open `tracker-window.html` from the repository; it needs no server. The buttons choose the picture, the theme, light or dark, and glass or no GPU. The address keeps that choice: `#few-mo-l-glass`. With `,shot` after it the buttons are gone, and the PNG files are drawn that way with a headless browser. Classic is always light and without glass.
 

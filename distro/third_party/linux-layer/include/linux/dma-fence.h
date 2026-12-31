@@ -40,7 +40,15 @@
 struct dma_fence_ops;
 
 struct dma_fence {
-	spinlock_t *lock;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 * extern_lock is its name in Linux 7.3 */
+	union {
+		spinlock_t *lock;
+		spinlock_t *extern_lock;
+	};
+	/* SPDX-SnippetEnd */
 	const struct dma_fence_ops *ops;
 	union {
 		struct list_head cb_list;
@@ -122,8 +130,7 @@ struct dma_fence *dma_fence_get_rcu(struct dma_fence *fence);
 struct dma_fence *dma_fence_get_rcu_safe(struct dma_fence __rcu **fencep);
 bool dma_fence_is_signaled_locked(struct dma_fence *fence);
 bool dma_fence_is_signaled(struct dma_fence *fence);
-bool __dma_fence_is_later(uint64_t f1, uint64_t f2,
-    const struct dma_fence_ops *ops);
+bool __dma_fence_is_later(struct dma_fence *fence, u64 f1, u64 f2);
 bool dma_fence_is_later(struct dma_fence *f1, struct dma_fence *f2);
 bool dma_fence_is_later_or_same(struct dma_fence *f1, struct dma_fence *f2);
 struct dma_fence *dma_fence_later(struct dma_fence *f1, struct dma_fence *f2);

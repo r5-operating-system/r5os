@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-ROOT=/home/nickr/r5os
+ROOT=$HOME/r5os
 LIBDRM=$ROOT/src-third/libdrm-2.4.134
 MESA=$ROOT/mesa-build/mesa-26.3.2
 MESON=$ROOT/mesa-build/meson-1.7.0/meson.py
@@ -43,18 +43,24 @@ gcc -std=c11 -O2 -DR5_HOST_TEST -D_GNU_SOURCE \
 	-c -o /tmp/r5_translate_i915.o "$WIN/distro/graphics/libdrm-r5/r5_translate_i915.c"
 gcc -std=c11 -O2 -DR5_HOST_TEST -D_GNU_SOURCE \
 	-I"$WIN/distro/graphics/headers/private/r5gpu" \
+	-I"$WIN/distro/graphics/libdrm-r5" \
+	"${INC[@]}" \
+	-c -o /tmp/r5_translate_xe.o "$WIN/distro/graphics/libdrm-r5/r5_translate_xe.c"
+gcc -std=c11 -O2 -DR5_HOST_TEST -D_GNU_SOURCE \
+	-I"$WIN/distro/graphics/headers/private/r5gpu" \
 	-I"$WIN/distro/graphics/src/add-ons/accelerants/radeon_hd/common" \
 	-I"$WIN/distro/graphics/libdrm-r5" \
 	"${INC[@]}" \
 	-c -o /tmp/test-r5-libdrm.o "$WIN/scripts/test-r5-libdrm.c"
 gcc -o /tmp/test-ac-drm \
 	/tmp/ac_linux_drm.o /tmp/test-ac-drm.o /tmp/test-r5-libdrm.o \
-	/tmp/r5_translate.o /tmp/r5_translate_i915.o \
+	/tmp/r5_translate.o /tmp/r5_translate_i915.o /tmp/r5_translate_xe.o \
 	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.134.0.p/*.o \
 	-lpthread -lm
 # A driver without the table of rings, one with only ring 0, one with a video
-# ring, and one with a video ring that takes no jobs. The library reads the
-# table once, so each has its own run.
-for rings in 0 1 2 3; do
+# ring, one with a video ring that takes no jobs, and a video ring of the oldest
+# (4) and of the newest engine (5). The library reads the table once, so each has
+# its own run.
+for rings in 0 1 2 3 4 5; do
 	R5_TEST_RINGS=$rings /tmp/test-ac-drm
 done

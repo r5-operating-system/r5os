@@ -38,6 +38,9 @@
 
 #include <atomic>
 #include <thread>
+
+const char* gRevision = "r5-10000";
+const char* gSemaphore = NULL;
 #include <vector>
 
 
@@ -70,10 +73,9 @@ new_card(uint16 id)
 	gModel.aperture = kModelAperture;
 	gModel.apertureFails = gModel.registersFail = false;
 	gModel.handlerFails = gModel.sharedFails = false;
-	gModel.ringWanted = false;
 	gModel.canMsi = true;
 	gModel.gtAtInstall = 0;
-	gModel.maps = gModel.installs = gModel.fences = 0;
+	gModel.maps = gModel.installs = 0;
 	gModel.leftAtUnmap = 0;
 	gModel.wrong = 0;
 	gModel.released = 0;
@@ -378,9 +380,8 @@ refused(const char* name, uint16 id, status_t expected, void (*change)() = NULL)
 	/* the screen does not notice */
 	void* cookie;
 	CHECK(open_screen(&cookie) == B_OK);
-	CHECK(gDeviceInfo[0]->legacy_ring == !gModel.ringWanted);
+	CHECK(gDeviceInfo[0]->legacy_ring);
 	check_on();
-	CHECK(gModel.fences == (gModel.ringWanted ? 1 : 0));
 	close_screen(cookie);
 	stop_driver();
 }
@@ -397,20 +398,6 @@ refusals()
 		[] { gModel.gmch = 1 << 6; gDeviceInfo[0]->pci->u.h0
 			.base_register_sizes[2] = 1u << 30; });
 	refused("no table", kGen9, B_NOT_SUPPORTED, [] { gModel.gmch = 0; });
-	refused("R5's own side is wanted", kGen9, B_BUSY,
-		[] { gModel.ringWanted = true; });
-
-	sCase = "R5's own side runs";
-	if (start_driver(kGen9)) {
-		gModel.ringWanted = true;
-		void* cookie;
-		CHECK(open_screen(&cookie) == B_OK);
-		gModel.ringWanted = false;
-		intel_share_info info;
-		CHECK(sShare->acquire(0, &info) == B_BUSY);
-		close_screen(cookie);
-		stop_driver();
-	}
 
 	sCase = "arguments";
 	if (start_driver(kGen9)) {
@@ -1123,6 +1110,43 @@ many_threads(uint16 id)
 }
 
 
+/*	The mark of a start that showed nothing counts for the R5 that wrote it. */
+static void
+mark_of_the_screen()
+{
+	sCase = "the mark of Intel's own screen code";
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
+	char file[] = "/tmp/r5-screen-mark-XXXXXX";
+	int fd = mkstemp(file);
+	CHECK(fd >= 0);
+	// one that was not written to its end does not count either
+	CHECK(!intel_screen_start_failed(file));
+	char text[R5_START_MARK_SIZE];
+	r5_start_mark_text(text, gRevision, kFolders, 2, "i915");
+	CHECK(write(fd, text, strlen(text)) == (ssize_t)strlen(text));
+	close(fd);
+	CHECK(intel_screen_start_failed(file));
+	const char* before = gRevision;
+	gRevision = "a newer one";
+	CHECK(!intel_screen_start_failed(file));
+	gRevision = before;
+	CHECK(intel_screen_start_failed(file));
+	unlink(file);
+	CHECK(!intel_screen_start_failed(file));
+	// a card that Intel's core refuses
+	CHECK(intel_screen_give_up(file) == B_OK && intel_screen_start_failed(file));
+	unlink(file);
+
+	// in the start that failed nobody else gets the card
+	CHECK(!intel_card_is_for_screen_driver());
+	gSemaphore = "another one";
+	CHECK(!intel_card_is_for_screen_driver());
+	gSemaphore = INTEL_SCREEN_BEGUN;
+	CHECK(!intel_maker_screen_is_wanted() && intel_card_is_for_screen_driver());
+	gSemaphore = NULL;
+}
+
+
 static void
 module_and_driver()
 {
@@ -1209,6 +1233,7 @@ main()
 	held_time();
 	no_memory();
 	module_and_driver();
+	mark_of_the_screen();
 
 	if (sFailures != 0) {
 		printf("test-intel-share: %d checks failed\n", sFailures);

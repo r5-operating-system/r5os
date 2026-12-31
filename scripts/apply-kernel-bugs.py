@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 
 
 def install_kernel_sources() -> None:
@@ -1159,6 +1159,10 @@ def install_airos_kernel() -> None:
         "src/system/kernel/arch/arm64/arch_int.cpp",
         "src/system/kernel/arch/arm64/arch_thread.cpp",
         "src/system/kernel/arch/riscv64/arch_thread.cpp",
+        # R5: a barrier for the branch predictors between accounts
+        "src/system/kernel/arch/x86/arch_thread.cpp",
+        # R5: that barrier for a program that changes its account
+        "src/system/kernel/usergroup.cpp",
         "src/system/kernel/arch/x86/arch_user_debugger.cpp",
         # R5: a cancelled callback waits with a condition that is initialized
         "src/system/kernel/DPC.cpp",

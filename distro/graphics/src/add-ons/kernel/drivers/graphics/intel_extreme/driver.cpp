@@ -18,11 +18,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include "intel_gpu.h"
-#include "r5_gpu_backend.h"
-#include "r5_gpu_checks.h"
-
-#include <driver_settings.h>
+#include <intel_maker_screen.h>
 // SPDX-SnippetEnd
 
 #include <AGP.h>
@@ -236,23 +232,6 @@ const struct supported_device {
 int32 api_version = B_CUR_DRIVER_API_VERSION;
 
 char* gDeviceNames[MAX_CARDS + 1];
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// I2b: the R5 GPU interface of the first device, /dev/gpu/intel_extreme/0
-// (docs/design/INTEL-GPU-PLAN.md, intel_gpu_r5.cpp)
-extern "C" void r5_gpu_init();
-extern "C" void r5_gpu_uninit();
-extern device_hooks gR5GpuHooks;
-// GPU sensors design: the read-only sensor node next to the render node.
-extern device_hooks gR5GpuSensorHooks;
-extern "C" void r5_gpu_set_sensors(int on);
-static const char* const kR5SensorName = "sensors/gpu/intel_extreme/0";
-static bool sR5SensorNode = false;
-static const char* sR5Published[MAX_CARDS + 3];
-static char* sR5GpuName = NULL;
-bool gIntelGpuNode = false;
-// SPDX-SnippetEnd
 
 intel_info* gDeviceInfo[MAX_CARDS];
 pci_module_info* gPCI;
@@ -391,12 +370,6 @@ extern "C" const char**
 publish_devices(void)
 {
 	CALLED();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (sR5Published[0] != NULL)
-		return sR5Published;
-// SPDX-SnippetEnd
 	return (const char**)gDeviceNames;
 }
 
@@ -418,6 +391,15 @@ init_hardware(void)
 	status = get_next_intel_extreme(&cookie, info, type);
 
 	put_module(B_PCI_MODULE_NAME);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && intel_card_is_for_screen_driver()) {
+		dprintf(DEVICE_NAME ": the card is for Intel's own driver, "
+			INTEL_SCREEN_DRIVER "\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	return status;
 }
 
@@ -435,59 +417,6 @@ init_driver(void)
 		return status;
 // SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// No render node unless the first device is in the GPU table and
-	// intel_kernel and gpu_render are on; "gpu false" is the opt-out, as on
-	// radeon_hd. Both follow the device's row (r5_gpu_checks.h): on by
-	// default only for a release-supported row, and no Intel row is one
-	// yet, so both stay opt-in.
-	{
-		const intel_gpu_device* device
-			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
-		void* settings = load_driver_settings("intel_extreme");
-		int optOut = settings != NULL
-			&& !get_driver_boolean_parameter(settings, "gpu", true, true);
-		bool kernel = intel_gpu_switch(settings,
-			gDeviceInfo[0]->pci->device_id, "intel_kernel") != 0;
-		bool sensors = settings == NULL
-			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
-				true);
-		if (device != NULL) {
-			r5_gpu_set_level(device->r5_level, optOut);
-			int render = r5_gpu_switch_named(settings, "gpu_render");
-			if (kernel && render && !optOut) {
-				sR5GpuName = strdup("gpu/intel_extreme/0");
-				if (sR5GpuName != NULL) {
-					r5_gpu_init();
-					int32 n = 0;
-					for (; gDeviceNames[n] != NULL; n++)
-						sR5Published[n] = gDeviceNames[n];
-					sR5Published[n] = sR5GpuName;
-					sR5Published[n + 1] = NULL;
-					gIntelGpuNode = true;
-					// The core counts the busy time only when it runs,
-					// so the sensor node comes with the render node.
-					r5_gpu_set_sensors(sensors ? 1 : 0);
-					if (sensors) {
-						sR5Published[n + 1] = kR5SensorName;
-						sR5Published[n + 2] = NULL;
-						sR5SensorNode = true;
-					}
-				}
-			}
-		}
-		if (settings != NULL)
-			unload_driver_settings(settings);
-		if (kernel && !gIntelGpuNode) {
-			dprintf("intel_kernel: no render node (%s)\n", device == NULL
-				? "device not in the GPU table" : optOut ? "gpu false"
-				: "gpu_render is not true");
-		}
-	}
-// SPDX-SnippetEnd
-
 	return B_OK;
 }
 
@@ -500,14 +429,6 @@ uninit_driver(void)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (gIntelGpuNode)
-		r5_gpu_uninit();
-	gIntelGpuNode = false;
-	sR5SensorNode = false;
-	free(sR5GpuName);
-	sR5GpuName = NULL;
-	sR5Published[0] = NULL;
-
 	intel_driver_put();
 // SPDX-SnippetEnd
 }
@@ -523,15 +444,6 @@ find_device(const char* name)
 		if (!strcmp(name, gDeviceNames[index]))
 			return &gDeviceHooks;
 	}
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
-		return &gR5GpuHooks;
-	if (sR5SensorNode && !strcmp(name, kR5SensorName))
-		return &gR5GpuSensorHooks;
-// SPDX-SnippetEnd
 
 	return NULL;
 }

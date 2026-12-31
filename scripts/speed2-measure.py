@@ -29,7 +29,7 @@ import r5_try_image
 sys.stdout.reconfigure(line_buffering=True)
 
 # The WSL folder with the Haiku tree; R5_WSL_BASE overrides it.
-BASE = os.environ.get("R5_WSL_BASE", "/home/nickr/r5os")
+BASE = os.environ.get("R5_WSL_BASE", os.path.expanduser("~/r5os"))
 HAIKU = os.path.join(BASE, "haiku")
 IMAGE = HAIKU + "/generated.x86_64/r5-os.image"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"

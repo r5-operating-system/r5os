@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "HDRPicture.h"
 #include "VideoColors.h"
 
 extern "C" {
@@ -20,18 +21,6 @@ extern "C" {
 
 
 using namespace BPrivate::media;
-
-
-/*!	The format of the samples, also when they are on the graphics card. */
-static AVPixelFormat
-sample_format(const AVFrame* frame)
-{
-	if (frame->format != AV_PIX_FMT_VULKAN)
-		return (AVPixelFormat)frame->format;
-	if (frame->hw_frames_ctx == NULL)
-		return AV_PIX_FMT_NONE;
-	return ((AVHWFramesContext*)frame->hw_frames_ctx->data)->sw_format;
-}
 
 
 /*!	Fills in the planes: one for grey, two when the colors are together, or
@@ -129,6 +118,35 @@ set_matrix(const AVFrame* frame, AVPixelFormat format,
 		row[2] = colors[i][1 - first] * scale * steps / 255;
 		row[3] -= (colors[i][0] + colors[i][1]) * middle / 255;
 	}
+}
+
+
+/*!	The colors come from the table of HDRPicture. The matrix makes the place in
+	it, as hdr_convert() does.
+*/
+static void
+set_table(AVPixelFormat format, const AVBufferRef* buffer,
+	decoder_picture& picture)
+{
+	const AVPixFmtDescriptor* info = av_pix_fmt_desc_get(format);
+	const int depth = info->comp[0].depth;
+	const float scale = (depth > 8 ? 65535.0 : 255.0)
+		/ (1 << (depth + info->comp[0].shift));
+	picture.matrix[0][0] = scale;
+	if (picture.plane_count == 1)
+		picture.matrix[1][3] = picture.matrix[2][3] = 0.5;
+	else {
+		const int first = info->comp[1].plane == info->comp[2].plane
+			&& info->comp[1].offset > info->comp[2].offset ? 1 : 0;
+		picture.matrix[1][1 + first] = scale;
+		picture.matrix[2][2 - first] = scale;
+	}
+
+	const hdr_table* table = (const hdr_table*)buffer->data;
+	picture.table = table->places;
+	picture.table_number = table->number;
+	picture.table_size = kHDRTableSize;
+	picture.table_one = kHDRTableOne;
 }
 
 
@@ -253,21 +271,32 @@ set_images(const AVFrame* frame, decoder_picture& picture)
 // #pragma mark -
 
 
+/*static*/ AVPixelFormat
+DecodedPicture::SampleFormat(const AVFrame* frame)
+{
+	if (frame->format != AV_PIX_FMT_VULKAN)
+		return (AVPixelFormat)frame->format;
+	if (frame->hw_frames_ctx == NULL)
+		return AV_PIX_FMT_NONE;
+	return ((AVHWFramesContext*)frame->hw_frames_ctx->data)->sw_format;
+}
+
+
 /*static*/ bool
 DecodedPicture::IsSupported(const AVFrame* frame)
 {
 	decoder_picture picture;
-	return describe_planes(sample_format(frame), picture);
+	return describe_planes(SampleFormat(frame), picture);
 }
 
 
 /*static*/ status_t
 DecodedPicture::Get(const AVFrame* frame, double firstAspect,
-	decoder_picture& picture)
+	decoder_picture& picture, AVBufferRef* table)
 {
 	memset(&picture, 0, sizeof(picture));
 
-	const AVPixelFormat format = sample_format(frame);
+	const AVPixelFormat format = SampleFormat(frame);
 	if (format == AV_PIX_FMT_BGR0) {
 		picture.plane_count = 1;
 		picture.planes[0].channels = 4;
@@ -276,7 +305,10 @@ DecodedPicture::Get(const AVFrame* frame, double firstAspect,
 			picture.matrix[i][i] = 1;
 		picture.chroma_step[0] = picture.chroma_step[1] = 1;
 	} else if (describe_planes(format, picture)) {
-		set_matrix(frame, format, picture);
+		if (table != NULL)
+			set_table(format, table, picture);
+		else
+			set_matrix(frame, format, picture);
 		set_chroma_place(frame, format, picture);
 	} else
 		return B_NOT_SUPPORTED;
@@ -325,6 +357,14 @@ DecodedPicture::Get(const AVFrame* frame, double firstAspect,
 	AVFrame* reference = av_frame_clone(frame);
 	if (reference == NULL)
 		return B_NO_MEMORY;
+	if (table != NULL) {
+		av_buffer_unref(&reference->opaque_ref);
+		reference->opaque_ref = av_buffer_ref(table);
+		if (reference->opaque_ref == NULL) {
+			av_frame_free(&reference);
+			return B_NO_MEMORY;
+		}
+	}
 	picture.release = &release_frame;
 	picture.cookie = reference;
 	return B_OK;

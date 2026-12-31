@@ -35,6 +35,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include "DecodedPicture.h"
+#include "MediaMisc.h"
+#include "ServerInterface.h"
+#include "VideoCheck.h"
 #include "VideoColors.h"
 // SPDX-SnippetEnd
 
@@ -104,21 +107,42 @@ static const size_t kMaxHeldPackets = 2048;
 // That is not a fault of the graphics card, so this many are passed over.
 static const int32 kMaxErrorsBeforePicture = 16;
 
+// A film is reported after this many pictures and this much time, so that a
+// thumbnail and the cover of a song are not.
+static const int32 kPicturesBeforeReport = 10;
+static const bigtime_t kTimeBeforeReport = 1000000;
 
-/*!	Called by FFmpeg with the formats that it can give. The last one is always
-	one of the processor. FFmpeg calls it again without Vulkan when the driver
-	does not have the format or the size.
+
+/*!	The name on the box of a film. FFmpeg's own is "H.264 / AVC / MPEG-4 AVC /
+	MPEG-4 part 10".
 */
-static AVPixelFormat
-choose_hardware_format(AVCodecContext* context, const AVPixelFormat* formats)
+static BString
+short_format_name(const AVCodec* codec)
 {
-	for (int i = 0; formats[i] != AV_PIX_FMT_NONE; i++) {
-		if (formats[i] == AV_PIX_FMT_VULKAN)
-			return formats[i];
+	switch (codec->id) {
+		case AV_CODEC_ID_AV1:
+			return "AV1";
+		case AV_CODEC_ID_VP8:
+			return "VP8";
+		case AV_CODEC_ID_VP9:
+			return "VP9";
+		case AV_CODEC_ID_MPEG1VIDEO:
+			return "MPEG-1";
+		case AV_CODEC_ID_MPEG2VIDEO:
+			return "MPEG-2";
+		case AV_CODEC_ID_MPEG4:
+			return "MPEG-4";
+		default:
+			break;
 	}
-	bool* refused = static_cast<bool*>(context->opaque);
-	*refused = true;
-	return AV_PIX_FMT_NONE;
+	BString name(codec->long_name != NULL ? codec->long_name : codec->name);
+	static const char* const kEnds[] = { " / ", " (" };
+	for (size_t i = 0; i < B_COUNT_OF(kEnds); i++) {
+		int32 end = name.FindFirst(kEnds[i]);
+		if (end > 0)
+			name.Truncate(end);
+	}
+	return name;
 }
 
 
@@ -191,9 +215,15 @@ AVCodecDecoder::AVCodecDecoder()
 	fKeepOnCard = false;
 	fFinishedPicture = NULL;
 	fHardwareRefused = false;
+	fHardwareFailedCheck = false;
 	fHardwarePictures = 0;
 	fHardwareErrors = 0;
 	fHardwarePicturesSinceSeek = 0;
+	static int32 sReportNumber = 0;
+	fReportNumber = atomic_add(&sReportNumber, 1);
+	fPicturesToReport = kPicturesBeforeReport;
+	fNextReportTime = 0;
+	fReported = false;
 	fHeldSize = 0;
 	fNextHeldPacket = 0;
 	fHoldPackets = false;
@@ -241,9 +271,15 @@ AVCodecDecoder::~AVCodecDecoder()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fReported)
+		_SendVideoReport(0, 0);
 	_ForgetHeldPackets(fHeldPackets.size());
 	av_frame_free(&fHardwarePicture);
 	HardwareVideo::PutDevice(fHardwareDevice);
+	if (fHardware && fHardwarePictures > 0) {
+		syslog(LOG_INFO, "video: %" B_PRId32 " pictures from the graphics "
+			"card, the film is closed\n", fHardwarePictures);
+	}
 // SPDX-SnippetEnd
 
 	delete[] fExtraData;
@@ -299,6 +335,7 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 	fFrame = 0;
 	fNextPictureTime = 0;
 	fLastPictureTime = AV_NOPTS_VALUE;
+	fHDR.Unset();
 // SPDX-SnippetEnd
 
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
@@ -527,8 +564,16 @@ AVCodecDecoder::_ReadPicture(decoder_picture_request* request)
 	}
 
 	request->header = fHeader;
+	// The Graphics Kit gets the colors of an HDR film as a table.
+	AVBufferRef* table = NULL;
+	if (fHDR.SetTo(fRawDecodedPicture)
+		&& DecodedPicture::IsSupported(fFinishedPicture)) {
+		table = fHDR.Table(DecodedPicture::SampleFormat(fFinishedPicture));
+		if (table == NULL)
+			return B_NO_MEMORY;
+	}
 	status_t status = DecodedPicture::Get(fFinishedPicture, fOutputAspect,
-		request->picture);
+		request->picture, table);
 	if (status != B_NOT_SUPPORTED)
 		return status;
 
@@ -1654,6 +1699,7 @@ AVCodecDecoder::_TryHardware()
 {
 	fHardware = false;
 	fHardwareRefused = false;
+	fHardwareFailedCheck = false;
 	fHardwarePictures = 0;
 	fHardwareErrors = 0;
 	fHardwarePicturesSinceSeek = 0;
@@ -1667,8 +1713,10 @@ AVCodecDecoder::_TryHardware()
 		codec = HardwareVideo::FindDecoder(fCodec->id, fHardwareSettings);
 		if (codec == NULL)
 			return;
+		if (!fHardwareSettings.testAnyCodec && !HardwareVideo::HasEngine())
+			return;
 		if (fHardwareDevice == NULL)
-			fHardwareDevice = HardwareVideo::GetDevice();
+			fHardwareDevice = HardwareVideo::GetDevice(fHardwareSettings);
 		if (fHardwareDevice == NULL)
 			return;
 		if (fHardwarePicture == NULL)
@@ -1678,8 +1726,8 @@ AVCodecDecoder::_TryHardware()
 		fCodecContext->hw_device_ctx = av_buffer_ref(fHardwareDevice);
 		if (fCodecContext->hw_device_ctx == NULL)
 			return;
-		fCodecContext->get_format = &choose_hardware_format;
-		fCodecContext->opaque = &fHardwareRefused;
+		fCodecContext->get_format = &_ChooseHardwareFormat;
+		fCodecContext->opaque = this;
 	}
 
 	// More threads do not help the graphics card, and each one keeps pictures.
@@ -1691,6 +1739,38 @@ AVCodecDecoder::_TryHardware()
 		fHardware = true;
 	else if (_NewCodecContext() != B_OK)
 		return;
+}
+
+
+/*!	Called by FFmpeg with the formats that it can give. The last one is always
+	one of the processor. FFmpeg calls it again without Vulkan when the driver
+	does not have the format or the size.
+
+	The first time that a card is used for a format it has to decode a short
+	film of R5 right.
+*/
+AVPixelFormat
+AVCodecDecoder::_ChooseHardwareFormat(AVCodecContext* context,
+	const AVPixelFormat* formats)
+{
+	AVCodecDecoder* self = static_cast<AVCodecDecoder*>(context->opaque);
+	bool offered = false;
+	AVPixelFormat ofProcessor = AV_PIX_FMT_NONE;
+	for (int i = 0; formats[i] != AV_PIX_FMT_NONE; i++) {
+		offered |= formats[i] == AV_PIX_FMT_VULKAN;
+		ofProcessor = formats[i];
+	}
+	if (offered) {
+		video_check_answer answer = VideoCheck::Ask(self->fHardwareDevice,
+			context->codec_id, ofProcessor, self->fHardwareFault);
+		if (answer == VIDEO_CHECK_GOOD || (answer == VIDEO_CHECK_NO_FILM
+				&& self->fHardwareSettings.testAnyCodec)) {
+			return AV_PIX_FMT_VULKAN;
+		}
+		self->fHardwareFailedCheck = answer == VIDEO_CHECK_FAILED;
+	}
+	self->fHardwareRefused = true;
+	return AV_PIX_FMT_NONE;
 }
 
 
@@ -1723,13 +1803,20 @@ AVCodecDecoder::_HardwareFailed(int error)
 status_t
 AVCodecDecoder::_SwitchToProcessor(int error)
 {
-	syslog(LOG_INFO, "video: %s, the processor goes on after %" B_PRId32
-		" pictures (%s, error %d)\n",
-		fHardwareRefused ? "not a format of the graphics card"
-			: "the graphics card failed",
-		fHardwarePictures, fCodec->name, error);
+	if (fHardwareFailedCheck) {
+		syslog(LOG_INFO, "video: the graphics card fails R5's check, so the "
+			"processor decodes (%s)\n", fHardwareFault.String());
+	} else {
+		syslog(LOG_INFO, "video: %s, the processor goes on after %" B_PRId32
+			" pictures (%s, error %d)\n",
+			fHardwareRefused ? "not a format of the graphics card"
+				: "the graphics card failed",
+			fHardwarePictures, fCodec->name, error);
+	}
 
 	fHardware = false;
+	if (fReported)
+		fNextReportTime = 0;
 	av_frame_unref(fRawDecodedPicture);
 	av_frame_free(&fHardwarePicture);
 
@@ -1769,7 +1856,7 @@ AVCodecDecoder::_ReceivePicture()
 			}
 			// The deinterlace filter works on the processor.
 			if (fRawDecodedPicture->format == AV_PIX_FMT_VULKAN
-				&& (!fKeepOnCard
+				&& (!fKeepOnCard || HardwareVideo::NeedsCopy(fHardwareDevice)
 					|| (fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED)
 						!= 0
 					|| !DecodedPicture::IsSupported(fRawDecodedPicture))) {
@@ -1778,10 +1865,61 @@ AVCodecDecoder::_ReceivePicture()
 					return error;
 			}
 			fHardwarePicturesSinceSeek++;
+			if (fHardwarePictures == 1) {
+				syslog(LOG_INFO, "video: the graphics card decodes this film "
+					"(%s, %dx%d)\n", fCodec->name, fCodecContext->width,
+					fCodecContext->height);
+			}
 		}
 
-		if (_IsNewPicture((int64)(addr_t)fRawDecodedPicture->opaque))
+		if (_IsNewPicture((int64)(addr_t)fRawDecodedPicture->opaque)) {
+			_ReportVideo();
 			return 0;
+		}
+	}
+}
+
+
+/*!	Tells the media server now and then that this film is decoded, and by what.
+	Other programs ask it with r5_media_get_video_decoders().
+*/
+void
+AVCodecDecoder::_ReportVideo()
+{
+	bigtime_t now = system_time();
+	if (fPicturesToReport > 0) {
+		if (fPicturesToReport-- == kPicturesBeforeReport)
+			fNextReportTime = now + kTimeBeforeReport;
+		return;
+	}
+	if (now < fNextReportTime)
+		return;
+	fNextReportTime = now + kVideoDecoderReportInterval;
+	_SendVideoReport(fCodecContext->width, fCodecContext->height);
+}
+
+
+/*!	Without a size the media server forgets this film. */
+void
+AVCodecDecoder::_SendVideoReport(int32 width, int32 height)
+{
+	port_id port = find_port(MEDIA_SERVER_PORT_NAME);
+	if (port < 0)
+		return;
+
+	server_video_decoder_command report;
+	memset(report.format, 0, sizeof(report.format));
+	strlcpy(report.format, short_format_name(fCodec).String(),
+		sizeof(report.format));
+	report.decoder = fReportNumber;
+	report.width = width;
+	report.height = height;
+	report.hardware = fHardware && !fHardwareSettings.testPretend;
+
+	// The film does not wait for the server: a full port only costs a report.
+	if (write_port_etc(port, SERVER_REPORT_VIDEO_DECODER, &report,
+			sizeof(report), B_RELATIVE_TIMEOUT, 0) == B_OK) {
+		fReported = true;
 	}
 }
 
@@ -2047,6 +2185,12 @@ AVCodecDecoder::_LoadNextChunkIfNeededAndAssignStartTime()
 		fTempPacket->flags = data->flags;
 		fTempPacket->duration = data->duration;
 		fTempPacket->pos = data->pos;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (!fIsAudio)
+			fHDR.SetFileColors(*colors_of_packet(&chunkMediaHeader));
+// SPDX-SnippetEnd
 	}
 
 #ifdef LOG_STREAM_TO_FILE
@@ -2314,6 +2458,11 @@ status_t
 AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
 	int bytesPerRow, int width, int height, AVPixelFormat format)
 {
+	if (fHDR.SetTo(fRawDecodedPicture)) {
+		return _ConvertHDRPicture(picture, target, bytesPerRow, width, height,
+			format);
+	}
+
 	// A new one when the size or the format of the picture is not the last one
 	fSwsContext = sws_getCachedContext(fSwsContext, picture->width,
 		picture->height, (AVPixelFormat)picture->format, width, height,
@@ -2335,6 +2484,43 @@ AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
 		picture->height, fPostProcessedDecodedPicture->data,
 		fPostProcessedDecodedPicture->linesize);
 	return B_OK;
+}
+
+
+/*!	An HDR film for an ordinary screen. libswscale has no fast way for it. */
+status_t
+AVCodecDecoder::_ConvertHDRPicture(const AVFrame* picture, uint8_t* target,
+	int bytesPerRow, int width, int height, AVPixelFormat format)
+{
+	if (width == picture->width && height == picture->height
+		&& format == AV_PIX_FMT_BGR0) {
+		return fHDR.Convert(picture, target, bytesPerRow);
+	}
+
+	// Another size or color space comes after it.
+	AVFrame* converted = av_frame_alloc();
+	if (converted == NULL)
+		return B_NO_MEMORY;
+	converted->format = AV_PIX_FMT_BGR0;
+	converted->width = picture->width;
+	converted->height = picture->height;
+	status_t status = av_frame_get_buffer(converted, 0) == 0
+		? fHDR.Convert(picture, converted->data[0], converted->linesize[0])
+		: B_NO_MEMORY;
+	if (status == B_OK) {
+		fSwsContext = sws_getCachedContext(fSwsContext, converted->width,
+			converted->height, AV_PIX_FMT_BGR0, width, height, format,
+			SWS_FAST_BILINEAR, NULL, NULL, NULL);
+		if (fSwsContext != NULL) {
+			uint8_t* const targets[4] = {target};
+			const int targetBytes[4] = {bytesPerRow};
+			sws_scale(fSwsContext, converted->data, converted->linesize, 0,
+				converted->height, targets, targetBytes);
+		} else
+			status = B_NOT_SUPPORTED;
+	}
+	av_frame_free(&converted);
+	return status;
 }
 // SPDX-SnippetEnd
 

@@ -1,6 +1,6 @@
 # Review of M8 stick 45, boot 1 (11 Nov 2026)
 
-For Cursor. Branch `cursor/m8-stick` (`fb80628b4a`). Checked against the stick 45 capture (`check.txt`, `m8-run.txt`, `syslog.txt`, `r5-syslog.txt`, `gpu.txt`), the code on that branch, and Haiku `src/servers/app/drawing/HWInterface.cpp`.
+For Cursor. Branch `cursor/m8-stick` (`4263d2e6c2`). Checked against the stick 45 capture (`check.txt`, `m8-run.txt`, `syslog.txt`, `r5-syslog.txt`, `gpu.txt`), the code on that branch, and Haiku `src/servers/app/drawing/HWInterface.cpp`.
 
 **Verdict: the GPU copy now reaches the screen. Boot 1 still failed, but on the check and the log, not on the copy.** Fix points 1–4 in one PR from `origin/main`, one commit per point. Then one stick, boot 1 only. Boot 2 waits until boot 1 passes.
 
@@ -61,7 +61,7 @@ Haiku takes the cursor out of the copy region (`region.Exclude(_CursorFrame())` 
 
 ## 4. Explain the Mesa package change (should)
 
-Commit `7279f65f41` "Fail the stick check when b5 misses" also replaces `mesa_radv-25.3.6-5-x86_64.hpkg` (4120025 → 4126507 bytes). The message does not mention it. Say in the PR why that package changed and from which recipe change. If it was not on purpose, restore the earlier package in its own commit.
+Commit `2e832d0717` "Fail the stick check when b5 misses" also replaces `mesa_radv-25.3.6-5-x86_64.hpkg` (4120025 → 4126507 bytes). The message does not mention it. Say in the PR why that package changed and from which recipe change. If it was not on purpose, restore the earlier package in its own commit.
 
 ## What to expect from the speed rule
 

@@ -10,7 +10,9 @@
 enum {
 	kMsgAirPlayPlayTo		= 'apto',
 	kMsgAirPlayStopSend		= 'apst',
-	kMsgAirPlayInstallTray	= 'apdb'
+	kMsgAirPlayInstallTray	= 'apdb',
+	// The reply has "host" (string) while the sound goes to a speaker.
+	kMsgAirPlayGetStatus	= 'apgs'
 };
 
 #define kAirPlaySignature		"application/x-vnd.R5OS-airplay"

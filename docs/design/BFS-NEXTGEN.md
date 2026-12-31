@@ -251,7 +251,7 @@ that one five times.
   except through new, optional calls (for example "clone this file" or "this
   volume has snapshots"), shaped as in section 3.1.
 - R5's account rules: another person's home stays closed, also through queries
-  (R5 commit 9c41e24e65).
+  (R5 commit 8e81aa4e14).
 
 ### 3.1 The Haiku/BeOS way: what each new piece uses
 

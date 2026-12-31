@@ -21,6 +21,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <new>
 #include <stdio.h>
@@ -32,13 +33,16 @@
 
 #include <Drivers.h>
 #include <driver_settings.h>
+#include <Application.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <String.h>
 
+#include <AppServerLink.h>
 #include <NaturalCompare.h>
 #include <r5_gpu.h>
 #include <r5_gpu_node.h>
+#include <ServerProtocol.h>
 
 #include "PowerProtocol.h"
 
@@ -113,14 +117,40 @@ list_directory(const char* directory)
 }
 
 
-/*!	The GPU sensor nodes, /dev/sensors/gpu/<driver>/<n>, in natural order.
-	Their place in this list is the GPU's index.
+/*!	The place of a GPU driver in the order in which app_server and Vulkan take
+	the cards (r5_gpu_node.h). A driver without a render node comes last.
+*/
+static int
+driver_place(const BString& path)
+{
+	const char* name = path.String() + path.FindLast('/') + 1;
+	char driver[64];
+	int place = 0;
+	while (r5_gpu_driver_at(place, driver, sizeof(driver)) == 0) {
+		if (strcmp(driver, name) == 0)
+			return place;
+		place++;
+	}
+	return INT_MAX;
+}
+
+
+static bool
+render_order_less(const BString& a, const BString& b)
+{
+	return driver_place(a) < driver_place(b);
+}
+
+
+/*!	The GPU sensor nodes, /dev/sensors/gpu/<driver>/<n>. Their place in this
+	list is the GPU's index, so GPU 0 is the one that programs use.
 */
 static std::vector<BString>
 gpu_nodes()
 {
 	std::vector<BString> nodes;
 	std::vector<BString> drivers = list_directory(kGpuSensorDirectory);
+	std::stable_sort(drivers.begin(), drivers.end(), render_order_less);
 	for (size_t i = 0; i < drivers.size(); i++) {
 		std::vector<BString> devices = list_directory(drivers[i].String());
 		nodes.insert(nodes.end(), devices.begin(), devices.end());
@@ -371,9 +401,9 @@ read_entry(const SensorEntry& entry, r5_sensor_info* info)
 }
 
 
-/*!	Whether the GPU draws the desktop. X1 boot 54: ANV drew it, but Intel
+/*!	Whether the GPU renders the desktop. X1 boot 54: ANV did, but Intel
 	is not release-supported, so R5_GPU_CAP_AVAILABLE was not set and
-	Information said "Drawn by the processor". app_server draws on a GPU
+	Information said "Drawn by the processor". app_server uses a GPU
 	that renders (R5_GPU_CAP_RENDER) when it passed its checks, or when its
 	driver's settings name "gpu_compositor true" (gpu_available() in
 	Compositor.cpp); the same rule here, the only copy outside app_server
@@ -381,7 +411,7 @@ read_entry(const SensorEntry& entry, r5_sensor_info* info)
 	B_GPU_ACCELERATED). driver names the driver's settings file.
 */
 static bool
-gpu_draws(uint32 capabilities, const char* driver)
+gpu_renders(uint32 capabilities, const char* driver)
 {
 	if ((capabilities & R5_GPU_CAP_LOST) != 0
 		|| (capabilities & R5_GPU_CAP_RENDER) == 0)
@@ -432,13 +462,15 @@ gpu_activity(int fd, int32 gpu, const BString& node,
 		return errno != 0 ? errno : B_ERROR;
 	memset(info, 0, sizeof(*info));
 	info->gpu = gpu;
-	if (gpu_draws(activity.capabilities, sensor_driver(node).String()))
+	if (gpu_renders(activity.capabilities, sensor_driver(node).String()))
 		info->flags |= B_GPU_ACCELERATED;
 	info->vendor = activity.vendor;
 	info->device = activity.device;
 	activity.name[sizeof(activity.name) - 1] = '\0';
 	strlcpy(info->name, activity.name, sizeof(info->name));
 	strlcpy(info->node, node.String(), sizeof(info->node));
+	activity.driver[sizeof(activity.driver) - 1] = '\0';
+	strlcpy(info->driver, activity.driver, sizeof(info->driver));
 	info->time = (bigtime_t)activity.time;
 	info->vram_total = activity.vram_total;
 	info->vram_used = activity.vram_used;
@@ -579,9 +611,30 @@ _r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 }
 
 
+/*!	What app_server says: a card can stop during a session, and then the
+	processor goes on. False when it cannot be asked.
+*/
+static bool
+ask_app_server(bool* _onCard)
+{
+	if (be_app == NULL)
+		return false;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GPU_RENDERS_DESKTOP);
+	int32 code;
+	return link.FlushWithReply(code) == B_OK && code == B_OK
+		&& link.Read<bool>(_onCard) == B_OK;
+}
+
+
 bool
 r5_is_gpu_accelerated(void)
 {
+	bool onCard;
+	if (ask_app_server(&onCard))
+		return onCard;
+
+	// A program without a connection: what the driver's state promises.
 	r5_gpu_activity_info activity;
 	if (r5_get_gpu_activity(0, &activity) == B_OK)
 		return (activity.flags & B_GPU_ACCELERATED) != 0;
@@ -601,7 +654,20 @@ r5_is_gpu_accelerated(void)
 	info.version = 1;
 	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
 	close(fd);
-	return ok && gpu_draws(info.capabilities, driver);
+	return ok && gpu_renders(info.capabilities, driver);
+}
+
+
+const char*
+r5_gpu_maker_name(uint32 vendor)
+{
+	switch (vendor) {
+		case 0x8086:
+			return "Intel";
+		case 0x1002:
+			return "AMD";
+	}
+	return NULL;
 }
 
 

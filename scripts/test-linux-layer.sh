@@ -23,7 +23,7 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,amd,promises,memory,card,files,mmap,shell_card}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,amd,calculate,promises,memory,card,files,mmap,shell_card}.c)
 # R5's shell, between the calls of a program and the core of a driver
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 	-I"$ROOT/distro/graphics/headers/private/r5gpu")
@@ -41,7 +41,7 @@ if [ -n "${LINUX_SRC:-}" ]; then
 			"$(list_of "$driver")" "$OUT/linux"
 	done
 	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,ttm,screen}.c
-		"${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
+		"${LINUX_FILES[@]}" "$LAYER"/drm/*.c "$LAYER"/no_screen/*.c)
 	WITH=(-DR5_WITH_LINUX)
 fi
 
@@ -55,6 +55,9 @@ for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' \
 		|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
 		|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 done
+
+python3 "$ROOT/distro/gpu-firmware/make-table.py" \
+	"$ROOT/scripts/linux-layer-test/firmware.tsv" "$OUT/r5_firmware_rows.h"
 
 build()
 {
@@ -81,6 +84,9 @@ build()
 		-Wno-tsan \
 		-fno-omit-frame-pointer "$@" "${SHELL_INC[@]}" -c \
 		"$ROOT/scripts/linux-layer-test/shell.cpp" -o "$out/shell.o" &
+	g++ -std=c++17 -g -O1 -Wall -Wextra -Werror "$@" -I"$OUT" -I"$LAYER/include" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu" -c \
+		"$LAYER/haiku/r5_firmware_list.cpp" -o "$out/r5_firmware_list.o" &
 	for file in host host_card host_user host_mmap; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &
@@ -89,9 +95,17 @@ build()
 	for job in $(jobs -p); do
 		wait "$job"
 	done
-	g++ "$@" "$out"/*.o -lpthread -o "$out/test"
+	g++ "$@" "$out"/*.o "${CLOCKS[@]}" -lpthread -o "$out/test"
 }
 
+# without the sanitizers: AMD's own code, that only calculates
+CLOCKS=()
+if [ -n "${LINUX_SRC:-}" ]; then
+	amd_clocks "$OUT/clocks" gcc -O2
+	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/clocks" \
+		--toolchain /usr/lib/gcc --toolchain /usr/include
+	CLOCKS=("$OUT"/clocks/*.o)
+fi
 build plain -fsanitize=address,undefined -fno-sanitize-recover=undefined &
 address=$!
 build races -fsanitize=thread
@@ -102,8 +116,16 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"
 REPEATS="${2:-0}"
-LIMIT=$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))
-timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
+# LIMIT=<seconds> for a PC that is busy with something else
+LIMIT="${LIMIT:-$((SECONDS_LONG + 240 + (REPEATS > 0 ? 400 : 0)))}"
+ran()
+{
+	"$@" && return
+	local code=$?
+	[ "$code" != 124 ] || echo "FAIL: not done after $LIMIT seconds"
+	return "$code"
+}
+ran timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!
 # TTM copies a whole buffer object and then empties the part that another thread
@@ -113,7 +135,8 @@ echo race:ttm_buffer_object_transfer > "$OUT/known"
 # when the number on it changed.
 echo race:page_point >> "$OUT/known"
 result=0
-TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
+export TSAN_OPTIONS="suppressions=$OUT/known"
+ran timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/races.txt" 2>&1 || result=1
 wait "$memory" || result=1
 echo "== memory"; cat "$OUT/plain.txt"

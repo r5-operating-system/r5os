@@ -7,11 +7,11 @@ from pathlib import Path
 
 # The folders, as in distro/mesa/r5-build-paths.sh: each can be set from the
 # environment; the defaults are the shared WSL folders.
-HAIKU = Path(os.environ.get("R5_HAIKU", "/home/nickr/r5os/haiku"))
+HAIKU = Path(os.environ.get("R5_HAIKU", Path.home() / "r5os/haiku"))
 PKG = HAIKU / "generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 STRIP = HAIKU / "generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip"
 OUT = Path(__file__).resolve().parents[1] / "distro/packages/x86_64"
-SYS = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot")) / "lib"
+SYS = Path(os.environ.get("R5_SYSROOT", Path.home() / "r5os/r5-sysroot")) / "lib"
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
@@ -40,15 +40,32 @@ MESA_VERSION = "26.3.2"
 # lost, so app_server's restart stays on the GPU (#5907).
 # Mesa -13: a Vulkan view has the size of its pixels when the desktop is
 # drawn larger (#5934).
-MESA_REVISION = "13"
+# libdrm -13: the Intel front end says that a part of a buffer can be
+# mapped, so ANV puts small buffers together (#6383), and HUC_STATUS says
+# whether the firmware for H.265 runs (#6428).
+# Mesa -14: the decoders of H.264 and H.265 (#6278), a late picture is kept
+# (#6316), and ANV goes on when the kernel refuses memory.
+# Mesa -15: ANV offers video when the kernel names a video engine, without
+# ANV_DEBUG=video-decode.
+# libdrm -14: r5_gpu_info and r5_gpu_read_reg are 8 bytes longer, so an older
+# library has no use of a card with this kernel (#6400); what AMD's cards of
+# other kinds need (#6400) and the names of their video engines (#6483); and
+# the front end for Intel's driver xe (#6492).
+# Mesa -16: ANV on the cards of Intel's driver xe (haiku-anv-xe.patch, #6492),
+# and a copy between two buffers keeps the cache that the kernel chose, so the
+# screen has no streaks (haiku-anv-copy-buffer.patch, #6496).
+# RADV has no change: it offers video by itself when the kernel names an engine.
+# Mesa -17: a shader that writes into a buffer from outside keeps out of the L3
+# on Intel (haiku-anv-outside-write.patch, #5649, #6493).
+MESA_REVISION = "17"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "12"
+LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
-RADV = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+RADV = (Path(os.environ.get("R5_MESA_BUILD", Path.home() / "r5os/mesa-build"))
     / f"mesa-{MESA_VERSION}/build-radv")
-IDS = (Path(os.environ.get("R5_SRC_THIRD", "/home/nickr/r5os/src-third"))
+IDS = (Path(os.environ.get("R5_SRC_THIRD", Path.home() / "r5os/src-third"))
     / f"libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
 STAGE = Path(os.environ.get("R5_PKG_STAGE", "/tmp/r5-gpu-pkg"))
 # The package tool's RUNPATH names the tree it was built in. A copy in an
@@ -61,7 +78,7 @@ if "R5_HAIKU" in os.environ:
 def drop_build_path(path):
     """A shipped file must not name the build machine. RPATH is rewritten to the system lib directory."""
     data = bytearray(path.read_bytes())
-    needle = b"/home/nickr"
+    needle = os.fsencode(Path.home())
     start = 0
     while True:
         index = data.find(needle, start)

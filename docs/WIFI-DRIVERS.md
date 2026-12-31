@@ -47,9 +47,9 @@ The study checked only one or two files per driver. A per-file SPDX scan is need
 - **LinuxKPI [code]:** nothing, in either Haiku or R5. The word appears only in two comments in `freebsd_wlan/net80211`.
 - **Compat layers:** `freebsd_network`, `freebsd_iflib`, `freebsd_wlan`, `openbsd_network`, `openbsd_wlan`.
 - **Wi-Fi 5 or newer:**
-  - `iaxwifi200`: OpenBSD iwx for the AX2xx, VHT, no HE, skips 6 GHz;
+  - `iaxwifi200`: OpenBSD iwx for the AX2xx, VHT up to 160 MHz, HE in the code but off, no WPA3, skips 6 GHz;
   - `idualwifi7260`: iwm, 11ac;
-  - R5's `mt7922wifi`: legacy rates today; `docs/WIFI.md` takes it to HT, VHT and HE.
+  - R5's `mt7922wifi`: Wi-Fi 4, 5 and 6 (HT, VHT and HE) since 1 Dec 2026, see `docs/WIFI.md`.
 - **Older drivers:** `atheroswifi` (11n), `broadcom43xx`, `realtekwifi` (rtwn), `ralinkwifi` and others.
 - **Upstream Haiku in 2026 [doc]:** a sync of the OpenBSD Wi-Fi code and the FreeBSD 15.0 drivers. No LinuxKPI work. A forum reply says rtw88 cannot be supported for that reason.
 

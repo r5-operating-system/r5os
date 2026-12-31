@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "ui"
 ADMIN_SRC = ROOT / "distro" / "admin"
@@ -58,6 +58,7 @@ FILES = (
     "WindowEffects.h",
     "ScreenScale.cpp",
     "RecentDate.cpp",
+    "GraphicsCard.cpp",
     "TiltLevel.cpp",
     "TiltLevel.h",
     "AxisBar.cpp",

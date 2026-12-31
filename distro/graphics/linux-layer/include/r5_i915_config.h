@@ -18,15 +18,15 @@
 /*	Milliseconds, but the busy wait is in nanoseconds. How often the driver
 	looks whether an engine still works; how long a program may keep an engine
 	when another one waits, and one that calculates; its turn; how long an engine
-	gets to stop; the longest that one job may take, counted from when it waits
-	for nothing any more. That last one is the time of R5's own drivers, and less
-	than the shell waits for room (Linux: 20 s). */
+	gets to stop. */
 #define CONFIG_DRM_I915_HEARTBEAT_INTERVAL	2500
 #define CONFIG_DRM_I915_PREEMPT_TIMEOUT		640
 #define CONFIG_DRM_I915_PREEMPT_TIMEOUT_COMPUTE	7500
 #define CONFIG_DRM_I915_TIMESLICE_DURATION	1
 #define CONFIG_DRM_I915_STOP_TIMEOUT		100
-#define CONFIG_DRM_I915_REQUEST_TIMEOUT		10000
+/*	Off: i915 would also count the time that a job waits behind others.
+	i915/r5_i915_jobs.c has R5's own limit. */
+#define CONFIG_DRM_I915_REQUEST_TIMEOUT		0
 #define CONFIG_DRM_I915_MAX_REQUEST_BUSYWAIT	8000
 /*	How long a job waits for a fence that is not i915's own; 0 is without an end.
 	R5's jobs wait for those of other programs with such fences
@@ -40,10 +40,30 @@
 	counting them, and gives them all back. */
 #define CONFIG_PM	1
 
+/*	i915 asks the rest of Linux only one thing about sleep: whether the card loses
+	its power (i915/r5_i915.c). The engines ask in the words of the kernel, and the
+	screens in those of ACPI. */
+#define CONFIG_SUSPEND	1
+#define CONFIG_PM_SLEEP	1
+extern int r5_i915_sleep_target;
+#undef pm_suspend_target_state
+#define pm_suspend_target_state	r5_i915_sleep_target
+#define CONFIG_ACPI_SLEEP	1
+#define ACPI_STATE_S0	0
+#define ACPI_STATE_S3	3
+#define acpi_target_system_state() \
+	(r5_i915_sleep_target == PM_SUSPEND_MEM ? ACPI_STATE_S3 : ACPI_STATE_S0)
+
 /*	A function of i915_utils.c that Haiku's kernel has too. An add-on would get
 	the kernel's, without a word. */
 #define cancel_timer	i915_cancel_timer
 
+
+/*	With R5_I915_SCREEN the core has the screens and the whole card. Without it R5's
+	driver of the screen keeps them, and the rest of this file is about that. */
+#ifdef R5_I915_SCREEN
+#	include "r5_i915_screen.h"
+#else
 
 /*	The interrupt of the card and the right to choose it belong to R5's driver of
 	the screen. i915 only writes in the log that it did not get a message. */
@@ -69,6 +89,8 @@
 int r5_i915_leave_window(struct pci_dev* card);
 #define aperture_remove_conflicting_pci_devices(card, name) \
 	r5_i915_leave_window(card)
+
+#endif	/* R5_I915_SCREEN */
 
 
 #endif	/* R5_I915_CONFIG_H */

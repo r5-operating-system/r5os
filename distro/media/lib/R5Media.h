@@ -79,5 +79,21 @@ status_t r5_media_get_equalizer(r5_media_equalizer* equalizer);
 // administrator, as for the default devices.
 status_t r5_media_set_equalizer(const r5_media_equalizer& equalizer);
 
+// Added 30 Dec 2026: a film that a program decodes now with the Media Kit. A
+// film that is paused is not one, and neither is a thumbnail.
+struct r5_media_video_decoder {
+	team_id		team;
+	bool		hardware;		// the graphics card decodes it
+	int32		width;
+	int32		height;
+	char		format[32];		// "H.264"
+};
+
+// The films of all programs. `count` is the room in `decoders` and becomes how
+// many there are; 16 is always enough. It waits for the media server, so do not
+// call it from the thread of a window.
+status_t r5_media_get_video_decoders(r5_media_video_decoder* decoders,
+	int32* count);
+
 
 #endif	// _R5_MEDIA_H

@@ -4,7 +4,7 @@ The contract for power management: CPU performance profiles, the Power page in S
 
 **Every processor R5 runs on.** On AMD64 everything in this contract (profiles, battery, brightness, sleep and wake) is for every processor that meets R5's baseline, x86-64-v2 (`CHANGELOG.md`, 18 Nov 2026), from any vendor and generation. The 5625U and the X1 Carbon are where it is tested first, not what it is written for. Paths are chosen by what the processor and the firmware report (CPUID, ACPI), never by a list of known models. A vendor part (such as the AMD or Intel PMC) is used on every processor that has the hardware for it, found from CPUID, PCI and ACPI; a processor without it still gets the generic path.
 
-Nothing in this document is built yet unless it says so. "Exists" means it is on `main`; "planned" means this contract describes it and the owner must still say "build it".
+**Where it stands (30 Dec 2026).** Profiles, battery, brightness, the Power page and the Power Kit are built (`distro/power`). Sleep (S3 and S0ix) is written, tested in QEMU for S3, and off by default (`r5_sleep.cpp`). A part that is not built says so. "Exists" means it is on `main`; "planned" means this contract describes it and the owner must still say "build it".
 
 ## 1. What exists (22 Nov 2026, build 10066)
 
@@ -355,7 +355,7 @@ Known limits:
 
 ### Suspend to idle (S0ix, round 3, 25 Dec 2026)
 
-The part of S0ix that every computer shares, what the firmware is told, and the parts that only AMD or Intel has. The full comparison with Linux is in `docs/design/SLEEP-S0IX-DIFF.md`. **Off by default**, like S3. It compiles, and its rules are tested on a host. It works in QEMU, with 1 and 4 processors, with BIOS and UEFI (25 Dec 2026). It has not run on a computer yet. The parts for AMD and Intel and the counters (26 Dec 2026) have only been tested on a host and compiled: QEMU has none of that hardware. **On a computer with an AMD or Intel GPU nothing sleeps yet:** the graphics driver has no sleep, so the computer stays awake and says so. The design for it is in `docs/GRAPHICS.md`, "GPU and display around S0ix".
+The part of S0ix that every computer shares, what the firmware is told, and the parts that only AMD or Intel has. The full comparison with Linux is in `docs/design/SLEEP-S0IX-DIFF.md`. **Off by default**, like S3. It compiles, and its rules are tested on a host. It works in QEMU, with 1 and 4 processors, with BIOS and UEFI (25 Dec 2026). It has not run on a computer yet. The parts for AMD and Intel and the counters (26 Dec 2026) have only been tested on a host and compiled: QEMU has none of that hardware. **A graphics driver without a sleep hook keeps the computer awake,** and the computer says so. `radeon_hd` has one for the GPUs that passed their checks, and since 30 Dec 2026 Intel's own driver with its screens (`intel_gpu_screen`, off by default, `docs/design/GPU-LINUX-CORE.md`, section 5); `amd_gpu` has one since 31 Dec 2026, and refuses for some cards (`docs/design/gpu-linux-core/AMD-START.md`). `intel_extreme` and `intel_gpu` have none. The design is in `docs/GRAPHICS.md`, "GPU and display around S0ix".
 
 - **Turning it on:** the line `s0ix true` in the same settings file as `s3 true`. The firmware has to offer it (the FADT flag and the LPS0 device). With both lines S0ix comes first; with only `s3 true` nothing changes. `s0ix test` skips both checks and is only for the test in QEMU.
 - **The order** is that of S3 up to the last step: programs, disks, the mark, devices. There S0ix does something else (`arch/x86/r5_s2idle.cpp`, based on air/OS's `arch_s2idle.cpp`). Memory, processors and interrupt controllers keep their power, so nothing is saved and no processor is stopped or started again.
@@ -380,24 +380,6 @@ The part of S0ix that every computer shares, what the firmware is told, and the 
 - **AMD: the alarm of the clock** goes with that message where that was seen, and then wakes the computer through the GPIO controller. R5 listens to that controller's interrupt only while the computer sleeps, and then always, because the firmware also reports a wake by USB there. The alarm of the hardware clock is always set as well.
 - **Intel: two counters** that the firmware's LPIT table names: the time all processors were together in their deepest state, and the time the whole chipset was in its own (SLP_S0). Nothing has to be told. On our Intel computer Linux did not reach SLP_S0 either after the lid or the power button.
 - **Not built for Intel:** the list of blocks that kept SLP_S0 away, and telling the chipset to ignore the wishes of some devices. We know both only from Linux, which is GPL.
-
-### The screens (26 Dec 2026)
-
-In S3 the firmware takes the power from the graphics card. In S0ix nothing does, so R5 turns the screens off itself, and only then: with sleep off, or with S3, none of this runs.
-
-- **Who.** The driver of the screens on an AMD card (Display Core) is a part of app_server, not of the kernel. So the screens go off while the programs still run, after the lock screen and right before `_kern_r5_sleep()`, and on again as soon as the programs run again, whatever came of the sleep. The power service asks for it (`AS_R5_SLEEP_SCREENS`, over app_server's admin port, only from uid 0), after it asked the kernel which kind of sleep this is (`R5_SLEEP_IS_S0IX`).
-- **What stays.** The mode, the place and the picture of every screen. What the programs draw in between is on the screens after the wake. The pointer comes back where it is by then.
-- **When the screens do not turn off,** they are turned on again, the computer stays awake, and the notification says "The screens do not turn off."
-- **When they do not come back,** the driver tries it once more, and then with the main screen alone: a monitor that was changed during the sleep must not take the picture of the panel with it. When that works, app_server sees that the other screens are off. It starts each of them once more, and goes on without the ones that fail.
-- **When the main screen stays dark too,** the driver answers `B_DEV_NOT_READY`, and the power service asks the kernel to restart the computer (`R5_SLEEP_RESTART`; owner, 26 Dec 2026): nobody can use it without a picture. It does not matter whether the computer slept: a driver may have refused, or turning the screens off may have failed halfway. Any other error, for example no answer in time, is not a reason: the screens may be on.
-- **Who may ask that.** The power service tells the kernel right before it turns the screens off (`R5_SLEEP_SCREENS_OFF`), and when they are on again (`R5_SLEEP_SCREENS_ON`). In between that service may ask for a restart, once, and at most 90 seconds after the screens went off or after the sleep was over. Another program with uid 0 may only do it when the service that turned them off no longer exists (`r5_sleep_mark.h`).
-- **After such a restart** sleep is off, as after any wake that failed, so it cannot go round and round. The reason is in the mark on the disk. The next start prints it in the syslog, and the notification "Sleep is off" says "The picture did not come back, so the computer restarted."
-- **When the power service ends during a sleep,** launch_daemon starts it again and it asks for the screens once. When they are on, this does nothing. When they do not come on, the computer restarts, as above.
-- **A graphics driver without this** (Intel, VESA, a virtual machine) answers `B_NOT_SUPPORTED`. Then the kernel decides alone, as before.
-- **The kernel's part** of the graphics card, its sleep hook in `radeon_hd`, is in `docs/GRAPHICS.md`, "The GPU around S0ix". Without that hook the kernel's check refuses before any screen goes off. Neither has run on a computer yet.
-- **"Display off" by the timer or the lid** is something else, and does nothing on these AMD cards: `radeon_dpms_set()` only remembers it there ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).
-
-What it does to the hardware, next to a recording of Linux: `docs/DISPLAY-CORE.md`, "Around a sleep".
 
 ### The screens (26 Dec 2026)
 

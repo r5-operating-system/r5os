@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Video decoding on the graphics card
 
-A design. First written on 27 Dec 2026, and rewritten on 29 Dec 2026, when the owner chose to go on with the maker's own drivers for Intel and AMD (`docs/design/GPU-LINUX-CORE.md`). The player's side is built and off by default. No R5 driver offers a video engine yet. Issues: AMD [#6265](https://github.com/r5-operating-system/r5os/issues/6265), Intel [#5282](https://github.com/r5-operating-system/r5os/issues/5282).
+A design. First written on 27 Dec 2026, and rewritten on 29 Dec 2026, when the owner chose to go on with the maker's own drivers for Intel and AMD (`docs/design/GPU-LINUX-CORE.md`). The player's side is built; MediaPlayer uses it on a card that offers video, and the drivers that offer it are the Driver Kit's to turn on. On 29 Dec 2026 an Intel card decoded all ten test films correctly in R5 (section 9, "V1 on a real card"); that is off by default too. Issues: AMD [#6265](https://github.com/r5-operating-system/r5os/issues/6265), Intel [#5282](https://github.com/r5-operating-system/r5os/issues/5282).
 
 ## In plain words
 
@@ -11,13 +11,13 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 
 **What stays.** Everything that was made for the player stays as it is: our FFmpeg, the video code in the Media Kit, and the way MediaPlayer shows a picture without copying it. None of it knows which driver is below. When a card cannot play a video, or something goes wrong halfway, the processor does it, as now.
 
-**Intel comes first now.** Its driver has already drawn R5's desktop on a real computer, and Linux played all ten of our test videos correctly on that same computer. AMD's driver has not started in R5 yet. Video for AMD comes with that first start or right after it.
+**Intel comes first now, and its first test passed.** On 29 December 2026 the Intel test computer decoded all ten test videos in R5, and every picture was the same as the processor's. That was a test program. In the evening MediaPlayer played a film this way for a minute; section 9 says what is left. AMD's driver has not started in R5 yet. Video for AMD comes with that first start or right after it.
 
 **Which cards.** Newer cards get the most: AMD from 2019 (Radeon RX 5000 and Ryzen chips of that time) and Intel from 2015 (Skylake). AMD's older cards, from about 2012, can probably play H.264 and some of them H.265, but Mesa calls that experimental, so we have to compare the pictures first. For Intel chips from before Skylake, and AMD cards from before 2012, there is no Vulkan video at all. There the processor goes on doing the work. A second way exists for some of them. It costs a lot, and this plan does not advise it now.
 
-**What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video will be off inside them until the pictures have been compared on a real computer. After that: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
+**What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video is off inside them. When both are on: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
-**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a package with the firmware.
+**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
 "Not looked into yet" and "not known yet" in this document mean what they say: there is no source or measurement for it here.
 
@@ -30,8 +30,9 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | 3 | **The fixed AMD sequences.** Steps for the video engine may be added to R5's own AMD driver, without a change to an existing step | It concerned `radeon_hd`, and nothing of it was built. With the advice of section 9 nothing uses it: `radeon_hd` gets no video, its fixed sequences stay as they are, and `amdgpu` brings an order of its own. The permission stays for the day that `radeon_hd` does need video |
 | 4 | **H.265 on Intel.** The GuC and HuC firmware are part of the Intel work from the start | Stands. R5 has to ask for it, because Intel's driver leaves it off on this generation (section 4) |
 | 5 | **Order** (29 Dec 2026). Intel first, then AMD | Section 9 |
-| 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. For the AMD test computer: `green_sardine_vcn`, and the three others without which AMD's core does not start, `green_sardine_asd`, `green_sardine_ta` and `green_sardine_sdma` | Not added yet |
+| 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. For the AMD test computer: `green_sardine_vcn`, and the three others without which AMD's core does not start, `green_sardine_asd`, `green_sardine_ta` and `green_sardine_sdma` | Done. They are in the two packages of decision 8 |
 | 7 | **All cards** (29 Dec 2026). Video has to work in general, not only on the chips of the two test computers. That brings more firmware | "One code for all chips" in section 9, and "How the firmware gets into R5" in section 8 |
+| 8 | **The firmware for all cards goes into the image** (29 Dec 2026), in packages of their own, and is not fetched later. Publishing the packages is a separate yes | "How the firmware gets into R5" in section 8 |
 
 ## 1. What there is
 
@@ -43,23 +44,23 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 |---|---|---|
 | MediaPlayer, Media Kit, FFmpeg | Built, off by default (section 7) | `HardwareVideo.cpp`, `distro/ffmpeg` |
 | Mesa: RADV and ANV | They have the decoder, and are built with H.264 and H.265. ANV hides it behind a flag, RADV does on older cards | `anv_physical_device.c` 366, 2951; `radv_video.c` 96-113 |
-| R5 DRM library, Intel | Passes the video engine on when the kernel names one. It always says that there is no HuC | `r5_translate_i915.c`: `r5_i915_query_engines()`, `r5_i915_exec_ring()`, and `I915_PARAM_HUC_STATUS`, which answers `EOPNOTSUPP` |
-| R5 DRM library, AMD | Answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS`, only for the engine name `VCN_DEC` | `r5_translate.c`: `r5_ring_of()`, `r5_video_caps()`, `r5_amdgpu_info()` |
+| R5 DRM library, Intel | Passes the video engine on when the kernel names one, and the state of the HuC | `r5_translate_i915.c`: `r5_i915_query_engines()`, `r5_i915_exec_ring()`, `I915_PARAM_HUC_STATUS` |
+| R5 DRM library, AMD | Answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS`, under the name that the version of the engine has: `UVD`, `VCN_DEC` or `VCN_ENC` | `r5_translate.c`: `r5_video_engine()`, `r5_ring_of()`, `r5_video_caps()`, `r5_amdgpu_info()` |
 | Shell | Knows more than one ring: the table, the queue per ring, the activity | `r5_core.h`: `r5_core_facts.engines`, `r5_core_job.ring`, `ring_usable()`; `Card.cpp`, the constructor |
-| Glue, Intel | **Names the render engine only, and sends every job there** | `r5_i915.c`, `fill_block()`: `engine_count = 1`; `i915_facts()`: `ring_count = 1`; `r5_i915_jobs.c`, `i915_submit()`: `.flags = I915_EXEC_RENDER` |
-| Glue, AMD | **Does not exist yet** | `distro/graphics/linux-layer/amdgpu` holds only the "no screen" files |
+| Glue, Intel | With `gpu_maker_video true` it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
+| Glue, AMD | With `gpu_maker_video true` it names the video ring on VCN 2 and newer, and checks every job. The AMD test computer decoded ten of ten films right with it on 30 Dec 2026 | `r5_amdgpu.c`, `r5_amdgpu_video.c`; section 3 |
 | Core, Intel | Starts every engine that the chip has, and runs a job on each before it is ready | `gt/intel_gt.c`, `__engines_record_defaults()`: `for_each_engine` |
 | Core, AMD | The files for UVD 5 to 7 and VCN 1 to 5 are in the build. Those for UVD 3 and 4 (GCN 1 and 2) are not, because Linux leaves those cards out unless asked | `gpu-linux-core/amdgpu-7.3.11.tsv`; `amdgpu_device.c` 2016, 2028 |
 | Interrupts, Intel | Handled for all engines | `r5_i915_irq.c` runs Linux's handler for the whole GT |
 
-So the engine very likely ran already in the start of 29 December: `i915` does not finish its start when an engine does not answer. No program could reach it.
+`i915` does not finish its start when an engine does not answer, so the engine very likely ran in the first start of 29 December already. Programs could reach it in a later start on the same day.
 
 ### The finished pieces
 
 | Pull request | What | Now |
 |---|---|---|
 | [#6268](https://github.com/r5-operating-system/r5os/pull/6268) | Rings in the interface, R5's core and the DRM library | Fits. The shell uses the same table and the same scheduler (`r5_sched.h`) |
-| [#6278](https://github.com/r5-operating-system/r5os/pull/6278) | RADV with H.264 and H.265, `r5-video-test`, the AMD answers of the DRM library | Fits for VCN 2 and 3. Needs two more engine names: `UVD` for older cards and `VCN_ENC` for VCN 4 and 5 (section 6) |
+| [#6278](https://github.com/r5-operating-system/r5os/pull/6278) | RADV with H.264 and H.265, `r5-video-test`, the AMD answers of the DRM library | Fits. The DRM library has all three engine names now (section 6) |
 | [#6270](https://github.com/r5-operating-system/r5os/pull/6270), [#6305](https://github.com/r5-operating-system/r5os/pull/6305) | R5's own FFmpeg and the plugin on it | Fits, no change |
 | [#6339](https://github.com/r5-operating-system/r5os/pull/6339), [#6338](https://github.com/r5-operating-system/r5os/pull/6338) | The plugin uses the card, and the repairs beside it | Fits, no change |
 | [#6306](https://github.com/r5-operating-system/r5os/pull/6306) | The Graphics Kit | Fits, no change |
@@ -136,11 +137,33 @@ The first choice does not block the others. When the old cards draw in R5 (steps
 
 What it asks of us:
 
-1. **The firmware is not optional.** Without the `vcn` file the whole card does not start, also when nobody wants video. `amdgpu_vcn_early_init()` asks for it as required, and only the answer "not there" (`-ENOENT`) lets a start go on; a missing file gives `-ENODEV` (`amdgpu_ucode_request()`). `AMD-START.md` in [#6413](https://github.com/r5-operating-system/r5os/pull/6413) found the same. So step L5 needs this file before there is a word about video.
-2. **The glue** has to name the video ring, hand jobs to it, and fill in two answers of the vendor block: the version of the engine and the version of its firmware. Linux has both ready, in `HW_IP_INFO` and `FW_VCN` of `amdgpu_kms.c`, and the formats in `amdgpu_asic_query_video_codecs()`. No table of ours is needed.
-3. **Jobs have to go in through Linux's own check** (`amdgpu_cs.c`), not directly on the ring. On UVD 5 and 6 that check also puts the addresses in the job (`amdgpu_uvd_ring_parse_cs()`), so without it nothing works there. On the later engines it moves a job to the right engine.
-4. **A job is a list of register writes**, on VCN 1 to 3. The old plan let only the registers through that RADV uses. Linux has no such list for VCN 2: it sets `UVD_RBC_XX_IB_REG_CHECK` to 3 and leaves it to the engine. What that stops exactly is not known. Advice: keep our list, in the glue, with one table per version of the engine (VCN 1, 2 and 3), because they are short. The AMD test computer can prove the one for VCN 2; the others come from Mesa's code and are proven when such a card is there.
+1. **The firmware is not optional.** Without the `vcn` file the whole card does not start, also when nobody wants video. `amdgpu_vcn_early_init()` asks for it as required, and only the answer "not there" (`-ENOENT`) lets a start go on; a missing file gives `-ENODEV` (`amdgpu_ucode_request()`). The made-up card shows the same. R5's package has the file. A card whose video engine is turned off for good, or that never had one, starts and draws, and programs see no video.
+2. **The glue** names the video ring, hands jobs to it, and passes on what `amdgpu` says: the version of the engine, the version of its firmware and the formats. There is no list of cards of ours. Built.
+3. **Jobs go in through Linux's own check** (`amdgpu_cs.c`), not directly on the ring. Built. On UVD 5 and 6 that check also puts the addresses in the job (`amdgpu_uvd_ring_parse_cs()`).
+4. **R5 checks a job first.** Built; the reason is under this list.
 5. **Old cards.** GCN 1 and 2 need Linux's option for them, and with it `uvd_v3_1.c`, `uvd_v4_2.c` and their firmware. That belongs to step L7.
+
+### Can a program reach registers that it should not?
+
+In Linux's source nothing stops it, on VCN 2 and newer. This is what is there:
+
+| Engine | What Linux does with a job |
+|---|---|
+| UVD 5 and 6 | Reads it, and refuses every register but five (`amdgpu_uvd_cs_reg()`) |
+| UVD 7, VCN 1 | Looks at it for other reasons, or not at all. VCN 1 sets `UVD_RBC_XX_IB_REG_CHECK` to 3 |
+| VCN 2 and 3 | No list. The same register is set only when the engine starts with dynamic power gating, and not when it starts without (`vcn_v2_0_start()`, `vcn_v2_5_start()`, `vcn_v3_0_start()`) |
+| VCN 4 and 5 | A job is a list of packages. Linux only looks for AV1 |
+
+A list of registers alone is not enough. The register for commands also takes those of the kernel, and one of them writes any register of the card: `VCN_DEC_KMD_CMD` with `VCN_DEC_CMD_WRITE_REG`, as in `vcn_v2_0_dec_ring_emit_wreg()`. So R5 also checks the values of that register. A program can change its buffer after a check, so the card runs a copy.
+
+With that, a job for VCN 2 or 3 holds only writes to five registers, "nothing", and the ten commands that RADV sends. For VCN 4 and 5 it holds only the packages for decoding, for a time stamp and for writing one word in the program's own memory.
+
+**What stays unknown:**
+
+- What the value 3 in `UVD_RBC_XX_IB_REG_CHECK` stops, and whether the engine refuses the kernel's commands in a program's job. Nothing in the source says it. R5 does not depend on it.
+- What the firmware does with a message that is wrong on purpose. The message, the film and the tables are read by AMD's firmware from the program's memory; neither Linux nor R5 reads all of it. The engine reaches memory through the program's own table of addresses. This is the same on Linux.
+
+**VCN 1 and UVD get no jobs.** On VCN 1 the kernel's "write a register" and the program's "table of chances" are the same number, so a list cannot tell them apart. RADV hides its decoder on those engines behind a flag. The processor decodes there, and the log says why. These belong to V4.
 
 `radeon_hd` gets no video engine of its own. If AMD's core turns out not to work on the AMD test computer, the old section 3 is the way back; it is in the git history of this file, before 29 Dec 2026.
 
@@ -150,7 +173,7 @@ What it asks of us:
 
 ### The engine
 
-**Written on 29 Dec 2026, for all cards that the glue takes; it ran on a made-up card only** (step V1, section 9). Points 1 to 3 below say why it is as it is. Point 4 is still open.
+**Written on 29 Dec 2026, for all cards that the glue takes. It ran on a real card, Comet Lake, on the same day** (section 9, "V1 on a real card"). Points 1 to 3 below say why it is as it is. Point 4 is solved: the shell now limits programs by the computer's memory, not by 512 buffers (#6452).
 
 1. **Name it.** `fill_block()` and `i915_facts()` take the engines from `i915`'s own list, `VCS0` first.
 2. **Send the job there.** `i915_submit()` takes the engine from `job->ring`: `I915_EXEC_BSD`, with `I915_EXEC_BSD_RING1` for the first one when there are two. On version 9 only the first can do H.265 (`anv_physical_device.c` 2952), so R5 names only that one there.
@@ -165,7 +188,7 @@ What it asks of us:
 - After a reset of the whole card `i915` loads both again (`intel_uc_init_hw()`, called when the GT starts again).
 - The glue has to report the state (`intel_huc_check_status()`), and the DRM library has to pass it on as `HUC_STATUS`.
 - **The place of the firmware.** `i915` keeps the top 18 MB of the card's address table for it (`ggtt_reserve_guc_top()`), and R5 has taken out the part of the screen (`intel_vgt_balloon()`). These two may not overlap. On the Intel test computer that has to be read from the log.
-- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT, which the glue does not look at. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
+- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT; the glue knows that since 31 Dec 2026, tried on a made-up card only. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
 
 ### Why ANV hides it
 
@@ -175,17 +198,23 @@ What it asks of us:
 - H.265 was developed on Comet Lake: "Tested only on gen9 (CometLake)" ([Mesa #8700](https://gitlab.freedesktop.org/mesa/mesa/-/issues/8700)).
 - **In our own recording of Linux on the Intel test computer all ten films gave the same pictures as the processor**, with this flag and the HuC loaded.
 
-So the flag means "nobody at Mesa has said that it is finished". R5 needs a small patch: on when the kernel names a video engine, for every chip. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. It can stay out of the first stick, because `r5-video-test` and the plugin can set the variable for themselves.
+So the flag means "nobody at Mesa has said that it is finished". R5's patch `haiku-anv-video-engine.patch` asks the kernel instead: when the kernel names a video engine, ANV offers video, for every chip. R5's kernel names one only with `gpu_maker_video true`, so without that setting nothing changes. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. The flag still works for a test.
+
+The patch does two more things. VP9 needs the HuC firmware, as H.265 does, because ANV's decoder of VP9 uses `HUC_*` commands and nobody has seen it work without that firmware. And the queue names the same formats as the extensions do; it named H.265 and VP9 always.
+
+The patch is in Mesa from -15 on. `r5-video-test` still sets the flag for itself, so that it also works with an older package.
+
+RADV already works this way: it asks the kernel for the engine and its firmware (`radv_probe_video_decode()`), and only UVD and VCN 1 need `RADV_EXPERIMENTAL=video_decode`. Lavapipe has no video.
 
 ### Which chips the glue takes
 
-`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Meteor Lake, Cherryview and separate cards are refused.
+`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. So is Meteor Lake, since 31 Dec 2026. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Cherryview and separate cards are refused.
 
 ## 5. The recording of Linux
 
 Made on 28 Dec 2026 on both test computers, before any code. `docs/design/VIDEO-LINUX-CAPTURE.md` says what was recorded and how, and what it has found.
 
-- **Test files.** `scripts/hw-trace/make-video-tests.sh` makes ten films from FFmpeg's test pictures, so no licence comes with them: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each 1920x1080 and 3840x2160, 120 pictures. FFmpeg's `framemd5` from the processor goes with them. The same files are used in R5.
+- **Test files.** `scripts/hw-trace/make-video-tests.sh` makes ten films from FFmpeg's test pictures, so no licence comes with them: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each 1920x1080 and 3840x2160, 120 pictures. FFmpeg's `framemd5` from the processor goes with them. The same files are used in R5: `r5-video-test <folder>` decodes each film with the card and with the processor, compares every picture, and compares the processor's with `framemd5`. It uses the add-on's `HardwareVideo`, so it takes the player's way to the card. For a wrong picture it names the number and the plane.
 - **Intel:** complete. All ten films gave the processor's pictures, with `i915.enable_guc=2`.
 - **AMD:** nine of the ten. One H.265 film with 10 bits did not start in Linux itself. Why was not looked into, and it has to be known before R5 is blamed for the same.
 - **Missing:** a sleep on AMD while a film plays.
@@ -200,7 +229,7 @@ The interface has what video needs since step A2, and both cores use it: a table
 |---|---|
 | Intel block | The state of the HuC, as a new field at the end. The engine table is there already |
 | `r5_translate_i915.c` | `HUC_STATUS` from that field, instead of always "no" |
-| `r5_translate.c` | Two more names for the same ring. `UVD` for cards up to Vega; `VCN_ENC` for VCN 4 and 5, where one ring does both and RADV asks for it by that name (`vcn_dec_caps()`: `ip_type`). The version of the engine says which. `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS`, `r5_ring_of()` and `FW_UVD` go with it |
+| `r5_translate.c` | Done: three names for the same ring. `UVD` for cards up to Vega, `VCN_DEC` for VCN 1 to 3, and `VCN_ENC` for VCN 4 and 5, where one ring does both and RADV asks for it by that name (`vcn_dec_caps()`: `ip_type`). The driver goes by the version of the engine, and its vendor block has a ring for that one only. `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `r5_ring_of()` go with it; the versions of the firmware come from the block |
 | `BO_PRESENT_MARK` | Nothing any more. It records the file's last job on ring 0 only (section 7), in R5's core and in the shell |
 | Activity | Nothing. Time on the video ring is counted under `R5_GPU_ENGINE_VIDEO_DEC` in both cores |
 
@@ -256,7 +285,7 @@ MediaPlayer gets a second way to show video:
 
 **A finished picture must not wait for a later decode job.** The present mark recorded the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture also named a decode job of a later one, and app_server would show the picture too late. Since step A7 the kernel records only the last job on ring 0. Every image that is shown is drawn there, by RADV, ANV and Zink. That is enough: the drawing waits for its own decode job, so when the drawing is done, the decoding of that picture is done too. The program still cannot give a number of its own. An earlier version of this design gave the call a field for the ring, set by Mesa. That is not needed, because the answer is always ring 0, and Mesa and the R5 DRM library stay as they are.
 
-app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
+app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range. HDR films (PQ and HLG) are converted for an ordinary screen with one table on both paths (`docs/FFMPEG.md`, "HDR films").
 
 The call for step 1 is new, and applications outside R5 can use it too. The owner chose `BVideoPicture` and `BVideoView` in the Graphics Kit for it (28 Dec 2026, `docs/design/GRAPHICS-KIT.md`, "Video"). MediaPlayer uses them for all videos, also for those that the processor decodes.
 
@@ -272,7 +301,7 @@ Nothing changes in the Haiku API or ABI. An application that reads frames gets t
 
 ## 8. Licences and patents
 
-These are facts for the owner, not legal advice. **No firmware was downloaded for this rewrite, and none comes in without the owner's yes.** Decisions 6 and 7 are that yes for the cards that R5 drives. None has been added yet.
+These are facts for the owner, not legal advice. **No firmware comes in without the owner's yes.** Decisions 6 to 8 are that yes for the cards that R5 drives. The packages are published and in the list of the image (29 Dec 2026).
 
 ### Firmware
 
@@ -295,11 +324,22 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 - On Intel "H.265" may turn out to be "H.265 and VP9" (section 10, point 4).
 - **Agreed on 29 Dec 2026:** the two `kbl` files, the two `cml` files for later revisions, `green_sardine_vcn`, and the three that AMD's core needs to start and that are not for video (`green_sardine_asd`, `_ta` and `_sdma`). That answers the question in #6413.
 - Each file comes in with its SHA-256 and licence in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, and the licence text beside it.
-- The layer reads firmware without comparing it with a table of SHA-256 (`linux-layer/README.md`). That table has to be there before any of these files is in an image.
+- The layer gives a driver only the files of that list, each with the SHA-256 that is there (`linux-layer/README.md`).
 
 ### How the firmware gets into R5
 
-The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
+**Chosen by the owner on 29 Dec 2026: all in the image** (decision 8). `distro/gpu-firmware/pack-gpu-firmware.sh` makes the packages, from linux-firmware 20261224:
+
+| Package | Cards | Files | Unpacked | The package |
+|---|---|---|---|---|
+| `r5_amd_gpu_firmware` | `amdgpu`, and `radeon` for the cards before GCN | 985 and 4 links | 128.0 MB | 43.6 MB |
+| `r5_intel_gpu_firmware` | `i915` and `xe` | 140 and 4 links | 36.5 MB | 16.6 MB |
+
+Together 60.2 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
+
+The packages have every file of the four folders, also for compute cards and in older versions. One file is not in them: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which allows it for one series of chips only, and which AMD can end. The owner chose to leave it out (29 Dec 2026). Linux 7.3.11 also names 38 files that linux-firmware does not have.
+
+The rest of this section is how the choice was made. The sizes in it are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
 
 | Files | Number | Size |
 |---|---|---|
@@ -308,7 +348,7 @@ The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the lis
 | Everything of `amdgpu`, also for drawing, for cards that R5 leaves out, and older versions | 739 | 125 MB |
 | Everything of `xe` and of `radeon` | 261 | 15 MB |
 
-So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB. How small it gets when it is packed was not measured.
+So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB.
 
 | Choice | For | Against |
 |---|---|---|
@@ -316,12 +356,12 @@ So all of it together is at most about 150 MB, next to an image of Alpha 1 that 
 | Fetch what the card needs after the first start | A small image | The first start is without the card, it needs a network, and it needs a service that knows which card wants which files |
 | In the image what most people have, the rest fetched | Something between | Both kinds of work |
 
-With the advice nothing has to be fetched on a person's computer. The build does the fetching:
+With this choice nothing has to be fetched on a person's computer:
 
-1. A list in the repository names every file, its SHA-256 and its licence. It is made from the names in Linux's own code, so that a new Linux version shows what is missing.
-2. A script takes exactly those files from one fixed version of linux-firmware, checks them and makes the packages, one for AMD and one for Intel. The files do not go into git.
-3. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. Publishing needs the owner's yes.
-4. The same list makes the table that the layer checks before it gives a file to a driver.
+1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. It makes no selection, and stops at a file that `WHENCE` does not name.
+2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
+3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
+4. **Done.** The same list makes the table that the layer checks before it gives a file to a driver.
 
 **The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.
 
@@ -333,7 +373,7 @@ With the advice nothing has to be fetched on a person's computer. The build does
 | Intel that needs the GuC to draw: DG1, Alder Lake-P, Raptor Lake and later | The core gives up the drawing side | The same picture. `intel_extreme` or the computer's own firmware makes it, and R5 draws in software |
 | AMD | `amdgpu` stops while it collects its files, before it starts an engine (`early_init`, `amdgpu_ucode_request()`) | The picture that the computer's own firmware made has to stay, and R5 draws in software in it. For AMD the screen part is in the same driver, so the resolution cannot be changed then |
 
-For AMD this is read in the code and not seen. It becomes a test of the first AMD stick or of the made-up card: take one file away, and the desktop has to come. The person gets a message that says which card has no firmware, and that R5 works without it. Where that message belongs is a question for the Driver Kit.
+For AMD the made-up card shows it: a start without the `vcn` file fails, and the computer goes on. `amdgpu` then keeps the files that it had read already, almost 1 MB, until R5 starts again. A real card has not shown it yet. It becomes a test of the first AMD stick or of the made-up card: take one file away, and the desktop has to come. The person gets a message that says which card has no firmware, and that R5 works without it. Where that message belongs is a question for the Driver Kit.
 
 One thing has to be solved: the update service never brings a new package to a computer that has R5 already (section 7). Either it learns to, or the files go into a package that every computer has.
 
@@ -375,27 +415,80 @@ This is for all firmware of the makers' drivers and not only for video, so the D
 | **I3** ANV and all formats | | **Same**, in V1 |
 | **I4** Hang, sleep, on by default | Partly kernel code | The kernel part is **gone**. The rest is V2 and V4 |
 
-This says what is no longer needed if the maker's core works. For Intel a real computer has shown that it draws. That it decodes has not been shown, and for AMD nothing has run.
+This says what is no longer needed if the maker's core works. For Intel and for AMD a real computer has shown that it renders and that it decodes.
 
 ### The order: Intel first
 
 **Intel first (decision 5), together with the open checks of L4. AMD right after it, on the stick of L5.**
 
-- Intel's core draws on a real computer and AMD's has not started on one.
+- Intel's core rendered on a real computer first. AMD's followed on 30 Dec 2026.
 - ANV's flag is no reason to wait. Linux gave the right pictures on the same computer with it.
 - What Intel shows about the shell (two rings, the mark, the player) counts for AMD too.
 - The one thing in favour of AMD is Mesa: there it is on by default.
 
 | Step | What it gives | On a PC or in QEMU | Stick | How a mistake shows |
 |---|---|---|---|---|
-| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | **The code and the first check are done; the stick is not.** One start without video and one with it. The log names the HuC. `r5-video-test`, then the ten films compared; the number of the first picture that differs, and which plane |
+| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | **Done on 29 Dec 2026: all ten films are right** (below the table). `r5-video-test` compares them, and names the first picture that differs and the plane |
 | **V2** Intel, it can stay on | MediaPlayer without the copy, a hang while a film plays, two players, an hour of playing, power against the processor | The fallback with `test_fail_picture`, the look with colour bars, and the card's own check with a wrong checksum | **Stick 2.** Free for L4b too, if that is ready | The desktop has to go on; the film goes on with the processor |
-| **V3** AMD | The same for the AMD test computer: glue, firmware, the list of registers, both checks above | As V1, with a made-up AMD card, when the Driver Kit has one | **Stick 3, one of those of L5**, after the card draws | As V1 and V2. The recording is there for a start that fails |
+| **V3** AMD | The same for the AMD test computer: glue, firmware, the list of registers, both checks above | Done: jobs on the made-up AMD card, `scripts/test-linux-amdgpu.sh` | **Stick 3, one of those of L5**, after the card draws. The steps are in `gpu-linux-core/AMD-START.md`, "The stick" | As V1 and V2. The recording is there for a start that fails |
 | **V4** More cards, on by default | Per family, when L6 and L7 bring it: UVD and VCN 1 by a patch in RADV, with the card's own check to decide; GCN 1 and 2; Arc; `xe` | | With the sticks of those steps | The same ten films on each |
 
-Three sticks, of which 1 and 3 are needed anyway. The old plan had four for AMD and two for Intel. If V1 fails, everything that differs is found in one round against the recording and fixed together, as `docs/HARDWARE-BRINGUP.md` says.
+**Packages.** V1 needed Mesa 26.3.2-14 and libdrm 2.4.134-13, which have the H.264 and H.265 decoders and pass on the state of the HuC. They are in the image since 29 Dec 2026.
+
+Three sticks, of which 1 and 3 are needed anyway. The old plan had four for AMD and two for Intel. If V3 fails, everything that differs is found in one round against the recording and fixed together, as `docs/HARDWARE-BRINGUP.md` says.
+
+### V1 on a real card
+
+29 Dec 2026, on the Intel test computer: Comet Lake (8086:9b41), Intel's own driver with `gpu_maker_video true`, Mesa 26.3.2-14, libdrm 2.4.134-13. The GuC and HuC loaded (`kbl_guc_70.1.1`, `kbl_huc_4.0.0`) and the log says that the firmware for H.265 runs. The desktop was drawn by the same card meanwhile.
+
+| Format | 1920x1080 | 3840x2160 |
+|---|---|---|
+| H.264, 8 bit | 120 of 120 | 120 of 120 |
+| H.265, 8 bit | 120 of 120 | 120 of 120 |
+| H.265, 10 bit | 120 of 120 | 120 of 120 |
+| VP9, 8 bit | 120 of 120 | 120 of 120 |
+| VP9, 10 bit | 120 of 120 | 120 of 120 |
+
+The numbers are pictures of the card that are the same, bit for bit, as those of the processor. The processor's pictures also had the checksums made on a PC. The syslog of that start has no hang, reset or panic, and ends with a normal shutdown.
+
+What this does not show:
+
+- **Speed and power.** The program decodes every film twice and compares, so its times say nothing about playing.
+- **MediaPlayer.** The program uses the player's code to reach the card (`HardwareVideo`), but not its decoder class, its copy or its window.
+- **Other films.** These are ten films of FFmpeg's test pictures, of 120 pictures each. Interlaced video, a change of size, jumping in a film and damaged files were not tried on the card.
+- **Other chips,** and VP9 without the HuC (section 10, point 4).
+
+### What is left before MediaPlayer uses it by itself
+
+The owner said yes on 29 Dec 2026 to drawing and video by Intel's own driver, on by default on Comet Lake (`8086:9b41`). The table says what was seen on that card by then, and what is still open.
+
+| # | What | Who | State |
+|---|---|---|---|
+| 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Written ([#6462](https://github.com/r5-operating-system/r5os/pull/6462)), in the packages from Mesa 26.3.2-15 on |
+| 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | In R5 ([#6463](https://github.com/r5-operating-system/r5os/pull/6463)). On the Intel card H.264 with 8 bits passed, in 24 ms; the other formats were not asked for yet |
+| 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | On 29 Dec 2026 one H.264 film of 1920x1080 played for a minute from the Intel card: 1777 pictures, and the processor did not have to help. Without the copy it gave 387 pictures in 13 seconds; then a person closed it. Still open: two films at once, an hour, jumping, a change of size, damaged files and the power |
+| 4 | **A hang while a film plays.** The desktop has to go on and the processor has to finish the film | Driver Kit, then stick 2 | Half. On 29 Dec 2026 `gpu-check` hung the Intel card five times, twice of those in the video engine. Each time only the program that hung was ended, and others went on, also on the video engine. No film was playing |
+| 5 | **Turning it on.** `gpu_maker_core` and `gpu_maker_video` in the settings of the screen's driver, and `hardware` in `Media/video_decoding` | The owner said yes for this card | `hardware` is on for MediaPlayer. The other two come with the Driver Kit's list of cards ([#6474](https://github.com/r5-operating-system/r5os/pull/6474)). Showing the picture without the copy (`show`) stays off until it has played for longer |
+
+Points 1 and 2 are code and need no stick. Points 3 and 4 fit on one stick.
+
+**The stick.** `plant-m10-stick.sh` puts `play-test` on it when `PLAY` names the folder with the two films of `scripts/make-play-films.sh`. That one command plays in MediaPlayer, in less than three minutes: one film, one film without the copy, two films at once, a film whose card stops after 300 pictures, a film while `r5-gpu-hang` hangs the engine for video, and the same film from the processor. `play-test hour` plays one film for an hour. Nobody has to watch, a player that a person closes is not a failure, and Ctrl+C puts the person's settings back. It looks in the log whether the graphics card really did it, writes down the memory and the sensors, and puts the person's settings back. The answers are in `~/m10/video`. The stick needs Mesa -15, because without it MediaPlayer has no decoder.
+
+Not in it: jumping through a film, a change of size and damaged files. The first two are done by hand while a film plays. Damaged files are tested on the host only.
+
+**The switch for point 5.** Without a line `hardware` in the file, MediaPlayer uses the graphics card and every other program uses the processor (`HardwareVideo::GetSettings()`). For a thumbnail Vulkan would have to start each time to give one picture, and no other program was tried on a card. `hardware true` turns it on for all programs, `hardware false` turns it off for all.
+
+There is no list of cards here. `HardwareVideo::HasEngine()` asks the kernel whether a card has a video engine that takes work now. A driver says so only where video is on, so on another card, with Lavapipe, in Safe mode and with `gpu false` the answer is no. Then no Vulkan driver is loaded, nothing is written in the log, and the processor decodes as before. When the answer is yes, the card's own check comes next, and the processor still takes over when the card fails.
+
+**One limit that stays.** ANV says that it does H.264 up to level 5.1 (`anv_video.c` 376), and FFmpeg refuses a film above that. 4K at 60 pictures per second is level 5.2 in H.264, so the processor plays those films. H.265 is not limited in this way. ANV gives VP9 a level too, 3.0, which is too low for 4K. It does no harm here, because FFmpeg 8.1.4 does not read a level from a VP9 film.
 
 QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode FFV1 with ordinary shaders, though, and Lavapipe runs those. An FFV1 file with the setting `test_any_codec` therefore goes the whole way in QEMU: the Vulkan device, pictures in its memory, the copy back and the switch to the processor.
+
+### AMD on a real card, 30 Dec 2026
+
+The AMD test computer decoded all ten films, H.264, H.265 and VP9, with 8 and 10 bits and in 1080p and 2160p. In each film 120 of 120 pictures were right. In MediaPlayer one film gave 598 pictures from the card, and when the card stopped after 300 pictures the processor went on. The desktop was rendered by the processor in that start. Two films at once was closed by hand, and `r5-gpu-hang` was not on the stick.
+
+The part "without a copy" failed. In that start `gpu_present false` kept the card out of windows, so it could not work. But the film should have come from the card with a copy, and it came from the processor. The view got Lavapipe, and after that the kit gave every part of the program Lavapipe, the decoder too. Now the decoder asks for a device with a video engine (`BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE)`). `play-test` says that this part is not judged when the card does not render in windows, and still wants the film from the card. This repair has not run on a card yet.
 
 ### One code for all chips
 
@@ -403,7 +496,7 @@ Decision 7. The test computers prove the code; they do not limit it.
 
 - **Nothing in our code names one chip.** The glue takes the engines, the versions and the formats from the maker's driver, which knows them for each chip. Two places in Intel's glue do name one now: `block->platform` knows only Comet Lake and `block->mocs_version` only version 9 (`fill_block()`). Drawing needs those for the other chips as well, so they are on the list of the Driver Kit below.
 - **The setting is the same on every card.** `gpu_maker_video` does not ask which chip it is. A chip for which the driver names no engine gets no video, and the processor plays the film.
-- **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. That check is new work in V2. It finds wrong pictures, not every fault: a film with other features can still go wrong.
+- **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. The code is `VideoCheck.cpp` in the FFmpeg add-on (`docs/FFMPEG.md`, "Video on the graphics card"); it did not meet a real card yet. It finds wrong pictures, not every fault: a film with other features can still go wrong.
 - **We say what was tested.** A card that no one has tried is "not tested" in our texts, also when the code is there for it.
 - **What this cannot do:** chips without a Vulkan video driver (section 2) and cards that the makers' drivers do not drive in R5 yet (steps L6 and L7).
 
@@ -423,9 +516,9 @@ Items 3, 4, 5, 7 and 9 are written by the video work (29 Dec 2026, step V1).
 3. Intel, in `r5_i915.c`: the engines in `fill_block()` and `i915_facts()`, `ring_usable()`, and the state of the HuC.
 4. Intel, in `r5_i915_jobs.c`: the engine from `job->ring`, and a context per engine.
 5. Intel: `enable_guc` set to 2 before `i915` starts, only with `gpu_maker_video true`.
-6. The list of firmware, the packages and the table of SHA-256 (section 8), for all cards.
+6. **Done.** The table of SHA-256 in the layer (section 8). The list of firmware and the packages are in `distro/gpu-firmware`.
 7. Two engines on the made-up card of the test, with a program that uses both.
-8. AMD's glue, when it is written: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`.
+8. **Done, and off** (`add_video()` in `r5_amdgpu.c`). AMD's glue: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`, for UVD, VCN 1 to 3, and VCN 4 and later. It needs the lists of registers and the setting before it may be on. `amdgpu` does not say which formats have 10 bits, so the table says 8.
 9. Intel, all chips: `platform` and `mocs_version` for more than Comet Lake and version 9, and Broxton, Gemini Lake, Elkhart Lake and Jasper Lake, which `is_known()` refuses (section 4).
 
 Items 3, 4, 5 and 7 can also be done by the video work, when the Driver Kit agrees. They touch files that it is not working in now.
@@ -436,12 +529,12 @@ The video work does: the DRM library (`HUC_STATUS`, `UVD`, `VCN_ENC`), the patch
 
 What people notice is in "In plain words". Nothing goes in What's new before it is measured.
 
-1. **The maker's core is new in R5.** It has run once, for five and a half minutes. Video makes it do more: two engines at once, firmware, many buffers.
+1. **The maker's core is new in R5.** It has run for minutes at a time, not for hours. Video makes it do more: two engines at once, firmware, many buffers.
 2. **Firmware that does not start takes drawing with it** on Intel (section 4). Hence a setting of its own, and one start without it on the same stick.
 3. **Power saving on Intel.** The GuC writes one of the registers of the deepest sleep of the GPU. Whether RC6 still works with it has to be measured in V1.
 4. **Version 9 and VP9.** ANV uses HuC commands to copy data for VP9. The recording had the HuC loaded, so it does not say whether VP9 works without it. If the firmware is not there, R5 offers H.264 only until that is known.
 5. **ANV's flag, and "experimental" in RADV.** Fewer people test these. A format that fails the card's own check stays on the processor.
-6. **A job is a list of register writes** on AMD up to VCN 3 (section 3).
+6. **A job is a list of register writes** on AMD up to VCN 3. R5 checks each one and runs a copy; section 3 says what stays unknown.
 7. **Our own FFmpeg.** Security fixes are our job. The recipe needs an owner and a place in the update steps.
 8. **Damaged and hostile files.** The stream now also reaches a firmware and a kernel driver. The set of damaged files goes with V2; the computer must stay up and the processor must take over.
 9. **If the maker's core is dropped**, R5 has no video engine. The old sections 3 and 4 are then the way back, for one chip of each maker.

@@ -6,7 +6,7 @@
  * the render node is absent.
  *
  * I2b: without a radeon_hd node, an Intel render node
- * (/dev/gpu/intel_extreme/0, opt-in) gets its own stages: the render node
+ * (/dev/gpu/intel_extreme/0) gets its own stages: the render node
  * with the Intel block, one program's jobs, stage P, and with
  * gpu_isolation_test the isolation, kill and pair stages. Vulkan and
  * OpenGL then run on Lavapipe as without a node; ANV comes in step I3.

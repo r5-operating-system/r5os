@@ -16,6 +16,7 @@
 #include "CompositorScanout.h"
 
 #include "GPUNode.h"
+#include "R5ThinLines.h"
 #include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
@@ -721,9 +722,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
 		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
-		// slower on X1) even if set in intel_extreme settings.
+		// slower on X1) even if set in intel_extreme settings. The scanout is
+		// for Intel's own driver, which takes it out of the caches.
 		if (GPUNode::IsIntel()) {
-			sShared.options.scanout = false;
+			sShared.options.scanout = sShared.options.scanout
+				&& GPUCopy::SharesOnly();
 			if (sShared.options.rectCompose || sShared.options.leanBarriers
 				|| sShared.options.drawTwoRuns
 				|| sShared.options.shareWaitUs != 0) {
@@ -780,6 +783,18 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		// was gone for a moment
 		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A card that renders wrong gets no restart on the same device: the step
+		// below goes to Skia CPU at once
+		if (!sShared.onLavapipe && sShared.skia != NULL
+			&& !start_check_card(sShared.skia, sShared.device->vendorID,
+				sShared.device->deviceID)) {
+			sShared.restarted = true;
+			sShared.skia->Abandon();
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// 7 Dec 2026 (audit 3.7): a new desktop after the shared Skia was
@@ -1863,6 +1878,10 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 				| ((uint32)edgeColor.red << 16)
 				| ((uint32)edgeColor.alpha << 24);
 			round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
+			// a line of one unit has the width of all others, on the sides
+			// the decorator draws it
+			if (edgeWidth <= 1)
+				round.edgeWidth = R5ThinLines::Width(map.scale);
 		}
 	}
 	// what hides the windows below: the shape without the arc
@@ -2457,6 +2476,12 @@ Compositor::ClippingChanged()
 			if (newBuffer == NULL) {
 				fEntryLock.Unlock();
 				delete layers;
+				// #6383: over the budget, or did the GPU driver refuse?
+				log_line("no room for a window of %" B_PRIu32 "x%" B_PRIu32
+					": window memory %" B_PRId64 " of %" B_PRIu64 " KB",
+					width, height,
+					atomic_get64(&gCompositorTotalWindowBytes) / 1024,
+					fBudget / 1024);
 				// Not enough room for a window on this workspace: the
 				// CPU mode for the rest of the session. The compose
 				// thread switches, because that takes the window lock.
@@ -3658,6 +3683,12 @@ Compositor::_ComposeLoop()
 			} else
 				log_line("first desktop frame (no start splash)");
 			SkiaGpu::SetDesktopShown();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			start_check_desktop(OnGraphicsCard(), fVulkan->vendorID,
+				fVulkan->deviceID, fDesktop->UserID());
+			// SPDX-SnippetEnd
 		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)
@@ -4305,7 +4336,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	VkCommandBufferBeginInfo begin = {};
 	begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	vk->vkBeginCommandBuffer(vk->commands, &begin);
+	VkResult recorded = vk->vkBeginCommandBuffer(vk->commands, &begin);
 	// Make Skia's colour-attachment/compute/transfer writes and prior compose
 	// writes visible to this frame's compute and transfer reads without a
 	// full ALL_COMMANDS pipeline bubble.
@@ -4983,7 +5014,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 0, NULL);
-	vk->vkEndCommandBuffer(vk->commands);
+	// A driver without memory for the commands says so here. Those commands
+	// have no end, so they do not go to the GPU: the frame failed.
+	if (recorded == VK_SUCCESS)
+		recorded = vk->vkEndCommandBuffer(vk->commands);
 
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -5014,7 +5048,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	submit.waitSemaphoreCount = (uint32)waits.size();
 	submit.pWaitSemaphores = waits.empty() ? NULL : &waits[0];
 	submit.pWaitDstStageMask = waitStages.empty() ? NULL : &waitStages[0];
-	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
+	VkResult result = recorded;
+	if (result == VK_SUCCESS)
+		result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
 	// 6 Dec 2026 (audit 1.18, A1-6): the GPU runs this frame from here on
 	bool submitted = result == VK_SUCCESS;

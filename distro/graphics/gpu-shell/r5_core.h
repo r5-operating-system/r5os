@@ -49,7 +49,7 @@ struct r5_core_mapping {
 	uint64_t			offset;
 	struct r5_core_bo*	bo;
 	uint32_t			flags;		/* R5_GPU_VA_* */
-	uint32_t			_pad;
+	uint32_t			memory_type;	/* with R5_GPU_VA_MEMORY_TYPE */
 	void*				shell;		/* not for the core */
 };
 
@@ -75,21 +75,35 @@ struct r5_core_facts {
 	/* ring 0 is the one for 3D; the shell sets R5_GPU_RING_USABLE */
 	r5_gpu_engine_table	engines;
 	char				name[64];
-	/* as r5_share_limits in r5_share.h; 0 is what R5's own drivers have */
-	uint32_t			max_buffers;
-	uint32_t			max_file_buffers;
-	uint64_t			max_buffer_bytes;
 	/*	1: a file has a buffer at one address and all of it, and the commands of a
 		job are in one buffer. The shell refuses anything else before the core
 		hears of it. */
 	uint32_t			whole_buffers;
+	/*	1: the same part of a buffer may be at more than one address. Mesa does that
+		on every AMD card but those of GFX 9. */
+	uint32_t			more_addresses;
 	uint32_t			max_ibs;		/* in one job; 0: as many as R5 takes */
+	/*	How many numbers there are for the type of memory. 0: a program cannot
+		choose one. */
+	uint32_t			memory_types;
+};
+
+/* a picture for a screen, 32 bits for a pixel: B_RGB32 */
+struct r5_core_picture {
+	uint32_t			width;
+	uint32_t			height;
+	uint32_t			bytes_per_row;
+	uint32_t			number;		/* the screens know it by this one */
+	uint64_t			bytes;
 };
 
 /*	A call may sleep, unless its line says otherwise. The shell holds the lock of
 	the card, unless its line says otherwise, so none may wait for a job. An entry
 	that says "or NULL" may be missing. */
 struct r5_core_ops {
+	/*	The maker's own name of its driver, "i915" or "amdgpu". Programs show it. */
+	const char*	name;
+
 	void	(*facts)(struct r5_core_card* card, struct r5_core_facts* facts);
 	/*	True once the card is gone for good: then no fence comes any more. */
 	int		(*lost)(struct r5_core_card* card);
@@ -150,11 +164,18 @@ struct r5_core_ops {
 
 	/*	Without the lock, all three. Or NULL. */
 	int		(*read_reg)(struct r5_core_card* card, uint32_t offset,
-				uint32_t* _value);
+				uint32_t instance, uint32_t* _value);
 	void	(*read_sensors)(struct r5_core_card* card, r5_gpu_sensors* sensors);
 	/*	May add the firmware's own figure to an engine. */
 	void	(*read_activity)(struct r5_core_card* card,
 				r5_gpu_activity* activity);
+
+	/*	A buffer that a screen can show, for app_server. With "own" it is the one
+		app_server already has from the screens, and the core fills in the size.
+		Without, it is a new one of the size in "picture", with zeros. Without the
+		lock. Or NULL: the core has no screens. */
+	int		(*scanout)(struct r5_core_file* file, int own,
+				struct r5_core_picture* picture, struct r5_core_bo** _bo);
 };
 
 

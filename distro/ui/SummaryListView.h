@@ -41,8 +41,13 @@ enum summary_list_layout {
 	B_SUMMARY_TWO_LINES	= 0,
 		// The title and the detail (a time) on the first line, the summary
 		// (a subject, the last chat message) on the second
-	B_SUMMARY_COMPACT	= 1
+	B_SUMMARY_COMPACT	= 1,
 		// One line: the title, the summary and the detail in three columns
+	B_SUMMARY_ONE_LINE	= 2
+		// Added 30 Dec 2026, for a short list of things to choose from (the
+		// devices of "Play on"): the title, and at the right the detail (a
+		// model), 30 high at 12 points. The summary, the marks and the badge
+		// are not shown. A row that is not enabled is gray
 };
 
 
@@ -98,6 +103,7 @@ public:
 
 private:
 			void				_Changed();
+			void				_DrawOneLine(BView* owner, BRect frame);
 			BString*			_MatchText() const;
 			void				_DrawMatches(BView* owner, const BFont& font,
 									const BString& drawn, BPoint start,

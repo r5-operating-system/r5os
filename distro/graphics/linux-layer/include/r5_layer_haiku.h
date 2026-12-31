@@ -32,6 +32,12 @@ int lx_layer_start(void);
 void lx_layer_stop(void);
 /* whether what Linux's code says goes to the log; it does until this says 0 */
 void lx_layer_log(int on);
+/* Somebody who wants each line of that log as well, or NULL. It is called where
+ * the line is said, which can be an interrupt. After NULL nobody is in it */
+void lx_layer_log_also(void (*hook)(const char* line));
+/* A line for that hook alone: what a core is about to do */
+void lx_layer_step(const char* format, ...)
+	__attribute__((__format__(__printf__, 1, 2)));
 
 /* A thread that may be new here calls one of these before anything else, once
  * for each time that it comes in. The first says -ENOMEM; the second waits, for
@@ -125,6 +131,11 @@ int lx_haiku_cpu(void);
 void lx_haiku_on_each_cpu(void (*function)(void*), void* data);
 /* every processor writes back and forgets all of its caches */
 void lx_haiku_flush_caches(void);
+/*	To measure how much of its stack a thread uses: fills what is free of it, and
+	later says how many bytes of that nobody touched. An interrupt in between
+	counts too. */
+void lx_haiku_stack_fill(void);
+unsigned long lx_haiku_stack_untouched(void);
 
 /* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
  * card reaches only what is mapped; otherwise the address is the physical one
