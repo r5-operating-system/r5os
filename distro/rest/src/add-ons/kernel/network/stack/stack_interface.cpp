@@ -285,7 +285,9 @@ stack_interface_std_ops(int32 op, ...)
 net_stack_interface_module_info gNetStackInterfaceModule = {
 	{
 		NET_STACK_INTERFACE_MODULE_NAME,
-		0,
+		B_KEEP_LOADED,
+			// The last interface may be deleted in a thread of the stack,
+			// which cannot unload its own code.
 		stack_interface_std_ops
 	},
 

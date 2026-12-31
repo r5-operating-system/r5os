@@ -51,6 +51,21 @@ struct InterfaceAddress : DoublyLinkedListLinkImpl<InterfaceAddress>,
 
 			InterfaceAddress*&	HashTableLink() { return fLink; }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Guarded by the lock of the address table. An address that was
+			// taken from its interface must not get back into the table.
+			bool				IsDetached() const { return fDetached; }
+			void				SetDetached() { fDetached = true; }
+
+protected:
+	virtual	void				FirstReferenceAcquired();
+	virtual	void				LastReferenceReleased();
+
+public:
+// SPDX-SnippetEnd
+
 #if ENABLE_DEBUGGER_COMMANDS
 			void				Dump(size_t index = 0,
 									bool hideInterface = false);
@@ -65,6 +80,11 @@ private:
 
 private:
 			InterfaceAddress*	fLink;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fDetached;
+// SPDX-SnippetEnd
 };
 
 typedef DoublyLinkedList<InterfaceAddress> AddressList;
@@ -128,7 +148,11 @@ public:
 									const sockaddr* local);
 
 			status_t			AddAddress(InterfaceAddress* address);
-			void				RemoveAddress(InterfaceAddress* address);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				RemoveAddress(InterfaceAddress* address);
+// SPDX-SnippetEnd
 			bool				GetNextAddress(InterfaceAddress** _address);
 			InterfaceAddress*	AddressAt(size_t index);
 			int32				IndexOfAddress(InterfaceAddress* address);
@@ -155,6 +179,25 @@ public:
 	inline	void				SetBusy(bool busy) { atomic_set(&fBusy, busy ? 1 : 0); }
 	inline	bool				IsBusy() const { return atomic_get((int32*)&fBusy) == 1 ; }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// An interface is removed once, and never comes back. Set with the
+			// interface list locked.
+			void				SetRemoved() { atomic_set(&fRemoved, 1); }
+			bool				IsRemoved() const
+									{ return atomic_get((int32*)&fRemoved) != 0; }
+			bool				IsUsable() const
+									{ return !IsBusy() && !IsRemoved(); }
+
+			void				RemoveAllRoutes();
+
+protected:
+	virtual	void				LastReferenceReleased();
+
+public:
+// SPDX-SnippetEnd
+
 #if ENABLE_DEBUGGER_COMMANDS
 			void				Dump() const;
 #endif
@@ -170,6 +213,11 @@ private:
 private:
 			recursive_lock		fLock;
 			int32				fBusy;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fRemoved;
+// SPDX-SnippetEnd
 			net_device_interface* fDeviceInterface;
 			AddressList			fAddresses;
 			DatalinkTable		fDatalinkTable;
@@ -194,6 +242,13 @@ status_t add_interface_address(Interface* interface, net_domain_private* domain,
 // SPDX-License-Identifier: MIT
 status_t add_address_listener(net_address_listener* listener);
 void remove_address_listener(net_address_listener* listener);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t add_interface_listener(net_interface_listener* listener);
+void remove_interface_listener(net_interface_listener* listener);
+void delete_removed_interfaces();
 // SPDX-SnippetEnd
 status_t update_interface_address(InterfaceAddress* interfaceAddress,
 	int32 option, const sockaddr* oldAddress, const sockaddr* newAddress);

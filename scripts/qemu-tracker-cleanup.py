@@ -275,6 +275,21 @@ def main():
         disks += ["-drive", "id=cd0,file=%s,format=raw,if=ide,index=1,"
                   "media=cdrom,readonly=on" % cdrom]
 
+    # TRTEST_NIC2: the QEMU name of a second network card, such as e1000,
+    # with a network of its own (#6580)
+    second = os.environ.get("TRTEST_NIC2")
+    if second:
+        disks += ["-netdev", "user,id=net1",
+                  "-device", second + ",netdev=net1"]
+
+    # TRTEST_ECHO=1: 10.0.2.100 port 7 sends back what it gets, for a test
+    # that needs an open TCP connection (#6621). QEMU runs "cat" for it.
+    echo = ""
+    if os.environ.get("TRTEST_ECHO") == "1":
+        echo = ",guestfwd=tcp:10.0.2.100:7-cmd:cat"
+        disks = [disk + echo if disk == "user,id=net1" else disk
+                 for disk in disks]
+
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
@@ -282,7 +297,7 @@ def main():
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
         *disks,
         "-vga", "std", "-usb", "-device", "usb-tablet",
-        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+        "-netdev", "user,id=net0" + echo, "-device", "virtio-net-pci,netdev=net0",
         "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
         % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     result = 1
