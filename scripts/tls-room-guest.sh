@@ -16,9 +16,9 @@
 # a line "INFO no gcc". Each program ends with "exit 0", and the last line is
 # "trtest: done".
 #
-# With an image from before the fix, tls_room_test and gcc should crash with
-# DISABLE_ASLR=1. Without it, tls_room_test should FAIL "nothing is written
-# behind it".
+# With an image from before the fix, gcc should crash with DISABLE_ASLR=1, and
+# tls_room_test stops at "FAIL load: ie": that loader refuses every library
+# with initial-exec data.
 PATH=/boot/system/bin:/bin:$PATH
 export PATH
 home=/boot/home/users/user
