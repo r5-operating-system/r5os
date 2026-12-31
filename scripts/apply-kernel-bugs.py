@@ -151,6 +151,7 @@ def install_kernel_sources() -> None:
         # permission (docs/MULTIUSER.md, "Folders by reference")
         "headers/private/kernel/fs/r5_ref_access.h",
         "src/system/kernel/fs/node_monitor.cpp",
+        "src/system/kernel/device_manager/FileDevice.cpp",
         "src/system/kernel/device_manager/IORequest.cpp",
         "src/system/kernel/device_manager/IORequest.h",
         "src/system/kernel/debug/user_debugger.cpp",

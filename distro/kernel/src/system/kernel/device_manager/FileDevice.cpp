@@ -7,6 +7,7 @@
 #include "FileDevice.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -173,6 +174,14 @@ FileDevice::Open(const char* path, int openMode, void** _cookie)
 	status_t error = vfs_get_vnode_from_fd(fFD, true, &vnode);
 	if (error != B_OK)
 		return error;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This is a disk, and a disk has a fixed size. O_TRUNC ("dd of=<raw>") would
+	// empty the file behind it, and O_APPEND would write at its end.
+	openMode &= ~(O_TRUNC | O_APPEND);
+	// SPDX-SnippetEnd
 
 	// open it
 	int fd = vfs_open_vnode(vnode, openMode, true);

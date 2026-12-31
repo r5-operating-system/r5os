@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Writing to the raw disk of a disk image no longer cuts off its file
+
+- **Problem:** after `dd of=/dev/disk/virtual/files/N/raw` the file behind that disk was only as large as what `dd` had written. Seen in QEMU on BFS and exFAT: 2.5 GB before, 256 MB after. The rest of the disk was gone.
+- **Cause:** `FileDevice::Open()` opened the file with the flags of the program that opened the disk, so `O_TRUNC` emptied it. `O_APPEND` went through too, and would have written at the end.
+- **What changed:** both flags are left out there. `FileDevice.cpp` is copied from Haiku for it.
+- **Limits:** a file that was cut off does not come back.
+- **Tested:** the file compiles with R5's compiler. The repair has not run in R5 yet.
+
 ## 2026-12-31 - MediaPlayer says when a film is in HDR
 
 - **What it does:** a small round label "HDR" at the top right of the film, for 4 seconds after it is opened, and in full screen again with the controls (the owner's wish). No setting.
