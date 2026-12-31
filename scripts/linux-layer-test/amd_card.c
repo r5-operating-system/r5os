@@ -155,7 +155,9 @@ system_memory(uint64_t address)
 static void*
 through_table(uint64_t address)
 {
-	const struct amd_hub* hub = &sKind->graphics;
+	/* the screens start before the graphics: then only the other hub has it */
+	const struct amd_hub* hub = sRegisters[sKind->graphics.end] != 0
+		? &sKind->graphics : &sKind->memory;
 	uint64_t start = ((uint64_t)sRegisters[hub->start + 1] << 32
 		| sRegisters[hub->start]) << 12;
 	uint64_t end = ((uint64_t)sRegisters[hub->end + 1] << 32
@@ -332,6 +334,8 @@ power_answer(uint32_t message, uint32_t value)
 {
 	static uint32_t sFeatures[2];
 
+	if (message > 0x1c)
+		message -= sKind->power_clocks;
 	switch (message) {
 		case 0x4: case 0x5:
 			sFeatures[message - 0x4] = value;
@@ -364,18 +368,101 @@ power_answer(uint32_t message, uint32_t value)
 }
 
 
+/* of a newer processor: smu_v14_0_0_ppsmc.h */
+static uint32_t
+new_power_answer(uint32_t message, uint32_t value)
+{
+	switch (message) {
+		case 0xd:
+			sSmuHigh = value;
+			break;
+		case 0xe:
+			sSmuLow = value;
+			break;
+		case 0xf: case 0x10:
+			/* the driver's own place has to be there */
+			get((uint64_t)sSmuHigh << 32 | sSmuLow);
+			break;
+		case 0x19: case 0x1a:
+			sRegisters[SMUIO_GFX] = message == 0x19 ? 0 : 2 << 1;
+			break;
+	}
+	return value;
+}
+
+
+/* the clocks for the screens: DpmClocks_t_dcn35 of dcn35_smu.h, in words */
+static void
+screens_clocks(uint64_t address)
+{
+	uint32_t i;
+
+	for (i = 0; i < 8; i++) {
+		put(address + i * 4, 400 + i * 100);			/* DcfClocks */
+		put(address + (8 + i) * 4, 400 + i * 100);		/* DispClocks */
+		put(address + (16 + i) * 4, 400 + i * 100);		/* DppClocks */
+		put(address + (24 + i) * 4, 400 + i * 100);		/* SocClocks */
+		put(address + (56 + i) * 4, 800 + i * 100);		/* FclkClocks_Freq */
+		put(address + (64 + i) * 4, 2800);			/* FclkClocks_Voltage */
+		put(address + (72 + i) * 4, 2800);			/* SocVoltage */
+	}
+	for (i = 0; i < 4; i++) {
+		put(address + (80 + i * 4) * 4, 1000 + i * 250);	/* UClk */
+		put(address + (81 + i * 4) * 4, 1000 + i * 250);	/* MemClk */
+		put(address + (82 + i * 4) * 4, 2800);
+		put(address + (83 + i * 4) * 4, 1);			/* WCK_RATIO_1_2 */
+	}
+	/* how many of each: Dcf, Disp, Soc, Vcn; Vpe, memory, Fclk */
+	put(address + 96 * 4, 0x00080808);
+	put(address + 97 * 4, 0x00080400);
+	put(address + 99 * 4, 400);
+	put(address + 100 * 4, 2900);
+}
+
+
+/* what the screens ask the power firmware by themselves (dcn35_smu.c) */
+static void
+screens_message(uint32_t message)
+{
+	static uint32_t high, low;
+	uint32_t* value = &sRegisters[SMU(83)];
+
+	switch (message) {
+		case 0x2:
+			*value = 0x005d3000;
+			break;
+		case 0xe:
+			high = *value;
+			break;
+		case 0xf:
+			low = *value;
+			break;
+		case 0x10:
+			screens_clocks((uint64_t)high << 32 | low);
+			break;
+		case 0x13: case 0x14:
+			*value = 600;
+			break;
+	}
+	sRegisters[SMU(91)] = 1;
+}
+
+
 static void
 power_message(uint32_t message)
 {
 	uint32_t value = sRegisters[SMU(82)];
 	uint32_t answer = value;
+	const bool other = (sKind->own_memory || sKind->new_power) && message > 0x3;
 
 	sCounts.power++;
 	if (getenv("LOOK") != NULL)
 		fprintf(stderr, "card: power firmware, message %#x (%#x)\n", message, value);
-	if (sKind->own_memory && message > 0x3)
-		answer = power_answer(message, value);
-	switch (sKind->own_memory && message > 0x3 ? 0 : message) {
+	if (other) {
+		answer = sKind->new_power ? new_power_answer(message, value)
+			: power_answer(message, value);
+	}
+	switch (other ? 0 : message) {
 		case 0x2:
 			answer = 0x00374f00;
 			break;
@@ -509,9 +596,9 @@ static void
 write_screen(uint32_t index, uint32_t value)
 {
 	if (index == sKind->screen_control) {
-		/* it starts, and is ready at once */
+		/* it starts, and is ready at once; bit 7: with its power, for DCN 3.5 */
 		if ((value >> 16 & 3) == 1)
-			sRegisters[sKind->screen_state] = 3;
+			sRegisters[sKind->screen_state] = 1 << 7 | 3;
 	} else if (index == sKind->screen_write) {
 		/* its commands are read */
 		sRegisters[sKind->screen_read] = value;
@@ -593,6 +680,8 @@ write_register(uint32_t index, uint32_t value)
 			security_ring(value);
 	} else if (index == SMU(66))
 		power_message(value);
+	else if (index == SMU(67) && sKind->new_power)
+		screens_message(value);
 	else if (index == sKind->safe_mode) {
 		/* the driver asks for the safe mode, and the card has done it */
 		sRegisters[index] = value & ~1u;
@@ -853,6 +942,11 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 		fprintf(stderr, "\n");
 	}
 	switch (header >> 8 & 0xff) {
+		case 0x68:
+			/* before GCN 2 */
+			for (i = 2; i < count; i++)
+				write_register(0x2000 + (WORD(1) & 0xffff) + i - 2, WORD(i));
+			break;
 		case 0x79:
 			for (i = 2; i < count; i++)
 				write_register(0xc000 + (WORD(1) & 0xffff) + i - 2, WORD(i));
@@ -989,7 +1083,8 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 		case 6:
 			interrupt(sKind->copy_clients[queue->number], sKind->copy_source,
 				/* the same sender for all of them, or each its own */
-				sKind->old ? queue->number
+				queue->number >= 2 && sKind->copy_pages != 0 ? sKind->copy_pages
+					: sKind->old ? queue->number
 					: sKind->copy_clients[1] == sKind->copy_clients[0]
 					? queue->number << 4 : 0);
 			return sKind->short_copies ? 1 : 2;
@@ -1022,11 +1117,94 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 }
 
 
+/* the first kind of copy engine, that of GCN 1 (sid.h and si_dma.c of amdgpu) */
+static uint32_t
+first_copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
+{
+	#define WORD(n) get(base + (at + (n)) % size * 4)
+	uint32_t header = WORD(0);
+	uint32_t count = header & 0xfffff;
+	uint64_t address = (uint64_t)(WORD(2) & 0xff) << 32 | WORD(1);
+	uint64_t value;
+	uint32_t i;
+
+	sCounts.copies++;
+	if (getenv("PACKETS") != NULL) {
+		fprintf(stderr, "card: packet of %s %u at %#llx:", queue->name, queue->number,
+			(unsigned long long)at);
+		for (i = 0; i < 10; i++)
+			fprintf(stderr, " %#x", WORD(i));
+		fprintf(stderr, "\n");
+	}
+	switch (header >> 28) {
+		case 2:
+			if ((header >> 26 & 3) == 0) {
+				for (i = 0; i < count; i++)
+					put(address + i * 4, WORD(3 + i));
+				return 3 + count;
+			}
+			/* entries of a table: rights, the first value, and how much more each is */
+			value = (uint64_t)WORD(6) << 32 | WORD(5);
+			for (i = 0; i < count; i += 2) {
+				put(address + i * 4, value | WORD(3));
+				put(address + i * 4 + 4, value >> 32 | WORD(4));
+				value += WORD(7);
+			}
+			return 9;
+		case 3:
+		{
+			uint64_t to = (uint64_t)(WORD(3) & 0xff) << 32 | WORD(1);
+			uint64_t from = (uint64_t)(WORD(4) & 0xff) << 32 | WORD(2);
+
+			/* bytes, or words without that bit */
+			if ((header >> 26 & 1) == 0)
+				count *= 4;
+			for (i = 0; i < count; i += 4)
+				put(to + i, get(from + i));
+			return 5;
+		}
+		case 4:
+			/* it has to end at eight words */
+			if ((at + 3) % 8 != 0)
+				wrong("a job for the copy engine at a wrong place", at);
+			if ((header >> 20 & 0xf) != 0)
+				sCounts.jobs++;
+			else if (!amd_card_has_no_copies()) {
+				run(queue, address & ~31ull, WORD(2) >> 12, 0, WORD(2) >> 12);
+			}
+			return 3;
+		case 6:
+			put(address, WORD(3));
+			return 4;
+		case 7:
+			interrupt(0, queue->number == 0 ? sKind->copy_source : sKind->copy_source_2,
+				0);
+			return 1;
+		case 9:
+			write_register(WORD(1) & 0xffff, WORD(2));
+			return 3;
+		case 13:
+			fill((uint64_t)(WORD(3) >> 16 & 0xff) << 32 | WORD(1), WORD(2),
+				(uint64_t)count * 4);
+			return 4;
+		case 14:
+			return 6;
+		case 15:
+			return 1;
+	}
+	wrong("no packet of the first copy engine", header);
+	return 1;
+	#undef WORD
+}
+
+
 static void
 run(struct queue* queue, uint64_t base, uint32_t size, uint64_t at, uint64_t end)
 {
 	while (at < end) {
-		at += queue->copies ? copy_packet(queue, base, size, at)
+		at += queue->copies && sKind->first_copies
+			? first_copy_packet(queue, base, size, at)
+			: queue->copies ? copy_packet(queue, base, size, at)
 			: packet(queue, base, size, at);
 	}
 }
@@ -1285,6 +1463,18 @@ look_at_rings(void)
 		draw->at = 0;
 		draw->active = draw->base != 0;
 	}
+	for (i = 0; i < 2 && sKind->more_draws[i].control != 0; i++) {
+		draw = &sQueues[1 + i];
+		if (draw->active || sRegisters[sKind->more_draws[i].base] == 0)
+			continue;
+		draw->name = "ring that calculates";
+		draw->base = (uint64_t)sRegisters[sKind->more_draws[i].base] << 8;
+		draw->words = 2u << (sRegisters[sKind->more_draws[i].control] & 0x3f);
+		draw->write = sKind->more_draws[i].write;
+		draw->number = 1 + i;
+		draw->at = 0;
+		draw->active = true;
+	}
 	for (i = 0; i < 4; i++) {
 		copier = &sKind->copiers[i];
 		control = copier->control != 0 ? sRegisters[copier->control] : 0;
@@ -1364,7 +1554,7 @@ write_table(void)
 
 	at += 4;
 	for (part = sKind->parts; part->part != 0; part++, count++) {
-		int places = 5;
+		int places = 6;
 		while (places > 1 && part->place[places - 1] == 0)
 			places--;
 		*(uint16_t*)at = part->part;
@@ -1519,6 +1709,8 @@ amd_card_plug(void)
 			sRegisters[sKind->first[i].place] = sKind->first[i].value;
 	}
 	sRegisters[SMU(90)] = 1;
+	if (sKind->new_power)
+		sRegisters[SMU(91)] = 1;
 	sRegisters[SMUIO_GFX] = 2 << 1;
 	sRegisters[sKind->graphics.memory] = sRegisters[sKind->memory.memory]
 		= VIDEO_CARD >> 24;
@@ -1526,7 +1718,9 @@ amd_card_plug(void)
 		= (VIDEO_CARD + VIDEO_SIZE - 1) >> 24;
 	sRegisters[sKind->graphics.offset] = sRegisters[sKind->memory.offset]
 		= VIDEO >> 24;
-	*far_register(0x3b10024) = 1;		/* the power firmware runs */
+	/* the power firmware runs; which of the two depends on the kind */
+	*far_register(0x3b10024) = 1;
+	*far_register(0x3b10028) = 1;
 	if (sKind->old)
 		*far_register(0xc0000004) = 0x10080;	/* RCU_UC_EVENTS: it can be loaded */
 
@@ -1652,6 +1846,12 @@ lx_haiku_pci_get_nth(int index, struct lx_haiku_pci_info* info)
 		info->bar_address[0] = WINDOW;
 		info->bar_size[0] = sKind->window_size;
 		info->bar_flags[0] = 2 | 4;
+		if (sKind->registers_in_2) {
+			info->bar_address[2] = REGISTERS;
+			info->bar_size[2] = sKind->registers_size;
+			info->bar_flags[2] = 4;
+			return 0;
+		}
 		info->bar_address[2] = DOORBELLS;
 		info->bar_size[2] = DOORBELLS_SIZE;
 		info->bar_flags[2] = 2 | 4;

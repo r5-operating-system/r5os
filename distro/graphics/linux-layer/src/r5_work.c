@@ -566,6 +566,18 @@ enable_work(struct work_struct* work)
 }
 
 
+// amdgpu stops an item that it never set up, all zeroes: as in Linux, there is
+// nothing to wait for. The log says it once, for a driver that forgot INIT_WORK().
+static bool
+is_set_up(struct work_struct* work, unsigned long caller)
+{
+	if (work->func != NULL)
+		return true;
+	pr_warn_once("a wait for work that was never set up, from %#lx\n", caller);
+	return false;
+}
+
+
 static bool
 flush_locked(struct work_struct* work)
 {
@@ -589,6 +601,8 @@ flush_work(struct work_struct* work)
 {
 	bool waited;
 
+	if (!is_set_up(work, _RET_IP_))
+		return false;
 	spin_lock(&sLock);
 	waited = flush_locked(work);
 	spin_unlock(&sLock);
@@ -604,6 +618,8 @@ flush_delayed_work(struct delayed_work* delayed)
 	struct work_struct* work = &delayed->work;
 	bool waited;
 
+	if (!is_set_up(work, _RET_IP_))
+		return false;
 	spin_lock(&sLock);
 	while (test_bit(WORK_STRUCT_PENDING_BIT, bits_of(work))
 			&& !is_queued_locked(work)) {
