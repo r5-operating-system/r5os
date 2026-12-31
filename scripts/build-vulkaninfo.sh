@@ -13,7 +13,7 @@ SRC="$SRCROOT/Vulkan-Tools-1.4.367/vulkaninfo"
 SYS="$SRCROOT/sysroot"
 STAGE="$SRCROOT/vulkaninfo-out"
 ROOT="$SRCROOT/vulkaninfo-pkg"
-OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/vulkan_tools-1.4.367-1-x86_64.hpkg"
+OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/vulkan_tools-1.4.367-3-x86_64.hpkg"
 
 if [[ ! -f "$TARBALL" ]]; then
 	curl -L --fail -o "$TARBALL" "$URL"
@@ -35,7 +35,7 @@ chmod 755 "$ROOT/bin/vulkaninfo"
 
 cat > "$ROOT/.PackageInfo" <<'EOF'
 name			vulkan_tools
-version			1.4.367-1
+version			1.4.367-3
 architecture		x86_64
 summary			"vulkaninfo for the Vulkan loader"
 description		"Prints the Vulkan devices the loader can open. On this image that is Lavapipe, the Mesa software driver, until a GPU ICD exists."

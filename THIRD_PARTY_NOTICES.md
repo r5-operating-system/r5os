@@ -723,7 +723,7 @@ R5 patch: `distro/skia/patches/gcc13-to-array.patch` removes `const` from the tw
 
 ### PDFium (in the PDF translator)
 
-PDFium, branch `chromium/8206`, commit `9469fd74d12d2ed03cbbf600962d95cb032bf7b9` (4 Dec 2026), built from R5's recipe `distro/pdfium` into the build-only package `pdfium_devel-8206.0-1` (`libpdfium.a` and its public headers). It is linked statically into `/system/add-ons/Translators/PDFTranslator` and nowhere else; the package itself is never installed in the image. Built with its AGG renderer; V8 (JavaScript), XFA forms, Skia, partition_alloc, brotli and the Rust codecs are left out. FreeType, ICU, zlib, libpng and libjpeg-turbo are the system's (Haiku packages, credited above). The licence report: `docs/PDFIUM-LICENSE-REPORT.md`.
+PDFium, branch `chromium/8206`, commit `9469fd74d12d2ed03cbbf600962d95cb032bf7b9` (4 Dec 2026), built from R5's recipe `distro/pdfium` into the build-only package `pdfium_devel-8206.0-2` (`libpdfium.a` and its public headers). It is linked statically into `/system/add-ons/Translators/PDFTranslator` and nowhere else; the package itself is never installed in the image. Built with its AGG renderer; V8 (JavaScript), XFA forms, Skia, partition_alloc, brotli and the Rust codecs are left out. FreeType, ICU, zlib, libpng and libjpeg-turbo are the system's (Haiku packages, credited above). The licence report: `docs/PDFIUM-LICENSE-REPORT.md`.
 
 | Piece | Project | License |
 |---|---|---|
