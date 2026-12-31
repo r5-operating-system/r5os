@@ -995,7 +995,7 @@ struct region {
 	int kind;
 };
 
-#define REGIONS		256
+#define REGIONS		16384
 
 static struct region sRegions[REGIONS];
 
@@ -1185,7 +1185,7 @@ region_find(const void* address, int kind, int remove)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		if (sRegions[i].address != address || address == NULL
 				|| sRegions[i].kind != kind) {
 			continue;
@@ -1207,7 +1207,7 @@ host_regions(void)
 	int count = 0;
 	int i;
 
-	for (i = 0; i < 256; i++)
+	for (i = 0; i < REGIONS; i++)
 		count += sRegions[i].address != NULL;
 	return count;
 }
@@ -1278,7 +1278,7 @@ lx_haiku_is_area_alloc(const void* address)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		const char* start = sRegions[i].address;
 
 		found = start != NULL && at >= start && at < start + sRegions[i].size

@@ -76,6 +76,7 @@ static const struct engine kMeteorLakeEngines[] = {
 	{ "secret", 1, 5, 0, 0x11a000, 0, 31, IDENTITY_OF(4, 6) },
 };
 #define MOST_ENGINES	8
+#define SET_APART		0x800000		/* in the window, behind the table */
 
 static const struct model kAlderLake = { 0x4621, 0x46a6, kAlderLakeEngines,
 	COUNT_OF(kAlderLakeEngines), 39, false, false, 0x130044, 0, 0 };
@@ -587,13 +588,26 @@ static void plug(const struct model* model);
 static void
 set_up_i915(void)
 {
+	int half;
+
 	/* 8 MB of entries, and nothing set apart for the screen */
 	*(uint16_t*)&sConfig[CARD][0x50] = 3 << 6;
 	sConfig[CARD][0x3c] = 11;
 	if (sModel->hasTwoHalves) {
+		/* 64 MB set apart, and the screen of the firmware at the start of it */
+		set(0x108040, 2 << 8 | 3 << 6);
+		*(uint16_t*)&sConfig[CARD][0x50] = 2 << 8 | 3 << 6;
+		memset(sWindow + SET_APART, 0x36, PICTURE_BYTES);
 		/* on: both engines for video, and that for the picture */
 		set(VIDEO_HALF + FUSES_VIDEO, 1 << 16 | 5);
-		set(FUSES_CACHE, 0);
+		/* and all banks of cache */
+		set(FUSES_COUNT, 7 << 4);
+		for (half = 0; half < 2; half++) {
+			/* the firmware said that it may sleep, and where the small one is */
+			set(half_base(half) + 0xa094, 6 << 16);
+			set(half_base(half) + SMALL_PLACE, 0x200000 | 1);
+			set(half_base(half) + SMALL_FENCE, 0x200000 | 1);
+		}
 		return;
 	}
 	/* six parts of sixteen units; here a 1 says that a part is not there */
@@ -642,8 +656,16 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 void
 intel_card_unplug(void)
 {
+	unsigned long i;
+
 	if (sOwner != NULL)
 		host_fail("the driver kept the interrupt");
+	for (i = 0; sModel->hasTwoHalves && i < PICTURE_BYTES; i++) {
+		if (sWindow[SET_APART + i] != 0x36) {
+			host_fail("the driver wrote in the picture of the firmware");
+			break;
+		}
+	}
 	xe_card_unplug();
 }
 

@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Intel's newer cards start in a test on a PC, off by default
+
+**No real card has run this.** R5 has no computer with one of these cards, and none of them is on the list of cards that start by themselves (`r5_gpu_maker.h`). This is the part of step L6h that a PC can show ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**Intel's driver `i915`, on made-up cards:**
+
+- **Alder Lake-P and Raptor Lake.** A small processor on the card (GuC) hands out the jobs. The driver starts with it, runs jobs of several programs at once, ends a job that hangs, survives a card that is lost, and stops.
+- **Meteor Lake.** The same, with the engines for video in a second part of the card. R5's side looked at one part only: interrupts, the state of the firmware for H.265 and "is the card lost" now go through all parts.
+- **The first picture.** On Meteor Lake `i915` asks the card itself for the memory that the computer's firmware set apart, and the picture on the screen is in it. R5 keeps `i915` out of it.
+- **The third small processor (GSC) stays off.** It is for protected video, and only a reset of the whole card stops it. Without it the video part does not sleep as deep.
+- **A small loss of memory** at each stop without GSC: Linux forgets a work queue then. R5 frees it.
+- **Arrow Lake** goes the same way in the code. It was not tried by itself.
+
+**Intel's driver `xe`, three points of [#6402](https://github.com/r5-operating-system/r5os/issues/6402):**
+
+- **A read of freed memory when a card is lost.** There were two causes. The scheduler of jobs could free a job while `xe` went through its list: `xe` started a queue again when the card gave no answer for 5 seconds, at the moment that it was being stopped, and the end of a job could put work in a queue after the stop. That is repaired around Linux's files (`r5_xe_gpu_scheduler.c`, `r5_sched_main.c`). The second one is in R5's layer, so under `i915` and `amdgpu` too: `destroy_workqueue()` freed a queue while the end of a job could still use it. Linux waits for that, and now R5 does (`r5_work.c`). With the timing forced by a delay, the test read freed memory in four runs of four before the second repair, and in two of four before the first. With both, four of four passed.
+- **Memory that the processor does not see.** A made-up Arc B with 1 GB, of which the processor sees 256 MB: buffers behind that part take the work of a job, and a copy brings it back.
+- **A job no longer waits for room.** A job whose buffers have no place now hears "busy", and the shell asks again, as with AMD. In the test, with the card's memory full and two jobs that hang, two jobs were handed over in 1 ms. A change of the addresses may still wait. So may a job, when the memory for `xe`'s own small jobs is full.
+
+**Also changed:** the mark that a thread was woken (`r5_wait.c`) is set in one piece. The thread check found it. No lost wake-up was seen.
+
+**Tested.** @@TESTS@@
+
+**Limits.** With GuC a job that hangs is ended after 12.5 to 20 seconds on the made-up cards. When the card is lost, `i915` does not know whose job it was, so every program hears that it was not its own. The registers that R5's screen driver shares with `i915` on these cards, and Intel's real firmware, need a real card.
+
 ## 2026-12-31 - The commits since 26 October have new numbers
 
 - **What changed:** the history of this repository was written again on 31 December 2026. Every commit since 26 October has a new number, with the same files and dates. The commits of Haiku itself did not change. The commit numbers in the documents, the tracker and the comments are now the new ones, also in the archived changelogs; no other word in them changed.

@@ -302,7 +302,7 @@ submit(struct r5_core_file* file, const struct r5_core_job* job,
 	exec.rsvd1 = file->ring[job->ring].number;
 	exec.flags |= card->ring[job->ring].flags;
 	exec.batch_len = job->ibs[0].dwords * 4;
-	if (card->resting || intel_gt_is_wedged(to_gt(card->i915)))
+	if (card->resting || r5_i915_gave_up(card->i915))
 		return R5_CORE_LOST;
 
 	fence = kzalloc_obj(*fence);

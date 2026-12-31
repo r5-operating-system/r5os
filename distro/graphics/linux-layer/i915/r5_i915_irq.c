@@ -78,6 +78,7 @@ look_at_engines(struct drm_i915_private* card, unsigned int master)
 		return;
 	/* what it asks for begins when it has cleared the banks (r5_irq.h) */
 	lx_interrupt_begin(&after);
+	/* on a Meteor Lake it finds the second part of the card by itself */
 	if (GRAPHICS_VER(card) >= 11)
 		gen11_gt_irq_handler(to_gt(card), master);
 	else
@@ -111,20 +112,50 @@ interrupt_thread(void* _card)
 static void
 reset_banks(struct drm_i915_private* card)
 {
-	if (GRAPHICS_VER(card) >= 11)
-		gen11_gt_irq_reset(to_gt(card));
-	else
+	struct intel_gt* part;
+	unsigned int i;
+
+	if (GRAPHICS_VER(card) < 11) {
 		gen8_gt_irq_reset(to_gt(card));
+		return;
+	}
+	for_each_gt(part, card, i)
+		gen11_gt_irq_reset(part);
 }
 
 
 static void
 set_up_banks(struct drm_i915_private* card)
 {
-	if (GRAPHICS_VER(card) >= 11)
-		gen11_gt_irq_postinstall(to_gt(card));
-	else
+	struct intel_gt* part;
+	unsigned int i;
+
+	if (GRAPHICS_VER(card) < 11) {
 		gen8_gt_irq_postinstall(to_gt(card));
+		return;
+	}
+	for_each_gt(part, card, i)
+		gen11_gt_irq_postinstall(part);
+}
+
+
+/*	i915 makes a queue for the third small processor of a Meteor Lake (GSC) before it
+	looks for its firmware, and forgets the queue when there is none. R5 gives none
+	(start_card() in r5_i915.c). Nobody can have used the queue yet. */
+static void
+drop_unused_queue(struct drm_i915_private* card)
+{
+	struct intel_gt* part;
+	unsigned int i;
+
+	for_each_gt(part, card, i) {
+		struct intel_gsc_uc* small = &part->uc.gsc;
+
+		if (small->wq == NULL || intel_uc_wants_gsc_uc(&part->uc))
+			continue;
+		destroy_workqueue(small->wq);
+		small->wq = NULL;
+	}
 }
 
 
@@ -132,14 +163,22 @@ int
 intel_irq_install(struct drm_i915_private* card)
 {
 	struct task_struct* thread;
+	/* the first call into R5 when the card's memory is known */
+	int status = r5_i915_leave_stolen(card);
 
+	if (status != 0)
+		return status;
+	drop_unused_queue(card);
 	memset(&sInterrupt, 0, sizeof(sInterrupt));
 	init_waitqueue_head(&sInterrupt.seen);
 	sInterrupt.event = lx_haiku_event_create();
-	if (sInterrupt.event == NULL)
+	if (sInterrupt.event == NULL) {
+		r5_i915_return_stolen();
 		return -ENOMEM;
+	}
 	thread = kthread_create(interrupt_thread, card, "i915 interrupts");
 	if (IS_ERR(thread)) {
+		r5_i915_return_stolen();
 		lx_haiku_event_delete(sInterrupt.event);
 		return PTR_ERR(thread);
 	}
@@ -166,6 +205,7 @@ intel_irq_uninstall(struct drm_i915_private* card)
 	kthread_stop(sInterrupt.thread);
 	lx_haiku_event_delete(sInterrupt.event);
 	card->irqs_enabled = false;
+	r5_i915_return_stolen();
 }
 
 

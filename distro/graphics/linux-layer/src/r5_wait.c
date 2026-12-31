@@ -186,7 +186,7 @@ woken_wake_function(struct wait_queue_entry* entry, unsigned int mode,
 {
 	/* what the caller changed before the wake-up is seen by who sees the mark */
 	smp_mb();
-	entry->flags |= WQ_FLAG_WOKEN;
+	__atomic_fetch_or(&entry->flags, WQ_FLAG_WOKEN, __ATOMIC_SEQ_CST);
 	return default_wake_function(entry, mode, flags, key);
 }
 

@@ -37,7 +37,7 @@ FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
 	"$FROM/amd_debugger.c")
 
 # a header that nobody has in this set is empty, as in the other tests
-for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
+for name in $(cat "${FILES[@]}" "$OUT"/core/drivers/gpu/drm/scheduler/*.c "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
 		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 		| sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' | sort -u); do
 	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \

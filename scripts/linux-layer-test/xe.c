@@ -32,6 +32,8 @@ void xe_shell(int seconds, int lose);
 int i915_teams_gone(void);
 /* and its test of R5's library */
 void xe_shell_library(void);
+/* one whose memory the processor sees a part of */
+void xe_shell_window(void);
 
 struct buffer {
 	struct r5_core_bo* bo;
@@ -330,6 +332,8 @@ layer_test(int seconds, int rounds, int repeats)
 	if (xe_card_only_programs()) {
 		if (xe_card_only_programs() == 3)
 			xe_shell_library();
+		else if (xe_card_only_programs() == 4)
+			xe_shell_window();
 		else
 			xe_shell(seconds, xe_card_only_programs() == 2);
 		return;

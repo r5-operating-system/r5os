@@ -348,6 +348,6 @@ i915_video(int seconds)
 	run_programs(seconds * 1000000, false);
 	run_programs(500000, true);
 
-	shell_card_video(0, 0, INTEL_FILES_GOOD);
+	shell_card_video(!intel_card_kind()->hasCache, 0, INTEL_FILES_GOOD);
 	gRings = 1;
 }

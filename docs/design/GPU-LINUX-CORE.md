@@ -893,7 +893,7 @@ Step L6d, 30 Dec 2026. `anv` finds the driver's name `xe` and asks what it asks 
 - **Sparse resources through the kernel.** `anv` would give each page an address of its own, and R5's kernel keeps a few per buffer. The patch lets `anv` use the card's own table for it, as it does on `i915`.
 - **Memory of the program itself as a buffer, counters, protected content, and a list of page faults.**
 
-**Not tried, only compiled:** a buffer in the memory that the processor does not see. It sees all memory of the made-up Arc B.
+A buffer in the memory that the processor does not see was tried on 31 Dec 2026, on a made-up Arc B of which it sees a quarter.
 
 **Before anybody turns `intel_xe` on,** the libdrm and Mesa of the image have to be built again with this. The ones of today do not know these cards.
 
@@ -907,9 +907,9 @@ What `i915` needs for each, read in `i915_pci.c`, `gt/` and `gt/uc/intel_uc.c` o
 | Sandy Bridge, Ivy Bridge, Haswell, Valleyview (6 and 7) | Not of its own in Linux's setting (`INTEL_PPGTT_ALIASING`) | Ring | The same question of keeping programs apart. `crocus` for 6, `hasvk` for 7; neither is built |
 | Broadwell, Cherryview (8) | Yes, 48 and 32 bits | Execlists | `hasvk`, which is not built; for Cherryview also the sharing of the card |
 | Ice Lake, Elkhart Lake (11) | Yes; 36 bits for Elkhart Lake | Execlists | A card without a screen side: `intel_extreme` cannot share, or has no row. Step L4b solves it |
-| Rocket Lake, Alder Lake, Raptor Lake (12.0) | Yes | Execlists for Rocket Lake and Alder Lake-S; GuC for the others | The same, and a start with GuC, which R5 has not done with `i915` |
+| Rocket Lake, Alder Lake, Raptor Lake (12.0) | Yes | Execlists for Rocket Lake and Alder Lake-S; GuC for the others | The screen, as for Ice Lake. The start with GuC runs on a made-up Alder Lake-P since 31 Dec 2026 |
 | DG1, Arc A (12.10, 12.55) | Yes | GuC | Memory on the card: the shell's `i915` side makes every buffer in the computer's memory |
-| Meteor Lake, Arrow Lake (12.70 to 12.74) | Yes | GuC | A start with GuC, a second GT for video, the screen from L4b |
+| Meteor Lake, Arrow Lake (12.70 to 12.74) | Yes | GuC, one for each GT | The screen from L4b. The start, and jobs on both GTs, run on a made-up Meteor Lake since 31 Dec 2026. Arrow Lake has the same row in `i915_pci.c` and was not tried by itself |
 
 Not looked up yet: every register that differs per old family, and what `crocus`, `hasvk` and `i915g` ask of R5's calls beyond the above.
 
@@ -926,8 +926,29 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | L6e | The open repairs are closed | No line marked open for the chip that is started |
 | L6f | The first real card, the picture left to the firmware | The desktop is drawn by the card, for five minutes, and the computer switches off normally |
 | L6g | `i915`'s screen code for these chips, after L4b | As L4b |
-| L6h | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, then Ice Lake and 8 | Each starts on a real computer |
+| L6h, on a PC done for Alder Lake-P and Meteor Lake on 31 Dec 2026 | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, then Ice Lake and 8 | On a PC: the shell's own tests on a made-up card. Then each starts on a real computer |
 
-L6e to L6h each need a computer that R5 does not have.
+L6f, L6g and the last part of L6h need a computer that R5 does not have. L6e needs a free source for the twelve repairs. What a PC can show of Arc A, Ice Lake and version 8 is not done.
 
-**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, and three with a part that does not answer. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
+**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs, and Arc B has one more: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, three with a part that does not answer, and for Arc B one where the processor sees a quarter of the memory. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
+
+**A card that is lost under `xe`** gave a read of freed memory once, on 30 Dec 2026. The causes were found on 31 Dec: a queue that ran again while it was being stopped, and a work queue in R5's layer that was freed too early. `CHANGELOG.md` has both.
+
+**The made-up cards of L6h** (`scripts/test-linux-i915.sh` with `FIRMWARE`, `scripts/linux-layer-test/xe_card_i915.c`). They are the cards of L6b with the registers and letters that `i915` uses: an Alder Lake-P, and a Meteor Lake with its engines for video on a second GT. Both go through what the Comet Lake card goes through: programs of all kinds, jobs that hang, a card that is lost, wrong or missing firmware, and jobs for video.
+
+What R5's side (`linux-layer/i915/`) needed for Meteor Lake:
+
+- **Two GTs.** The interrupts of both are set up, the card counts as lost when either is, and the state of the HuC is read where the video engines are.
+- **The memory that the firmware set apart.** The first picture is in it. On older chips `i915` hears that there is none; on Meteor Lake it asks the card itself. R5 takes all of it before `i915` uses any.
+- **No GSC**, the third small processor. It is for protected video, and only a reset of the whole card stops it, which would take the screen along. Without it the video side does not sleep as deep. The HuC then does all video but the protected kind.
+
+What only a real card can show, beside pictures, speed and the faults of the chips:
+
+- **The screen's side of the interrupt.** R5's driver of the screen owns the first register of it, and `intel_extreme` does not know a card with two GTs.
+- **Intel's firmware itself.** The made-up card checks which files are asked for and answers the letters. It runs none of it.
+- **How long a hang takes.** On the made-up cards 12.5 to 20 seconds on the engine that renders, because Linux gives a job there 7.5 seconds to make room.
+- **Whose job it was when the card is lost.** With GuC `i915` does not know, so every program hears that it was not the one.
+
+**Mesa on Meteor Lake is not done.** The R5 DRM library (`r5_translate_i915.c`) still says "no" to three things that exist from version 12.70 on: a type of memory per buffer (`SET_PAT`), which parts are for geometry (`GEOMETRY_SUBSLICES`), and Intel's table of facts (`HWCONFIG_BLOB`). What `anv` does without them was not looked up. Alder Lake is asked like Tiger Lake. Mesa ran on neither.
+
+**No card of these families is on R5's list** (`r5_gpu_maker.h`), so none starts with it by itself.

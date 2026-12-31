@@ -190,6 +190,7 @@ struct context {
 	bool inBatch, batchHasTree;
 	uint64_t batch, tree;
 	bool mayStop;						/* between commands, for another context */
+	uint64_t held;		/* where it waits for the small processor, or 0 */
 	/* what the driver said of it: 0 goes first; both times in ticks */
 	uint32_t priority;
 	uint64_t quantum, patience;
@@ -251,6 +252,8 @@ static unsigned char sConfig[DEVICES][4096];
 static char* sRegisters;
 static char* sWindow;
 static unsigned long sWindowSize;
+/* how much of it the processor sees */
+static unsigned long sSeenSize;
 static bool sHasMemory, sFaultsExpected, sQuit;
 static bool sVideoBad;					/* the firmware for video is no good */
 static int sFiles = INTEL_FILES_GOOD;
@@ -480,10 +483,13 @@ tree_place(struct context* context, uint64_t address, bool write)
 		context->stuck = true;
 		return NULL;
 	}
-	if (write && (entry & TREE_DEVICE) != 0)
+	address = (entry & ADDRESS_BITS & ~((1ull << shift) - 1))
+		+ (address & ((1ull << shift) - 1));
+	if (write && (entry & TREE_DEVICE) != 0) {
 		sCounts.own++;
-	return memory_at((entry & ADDRESS_BITS & ~((1ull << shift) - 1))
-		+ (address & ((1ull << shift) - 1)), (entry & TREE_DEVICE) != 0);
+		sCounts.hidden += address >= sSeenSize;
+	}
+	return memory_at(address, (entry & TREE_DEVICE) != 0);
 }
 
 
@@ -1432,8 +1438,16 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 				break;
 			}
 			if (!compare(word[0] >> 12 & 7, load(context, address & ~3ull, own),
-					word[1]))
+					word[1])) {
+#ifdef I915_CARD
+				/* the small processor lets it go, a turn later */
+				if (context->held != 0 && context->held == (address & ~3ull)) {
+					store(context, context->held, own, 0);
+					context->held = 0;
+				}
+#endif
 				return 0;
+			}
 			break;
 		case 0x20:
 			for (i = 3; i < count; i++)
@@ -1478,6 +1492,18 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 			store(context, address & ~3ull, (word[0] & 1 << 21) != 0,
 				load(context, ((uint64_t)word[4] << 32 | word[3]) & ~3ull, own));
 			break;
+#ifdef I915_CARD
+		case 0x2f:
+			/* only "put 1 there", with which a job of 3D holds its engine */
+			if ((word[0] >> 8 & 0xff) != 4 || (word[0] & 1 << 18) == 0
+					|| word[3] != 1) {
+				wrong("another sum in memory than it knows", word[0]);
+				break;
+			}
+			store(context, address & ~3ull, own, word[3]);
+			context->held = address & ~3ull;
+			break;
+#endif
 		case 0x31:
 			*_jump = address & ~3ull;
 			break;
@@ -1713,7 +1739,7 @@ interrupt_main(void* unused)
 static char*
 seen_by_programs(unsigned long long physical)
 {
-	return physical >= WINDOW && physical < WINDOW + sWindowSize
+	return physical >= WINDOW && physical < WINDOW + sSeenSize
 		? sWindow + (physical - WINDOW) : NULL;
 }
 
@@ -1877,6 +1903,8 @@ plug(const struct model* model)
 	sHasMemory = model->hasMemory;
 	sBroken = xe_card_broken();
 	sWindowSize = sHasMemory ? LARGE_WINDOW : SMALL_WINDOW;
+	sSeenSize = sHasMemory && xe_card_only_programs() == 4 ? LARGE_WINDOW / 4
+		: sWindowSize;
 	sRegisters = mmap(NULL, REGISTERS_SIZE, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 	sWindow = mmap(NULL, sWindowSize, PROT_READ | PROT_WRITE,
@@ -2049,7 +2077,7 @@ lx_haiku_pci_get_nth(int index, struct lx_haiku_pci_info* info)
 		info->bar_size[0] = REGISTERS_SIZE;
 		info->bar_flags[0] = 2;
 		info->bar_address[2] = WINDOW;
-		info->bar_size[2] = sWindowSize;
+		info->bar_size[2] = sSeenSize;
 		info->bar_flags[2] = 2 | 4;
 	}
 	return 0;
@@ -2134,10 +2162,13 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 
 	if (physical >= REGISTERS && physical + size <= REGISTERS + REGISTERS_SIZE)
 		place = sRegisters + (physical - REGISTERS);
-#ifndef I915_CARD
-	else if (physical >= WINDOW && physical + size <= WINDOW + sWindowSize)
-		place = sWindow + (physical - WINDOW);
+#ifdef I915_CARD
+	else if (sModel->hasTwoHalves && physical >= WINDOW
+			&& physical + size <= WINDOW + sSeenSize)
+#else
+	else if (physical >= WINDOW && physical + size <= WINDOW + sSeenSize)
 #endif
+		place = sWindow + (physical - WINDOW);
 	else {
 		wrong("the driver maps what is not its own", physical);
 		return NULL;

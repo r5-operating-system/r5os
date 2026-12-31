@@ -217,7 +217,7 @@ Buffers in a program's memory lower the free memory by about 3 MiB a round. That
 | `r5_i915_irq.c` | The interrupt stays with R5's driver of the screen. The handler for the engines runs in a thread, because a lock of the layer can sleep |
 | `r5_i915_place.c` | The screen's part of the table of addresses is left alone, and so is the window on the card's memory |
 
-**Video** is there only with `video` in `struct r5_i915_host`. Then the engines for video are rings of their own, as `i915` found them on the card: the first one on graphics version 9, because only that one does H.265, and two at most on newer cards. A file has a context for each ring, with the same addresses, so a long job for video does not hold up drawing, and only sync objects give an order between the two. `enable_guc` becomes 2 while the card starts, on the cards where `i915` would not load the firmware by itself. Jobs still go to the engines in the same way. `huc` in the block of the card says whether the small processor for H.265 runs. With `video` the glue also takes Broxton, Gemini Lake, Elkhart Lake and Jasper Lake. Meteor Lake, Cherryview and Intel's separate cards stay refused.
+**Video** is there only with `video` in `struct r5_i915_host`. Then the engines for video are rings of their own, as `i915` found them on the card: the first one on graphics version 9, because only that one does H.265, and two at most on newer cards. A file has a context for each ring, with the same addresses, so a long job for video does not hold up drawing, and only sync objects give an order between the two. `enable_guc` becomes 2 while the card starts, on the cards where `i915` would not load the firmware by itself. Jobs still go to the engines in the same way. `huc` in the block of the card says whether the small processor for H.265 runs. With `video` the glue also takes Broxton, Gemini Lake, Elkhart Lake, Jasper Lake, and Meteor Lake with Arrow Lake, which have their engines for video in a second part of the card. Cherryview and Intel's separate cards stay refused.
 
 What is not as on Linux:
 
@@ -226,9 +226,10 @@ What is not as on Linux:
 - **A job ends after 10 seconds on an engine**, as in R5's own drivers. Linux takes 20, and also counts the time that a job waits for its turn. Here that does not count: `i915_watch_jobs()` in `r5_i915_jobs.c` asks `i915` once a second how long the context of a job was on an engine, so a job ends after 10 to 13 seconds, and `CONFIG_DRM_I915_REQUEST_TIMEOUT` is 0. A job that lets nobody go first ends after about 3 seconds; `i915` finds that itself.
 - **At shutdown and restart** `r5_i915_rest()` stops the jobs and calls what Linux calls then.
 - **`ioremap_wc()` is `ioremap()`.** The kernel refuses a second mapping of the same registers with another type, and the first one is uncached.
+- **The memory that the firmware set apart is not used,** because the first picture is in it, **and the small processor for protected video (GSC) of Meteor Lake stays off.**
 - **Rights are not kept.** A buffer that a program maps for reading only can be written by the card.
 
-`scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. `intel_card_small.c` is the part that checks firmware and the one for video, with files that the test makes up; `i915_video.cpp` has jobs on both engines, the files that are missing or wrong, and four other cards of version 9. It runs once with a check of the memory and once with a check for threads that get in each other's way. `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
+`scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. `intel_card_small.c` is the part that checks firmware and the one for video, with files that the test makes up; `i915_video.cpp` has jobs on both engines, the files that are missing or wrong, and four other cards of version 9. It runs once with a check of the memory and once with a check for threads that get in each other's way. With `FIRMWARE`, the folder with Intel's files, it also runs an Alder Lake-P and a Meteor Lake, where a small processor of the card gives the engines their work (`xe_card_i915.c`). `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
 
 `scripts/test-linux-amdgpu.sh` does the same for `amdgpu`, with the made-up card of `amd_card.c` (graphics 9.3, screens DCN 2.1). It needs `VFCT`, the video BIOS as the firmware of a computer gives it, and `FIRMWARE`, the folder with the files of the package; neither is in the repository. It runs seven starts at the same time: a whole one, one without the screens, one that only rests, one where the video engine does not answer, one with programs that decode video, one on a card without that engine, and one without the firmware for it. The programs (`amdgpu_video.c`) give good jobs, jobs that may not go, and jobs that hang, and one changes its commands after they were checked. The made-up card reads those jobs through the program's own tables of addresses, and makes no picture. `STACK=1` says how much of its stack each thread needed.
 
@@ -245,20 +246,22 @@ What is not as on Linux:
 | `r5_xe_device.c`, `r5_xe_picture.c` | The picture that the computer's firmware left stays on the screen, because `xe` runs without its screen code |
 | `r5_xe_pt_walk.c`, `xe_*.h` | R5's own text in the place of files under the GPL |
 | `r5_xe_support.c` | Small calls that only `xe` needs, and "not there" for what R5 leaves out |
+| `r5_xe_gpu_scheduler.c` | A queue that is stopped stays stopped, also when a letter to the card gets no answer at that moment |
+| `r5_xe_exec.c`, `r5_xe_vm.c` | A job does not wait for others to make room; the shell hears "busy" |
 | `*.rules` | R5's own list of faults in the chips. **Not complete** |
 
 What is not as with the other two:
 
 - **Addresses go as with `amdgpu`:** a program can put parts of a buffer where it likes. Every job waits for the last change of the addresses of its file.
 - **One ring for drawing, no video.** `xe` finds the other engines, and nobody can use them yet.
-- **Of memory on the card only the part that the processor sees is used,** and all buffers have one setting for the cache.
+- **A change of the addresses may wait for other jobs,** when the card's memory is full. A job does not. When the memory for `xe`'s own small jobs is full, both wait for one of those.
 - **When a program closes its file, its jobs end.** Another program that waits for one hears that it failed.
 
 `scripts/test-linux-xe.sh` runs it on a PC, on the two made-up cards of `xe_card.c`. It needs `FIRMWARE`, the folder with Intel's files (`lnl_*.bin`, `bmg_*.bin`), which are not in the repository. `xe.c` talks to `xe` directly, and `xe_shell.cpp` runs the programs of `shell.cpp` on R5's shell.
 
 ## What both makers need
 
-`core/r5_drm_core.c` has what the connections to `i915` and `amdgpu` share, and `xe` with them: opening the card as a program of Linux would, the numbers of buffers in a file, fences, and Linux's error numbers in the words of `r5_core.h`.
+`core/r5_drm_core.c` has what the connections to `i915` and `amdgpu` share, and `xe` with them: opening the card as a program of Linux would, the numbers of buffers in a file, fences, and Linux's error numbers in the words of `r5_core.h`. `core/r5_sched_main.c` is Linux's scheduler of jobs for `amdgpu` and `xe`, whose work asks once more whether the scheduler is stopped.
 
 ## AMD's driver under the shell
 
