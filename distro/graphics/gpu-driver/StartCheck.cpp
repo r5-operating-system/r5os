@@ -22,29 +22,6 @@ static const char* const kBoot = "boot ";
 static const char* const kWhy = "why ";
 
 
-/*!	The file is whole on the disk after this, or not there: the next thing may stop
-	the computer.
-*/
-static status_t
-write_file(const char* path, const char* text)
-{
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0)
-		return errno;
-	ssize_t length = strlen(text);
-	errno = B_OK;
-	status_t status = B_OK;
-	if (write(fd, text, length) != length)
-		status = errno != B_OK ? errno : B_IO_ERROR;
-	else if (fsync(fd) != 0)
-		status = errno;
-	close(fd);
-	if (status != B_OK)
-		unlink(path);
-	return status;
-}
-
-
 static status_t
 remove_file(const char* path)
 {
@@ -75,7 +52,9 @@ StartCheck::StartCheck(const char* driver, const char* folder,
 	fButton(false),
 	fLooked(false),
 	fHasScreen(false),
-	fHasPanel(false)
+	fHasPanel(false),
+	fNoScreen(false),
+	fWorked(false)
 {
 	snprintf(fTryFile, sizeof(fTryFile), "%s%s_start_try", folder, driver);
 	snprintf(fOffFile, sizeof(fOffFile), "%s%s_screen_start", folder, driver);
@@ -106,7 +85,7 @@ StartCheck::Begin()
 	if (fLastTry) {
 		dprintf("%s: start check: the last start did not get to a good end%s%s. This "
 			"is the last try\n", fDriver, why[0] != '\0' ? ": " : "", why);
-		status = write_file(fOffFile, fText);
+		status = r5_start_mark_write(fOffFile, fText);
 	} else
 		remove_file(fOffFile);
 	if (status == B_OK)
@@ -173,24 +152,24 @@ void
 StartCheck::Looked(bool hasScreen, bool builtIn)
 {
 	fLooked = true;
-	if (hasScreen)
+	if (hasScreen) {
 		fHasScreen = true;
-	else if (builtIn)
+		fNoScreen = false;
+	} else if (builtIn)
 		fHasPanel = true;
 }
 
 
-/*!	The core runs and there is no screen: that is a good start. Nobody can see what
-	happens then, so the computer is switched off with the button. A built-in panel
-	that is not found is something else, and has to wait for the end like the rest.
+/*!	A built-in panel that is not found is something else than no screen, and has to
+	wait for the end like the rest.
 */
 void
 StartCheck::ScreensClosed()
 {
-	const bool none = fLooked && !fHasScreen && !fHasPanel;
+	if (fLooked)
+		fNoScreen = !fHasScreen && !fHasPanel;
 	fLooked = fHasScreen = fHasPanel = false;
-	if (none && fBegan && !fWrong && !fHangs && !fChecking)
-		_Pass("the core runs and no screen is connected");
+	_PassWithoutScreen();
 }
 
 
@@ -206,6 +185,8 @@ StartCheck::CardRenders()
 {
 	fChecking = false;
 	dprintf("%s: start check: the card renders right\n", fDriver);
+	fWorked = true;
+	_PassWithoutScreen();
 }
 
 
@@ -237,6 +218,14 @@ StartCheck::NotChecked()
 	fChecking = false;
 	dprintf("%s: start check: the test picture could not be made, which says "
 		"nothing about the card\n", fDriver);
+}
+
+
+void
+StartCheck::Desktop()
+{
+	fWorked = true;
+	_PassWithoutScreen();
 }
 
 
@@ -279,7 +268,8 @@ StartCheck::EndsInOrder()
 {
 	if (!fBegan || fWrong || fHangs || fNoLink || fChecking)
 		return;
-	if (fButton) {
+	// Without a screen the button is the only way.
+	if (fButton && !fNoScreen) {
 		dprintf("%s: start check: not passed: switched off with the button soon "
 			"after the start\n", fDriver);
 		_NoteReason("switched off with the button soon after the start");
@@ -290,6 +280,20 @@ StartCheck::EndsInOrder()
 
 
 // #pragma mark -
+
+
+/*!	The core runs and there is no screen: that is a good start. Nobody can see what
+	happens then, so the computer is switched off with the button. But app_server
+	gives the screens back before it asks the card for the test picture, and a card
+	that freezes the computer in that picture must have its mark still.
+*/
+void
+StartCheck::_PassWithoutScreen()
+{
+	if (fNoScreen && fWorked && fBegan && !fWrong && !fHangs && !fNoLink
+		&& !fChecking)
+		_Pass("the core runs and no screen is connected");
+}
 
 
 void
@@ -313,7 +317,7 @@ StartCheck::_Off(const char* why)
 	dprintf("%s: start check: %s. The maker's driver is off for this card from the "
 		"next start on, until R5 or the firmware has another version\n", fDriver,
 		why);
-	status_t status = write_file(fOffFile, fText);
+	status_t status = r5_start_mark_write(fOffFile, fText);
 	if (status != B_OK) {
 		dprintf("%s: start check: %s cannot be written: %s\n", fDriver, fOffFile,
 			strerror(status));
@@ -336,7 +340,7 @@ StartCheck::_WriteTry(const char* why)
 	char text[R5_START_MARK_SIZE + 192];
 	snprintf(text, sizeof(text), "%s%s%" B_PRId64 "\n%s%s%s", fText, kBoot, fBoot,
 		why != NULL ? kWhy : "", why != NULL ? why : "", why != NULL ? "\n" : "");
-	return write_file(fTryFile, text);
+	return r5_start_mark_write(fTryFile, text);
 }
 
 

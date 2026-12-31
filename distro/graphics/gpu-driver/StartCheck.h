@@ -53,6 +53,8 @@ public:
 			void				WrongPicture();
 			void				CardHangs();
 			void				NotChecked();
+	// The first picture of a desktop is there, whoever rendered it.
+			void				Desktop();
 			void				Person();
 			void				PowerButton();
 
@@ -66,6 +68,7 @@ public:
 			bool				IsOver() const { return !fBegan; }
 
 private:
+			void				_PassWithoutScreen();
 			void				_Pass(const char* why);
 			void				_Off(const char* why);
 			void				_NoteReason(const char* why);
@@ -95,6 +98,10 @@ private:
 			bool				fLooked;
 			bool				fHasScreen;
 			bool				fHasPanel;
+			// somebody looked, found none and gave them back
+			bool				fNoScreen;
+			// the card did what it will be asked in this start
+			bool				fWorked;
 };
 
 

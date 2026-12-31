@@ -17,7 +17,7 @@ Off means: the processor renders, and the reason is in the syslog. The card is t
 | Piece | What exists | What is missing |
 |---|---|---|
 | 1. The card is recognised, its rings pass | The core waits for a job on each engine and says so (`kMaker.start()`) | Nothing. A core that fails is a suspicion, because the engines for video may be the cause and the next start is without them (`VideoStart`) |
-| 2. The card renders right | `r5_pixels_compare()` from VulkanTeapot, with its own test. `DrawCompare` and `gpu_copy_debug` in app_server, only with `gpu_debug`. `r5-gpu-selftest`, a program for a stick | A small picture at each start: `r5_start_picture.h` (what is in it, and the judgement) and `SkiaStartCheck.cpp` (the card renders it) |
+| 2. The card renders right | `r5_pixels_compare()` from VulkanTeapot, with its own test. `DrawCompare` and `gpu_copy_debug` in app_server, only with `gpu_debug`. `r5-gpu-selftest`, a program for a stick | A small picture at each start: `StartPicture.h` (what is in it, and the judgement) and `SkiaStartCheck.cpp` (the card renders it) |
 | 3. The desktop is rendered by the card | `Compositor::OnGraphicsCard()`. Settings asks it through `r5_is_gpu_accelerated()` | Only a line in the log of the driver. Settings stays as it is |
 | 4a. The screen shows pictures | The frame counter (`r5_drm_screen_frames()`) | Nothing |
 | 4b. The link to the panel | DRM's property for a bad link, which `i915` sets. `amdgpu` does not set it | `r5_drm_screen_link()`, and for AMD the panel's own answer (`r5_amdgpu_link.c`) |
@@ -41,7 +41,7 @@ When does a start pass? Never after a wrong picture, a hang or a bad link, or wh
 - somebody signed in, and the desktop of that person is on the screen. Nobody types a name and a password on a dark panel. This also overrules a bad link and a screen that counted no frames;
 - three minutes went by, and the screen counts its frames;
 - the computer restarted or went off in order;
-- the core runs, and app_server found no connector with a screen. Nobody can see anything then, so such a computer is switched off with the button, and that must not count. It does not hold for a card with a built-in panel that was not found.
+- the core runs, app_server found no connector with a screen, and the card rendered the test picture, or a desktop is there that the processor or another card renders. Nobody can see anything then, so such a computer is switched off with the button, and that must not count. Without a screen app_server gives the screens back before the test picture. The mark stays until that picture is done, so a card that freezes the computer in it is not tried at every start. This rule does not hold for a card with a built-in panel that was not found.
 
 ## Two cards
 
@@ -64,11 +64,13 @@ Closing the mark at shutdown needs one more `sync()`, because the hooks run afte
 
 It has 64 by 64 pixels: a background, four rectangles, one half see-through, and an image in which every pixel has another colour. That covers a clear, a fill, a blend, an upload, a texture and the copy back to memory. All edges are on whole pixels and nothing is scaled, so the processor knows each pixel exactly, and a difference in how a card smooths an edge cannot fail a good card. The processor's picture is calculated; it does not come from a second renderer. A channel may be 4 off, and 1 % of the pixels may be wrong, as in VulkanTeapot.
 
+app_server asks only a card that has the maker's driver. R5's own `radeon_hd` does not know these questions, so nothing would be remembered, and that driver stays as it is.
+
 The card renders it with the Skia and the Vulkan device of the compositor, into an image that is never shown, before the first frame of the desktop. After a wrong picture it is done again, three times in all. When it fails, this same start already goes on with the processor, by the step that app_server takes after a lost card. The driver then answers every program that the card is lost, so they use the processor too, and Display says "Stopped until the next start" as it does today.
 
 ## The link
 
-After each new mode the driver asks the built-in panel over its control line whether it has every lane of the signal. A panel gets two seconds to say yes. When a later mode works, the verdict is taken back. An external screen is not asked: a cable or a dock can be the cause. R5 has the panel's self refresh off on AMD, so a panel that sleeps cannot look like one without a signal.
+After each new mode the driver asks the built-in panel over its control line whether it has every lane of the signal. A panel gets two seconds to say yes. When a later mode works, the verdict is taken back. On AMD the panel is asked also when `amdgpu` calls the link not active: that is how a failed training looks, and the picture is sent all the same. A panel that does not answer the question at all counts as nothing. An external screen is not asked: a cable or a dock can be the cause. R5 has the panel's self refresh off on AMD, so a panel that sleeps cannot look like one without a signal.
 
 ## The checksum says too little
 

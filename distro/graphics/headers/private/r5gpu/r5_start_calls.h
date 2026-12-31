@@ -62,12 +62,14 @@ r5_start_is_about(const struct r5_start_news* news, uint32_t vendor,
 #include "r5_gpu_node.h"
 
 
-/* Tells every driver. */
-static inline void
+/* Tells every driver, and gives how many of them it was for. 0: the card has no
+	driver with a maker's core, so nobody remembers what came of it. */
+static inline int
 r5_start_tell(uint32_t what, uint32_t value, uint32_t vendor, uint32_t device)
 {
 	struct r5_start_news news = { what, value, vendor, device };
 	char driver[64];
+	int taken = 0;
 	int i;
 
 	for (i = 0; r5_gpu_driver_at(i, driver, sizeof(driver)) == 0; i++) {
@@ -78,9 +80,11 @@ r5_start_tell(uint32_t what, uint32_t value, uint32_t vendor, uint32_t device)
 		fd = open(path, O_RDWR | O_CLOEXEC);
 		if (fd < 0)
 			continue;
-		ioctl(fd, R5_START_TELL, &news, sizeof(news));
+		if (ioctl(fd, R5_START_TELL, &news, sizeof(news)) == 0)
+			taken++;
 		close(fd);
 	}
+	return taken;
 }
 
 

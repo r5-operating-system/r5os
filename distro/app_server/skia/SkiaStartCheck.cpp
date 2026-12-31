@@ -145,7 +145,9 @@ render_picture(void* cookie, uint8_t* bits)
 bool
 start_check_card(SkiaGpu* gpu, uint32 vendor, uint32 device)
 {
-	r5_start_tell(R5_START_CHECK_BEGINS, 0, vendor, device);
+	// only for a card with the maker's driver, which remembers it for the next start
+	if (r5_start_tell(R5_START_CHECK_BEGINS, 0, vendor, device) == 0)
+		return true;
 	bigtime_t start = system_time();
 	int share;
 	start_picture_verdict verdict = start_picture_judge(render_picture, gpu, &share);

@@ -234,8 +234,10 @@ tell_thread(void* _news)
 	MutexLocker locker(sLock);
 	if (sCheck == NULL)
 		return B_NO_INIT;
-	if (!r5_start_is_about(&news, sCard.vendor, sCard.device))
-		return B_OK;
+	const bool aboutThis = r5_start_is_about(&news, sCard.vendor, sCard.device);
+	// The desktop of another card says that nobody will ask this one.
+	if (!aboutThis && news.what != R5_START_DESKTOP)
+		return B_ENTRY_NOT_FOUND;
 	switch (news.what) {
 		case R5_START_CHECK_BEGINS:
 			sCheck->CheckBegins();
@@ -254,7 +256,8 @@ tell_thread(void* _news)
 			break;
 		case R5_START_DESKTOP:
 			dprintf("%s: start check: the %s renders the desktop\n", kMaker.name,
-				news.value != 0 ? "card" : "processor");
+				news.value == 0 ? "processor" : aboutThis ? "card" : "other card");
+			sCheck->Desktop();
 			break;
 		case R5_START_PERSON:
 			sCheck->Person();

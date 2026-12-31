@@ -453,10 +453,48 @@ test_no_monitor()
 		CHECK(start.status == B_OK && !is_there("screen_start"));
 		for (int j = 0; j < 3; j++)
 			start.Looked(false, false);
-		CHECK(!start.IsOver());
 		start.ScreensClosed();
+		// the test picture is still to come
+		CHECK(!start.IsOver() && is_there("start_try"));
+		start.CheckBegins();
+		CHECK(!start.IsOver());
+		start.CardRenders();
 		CHECK(start.IsOver() && is_clean());
 		// and then the plug, each time
+	}
+	// The processor or the other card renders: nobody asks this one. In any order.
+	for (int i = 0; i < 4; i++) {
+		Start start;
+		CHECK(start.status == B_OK && !is_there("screen_start"));
+		start.Looked(false, false);
+		if (i % 2 == 0)
+			start.Desktop();
+		CHECK(!start.IsOver());
+		start.ScreensClosed();
+		if (i % 2 != 0)
+			start.Desktop();
+		CHECK(start.IsOver() && is_clean());
+	}
+	// the picture could not be made, and the card goes on with the desktop
+	{
+		Start start;
+		start.Looked(false, false);
+		start.ScreensClosed();
+		start.CheckBegins();
+		start.NotChecked();
+		CHECK(!start.IsOver());
+		start.Desktop();
+		CHECK(is_clean());
+	}
+	// the button, before anybody said who renders
+	for (int i = 0; i < 3; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Looked(false, false);
+		start.ScreensClosed();
+		start.PowerButton();
+		start.EndsInOrder();
+		CHECK(is_clean());
 	}
 	// a monitor in the next start: checked like any other
 	{
@@ -496,6 +534,19 @@ test_no_monitor()
 		CHECK(start.status == B_OK && is_there("screen_start"));
 		start.Looked(false, false);
 		start.ScreensClosed();
+		start.Desktop();
+		CHECK(is_clean());
+	}
+	// a screen that comes later is checked like any other
+	{
+		Start start;
+		start.Looked(false, false);
+		start.ScreensClosed();
+		start.Looked(true, false);
+		start.Good();
+		start.Desktop();
+		CHECK(!start.IsOver());
+		start.TimeIsUp();
 		CHECK(is_clean());
 	}
 	// no screen does not make a wrong picture right
@@ -505,6 +556,54 @@ test_no_monitor()
 	start.Looked(false, false);
 	start.ScreensClosed();
 	CHECK(is_there("screen_start"));
+}
+
+
+/*!	The screens are given back, and then the card freezes the computer in the test
+	picture: this must not come back at every start.
+*/
+static void
+test_no_monitor_and_a_freeze()
+{
+	fresh();
+	for (int i = 0; i < 2; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Looked(false, false);
+		start.ScreensClosed();
+		start.CheckBegins();
+		CHECK(!start.IsOver() && is_there("start_try"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+	}
+	// only the card hangs
+	fresh();
+	for (int i = 0; i < 2; i++) {
+		Start start;
+		CHECK(start.status == B_OK);
+		start.Looked(false, false);
+		start.ScreensClosed();
+		start.CheckBegins();
+		start.CardHangs();
+		start.Desktop();
+		start.EndsInOrder();
+		CHECK(start.IsCardOff() && is_there("start_try"));
+	}
+	{
+		Start start;
+		CHECK(start.status == B_NOT_ALLOWED);
+	}
+	// or renders wrong
+	fresh();
+	Start start;
+	start.Looked(false, false);
+	start.ScreensClosed();
+	start.CheckBegins();
+	start.WrongPicture();
+	start.Desktop();
+	CHECK(start.IsCardOff() && is_there("screen_start"));
 }
 
 
@@ -591,6 +690,7 @@ main()
 	test_no_link();
 	test_dark_panel();
 	test_no_monitor();
+	test_no_monitor_and_a_freeze();
 	test_two_cards();
 	test_full_disk();
 	test_no_place_to_write();

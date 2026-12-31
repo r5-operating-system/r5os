@@ -34,8 +34,6 @@ public:
 			void				Done();
 
 private:
-			status_t			_Write(const char* text) const;
-
 			const char*			fDriver;
 			const char*			fFile;
 			const char* const*	fFolders;
