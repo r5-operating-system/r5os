@@ -6,9 +6,9 @@
 
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
 	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
-	the cards of r5_gpu_maker.h that say so; today that is none. "gpu false" turns it off
-	everywhere. The engines for video stay off until they also say "gpu_maker_video true",
-	and after a start with them that did not end well (VideoStart.h).
+	the cards of r5_gpu_maker.h that say so. "gpu false" turns it off
+	everywhere. The engines for video stay off until they also say "gpu_maker_video
+	true", and after a start with them that did not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
 	firmware is gone once it starts. "gpu_maker_screen false" leaves the screens alone.
@@ -16,10 +16,10 @@
 
 	It has the paths that the screen's driver would give it, so no program sees a
 	difference.
-	On AMD, R5's own driver and this one are never there together: take() fails when
-	R5's own has the card, and on a card where this one is on without a setting R5's own
-	never starts. When this one does not start, the processor draws, and Settings says
-	why (keep_result()).
+	On AMD, R5's own driver and this one are never on one card: on a card where this one
+	is on without a setting R5's own never starts, and on any other take() fails while
+	R5's own is installed. When this one does not start, the processor renders, and Settings
+	says why (keep_result()).
 */
 
 

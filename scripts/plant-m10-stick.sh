@@ -36,6 +36,9 @@
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
 # "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
 # the desktop, and every new picture shown with a flip.
+# "PLAY=FOLDER plant-m10-stick.sh amd-default" asks whether AMD's own driver can be
+# on by default, with the command amd-check: the driver is the one in the image, and
+# no setting turns it or anything else on.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 # When the image has a driver in its own package already (intel_gpu since #6474), that
 # one is used and FILE is left out: with two, R5 loads the first and starts the other
@@ -121,9 +124,16 @@ amd | amd-flips)
 	blocked=add-ons/kernel/drivers/bin/radeon_hd
 	[ -z "${AMD_GPU:-}" ] || cp "$AMD_GPU" "$STAGE/amd_gpu"
 	;;
+amd-default)
+	printf 'gpu_debug true\n' > "$STAGE/radeon_hd"
+	[ -n "${PLAY:-}" ] || { echo "plant FAIL: PLAY is no folder" >&2; exit 1; }
+	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-check" > "$STAGE/amd-check"
+	chmod 755 "$STAGE/amd-check"
+	head -c 262144 /dev/zero | tr '\0' '\n' > "$STAGE/start.txt"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd or amd-flips)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd, amd-flips or amd-default)" >&2
 	exit 1
 	;;
 esac
@@ -261,6 +271,45 @@ EOT
 	for name in amd-next start.txt; do
 		cmp "$STAGE/$name" "$STAGE/$name.back" \
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
+fi
+if [ -f "$STAGE/amd-check" ]; then
+	# Nothing of an earlier stick may be left in the image: a driver, a list of what
+	# is hidden, or the mark of a start without a picture.
+	N=myfs/system/non-packaged
+	S=myfs/system/settings
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm $S/packages
+rm $S/kernel/drivers/radeon_hd_screen_start
+rm $S/kernel/drivers/radeon_hd_video_start
+rm $N/add-ons/kernel/drivers/bin/amd_gpu
+rm $N/add-ons/kernel/drivers/dev/graphics/amd_gpu
+mkdir $N
+mkdir $N/bin
+rm $N/bin/amd-next
+rm $N/bin/amd-check
+cp :$STAGE/amd-check $N/bin/amd-check
+cp $N/bin/amd-check :$STAGE/amd-check.back
+mkdir myfs/system/var
+mkdir myfs/system/var/log
+mkdir myfs/system/var/log/r5-gpu
+rm myfs/system/var/log/r5-gpu/start.txt
+cp :$STAGE/start.txt myfs/system/var/log/r5-gpu/start.txt
+cp myfs/system/var/log/r5-gpu/start.txt :$STAGE/start.txt.back
+quit
+EOT
+	for name in amd-check start.txt; do
+		cmp "$STAGE/$name" "$STAGE/$name.back" \
+			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
+	# rm says nothing when a file stays
+	for name in $S/packages $N/add-ons/kernel/drivers/dev/graphics/amd_gpu; do
+		rm -f "$STAGE/left"
+		"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT || true
+cp $name :$STAGE/left
+quit
+EOT
+		[ ! -s "$STAGE/left" ] || { echo "plant FAIL: $name is still there" >&2; exit 1; }
 	done
 fi
 if [ -f "$STAGE/gpu-check" ]; then
