@@ -164,7 +164,8 @@ struct r5_display_mode {
 
 enum r5_display_format {
 	R5_DISPLAY_FORMAT_XRGB8888 = 1,	/* B, G, R, X in memory */
-	R5_DISPLAY_FORMAT_ARGB8888 = 2
+	R5_DISPLAY_FORMAT_ARGB8888 = 2,
+	R5_DISPLAY_FORMAT_XBGR2101010 = 3	/* red is the lowest; for HDR only */
 };
 
 struct r5_display_buffer {
@@ -183,10 +184,23 @@ struct r5_display_connector_info {
 	uint8_t edid[512];
 };
 
+/*
+ * What the numbers of a picture mean. All 0: ordinary. In HDR they are PQ (SMPTE ST
+ * 2084) in the colours of BT.2020, in a buffer of 10 bits, and the light is what the
+ * screen hears of the picture: 0 is unknown.
+ */
+struct r5_display_colors {
+	bool hdr;
+	uint16_t brightest;		/* cd/m2 */
+	uint16_t brightestFull;	/* cd/m2, the whole screen */
+	uint32_t darkest;		/* in 1/10000 cd/m2 */
+};
+
 struct r5_display_output {
 	uint32_t connector;
 	struct r5_display_mode mode;
 	struct r5_display_buffer buffer;
+	struct r5_display_colors colors;	/* only of an engine with HDR */
 };
 
 /* --- The calls ------------------------------------------------------------ */
@@ -269,6 +283,13 @@ struct r5_display_hdr {
  */
 bool r5_display_edid_hdr(const uint8_t* edid, size_t size,
 	struct r5_display_hdr* hdr);
+
+/*
+ * An ordinary image for a screen in HDR, such as the pointer: B, G, R, A with
+ * premultiplied alpha, in and out, in place. White gets this many cd/m2. The numbers
+ * come out in the PQ curve, 8 bits, in the colours of BT.2020.
+ */
+void r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white);
 
 /*
  * Whether a screen is plugged in, from the hot-plug detect pin alone: no

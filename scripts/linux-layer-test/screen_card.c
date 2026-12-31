@@ -1855,6 +1855,70 @@ test_hdr_beside(struct card* card, struct r5_drm_screen* screen,
 }
 
 
+/*	The desktop in HDR: two pictures of the part that draws take turns, and the kernel's
+	debugger sees them, also after that part gave them back. */
+static void
+test_hdr_offered(struct card* card, struct r5_drm_screen* screen,
+	const struct r5_screen_commit* hdr)
+{
+	struct r5_screen_commit desktop = *hdr;
+	struct r5_core_picture pictures[2] = {
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 },
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 }
+	};
+	struct r5_core_picture plain = { .width = 1920, .height = 1200 };
+	struct drm_mode_create_dumb wanted = { .width = 1920, .height = 1200 };
+	struct drm_gem_object* memory[3];
+	struct r5_drm_file drawer;
+	u32* address[2];
+	u32 bytesPerRow;
+	int i;
+
+	CHECK(r5_drm_file_open(card->drm, &drawer) == 0);
+	for (i = 0; i < 3; i++) {
+		struct r5_core_picture* picture = i < 2 ? &pictures[i] : &plain;
+
+		CHECK(make_dumb(drawer.drm, card->drm, &wanted) == 0);
+		memory[i] = drm_gem_object_lookup(drawer.drm, wanted.handle);
+		picture->bytes_per_row = wanted.pitch;
+		CHECK(r5_drm_screen_offer(memory[i], picture) == R5_CORE_OK);
+	}
+	desktop.outputs[0].buffer = plain.number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_BAD_VALUE);
+	desktop.outputs[0].buffer = pictures[0].number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	CHECK(!is_ordinary(card, 1));
+	CHECK(r5_drm_screen_flip(screen, 1, plain.number) == R5_CORE_BAD_VALUE);
+	CHECK(r5_drm_screen_flip(screen, 1, pictures[1].number) == R5_CORE_OK);
+	wait_for_flip(screen, 1);
+
+	CHECK(r5_drm_screen_kernel_address(screen, plain.number, &bytesPerRow)
+		== NULL);
+	for (i = 0; i < 2; i++) {
+		address[i] = r5_drm_screen_kernel_address(screen, pictures[i].number,
+			&bytesPerRow);
+		CHECK(address[i] != NULL && bytesPerRow == pictures[i].bytes_per_row);
+		CHECK(r5_drm_screen_kernel_address(screen, pictures[i].number,
+			&bytesPerRow) == address[i]);
+	}
+	for (i = 0; i < 3; i++) {
+		r5_drm_screen_withdraw(memory[i]);
+		drm_gem_object_put(memory[i]);
+	}
+	fput(drawer.file);
+	flush_delayed_fput();
+	for (i = 0; i < 2 && address[i] != NULL; i++)
+		address[i][1920 * 1200 - 1] = 0x25294a52;
+	r5_drm_screen_kernel_forget(screen, pictures[0].number);
+	CHECK(r5_drm_screen_kernel_address(screen, pictures[0].number, &bytesPerRow)
+		== NULL);
+	/* the other one goes with the screen, or here */
+	CHECK(r5_drm_screen_kernel_address(screen, pictures[1].number, &bytesPerRow)
+		== address[1]);
+	r5_drm_screen_kernel_forget(screen, pictures[1].number);
+}
+
+
 /*	The four settings of HDR, and that nothing of them is left behind, on whatever way
 	it ends. */
 static void
@@ -1987,6 +2051,7 @@ test_hdr(struct card* card)
 	card->sockets[0].isPlugged = false;
 
 	test_hdr_beside(card, screen, &hdr);
+	test_hdr_offered(card, screen, &hdr);
 
 	/* and the end of app_server */
 	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);

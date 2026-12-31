@@ -76,7 +76,9 @@ struct drm_connector;
 void r5_drm_screen_set_link(int (*link)(struct drm_connector* connector));
 /*	Where the kernel sees a buffer, for its debugger. NULL when it cannot. The memory
 	does not move and the address stays right, also while no screen shows the buffer,
-	until kernel_forget() or until the buffer goes. */
+	until kernel_forget() or until the buffer goes. Of the part that draws only a
+	picture with 10 bits has an address, three at a time, and it stays when that part
+	gives the picture back. */
 void* r5_drm_screen_kernel_address(struct r5_drm_screen* screen,
 	uint32_t number, uint32_t* _bytesPerRow);
 void r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number);

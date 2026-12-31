@@ -8,6 +8,7 @@
 
 
 #include "Shell.h"
+#include "r5_screen_calls.h"
 
 #include <errno.h>
 #include <new>
@@ -170,6 +171,10 @@ Card::_Scanout(File* file, void* buffer, size_t length)
 			|| in.bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN != 0
 			|| (uint64)in.bytes_per_row * in.height > R5_GPU_SCANOUT_MAX_BYTES)
 			return _Refuse("SCANOUT_BO", "size", B_BAD_VALUE);
+		if (in.format != B_RGB32 && in.format != R5_GPU_SCANOUT_RGB10)
+			return _Refuse("SCANOUT_BO", "format", B_BAD_VALUE);
+		if (in.format == R5_GPU_SCANOUT_RGB10)
+			picture.format = R5_SCREEN_FORMAT_10;
 		picture.width = in.width;
 		picture.height = in.height;
 		picture.bytes_per_row = in.bytes_per_row;
@@ -201,7 +206,8 @@ Card::_Scanout(File* file, void* buffer, size_t length)
 		in.width = picture.width;
 		in.height = picture.height;
 		in.bytes_per_row = picture.bytes_per_row;
-		in.format = B_RGB32;
+		in.format = picture.format == R5_SCREEN_FORMAT_10
+			? R5_GPU_SCANOUT_RGB10 : B_RGB32;
 		in.display_offset = picture.number;
 		status = copy_out(buffer, length, &in, sizeof(in));
 	}

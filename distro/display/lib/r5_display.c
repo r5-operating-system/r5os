@@ -6,6 +6,7 @@
  */
 #include "R5Display.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -421,6 +422,67 @@ r5_display_edid_hdr(const uint8_t* edid, size_t size,
 		}
 	}
 	return hdr->pq && hdr->bt2020;
+}
+
+
+/* SMPTE ST 2084: from cd/m2 to a number from 0 to 1 */
+static double
+light_to_pq(double light)
+{
+	const double y = pow(light / 10000.0, 2610.0 / 16384.0);
+	return pow((3424.0 / 4096.0 + 2413.0 / 128.0 * y)
+		/ (1.0 + 2392.0 / 128.0 * y), 2523.0 / 32.0);
+}
+
+
+void
+r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white)
+{
+	/* by the square root of the light, because the curve is steep near black */
+	enum { kSteps = 1024 };
+	float light[256];
+	float curve[kSteps + 1];
+
+	for (int i = 0; i < 256; i++) {
+		const double value = i / 255.0;
+		light[i] = value <= 0.04045 ? value / 12.92
+			: pow((value + 0.055) / 1.055, 2.4);
+	}
+	for (int i = 0; i <= kSteps; i++) {
+		const double root = (double)i / kSteps;
+		curve[i] = light_to_pq(root * root * white) * 255.0;
+	}
+	for (size_t i = 0; i < count; i++) {
+		/* from BT.709 to BT.2020 (ITU-R BT.2087) */
+		static const float kMatrix[3][3] = {
+			{ 0.6274039f, 0.3292830f, 0.0433131f },
+			{ 0.0690973f, 0.9195404f, 0.0113623f },
+			{ 0.0163914f, 0.0880133f, 0.8955953f }
+		};
+		const uint32_t alpha = pixels[i] >> 24;
+		uint32_t out = alpha << 24;
+		float rgb[3];
+		if (alpha == 0) {
+			pixels[i] = 0;
+			continue;
+		}
+		for (int c = 0; c < 3; c++) {
+			uint32_t value = (pixels[i] >> (16 - 8 * c)) & 0xff;
+			value = (value * 255 + alpha / 2) / alpha;
+			rgb[c] = light[value > 255 ? 255 : value];
+		}
+		for (int c = 0; c < 3; c++) {
+			float at = sqrtf(kMatrix[c][0] * rgb[0] + kMatrix[c][1] * rgb[1]
+				+ kMatrix[c][2] * rgb[2]) * kSteps;
+			int step = (int)at;
+			if (step > kSteps - 1)
+				step = kSteps - 1;
+			const float value = curve[step]
+				+ (curve[step + 1] - curve[step]) * (at - step);
+			out |= (uint32_t)(value * alpha / 255.0f + 0.5f) << (16 - 8 * c);
+		}
+		pixels[i] = out;
+	}
 }
 
 

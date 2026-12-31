@@ -23,6 +23,7 @@ struct engine {
 	/* what the last commit shows there; 0: nothing */
 	uint16_t widths[R5_SCREEN_MAX_CONNECTORS];
 	uint16_t heights[R5_SCREEN_MAX_CONNECTORS];
+	uint8_t depths[R5_SCREEN_MAX_CONNECTORS];
 	/* the pointer that the driver took last, since the last commit */
 	struct r5_display_cursor_state cursors[R5_SCREEN_MAX_CONNECTORS];
 	bool hasNoCursor[R5_SCREEN_MAX_CONNECTORS];
@@ -219,6 +220,12 @@ kernel_commit(void* _engine, const struct r5_display_output* outputs,
 		commit.outputs[i].height = outputs[i].buffer.height;
 		commit.outputs[i].bytes_per_row = outputs[i].buffer.bytesPerRow;
 		from_mode(&outputs[i].mode, &commit.outputs[i].mode);
+		if (!outputs[i].colors.hdr)
+			continue;
+		commit.outputs[i].colors.hdr = 1;
+		commit.outputs[i].colors.brightest = outputs[i].colors.brightest;
+		commit.outputs[i].colors.brightest_average = outputs[i].colors.brightestFull;
+		commit.outputs[i].colors.darkest = outputs[i].colors.darkest;
 	}
 	commit.main_buffer = engine->mainBuffer;
 	memset(engine->cursors, 0, sizeof(engine->cursors));
@@ -231,6 +238,7 @@ kernel_commit(void* _engine, const struct r5_display_output* outputs,
 			continue;
 		engine->widths[outputs[i].connector] = outputs[i].mode.hActive;
 		engine->heights[outputs[i].connector] = outputs[i].mode.vActive;
+		engine->depths[outputs[i].connector] = commit.outputs[i].colors.depth;
 	}
 	return 0;
 }
@@ -403,6 +411,24 @@ r5_display_kernel_name(struct r5_display* display, uint32_t connector)
 	return display == NULL || sEngine == NULL
 			|| connector >= R5_SCREEN_MAX_CONNECTORS
 		? "" : sEngine->connectors[connector].name;
+}
+
+
+bool
+r5_display_kernel_can_hdr(struct r5_display* display, uint32_t connector)
+{
+	return display != NULL && sEngine != NULL
+		&& connector < R5_SCREEN_MAX_CONNECTORS
+		&& sEngine->connectors[connector].hdr != 0;
+}
+
+
+uint32_t
+r5_display_kernel_depth(struct r5_display* display, uint32_t connector)
+{
+	return display != NULL && sEngine != NULL
+			&& connector < R5_SCREEN_MAX_CONNECTORS
+		? sEngine->depths[connector] : 0;
 }
 
 

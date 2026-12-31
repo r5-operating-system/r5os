@@ -159,10 +159,45 @@ typedef struct r5_display_hdr_info {
 	float		brightest;		// a small part of the screen
 	float		brightestFull;	// the whole screen, held
 	float		darkest;
+	bool		canShow;		// this driver can send HDR to it now
 } r5_display_hdr_info;
 
 typedef status_t (*r5_get_display_hdr_hook)(uint32 output,
 	r5_display_hdr_info* info);
+
+
+// A screen in HDR, and back. The picture is a buffer of app_server's
+// (R5_GPU_SCANOUT_NEW) of the size of the screen's mode: in HDR one with
+// R5_GPU_SCANOUT_RGB10, whose numbers are PQ in the colours of BT.2020, and else an
+// ordinary one or R5_DISPLAY_FLIP_OWN. From then on the flip hook takes buffers of
+// the same kind and size, and in HDR not R5_DISPLAY_FLIP_OWN. The pointer of the
+// display hardware gets the same colours. The light of the picture goes to the
+// screen. In HDR a second call changes these. After an error the screen shows what
+// it did before. A new mode of the screen is an ordinary picture again; other
+// screens and the screens off and on do not change it.
+#define R5_SET_DISPLAY_HDR				0x52356f0c
+
+typedef struct r5_display_hdr_picture {
+	bool		hdr;
+	uint64		displayOffset;
+	uint32		width;
+	uint32		height;
+	uint32		bytesPerRow;
+	// in cd/m2; 0: not known
+	float		brightest;
+	float		brightestFull;
+	float		darkest;
+	float		white;			// of the pointer
+	uint32		depth;			// out: bits for a colour on the cable, 0: unknown
+} r5_display_hdr_picture;
+
+typedef status_t (*r5_set_display_hdr_hook)(uint32 output,
+	r5_display_hdr_picture* picture);
+
+// Another light for the white of the pointer on a screen in HDR, in cd/m2.
+#define R5_SET_DISPLAY_HDR_WHITE		0x52356f0d
+
+typedef status_t (*r5_set_display_hdr_white_hook)(uint32 output, float white);
 
 
 #endif	// R5_DISPLAY_OUTPUTS_H

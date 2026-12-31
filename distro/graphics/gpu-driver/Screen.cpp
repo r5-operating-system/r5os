@@ -98,8 +98,13 @@ static int32 sRests;
 static Job sLastJob;
 static bool sWorked;
 static unsigned long sStackLeft;
+// What the kernel's debugger has: the picture that is shown, and of a screen in HDR
+// also the one that it takes turns with.
 static uint32 sBufferShown;
+static uint32 sBufferOther;
 static r5_screen_mode sModeShown;
+static bool sHDRShown;
+static uint32 sFirstConnector;
 // what the log said last of each connector: 0 nothing yet, 1 empty, 2 connected
 static uint8 sSaid[R5_SCREEN_MAX_CONNECTORS];
 static bool sSaidFlip;
@@ -128,6 +133,7 @@ static bool sBlanks;
 static bool sAsleep;
 static bool sMovedBefore;
 static uint32 sBufferBefore;
+static bool sHDRBefore;
 
 
 // #pragma mark - what goes to the log
@@ -181,26 +187,34 @@ note_brightness(bool sets, int answer, const r5_screen_brightness& brightness)
 
 /*!	The kernel's debugger draws in this picture, whose memory stays in its place as
 	long as the debugger has the address. app_server may flip to another picture in
-	between; then the text of the debugger is right but not on the screen. Without a
+	between; then the text of the debugger is right but not on the screen. In HDR it
+	hears of each flip, because nobody shows the ordinary picture then. Without a
 	picture the debugger gets back the one of the computer's firmware.
 */
 static void
-tell_debugger(uint32 number, const r5_screen_mode* mode)
+tell_debugger(uint32 number, const r5_screen_mode* mode, bool hdr = false)
 {
-	const uint32 before = sBufferShown;
+	const uint32 before[] = { sBufferShown, sBufferOther };
 	if (mode != NULL)
 		sModeShown = *mode;
+	sHDRShown = hdr;
 	uint32 bytesPerRow;
 	void* address = number != 0
 		? r5_drm_screen_kernel_address(sScreen, number, &bytesPerRow) : NULL;
 	if (address != NULL) {
-		frame_buffer_update((addr_t)address, mode->h_active, mode->v_active, 32,
-			bytesPerRow);
+		frame_buffer_update((addr_t)address, sModeShown.h_active,
+			sModeShown.v_active, hdr ? FRAME_BUFFER_DEPTH_HDR : 32, bytesPerRow);
 	} else
 		frame_buffer_update(0, 0, 0, 0, 0);
 	sBufferShown = address != NULL ? number : 0;
-	if (before != 0 && before != sBufferShown)
-		r5_drm_screen_kernel_forget(sScreen, before);
+	// an address costs too much to ask for it at every flip
+	sBufferOther = hdr && address != NULL
+		? before[before[0] != number ? 0 : 1] : 0;
+	for (size_t i = 0; i < B_COUNT_OF(before); i++) {
+		if (before[i] != 0 && before[i] != sBufferShown
+			&& before[i] != sBufferOther)
+			r5_drm_screen_kernel_forget(sScreen, before[i]);
+	}
 }
 
 
@@ -229,7 +243,8 @@ commit(r5_screen_commit& what)
 	}
 
 	const r5_screen_mode& mode = what.outputs[0].mode;
-	tell_debugger(what.outputs[0].buffer, &mode);
+	sFirstConnector = what.outputs[0].connector;
+	tell_debugger(what.outputs[0].buffer, &mode, what.outputs[0].colors.hdr != 0);
 	int frames = r5_drm_screen_frames(sScreen);
 	dprintf("%s: screen: %" B_PRIu32 " on, the first %ux%u at %" B_PRIu32 " kHz, "
 		"%d frames in 100 ms%s\n", kMaker.name, what.count, mode.h_active,
@@ -347,6 +362,10 @@ do_job(Job* job)
 				job->flip.buffer);
 			if (answer == R5_CORE_OK)
 				hdr_test_saw_flip(job->flip);
+			if (answer == R5_CORE_OK && sHDRShown
+				&& job->flip.connector == sFirstConnector
+				&& job->flip.buffer != sBufferShown)
+				tell_debugger(job->flip.buffer, NULL, true);
 			note_stack("a flip");
 			if (!sSaidFlip) {
 				sSaidFlip = true;
@@ -370,13 +389,14 @@ do_job(Job* job)
 			sAsleep = true;
 			// memory that stays in its place is not kept by a card without power
 			sBufferBefore = sBufferShown;
+			sHDRBefore = sHDRShown;
 			tell_debugger(0, NULL);
 			return B_OK;
 		case kWake:
 		{
 			sAsleep = false;
 			if (sBufferBefore != 0)
-				tell_debugger(sBufferBefore, &sModeShown);
+				tell_debugger(sBufferBefore, &sModeShown, sHDRBefore);
 			bool moves = r5_drm_screen_moves(sScreen) != 0;
 			hdr_test_woke();
 			dprintf("%s: screen: after the sleep %s%s\n", kMaker.name,

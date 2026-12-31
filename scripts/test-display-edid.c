@@ -3,11 +3,11 @@
  * Copyright 2026 R5 Operating System Contributors
  *
  * Host test of the modes that libr5display takes from an EDID: the video codes
- * of CTA-861, which decide the range of the colours on HDMI (#6164), and what a
- * screen says about HDR.
+ * of CTA-861, which decide the range of the colours on HDMI (#6164), what a
+ * screen says about HDR, and the pointer in its colours.
  *
  * cc -Wall -Wextra -Idistro/display/lib scripts/test-display-edid.c \
- *	distro/display/lib/r5_display.c -o /tmp/test-display-edid && \
+ *	distro/display/lib/r5_display.c -o /tmp/test-display-edid -lm && \
  *	/tmp/test-display-edid
  */
 #include <stdio.h>
@@ -128,10 +128,48 @@ test_hdr(void)
 }
 
 
+/* Numbers of ITU-R BT.2408: white at 203 cd/m2 is 58 % of the PQ curve, and a grey
+ * stays grey. The rest is worked out from the formulas of BT.2087 and ST 2084. */
+static int
+test_image(void)
+{
+	static const struct {
+		uint32_t from, to;
+		float white;
+	} kImages[] = {
+		{ 0xffffffff, 0xff949494, 203 },
+		{ 0xffffffff, 0xff828282, 100 },
+		{ 0xff000000, 0xff000000, 203 },
+		{ 0xffcc0000, 0xff7b4930, 203 },
+		{ 0xff336698, 0xff566175, 203 },
+		{ 0x80808080, 0x804a4a4a, 203 },	/* half of a white */
+		{ 0x00000000, 0x00000000, 203 },
+		{ 0x00ffffff, 0x00000000, 203 }
+	};
+	int failed = 0;
+	for (size_t i = 0; i < sizeof(kImages) / sizeof(kImages[0]); i++) {
+		uint32_t pixel = kImages[i].from;
+		int ok = 1;
+		r5_display_image_to_hdr(&pixel, 1, kImages[i].white);
+		for (int shift = 0; shift < 32; shift += 8) {
+			int off = (int)((pixel >> shift) & 0xff)
+				- (int)((kImages[i].to >> shift) & 0xff);
+			if (off < -1 || off > 1)
+				ok = 0;
+		}
+		printf("%s image %08x at %.0f cd/m2: %08x\n", ok ? "PASS" : "FAIL",
+			(unsigned)kImages[i].from, kImages[i].white, (unsigned)pixel);
+		if (!ok)
+			failed = 1;
+	}
+	return failed;
+}
+
+
 int
 main(void)
 {
-	int failed = test_hdr();
+	int failed = test_hdr() | test_image();
 	for (size_t i = 0; i < sizeof(kTests) / sizeof(kTests[0]); i++) {
 		const struct test* t = &kTests[i];
 		uint8_t edid[128] = { 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };

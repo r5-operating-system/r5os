@@ -510,6 +510,20 @@ r5_screens_modes(const core_output& output, r5_display_mode* modes, uint32 max)
 }
 
 
+bool
+r5_screens_can_hdr(uint32 /*connector*/)
+{
+	return false;
+}
+
+
+uint32
+r5_screens_depth(uint32 /*connector*/)
+{
+	return 0;
+}
+
+
 const char*
 r5_screens_name(const core_output& /*output*/)
 {

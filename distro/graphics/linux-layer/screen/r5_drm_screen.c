@@ -59,6 +59,14 @@ struct buffer {
 	bool isMapped;
 };
 
+/* a picture of the part that draws, for the debugger of the kernel */
+struct seen {
+	struct drm_gem_object* memory;	/* NULL: none here */
+	u32 number;
+	u32 bytesPerRow;
+	struct iosys_map kernel;
+};
+
 struct r5_drm_screen {
 	struct drm_device* device;
 	struct r5_drm_file file;
@@ -80,6 +88,8 @@ struct r5_drm_screen {
 	struct drm_framebuffer* kept[R5_SCREEN_MAX_CONNECTORS];
 	u32 keptNumbers[R5_SCREEN_MAX_CONNECTORS];
 	struct drm_crtc* first;			/* of the last commit, or NULL */
+	/* two take turns on a screen in HDR, and one more while they change */
+	struct seen seen[3];
 	/* smaller sizes in the commit that is described now (small_mode()) */
 	struct drm_display_mode small[R5_SCREEN_MAX_OUTPUTS];
 };
@@ -90,6 +100,7 @@ struct offered {
 	struct drm_gem_object* memory;
 	u32 number;
 	u32 width, height, bytesPerRow;
+	u32 format;						/* of DRM */
 	struct drm_framebuffer* picture;	/* once it was shown */
 };
 
@@ -430,7 +441,7 @@ picture_of(struct r5_drm_screen* screen, u32 number)
 				offered->memory, &handle) == 0) {
 			picture = make_picture(screen->device, file, handle,
 				offered->memory->size, offered->width, offered->height,
-				offered->bytesPerRow, DRM_FORMAT_XRGB8888);
+				offered->bytesPerRow, offered->format);
 			/* the picture itself keeps the memory */
 			drm_gem_handle_delete(file, handle);
 			if (!IS_ERR(picture))
@@ -742,14 +753,79 @@ r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number)
 }
 
 
+/*	Where the kernel sees a picture with 10 bits of the part that draws. That part may
+	give it back; the memory stays until forget_seen(). */
+static const struct seen*
+see_offered(struct r5_drm_screen* screen, u32 number)
+{
+	struct seen* seen = NULL;
+	struct offered* offered;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++) {
+		if (screen->seen[i].memory == NULL)
+			seen = &screen->seen[i];
+		else if (screen->seen[i].number == number)
+			return &screen->seen[i];
+	}
+	if (seen == NULL)
+		return NULL;
+	mutex_lock(&sLock);
+	list_for_each_entry(offered, &sOffered, ofAll) {
+		if (offered->number != number
+				|| offered->memory->dev != screen->device
+				|| offered->format != DRM_FORMAT_XBGR2101010)
+			continue;
+		seen->memory = offered->memory;
+		drm_gem_object_get(seen->memory);
+		seen->number = number;
+		seen->bytesPerRow = offered->bytesPerRow;
+		break;
+	}
+	mutex_unlock(&sLock);
+	if (seen->memory == NULL)
+		return NULL;
+	if (sPin == NULL || sPin(seen->memory) == 0) {
+		if (drm_gem_vmap(seen->memory, &seen->kernel) == 0)
+			return seen;
+		if (sUnpin != NULL)
+			sUnpin(seen->memory);
+	}
+	drm_gem_object_put(seen->memory);
+	memset(seen, 0, sizeof(*seen));
+	return NULL;
+}
+
+
+static void
+forget_seen(struct seen* seen)
+{
+	if (seen->memory == NULL)
+		return;
+	drm_gem_vunmap(seen->memory, &seen->kernel);
+	if (sUnpin != NULL)
+		sUnpin(seen->memory);
+	drm_gem_object_put(seen->memory);
+	memset(seen, 0, sizeof(*seen));
+}
+
+
 void*
 r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 	uint32_t* _bytesPerRow)
 {
 	struct buffer* buffer;
+	const struct seen* seen = NULL;
 	void* address = NULL;
 
 	mutex_lock(&screen->lock);
+	if (number >= OFFERED)
+		seen = see_offered(screen, number);
+	if (seen != NULL) {
+		address = seen->kernel.is_iomem
+			? (void __force*)seen->kernel.vaddr_iomem : seen->kernel.vaddr;
+		*_bytesPerRow = seen->bytesPerRow;
+	}
 	buffer = buffer_of(screen, number);
 	if (buffer != NULL && !buffer->isMapped) {
 		struct drm_gem_object* memory = buffer->picture->obj[0];
@@ -776,11 +852,16 @@ void
 r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number)
 {
 	struct buffer* buffer;
+	int i;
 
 	mutex_lock(&screen->lock);
 	buffer = buffer_of(screen, number);
 	if (buffer != NULL)
 		unmap(buffer);
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++) {
+		if (screen->seen[i].number == number)
+			forget_seen(&screen->seen[i]);
+	}
 	mutex_unlock(&screen->lock);
 }
 
@@ -1412,6 +1493,8 @@ r5_drm_screen_offer(struct drm_gem_object* memory,
 	offered->width = picture->width;
 	offered->height = picture->height;
 	offered->bytesPerRow = picture->bytes_per_row;
+	offered->format = picture->format == R5_SCREEN_FORMAT_10
+		? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_XRGB8888;
 	offered->number = OFFERED | next_number();
 	mutex_lock(&sLock);
 	list_add(&offered->ofAll, &sOffered);
@@ -1536,6 +1619,8 @@ r5_drm_screen_close(struct r5_drm_screen* screen)
 	mutex_unlock(&sLock);
 	list_for_each_entry_safe(buffer, next, &screen->buffers, ofScreen)
 		forget_buffer(buffer);
+	for (i = 0; i < ARRAY_SIZE(screen->seen); i++)
+		forget_seen(&screen->seen[i]);
 	fput(screen->file.file);
 	flush_delayed_fput();
 	for (i = 0; i < screen->connectorCount; i++)

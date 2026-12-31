@@ -5,7 +5,7 @@
  * Host test of a mode that the card refuses on a second screen (r5_screens.cpp): the
  * screen keeps its picture, its buffer and the picture of a flip, and app_server
  * hears that it is still on. The engine here says yes or no as the test wants. And
- * what the hook says about HDR, for the main screen and a second one.
+ * what the hooks do with HDR, for the main screen and a second one.
  */
 
 #include <stdarg.h>
@@ -60,6 +60,23 @@ r5_display_edid_hdr(const uint8_t* edid, size_t size, struct r5_display_hdr* hdr
 }
 
 
+static uint32 sWhites;		// of the images that were made for HDR
+static bool sCanHDR = true;
+
+
+void
+r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white)
+{
+	sWhites = (uint32)white;
+	for (size_t i = 0; i < count; i++)
+		pixels[i] ^= sWhites;
+}
+
+
+bool r5_screens_can_hdr(uint32) { return sCanHDR; }
+uint32 r5_screens_depth(uint32) { return 10; }
+
+
 int
 r5_display_commit(struct r5_display*, const struct r5_display_output* outputs,
 	uint32_t count)
@@ -68,7 +85,8 @@ r5_display_commit(struct r5_display*, const struct r5_display_output* outputs,
 		sRefusals--;
 		return -1;
 	}
-	memcpy(sShown, outputs, count * sizeof(outputs[0]));
+	if (count > 0)
+		memcpy(sShown, outputs, count * sizeof(outputs[0]));
 	sShownCount = count;
 	return 0;
 }
@@ -91,9 +109,18 @@ int r5_display_detect(struct r5_display*, uint32_t,
 int r5_display_hpd(struct r5_display*, uint32_t) { return 1; }
 int r5_display_flip_pending(struct r5_display*, uint32_t) { return 0; }
 int r5_display_power(struct r5_display*, bool) { return 0; }
-int r5_display_cursor(struct r5_display*, uint32_t,
-	const struct r5_display_cursor_state*) { return 0; }
-uint32_t r5_display_cursor_max(struct r5_display*) { return 0; }
+uint32_t r5_display_cursor_max(struct r5_display*) { return 256; }
+
+static uint64 sPointers[16];	// the image that a connector shows
+
+
+int
+r5_display_cursor(struct r5_display*, uint32_t connector,
+	const struct r5_display_cursor_state* cursor)
+{
+	sPointers[connector] = cursor->visible ? cursor->gpuAddress : 0;
+	return 0;
+}
 int r5_display_scanout_position(struct r5_display*, uint32_t,
 	struct r5_display_scanout*) { return -1; }
 
@@ -189,6 +216,126 @@ test_hdr()
 }
 
 
+static uint32
+pointer_pixel(uint32 connector)
+{
+	return *(uint32*)(sMemory + sPointers[connector] - sFbStart);
+}
+
+
+/*!	HDR on both screens, and every way back. */
+static void
+test_hdr_on()
+{
+	r5_set_display_hdr_hook setHDR
+		= (r5_set_display_hdr_hook)r5_screens_hook(R5_SET_DISPLAY_HDR);
+	r5_set_display_hdr_white_hook setWhite = (r5_set_display_hdr_white_hook)
+		r5_screens_hook(R5_SET_DISPLAY_HDR_WHITE);
+	r5_display_flip_hook flip = (r5_display_flip_hook)r5_screens_hook(
+		R5_DISPLAY_FLIP);
+	r5_display_output_buffer second;
+	sHardwareCursor = true;
+	sDisplay = (r5_display*)&second;	// only looked at by the pointer
+	sMain.buffer.width = 1920;
+	sMain.buffer.height = 1080;
+	sMain.buffer.bytesPerRow = 7680;
+	sMain.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
+	sMain.buffer.gpuAddress = sMainOwnAddress = 0x7000;
+	sOutputs[0].connected = true;
+	CHECK(set(kSmall, &second) == B_OK && sShownCount == 2);
+	const uint64 own = sShown[1].buffer.gpuAddress;
+	r5_display_cursor_place place = { 0, 1920, 0 };
+	CHECK(((r5_display_cursor_places_hook)r5_screens_hook(
+		R5_DISPLAY_CURSOR_PLACES))(0, 0, &place, 1) == B_OK);
+	uint32 image[4] = { 0xff102030, 0, 0, 0 };
+	((show_cursor)r5_screens_hook(B_SHOW_CURSOR))(true);
+	CHECK(((set_cursor_bitmap)r5_screens_hook(B_SET_CURSOR_BITMAP))(2, 2, 0, 0,
+		B_RGBA32, 8, (uint8*)image) == B_OK);
+	const uint64 ordinary = sPointers[1];
+	CHECK(ordinary != 0 && sPointers[7] == ordinary);
+
+	r5_display_hdr_picture picture = {};
+	picture.hdr = true;
+	picture.displayOffset = 0x3000000;
+	picture.width = 1920;
+	picture.height = 1080;
+	picture.bytesPerRow = 7680;
+	picture.brightest = 617;
+	picture.brightestFull = 400;
+	picture.darkest = 0.0046f;
+	picture.white = 200;
+
+	// what cannot be: nothing changes
+	sCanHDR = false;
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_NOT_SUPPORTED);
+	sCanHDR = true;
+	CHECK(setHDR(1, &picture) == B_BAD_INDEX);
+	CHECK(setHDR(0, &picture) == B_BAD_VALUE);	// another size
+	picture.displayOffset = R5_DISPLAY_FLIP_OWN;
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_BAD_VALUE);
+	picture.displayOffset = 0x3000000;
+	CHECK(setWhite(R5_DISPLAY_MAIN_OUTPUT, 300) != B_OK);
+	sRefusals = 1;
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_ERROR);
+	CHECK(!sShown[0].colors.hdr && sShown[0].buffer.gpuAddress == 0x7000
+		&& sShown[0].buffer.format == R5_DISPLAY_FORMAT_XRGB8888);
+	CHECK(sPointers[1] == ordinary);
+
+	// the main screen; the second one and its pointer stay as they are
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_OK && picture.depth == 10);
+	CHECK(sShown[0].colors.hdr && sShown[0].colors.brightest == 617
+		&& sShown[0].colors.brightestFull == 400
+		&& sShown[0].colors.darkest == 46);
+	CHECK(sShown[0].buffer.format == R5_DISPLAY_FORMAT_XBGR2101010
+		&& sShown[0].buffer.gpuAddress == sFbStart + 0x3000000);
+	CHECK(!sShown[1].colors.hdr && sShown[1].buffer.gpuAddress == own
+		&& sShown[1].buffer.format == R5_DISPLAY_FORMAT_XRGB8888);
+	CHECK(sPointers[7] == ordinary && pointer_pixel(7) == 0xff102030);
+	CHECK(sPointers[1] != ordinary && pointer_pixel(1) == (0xff102030 ^ 200));
+	CHECK(setWhite(R5_DISPLAY_MAIN_OUTPUT, 300) == B_OK
+		&& pointer_pixel(1) == (0xff102030 ^ 300));
+	image[0] = 0xff405060;
+	CHECK(((set_cursor_bitmap)r5_screens_hook(B_SET_CURSOR_BITMAP))(2, 2, 0, 0,
+		B_RGBA32, 8, (uint8*)image) == B_OK);
+	CHECK(pointer_pixel(7) == 0xff405060 && pointer_pixel(1) == (0xff405060 ^ 300));
+
+	// flips, but never to the ordinary picture
+	CHECK(flip(R5_DISPLAY_MAIN_SCREEN, 0x3800000, 1920, 1080, 7680) == B_OK);
+	CHECK(flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, 0, 0, 0)
+		== B_NOT_ALLOWED);
+	CHECK(sShown[0].buffer.gpuAddress == sFbStart + 0x3800000);
+
+	// the second screen gets another mode, goes into HDR, and off and on
+	CHECK(set(kFull, &second) == B_OK && sShown[0].colors.hdr
+		&& sShown[0].buffer.gpuAddress == sFbStart + 0x3800000);
+	picture.displayOffset = 0x2000000;
+	CHECK(setHDR(0, &picture) == B_OK && sShown[1].colors.hdr);
+	status_t (*power)(uint32)
+		= (status_t (*)(uint32))r5_screens_hook(B_SET_DPMS_MODE);
+	CHECK(power(B_DPMS_OFF) == B_OK && sShownCount == 0);
+	CHECK(power(B_DPMS_ON) == B_OK && sShownCount == 2);
+	CHECK(sShown[0].colors.hdr && sShown[1].colors.hdr);
+	// it does not come back in HDR: then without
+	CHECK(power(B_DPMS_OFF) == B_OK);
+	sRefusals = 1;
+	CHECK(power(B_DPMS_ON) == B_OK && sShownCount == 2);
+	CHECK(!sShown[0].colors.hdr && !sShown[1].colors.hdr
+		&& sShown[0].buffer.gpuAddress == 0x7000);
+	CHECK(sPointers[1] == sPointers[7]);
+
+	// a new mode is ordinary again, and so is the way back
+	CHECK(setHDR(0, &picture) == B_OK && sShown[1].colors.hdr);
+	CHECK(set(kSlow, &second) == B_OK && !sShown[1].colors.hdr
+		&& sShown[1].buffer.format == R5_DISPLAY_FORMAT_XRGB8888);
+	CHECK(setHDR(0, &picture) == B_OK);
+	r5_display_hdr_picture back = {};
+	back.displayOffset = R5_DISPLAY_FLIP_OWN;
+	CHECK(setHDR(0, &back) == B_OK && !sShown[1].colors.hdr);
+	CHECK(sShown[1].buffer.gpuAddress == sFbStart
+		+ ((uint8*)second.bits - sMemory));
+}
+
+
 int
 main()
 {
@@ -256,6 +403,7 @@ main()
 	CHECK(set(kFull, &other) != B_OK && !is_on() && sShownCount == 1);
 
 	test_hdr();
+	test_hdr_on();
 
 	printf("screens ok\n");
 	return 0;
