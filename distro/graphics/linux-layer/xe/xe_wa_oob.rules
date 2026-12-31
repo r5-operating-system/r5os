@@ -85,6 +85,9 @@
 #    version 20 on (has_scratch_page in anv_physical_device.c), and with it a
 #    program's wrong address would go unseen.
 22014953428	FUNC(r5_xe_not_needed)
+#    A token of 64 bits that a job waits for: from version 35 on only
+#    (availableSemaphore64 in Intel's compute driver, MIT, caps_xe3p.h).
+16029897822	FUNC(r5_xe_not_needed)
 #    Turns 15015404425 off again where the chip is good. Leaving that on costs time.
 15015404425_disable	FUNC(r5_xe_not_needed)
 
@@ -93,6 +96,8 @@
 #    wrong, after which the card does not start
 #    (XE_GUC_LOAD_STATUS_KLV_WORKAROUND_INIT_ERROR in xe_guc.c). What each one does is
 #    read from the name of the request in guc_klvs_abi.h; more is not said anywhere.
+#    Not reached as long as R5 has no video, no compute engine and no memory that comes
+#    in by a page fault: 16026007364, 16023683509, 16022287689 and 18024947630.
 #    Two resets of the drawing engine, soon after each other
 14022293748	FUNC(r5_xe_not_known)
 22019794406	FUNC(r5_xe_not_known)
@@ -102,7 +107,7 @@
 13011645652	FUNC(r5_xe_not_known)
 #    After sleep: a register of the video side is put back
 16026007364	FUNC(r5_xe_not_known)
-#    After deep sleep: registers of the memory are put back
+#    After the sleep of the video half (MC6): registers are put back
 16023683509	FUNC(r5_xe_not_known)
 #    Going to sleep: some interrupts off, and on again afterwards
 14020001231	FUNC(r5_xe_not_known)
@@ -112,7 +117,5 @@
 16022287689	FUNC(r5_xe_not_known)
 #    Forgetting addresses: GuC changes a request for a range
 22022079272	FUNC(r5_xe_not_known)
-#    GuC does not trust a register with a 64-bit token
-16029897822	FUNC(r5_xe_not_known)
 #    16010904313 (group 1) for version 20: the clock of a job is read again after a
 #    switch
