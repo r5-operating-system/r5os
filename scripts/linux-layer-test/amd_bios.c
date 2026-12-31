@@ -54,6 +54,7 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 		= (void*)((uint8_t*)board + BOARD_SIZE);
 	struct atom_umc_info_v4_0* controller = (void*)(screens + 1);
 	struct display_object_info_table_v1_4* paths;
+	struct atom_gpio_pin_lut_v2_1* pins;
 	int i;
 	uint16_t* place = TABLE_OF(firmwareinfo);
 
@@ -82,6 +83,10 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 		if (paths->display_path[i].encoderobjid == 0x2121)
 			paths->display_path[i].encoderobjid = 0x2120;
 	}
+	pins = (void*)(bios + *TABLE_OF(gpio_pin_lut));
+	for (i = 0; i < (int)((pins->table_header.structuresize - sizeof(pins->table_header))
+			/ sizeof(pins->gpio_pin[0])); i++)
+		pins->gpio_pin[i].data_a_reg_index -= kind->pins_lower;
 
 	*(uint32_t*)(image + 24) = BIOS_SIZE;
 	bios[2] = BIOS_SIZE / 512;
@@ -116,6 +121,7 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 	/* how the board is wired, for the power firmware: nothing on it */
 	board->structuresize = BOARD_SIZE;
 	board->format_revision = 4;
+	board->content_revision = 5;
 	*TABLE_OF(smc_dpm_info) = (uint8_t*)board - bios;
 
 	/* the clocks of the screens, as in the old table; 4.4 is the start of 4.5 */
@@ -123,7 +129,7 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 	screens->table_header.structuresize = sizeof(*screens);
 	screens->table_header.format_revision = 4;
 	screens->table_header.content_revision = kind->mes == NULL ? 4 : 5;
-	screens->dce_refclk_10khz = 10000;
+	screens->dce_refclk_10khz = kind->screens_clock != 0 ? kind->screens_clock : 10000;
 	screens->dpphy_refclk_10khz = 10000;
 	screens->i2c_engine_refclk_10khz = 5000;
 	screens->dispclk_pll_vco_freq = 430000;
