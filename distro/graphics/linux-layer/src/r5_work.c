@@ -308,6 +308,9 @@ destroy_workqueue(struct workqueue_struct* queue)
 	wake_up_all(&queue->more);
 	for (i = 0; i < queue->thread_count; i++)
 		kthread_stop(queue->workers[i].task);
+	/*	As on Linux: who ends a job may want to put work in here at this moment. It
+		holds a lock, and hears "no" from insert_locked(). */
+	synchronize_rcu();
 	kfree(queue);
 }
 
@@ -322,8 +325,8 @@ insert_locked(struct workqueue_struct* queue, struct work_struct* work)
 	struct worker* self = this_worker();
 
 	if (queue->draining != 0 && (self == NULL || self->queue != queue)) {
-		WARN_ONCE(1, "work for the queue %s, which is being emptied\n",
-			queue->name);
+		WARN_ONCE(!queue->stopping, "work for the queue %s, which is being "
+			"emptied\n", queue->name);
 		clear_bit(WORK_STRUCT_PENDING_BIT, bits_of(work));
 		return false;
 	}
@@ -563,6 +566,18 @@ enable_work(struct work_struct* work)
 }
 
 
+// amdgpu stops an item that it never set up, all zeroes: as in Linux, there is
+// nothing to wait for. The log says it once, for a driver that forgot INIT_WORK().
+static bool
+is_set_up(struct work_struct* work, unsigned long caller)
+{
+	if (work->func != NULL)
+		return true;
+	pr_warn_once("a wait for work that was never set up, from %#lx\n", caller);
+	return false;
+}
+
+
 static bool
 flush_locked(struct work_struct* work)
 {
@@ -586,6 +601,8 @@ flush_work(struct work_struct* work)
 {
 	bool waited;
 
+	if (!is_set_up(work, _RET_IP_))
+		return false;
 	spin_lock(&sLock);
 	waited = flush_locked(work);
 	spin_unlock(&sLock);
@@ -601,6 +618,8 @@ flush_delayed_work(struct delayed_work* delayed)
 	struct work_struct* work = &delayed->work;
 	bool waited;
 
+	if (!is_set_up(work, _RET_IP_))
+		return false;
 	spin_lock(&sLock);
 	while (test_bit(WORK_STRUCT_PENDING_BIT, bits_of(work))
 			&& !is_queued_locked(work)) {

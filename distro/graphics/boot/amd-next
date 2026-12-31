@@ -19,6 +19,7 @@ log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/radeon_hd
 driver=$kernel/drivers/bin/radeon_hd
 mark=$settings/kernel/drivers/radeon_hd_screen_start
+tries=$settings/kernel/drivers/radeon_hd_start_try
 films=$settings/kernel/drivers/radeon_hd_video_start
 trails=${R5_GPU_TRAILS:-/boot/system/var/log/r5-gpu}
 node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
@@ -76,7 +77,7 @@ amd|flips|video)
 	[ "$1" != flips ] || renders=true
 	put_settings true $video $renders
 	# left by a start that did not get to its end; with it there is no second try
-	for left in "$mark" "$films"; do
+	for left in "$mark" "$tries" "$films"; do
 		[ -e "$left" ] || continue
 		if [ -w "$settings/kernel/drivers" ]; then
 			rm -f "$left"
@@ -104,7 +105,7 @@ amd|flips|video)
 	name=$keep/start-$(date +%H%M%S).txt
 	{
 		date
-		cat "$file" "$settings/packages" "$mark" "$films"
+		cat "$file" "$settings/packages" "$mark" "$tries" "$films"
 		ls /dev/graphics /dev/gpu/radeon_hd
 		r5gpuinfo
 		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer\|r5_screen\|app_server: .*\(gpu\|scanout\|flip\|compos\|copy\)' "$log"
@@ -130,7 +131,8 @@ amd|flips|video)
 			fi
 		fi
 	elif [ -e "$mark" ]; then
-		echo "The last start with AMD's own driver showed no picture, so it is off."
+		echo "AMD's own driver is off: a start with it did not pass its checks. The log says why:"
+		grep -a 'start check' "$log" | tail -3
 		echo "The log of that start is kept too. The last step it began:"
 		grep -av '^$' "$trails/start.txt" 2> /dev/null | tail -1
 	elif is_off; then

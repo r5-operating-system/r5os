@@ -28,7 +28,7 @@ Includes [ FGristFiles Compositor.cpp CompositorVulkan.cpp
 	CompositorScanout.cpp
 	WindowBuffer.cpp WindowHWInterface.cpp
 	SkiaGpu.cpp SkiaPainter.cpp SkiaText.cpp SkiaDrawingEngine.cpp
-	DrawCompare.cpp SkiaOffscreen.cpp ]
+	DrawCompare.cpp SkiaOffscreen.cpp SkiaStartCheck.cpp ]
 	: [ BuildFeatureAttribute freetype : headers ] ;
 
 # M11: the compositor loads Vulkan at run time (VK_NO_PROTOTYPES). The
@@ -62,7 +62,7 @@ local skiaFlags =
 	-Wno-attributes
 	;
 ObjectC++Flags SkiaGpu.cpp SkiaPainter.cpp SkiaText.cpp SkiaDrawingEngine.cpp
-	DrawCompare.cpp SkiaOffscreen.cpp
+	DrawCompare.cpp SkiaOffscreen.cpp SkiaStartCheck.cpp
 	: $(skiaFlags) ;
 
 # SPDX-SnippetBegin
@@ -94,6 +94,8 @@ StaticLibrary libaslocal.a :
 	SkiaDrawingEngine.cpp
 	DrawCompare.cpp
 	SkiaOffscreen.cpp
+	SkiaStartCheck.cpp
+	r5_pixels.c
 	SkiaRasterBlend.cpp
 	PipelineDump.cpp
 ;

@@ -83,7 +83,8 @@ cmake -S "$WORK" -B "$WORK/build" \
 	-DCMAKE_TOOLCHAIN_FILE="$WORK/haiku-toolchain.cmake" \
 	-DVulkanHeaders_DIR="$HDR_PREFIX/install/share/cmake/VulkanHeaders" \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	-DCMAKE_INSTALL_PREFIX="$WORK/install" \
+	-DCMAKE_INSTALL_PREFIX=/boot/system \
+	-DCMAKE_C_FLAGS="-ffile-prefix-map=$HOME/=" \
 	-DBUILD_TESTS=OFF \
 	-DLOADER_CODEGEN=OFF \
 	-DBUILD_WSI_XCB_SUPPORT=OFF \
@@ -94,7 +95,7 @@ cmake -S "$WORK" -B "$WORK/build" \
 	-DPKG_CONFIG_EXECUTABLE="$SRCROOT/bin/pkg-config" \
 	-G Ninja
 ninja -C "$WORK/build"
-cmake --install "$WORK/build"
+cmake --install "$WORK/build" --prefix "$WORK/install"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib" "$STAGE/develop/headers/vulkan"

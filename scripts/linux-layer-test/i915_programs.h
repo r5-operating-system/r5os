@@ -108,6 +108,9 @@ watch_word(uint32* place)
 	LOAD(0x20, a), LOAD(0x21, b), ADD, STORE(to)
 
 
+/* for the number of a CARD_HANG */
+static const uint32 kHangTells = 4;
+
 /* the word of a CARD_COUNT where it ends */
 static const uint32 kCountEnd = 28;
 
@@ -128,10 +131,13 @@ put_command(uint32* commands, uint32 slot, uint32 what, uint32 number,
 		0x24u << 23 | 2, NUMBER(1), low, high,
 		0x0au << 23, 0
 	};
-	// round and round; every other one does not let another job go first
+	// round and round; every other one does not let another job go first, and one
+	// with kHangTells puts a 1 in its word when it has the engine
+	const bool tells = (number & kHangTells) != 0;
 	const uint32 hang[] = {
 		(number & 1) != 0 ? 0x08u << 23 : 0,
-		0x31u << 23 | 1 << 8 | 1, (uint32)here + 4, (uint32)(here >> 32)
+		tells ? 0x20u << 23 | 2 : 0, tells ? low : 0, tells ? high : 0, tells ? 1u : 0,
+		0x31u << 23 | 1 << 8 | 1, (uint32)here + 5 * 4, (uint32)(here >> 32)
 	};
 	static_assert(sizeof(count) <= kCommandBytes, "a command fits");
 

@@ -32,13 +32,92 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
 **Not tested:** an image, QEMU, and any real computer.
+## 2026-12-31 - Intel's newer cards start in a test on a PC, off by default
+
+**No real card has run this.** R5 has no computer with one of these cards, and none of them is on the list of cards that start by themselves (`r5_gpu_maker.h`). This is the part of step L6h that a PC can show ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**The shared parts change for Comet Lake, too.** `r5_i915*.c`, `r5_work.c` and `r5_wait.c` are also in the driver `intel_gpu`, which is on by default on the card `8086:9b41`. This version of them has not started on a real card yet.
+
+**Intel's driver `i915`, on made-up cards:**
+
+- **Alder Lake-P.** A small processor on the card (GuC) hands out the jobs. The driver starts with it, runs jobs of several programs at once, ends a job that hangs, survives a card that is lost, and stops.
+- **Meteor Lake.** The same, with the engines for video in a second part of the card. R5's side looked at one part only: interrupts, the state of the firmware for H.265 and "is the card lost" now go through all parts.
+- **The job behind a job that hung could still run.** R5 ends a job that takes longer than 10 seconds with `i915_request_cancel()`. When GuC reset that job at the same moment, Linux switched the context on again, and the next job of the program ran after all. The full test found it. With GuC, R5 now ends the whole context, as Linux does after a hang (`r5_i915_jobs.c`). Before: 13 failures in 192 hangs on the made-up Meteor Lake, with eight tests at once. After: none in 192.
+- **The first picture.** On Meteor Lake `i915` asks the card itself for the memory that the computer's firmware set apart, and the picture on the screen is in it. R5 keeps `i915` out of it.
+- **The third small processor (GSC) stays off.** It is for protected video, and only a reset of the whole card stops it. Without it the video part does not sleep as deep.
+- **A thread that stayed behind** on Meteor Lake and Arrow Lake: without GSC Linux forgets a work queue, and its thread sleeps in the code of the driver. After a start that fails the kernel unloads that code, and waking the thread would stop the whole system. R5 now ends the queue at every stop and after every start that fails, also an early one.
+- **Raptor Lake and Arrow Lake** go the same way in the code. They were not tried by themselves.
+
+**Intel's driver `xe`, three points of [#6402](https://github.com/r5-operating-system/r5os/issues/6402):**
+
+- **A read of freed memory when a card is lost.** There were two causes. The scheduler of jobs could free a job while `xe` went through its list: `xe` started a queue again when the card gave no answer for 5 seconds, at the moment that it was being stopped, and the end of a job could put work in a queue after the stop. That is repaired around Linux's files (`r5_xe_gpu_scheduler.c`, `r5_sched_main.c`). The second one is in R5's layer, so under `i915` and `amdgpu` too: `destroy_workqueue()` freed a queue while the end of a job could still use it. Linux waits for that, and now R5 does (`r5_work.c`). With the timing forced by a delay, the test read freed memory in four runs of four before the second repair, and in two of four before the first. With both, four of four passed.
+- **Memory that the processor does not see.** A made-up Arc B with 1 GB, of which the processor sees 256 MB: buffers behind that part take the work of a job, and a copy brings it back.
+- **A job no longer waits for room.** A job whose buffers have no place now hears "busy", and the shell asks again, as with AMD. In the test, with the card's memory full and two jobs that hang, two jobs were handed over in 1 ms. A change of the addresses may still wait. So may a job, when the memory for `xe`'s own small jobs is full.
+
+**Also changed:** the mark that a thread was woken (`r5_wait.c`) is set in one piece. The thread check found it. No lost wake-up was seen.
+
+**Tested.** Only on a PC, with made-up cards under the unchanged Linux drivers, on 31 December 2026. `test-linux-xe.sh`: 17 runs passed. `test-linux-i915.sh`: Comet Lake, Alder Lake-P and Meteor Lake passed, each with the memory check and the thread check. The first full run failed: it found the job behind a hang, and two mistakes in the made-up card and the test. In the second one every program passed, but the thread check reported three races on Meteor Lake, all between the test's own program and the made-up card; after that pair went on the list in `races.py`, only that run was repeated, and it passed. The test now counts the threads that stay after a start that fails: one on the made-up Meteor Lake before the repair of the work queue, none after. After that repair the i915 test ran in full twice more, together with the change for Arc A. The first time the test of a lost card failed on Alder Lake: the healthy job had the engine first, and the test did not allow for that. It does now. The thread check also found a race that is in Linux as it is; that one is on the list. The second time everything passed except the thread check, which found one race on each card, all in the new wait of the test itself. After that was repaired only the thread check was repeated, on the three cards, and it passed. `test-linux-amdgpu.sh`, `test-linux-layer.sh`, `test-linux-screen.sh` and `check-linux-layer-haiku.sh` passed. Not tested: an image, QEMU, or a real card.
+
+**Limits.** With GuC a job that hangs is ended after about 12 seconds on the made-up cards. When the card is lost, `i915` does not know whose job it was, so every program hears that it was not its own. The registers that R5's screen driver shares with `i915` on these cards, and Intel's real firmware, need a real card.
+
+## 2026-12-31 - A program no longer holds the folder it was built in
+
+- **Problem:** GCC writes the full path of a source file into a program for `__FILE__`. `app_server`, `libr5display_amd.so`, `PDFTranslator` and the makers' drivers had the home folder of the build in them, and so had the packages `vulkan_tools`, `vulkan_loader`, `wpa_supplicant` and `pdfium_devel`.
+- **Change:** the whole build uses `-ffile-prefix-map=$HOME/=`, also the scripts that build those packages. `vulkan_loader` was configured with the folder of the build as its install folder, and looked there for its own settings; it now uses `/boot/system`. How it finds drivers does not change. `wpa_supplicant` and `vulkaninfo` no longer carry the debug information of GCC's own library.
+- **Limits:** the packages that are already published have not been built again. `PDFTranslator` takes its code from the published `pdfium_devel`, so it keeps the old paths until there is a new one. Jam does not compile a file again when only the options change: a build folder from before this change needs the old objects of `app_server` and `libr5display_amd.so` compiled again.
+
+## 2026-12-31 - What's new for build 10133
+
+- One section, for what came in since build 10132 and what a user notices: a click anywhere in a row selects the file (#6546), the Overview page of Activity Monitor (#6516), and network shares with a password (#6537). The network shares were tested in QEMU with a Samba server, not with Windows or a NAS.
+- **The page showed old texts.** In an image of 31 Dec it began at build 10128, while the file had 10133: Jam linked `AboutSystem` again when the text changed, and kept the compiled resources that hold it (from 29 Dec). `r5_whatsnew.txt` and `r5_licenses.txt` are now inputs of those resources. This only went wrong in a build folder that was used before.
+- Play on (#6542) is in the image and not in What's new: no real TV has played anything from it yet.
+
+## 2026-12-31 - R5 checks at each start that the graphics card really works
+
+For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with the reasons: `docs/design/gpu-linux-core/START-CHECKS.md`. Nothing of it is visible, and no other card is turned on by it.
+
+**What R5 looks at.**
+
+- **A test picture.** Before the first frame of the desktop, app_server has the card render 64 by 64 pixels into memory and compares them with what they have to be. Three wrong pictures in a row, or a card that does not finish, and this same start goes on with the processor.
+- **The link to the built-in panel.** After each new mode the panel is asked whether it receives the signal. `amdgpu` goes on after a failed link without telling anybody, so R5 reads the panel's own answer.
+- **How the start ended.** A start has passed when somebody signed in, after three minutes, or when the computer restarted or went off in order. So has a start without a monitor, once the card rendered the test picture or something else renders the desktop. When it was switched off with the button before that, it has not.
+
+**What happens then.** A wrong picture or a panel without a signal turns the maker's driver off for that card. After anything else, such as a freeze or a power cut, it is tried once more, and turned off after the second one in a row. The reason is in the syslog, in lines with `start check`. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_core false`.
+
+**What is different from before.**
+
+- AMD's screens were not tried again after one start without a picture. Now they get a second try, so a card that freezes the computer does that twice. In return, one power cut no longer turns off a good card.
+- For Intel nothing kept a card off that froze the start. Now two such starts do.
+- `radeon_hd_screen_start` keeps its name and its text. New is `<driver>_start_try`, for a start that has not passed yet. A failure report has it too.
+- On a full or read-only disk a driver that has the screens does not start, as before. That does not count against the card.
+- With two cards, a wrong picture counts only for the card that rendered it.
+
+**Left out:** the checksum of the pipe (`amdgpu_dm_crc.c`). R5 cannot calculate what it should be, and it says nothing about the panel.
+
+**Tested on a PC:** the decision (`scripts/test-gpu-start-check.cpp`), the judgement of the picture (`scripts/test-start-picture.cpp`) and the question about the link with a made-up card (`scripts/test-linux-screen.sh`). **Not tested:** a real card, an image, and how long the test picture takes on one. The panel's answer on AMD was asked of a made-up panel (`scripts/test-linux-amdgpu.sh`), also after a failed training.
+
+## 2026-12-31 - Four more kinds of AMD cards start on the PC
+
+**What changed.** AMD's own driver now also starts on a made-up GCN 1 (Verde), Vega 10, RDNA 1 (Navi 10) and RDNA 3.5 (Strix). With the seven from 30 December that makes eleven kinds. Each one starts, tests its rings, runs the jobs of a program, comes to rest and stops. This is step L7.3 of `docs/design/gpu-linux-core/AMD-FAMILIES.md`. Nobody has started a real card of these four, and nothing is on by default because of this.
+
+**One fault in R5's layer.** On GCN 1 the driver hung when it stopped. `amdgpu` waits there for a piece of work that it never set up when the power part is off, and `flush_work()` in `r5_work.c` waited for ever. Such a piece of work now counts as finished, with one line in the log the first time; a cancel already did that. `promises.c` checks it. The other three found nothing in R5's own code.
+
+**The made-up card.** It plays GCN 1's own packets for copying, compute rings without a doorbell, registers in the second window, the messages of the newer power firmware (14.0), and the table of clocks that DCN 3.5 asks for.
+
+**app_server's copies on GFX 10 to 12 (L7.5)** are worked out on paper in the same document, section 5. It is the same packet as on GFX 9, with other choices for the caches, and pieces of at most 32,736 bytes from GFX 11 on. The code is not written: a made-up card has no caches and cannot show whether the screen gets the copy. The processor keeps copying on those cards.
+
+**How this was tested.** On a PC, without an image and without a real card. The driver made 29 starts on the eleven kinds, and each kind also came to rest. The tests of the layer, the screen part, i915 and xe passed, and all the drivers link against Haiku's kernel.
+
+**Limits.** GCN 1, Vega 10 and Navi 10 start without their part for video. The video BIOS is that of a test computer with other tables. The picture, the clocks and the fan need a real card.
+
 
 ## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
 
 - **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
-- **What changed:** each add-on has its own mark (`video_mark` in `gpu_driver_maker`); the one of `intel_gpu_screen` is `intel_extreme_screen_video_start`. And from the moment that `i915` gets the card with the screens, a semaphore of the kernel keeps the other two away until the computer starts again. A card that `i915` refuses by its number is free at once (`intel_maker_screen.h`).
+- **What changed:** each add-on has marks of its own (`marks` in `gpu_driver_maker`); those of `intel_gpu_screen` begin with `intel_extreme_screen_`. That holds for the marks of the start checks too: with one set for both, a bad start with the screens would have kept `intel_gpu` off, and `intel_extreme` would have removed the mark of `intel_gpu` at each start. And from the moment that `i915` gets the card with the screens, a semaphore of the kernel keeps the other two away until the computer starts again. A card that `i915` refuses by its number is free at once (`intel_maker_screen.h`).
 - **Limits:** in a start that failed the screen can stay black, as before; the next start is with `intel_extreme`.
-- **Tested on a PC:** `test-intel-share.cpp` asks the question with and without the semaphore, and the drivers compile and link against Haiku's kernel. Not tested on a computer.
+- **Together with the start checks:** they guard `intel_gpu_screen` too. A bad start now gets a second try before `intel_extreme` has the card again, except where `i915` refuses the card, or the settings say `gpu_maker_screen_once true`: then the mark that keeps it off is there from the first moment, and a good start does not remove it.
+- **Tested on a PC:** `test-gpu-start-check.cpp` has the start that is the only one, with seven ways to end. `test-intel-share.cpp` asks the question with and without the semaphore, and the drivers compile and link against Haiku's kernel. Not tested on a computer.
 
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 

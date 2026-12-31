@@ -30,8 +30,15 @@ static status_t
 intel_take(gpu_driver_card* _card)
 {
 	// once in each start of the computer
-	if (intel_screen_was_begun() || !intel_maker_screen_is_wanted())
+	if (intel_screen_was_begun())
 		return GPU_DRIVER_NOT_ITS_TURN;
+	if (!intel_maker_screen_is_wanted()) {
+		if (intel_screen_start_failed(INTEL_SCREEN_MARK)) {
+			dprintf("%s: start check: Intel's screen code stays off. The log of the "
+				"last start with it says why\n", kMaker.marks);
+		}
+		return GPU_DRIVER_NOT_ITS_TURN;
+	}
 	// somebody turned the setting on while the computer runs
 	if (intel_driver_is_loaded("intel_extreme")) {
 		dprintf("%s: Intel's own driver gets the screens at the next start of "
@@ -85,13 +92,17 @@ intel_start(bool video, bool screen, r5_core_card** _core)
 		return R5_CORE_NO_MEMORY;
 	sHost.video = video ? 1 : 0;
 	int answer = r5_i915_start(&sHost, _core);
-	// It has not touched the card, so intel_extreme can have it.
-	if (answer == R5_CORE_NOT_SUPPORTED)
-		delete_sem(begun);
-	// For a card that the core refuses, intel_extreme is better than the
-	// firmware's picture. So this counts as a start without a picture, and
-	// intel_extreme has the next one.
-	return answer == R5_CORE_NOT_SUPPORTED ? R5_CORE_FAILED : answer;
+	if (answer != R5_CORE_NOT_SUPPORTED)
+		return answer;
+	// It has not touched the card, so intel_extreme can have it, now and in the next
+	// starts: that is better than the firmware's picture. A second try has no use.
+	status_t status = intel_screen_give_up(INTEL_SCREEN_MARK);
+	if (status != B_OK) {
+		dprintf("%s: %s cannot be written: %s\n", kMaker.marks, INTEL_SCREEN_MARK,
+			strerror(status));
+	}
+	delete_sem(begun);
+	return R5_CORE_FAILED;
 }
 
 
@@ -116,7 +127,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
-	"intel_extreme_screen_video_start",
+	"intel_extreme_screen",
 	0x8086,
 	&kI915Core,
 	intel_take,

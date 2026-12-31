@@ -19,7 +19,7 @@ struct amd_part {
 	uint16_t part;
 	uint8_t number;
 	uint8_t version[3];
-	uint32_t place[5];
+	uint32_t place[6];
 };
 
 /* a hub: who translates the addresses for the card */
@@ -48,7 +48,9 @@ struct amd_kind {
 	bool own_memory;				/* or the part of a processor */
 	bool old;						/* before Vega */
 	bool calls_inside;				/* its interrupts go through its own table */
-	bool short_copies;				/* the first kind of copy engine */
+	bool short_copies;				/* the second kind of copy engine */
+	bool first_copies;				/* the first kind, with other packets */
+	bool registers_in_2;			/* the third window of the bus has the registers */
 	uint64_t memory_size, window_size;
 	uint32_t registers_size;
 	const struct amd_part* parts;	/* ends with part 0; NULL: Linux knows them */
@@ -57,8 +59,11 @@ struct amd_kind {
 	int warnings;					/* of the driver at a start */
 	int leaves;						/* blocks that the driver never frees */
 	uint16_t wires[2], pins;		/* for the names of the screens, and their plugs */
+	uint16_t screens_clock;			/* in 10 kHz; 0: the 100 MHz of a card */
+	uint16_t pins_lower;			/* how much lower those are than in the BIOS */
 	uint32_t power_runs;			/* where the older power firmware says that it runs */
 	bool no_clocks;					/* the driver leaves the clocks as they are */
+	bool new_power;					/* a processor since 2024: other messages */
 	unsigned int leave_out;			/* blocks of the driver that do not start */
 
 	/* registers, in words from the start */
@@ -66,6 +71,9 @@ struct amd_kind {
 	uint32_t queue;					/* the first of a queue */
 	uint32_t draw_control, draw_base, draw_base_high, draw_doorbell,
 		draw_write;
+	struct {
+		uint32_t control, base, write;
+	} more_draws[2];				/* rings that calculate, without a doorbell */
 	uint32_t safe_mode;
 	uint32_t clock;
 	uint32_t far_window;			/* another way to registers far away, or 0 */
@@ -73,11 +81,14 @@ struct amd_kind {
 	struct amd_copier copiers[4];
 	uint32_t ih_control, ih_base, ih_base_high, ih_write, ih_report_high, ih_report_low;
 	uint8_t copy_clients[4], copy_source;	/* who an interrupt is from */
+	uint8_t copy_pages;				/* the sender of the third and fourth copier */
+	uint8_t copy_source_2;			/* the second engine, when it has a number of its own */
 	uint32_t queue_calls;			/* the register for an interrupt of KIQ */
 	uint32_t security, power;		/* message 0 of both */
 	uint32_t power_table;			/* the number of its table in the firmware */
 	const char* power_file;			/* or the power firmware gives it itself */
 	uint32_t power_place, power_size;
+	uint32_t power_clocks;			/* how much higher its messages for clocks are */
 	uint32_t power_version;			/* which driver the power firmware is made for */
 	uint32_t screen_control, screen_state, screen_write, screen_read, screen_word,
 		screen_answer;
@@ -93,8 +104,8 @@ struct amd_kind {
 	bool (*mes)(const void* frame, struct amd_mes_command* command);
 };
 
-extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdBonaire, kAmdPolaris, kAmdNavi21, kAmdNavi31,
-	kAmdNavi48;
+extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdVerde, kAmdBonaire, kAmdPolaris, kAmdVega10,
+	kAmdNavi10, kAmdNavi21, kAmdNavi31, kAmdStrix, kAmdNavi48;
 
 /* fills in the registers of the kind that KIND= in the environment names */
 struct amd_kind* amd_kind_get(void);
@@ -102,6 +113,8 @@ struct amd_kind* amd_kind_get(void);
 void amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* kind);
 /* the older tables in its place (amd_bios_old.c) */
 void amd_bios_old(uint8_t* bios, const struct amd_kind* kind);
+void amd_navi10_registers(struct amd_kind* kind);
+void amd_strix_registers(struct amd_kind* kind);
 void amd_navi21_registers(struct amd_kind* kind);
 void amd_navi31_registers(struct amd_kind* kind);
 void amd_navi48_registers(struct amd_kind* kind);

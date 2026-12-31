@@ -409,6 +409,8 @@ platform_of(struct drm_i915_private* i915)
 			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_S;
 		case INTEL_ALDERLAKE_P:
 			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_P;
+		case INTEL_METEORLAKE:
+			return R5_GPU_INTEL_PLATFORM_METEORLAKE;
 		default:
 			return 0;
 	}
@@ -419,6 +421,8 @@ platform_of(struct drm_i915_private* i915)
 static u32
 mocs_of(struct drm_i915_private* i915)
 {
+	if (GRAPHICS_VER_FULL(i915) >= IP_VER(12, 70))
+		return R5_GPU_INTEL_MOCS_METEORLAKE;
 	if (IS_TIGERLAKE(i915) || IS_ROCKETLAKE(i915))
 		return R5_GPU_INTEL_MOCS_TIGERLAKE;
 	if (GRAPHICS_VER(i915) >= 12)
@@ -479,18 +483,21 @@ say(const char* what, int status)
 }
 
 
-/* The small processor for video. */
+/* The small processor for video, which is with the engines for video. */
 static u32
 huc_state(struct drm_i915_private* i915, bool video)
 {
+	struct intel_gt* part = i915->media_gt != NULL ? i915->media_gt
+		: to_gt(i915);
 	int status;
 
 	if (!video)
 		return R5_GPU_INTEL_HUC_OFF;
-	status = intel_huc_check_status(&to_gt(i915)->uc.huc);
+	status = intel_huc_check_status(&part->uc.huc);
 	if (status == -ENODEV || status == -EOPNOTSUPP)
 		return R5_GPU_INTEL_HUC_OFF;
-	if (status == 1) {
+	/* 2: for all video that is not protected, and R5 has no other */
+	if (status == 1 || status == 2) {
 		say("the firmware for H.265 runs", status);
 		return R5_GPU_INTEL_HUC_RUNS;
 	}
@@ -505,6 +512,7 @@ fill_block(struct r5_core_card* card, bool video)
 	struct drm_i915_private* i915 = card->i915;
 	const struct sseu_dev_info* units = &to_gt(i915)->info.sseu;
 	r5_gpu_intel_info* block = &card->block;
+	const int release = RUNTIME_INFO(i915)->graphics.ip.rel;
 	int slice, part;
 	u32 i;
 
@@ -512,13 +520,15 @@ fill_block(struct r5_core_card* card, bool video)
 	block->version = R5_GPU_INTEL_INFO_VERSION;
 	block->device_id = card->pci->device;
 	block->revision = card->pci->revision;
+	/* 12.70 is 127 */
 	block->graphics_ver = GRAPHICS_VER(i915) * 10
-		+ RUNTIME_INFO(i915)->graphics.ip.rel;
+		+ (release < 10 ? release : release / 10);
 	block->platform = platform_of(i915);
 	block->flags = HAS_LLC(i915) ? R5_GPU_INTEL_HAS_LLC : 0;
 	block->mocs_version = mocs_of(i915);
 	block->max_slices = units->max_slices;
-	block->max_subslices = units->max_subslices;
+	block->max_subslices = min_t(u32, units->max_subslices,
+		R5_GPU_INTEL_MAX_SUBSLICES);
 	block->max_eus_per_subslice = units->max_eus_per_subslice;
 	block->eu_total = units->eu_total;
 	block->slice_mask = units->slice_mask;
@@ -526,10 +536,16 @@ fill_block(struct r5_core_card* card, bool video)
 			R5_GPU_INTEL_MAX_SLICES); slice++) {
 		if ((units->slice_mask & BIT(slice)) == 0)
 			continue;
-		block->subslice_mask[slice] = units->subslice_mask.hsw[slice];
-		for (part = 0; part < min_t(int, units->max_subslices,
-				R5_GPU_INTEL_MAX_SUBSLICES); part++)
-			block->eu_mask[slice][part] = units->eu_mask.hsw[slice][part];
+		/*	Meteor Lake has another shape of these: one slice, and room for more
+			parts than such a card has (has_eight_parts()) */
+		block->subslice_mask[slice] = units->has_xehp_dss
+			? (u32)units->subslice_mask.xehp[0]
+			: units->subslice_mask.hsw[slice];
+		for (part = 0; part < block->max_subslices; part++) {
+			block->eu_mask[slice][part] = units->has_xehp_dss
+				? units->eu_mask.xehp[part]
+				: units->eu_mask.hsw[slice][part];
+		}
 	}
 	block->ppgtt_bytes = 1ull << RUNTIME_INFO(i915)->ppgtt_size;
 	block->ggtt_bytes = to_gt(i915)->ggtt->vm.total;
@@ -583,10 +599,24 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 }
 
 
+bool
+r5_i915_gave_up(struct drm_i915_private* card)
+{
+	struct intel_gt* part;
+	unsigned int i;
+
+	for_each_gt(part, card, i) {
+		if (intel_gt_is_wedged(part))
+			return true;
+	}
+	return false;
+}
+
+
 static int
 i915_lost(struct r5_core_card* card)
 {
-	return READ_ONCE(card->resting) || intel_gt_is_wedged(to_gt(card->i915));
+	return READ_ONCE(card->resting) || r5_i915_gave_up(card->i915);
 }
 
 
@@ -661,11 +691,33 @@ const struct r5_core_ops kI915Core = {
 /* #pragma mark - start and stop */
 
 
+/*	Meteor Lake and Arrow Lake have their engines for video in a second part of the
+	card. Other kinds of parts are not known here. */
+static bool
+knows_parts(const struct intel_device_info* info)
+{
+	const struct intel_gt_definition* part = info->extra_gt_list;
+
+	return part == NULL || (part[0].type == GT_MEDIA && part[1].name == NULL);
+}
+
+
+/*	What programs are told has room for eight parts with engines of 3D, and no chip
+	of these has more. */
+static bool
+has_eight_parts(struct drm_i915_private* i915)
+{
+	const struct sseu_dev_info* units = &to_gt(i915)->info.sseu;
+
+	return !units->has_xehp_dss || find_next_bit(units->subslice_mask.xehp,
+		XEHP_BITMAP_BITS(units->subslice_mask), R5_GPU_INTEL_MAX_SUBSLICES)
+			>= XEHP_BITMAP_BITS(units->subslice_mask);
+}
+
+
 /*	Whether this file knows how to use a card, from the table of i915 alone, so
 	that a card that cannot be used is never touched. It has to have the memory of
-	the computer, seen through the processor's cache, and four levels of tables.
-	Meteor Lake (12.70) has its engines for video in a second part of the card,
-	which this file does not know. */
+	the computer, seen through the processor's cache, and four levels of tables. */
 static bool
 is_known_id(const struct pci_device_id* entry)
 {
@@ -676,13 +728,13 @@ is_known_id(const struct pci_device_id* entry)
 		return false;
 	first = &info->__runtime;
 	if (first->graphics.ip.ver < 8 || first->graphics.ip.ver > 12
-			|| info->extra_gt_list != NULL)
+			|| !knows_parts(info))
 		return false;
 	if (info->has_llc && first->ppgtt_size == 48)
 		return true;
-	/*	Broxton and Gemini Lake have no cache in common with the processor, but can
-		look into it; Elkhart Lake and Jasper Lake have shorter addresses. They came
-		with video. Cherryview has only three levels. */
+	/*	Broxton, Gemini Lake and Meteor Lake have no cache in common with the
+		processor, but can look into it; Elkhart Lake and Jasper Lake have shorter
+		addresses. They came with video. Cherryview has only three levels. */
 	return gR5I915Host->video && (info->has_llc || info->has_snoop)
 		&& first->ppgtt_size > 32;
 }
@@ -792,7 +844,13 @@ start_card(struct r5_core_card* card, bool video)
 #ifdef R5_I915_SCREEN
 		always_read_the_picture();
 #endif
+		/*	The third small processor of a Meteor Lake (GSC) is for protected video,
+			and only a reset of the whole card stops it, with the screen of R5.
+			Without its file i915 leaves it off, and then the part for video does
+			not sleep as deep. */
+		i915_modparams.gsc_firmware_path = "";
 		status = card->driver->probe(card->pci, entry);
+		i915_modparams.gsc_firmware_path = NULL;
 		i915_modparams.enable_guc = firmware;
 	}
 	if (status != 0) {
@@ -804,11 +862,18 @@ start_card(struct r5_core_card* card, bool video)
 
 	/*	i915 goes on without its engines when they do not start, for the screen.
 		Where that is another driver's it is no use. */
-	if (intel_gt_is_wedged(to_gt(card->i915))) {
+	if (r5_i915_gave_up(card->i915)) {
 #ifdef R5_I915_SCREEN
 		say("the engines do not start, only the screens", -EIO);
 #else
 		status = -EIO;
+#endif
+	} else if (!has_eight_parts(card->i915)) {
+#ifdef R5_I915_SCREEN
+		/* i915 has set up the screens, so nobody else can have the card now */
+		status = -EIO;
+#else
+		status = -ENODEV;
 #endif
 	}
 	if (status == 0) {
@@ -888,7 +953,7 @@ noDrm:
 int
 r5_i915_draws(struct r5_core_card* card)
 {
-	return !intel_gt_is_wedged(to_gt(card->i915));
+	return !r5_i915_gave_up(card->i915);
 }
 
 

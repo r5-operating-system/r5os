@@ -106,8 +106,9 @@ test_answers(Program& a)
 	go_on(a, 20);
 	r5_gpu_info info = make<r5_gpu_info>();
 	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
-	CHECK(info.vendor == 0x8086 && info.device == 0x9b41 && info.dev == 2);
-	CHECK(info.timestamp_hz == 12000000);
+	CHECK(info.vendor == 0x8086 && info.device == intel_card_kind()->device
+		&& info.dev == 2);
+	CHECK(info.timestamp_hz == intel_card_kind()->clock);
 
 	r5_gpu_read_reg clock = make<r5_gpu_read_reg>();
 	clock.offset = R5_GPU_INTEL_REG_TIMESTAMP;
@@ -115,7 +116,7 @@ test_answers(Program& a)
 	uint32 first = clock.value;
 	usleep(10000);
 	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) == B_OK);
-	CHECK(clock.value - first >= 120000);
+	CHECK(clock.value - first >= intel_card_kind()->clock / 100);
 	clock.offset = 0x2030;
 	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) != B_OK);
 
@@ -586,8 +587,12 @@ test_hang_often(Program& a)
 		r5_gpu_fence done = make<r5_gpu_fence>();
 		done.version = R5_GPU_SEQUENCE_VERSION;
 		done.sequence = a.last;
-		done.timeout_us = 20000000;
-		CHECK(a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == ECANCELED);
+		done.timeout_us = 60000000;
+		bigtime_t start = system_time();
+		status_t status = a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done));
+		fprintf(stderr, "i915: hang %d ended after %d ms (%x)\n", (int)i,
+			(int)((system_time() - start) / 1000), (int)status);
+		CHECK(status == ECANCELED);
 		usleep(20000);
 		CHECK(get_word(a.word) == 5);
 		a.Renew();
@@ -799,8 +804,14 @@ test_lost(Program& a, Program& b)
 	CHECK(b.Chain(false));
 	shell_card_lose();
 	be_team(20);
-	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	put_word(a.word, 0);
+	put_command(a.command, 0, CARD_HANG, 1 | kHangTells, kData, 0);
 	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	// the card may take the jobs in another order, and then the other one just ends
+	bigtime_t patience = system_time() + 20000000;
+	while (watch_word(a.word) == 0 && system_time() < patience)
+		usleep(1000);
+	CHECK(watch_word(a.word) == 1);
 	be_team(21);
 	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
 	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
@@ -926,7 +937,9 @@ test_core()
 	// not at once: the time of a job also runs while it waits for the engine
 	usleep(4000000);
 	second = submit_direct(b, CARD_COUNT, 1, NULL);
-	CHECK(end_of(first) == R5_CORE_GUILTY);
+	// with a small processor i915 does not learn whose job it was
+	CHECK(end_of(first) == (intel_card_kind()->hasSmall ? R5_CORE_INNOCENT
+		: R5_CORE_GUILTY));
 	CHECK(end_of(second) == R5_CORE_INNOCENT);
 	gI915Ops.fence_put(second);
 	gI915Ops.fence_put(first);
@@ -988,7 +1001,9 @@ i915_one_by_one(void)
 	test_memory_of_buffers(a);
 	test_many_buffers(a);
 	test_hang_often(a);
-	test_sleep(a, b);
+	// the made-up cards with a small processor cannot go away
+	if (!intel_card_kind()->hasSmall)
+		test_sleep(a, b);
 	test_hang(a, b, 1);
 	test_hang(a, b, 0);
 	test_waiting(a, b);

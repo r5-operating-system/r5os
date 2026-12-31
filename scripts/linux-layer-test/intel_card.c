@@ -1170,6 +1170,16 @@ intel_card_back(int lost)
 }
 
 
+const struct intel_card_kind*
+intel_card_kind(void)
+{
+	static const struct intel_card_kind kKind
+		= { "Comet Lake", 0x9b41, 12000000, 2, false, true };
+
+	return &kKind;
+}
+
+
 void
 intel_card_plug(unsigned long start, unsigned long bytes)
 {

@@ -1638,6 +1638,76 @@ test_at_once(struct r5_drm_screen* screen, int rounds)
 }
 
 
+/* what the panel answers, and how often it was asked */
+static int sPanelAnswer;
+static int sPanelAsked;
+
+
+static int
+ask_panel(struct drm_connector* connector)
+{
+	CHECK(connector->connector_type == DRM_MODE_CONNECTOR_eDP);
+	sPanelAsked++;
+	return sPanelAnswer;
+}
+
+
+static void
+set_link_status(struct drm_connector* connector, int status)
+{
+	drm_modeset_lock(&connector->dev->mode_config.connection_mutex, NULL);
+	connector->state->link_status = status;
+	drm_modeset_unlock(&connector->dev->mode_config.connection_mutex);
+}
+
+
+static void
+test_link(struct card* card, struct r5_drm_screen* screen)
+{
+	struct drm_connector* panel = &card->sockets[1].connector;
+	struct r5_screen_buffer buffer = make_buffer(screen, 1920, 1200);
+	struct r5_screen_buffer hdmi = make_buffer(screen, 1920, 1080);
+	struct r5_screen_commit commit = { .count = 1 };
+
+	/* no picture on it: nobody asks */
+	r5_drm_screen_set_link(ask_panel);
+	CHECK(r5_drm_screen_link(screen) == -1 && sPanelAsked == 0);
+	commit.outputs[0].connector = 1;
+	commit.outputs[0].buffer = buffer.number;
+	commit.outputs[0].mode = detect(screen, 1);
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	sPanelAnswer = 1;
+	CHECK(r5_drm_screen_link(screen) == 1);
+	sPanelAnswer = 0;
+	CHECK(r5_drm_screen_link(screen) == 0);
+	sPanelAnswer = -1;
+	CHECK(r5_drm_screen_link(screen) == -1 && sPanelAsked == 3);
+
+	/* a core that tells DRM needs no question */
+	set_link_status(panel, DRM_LINK_STATUS_BAD);
+	CHECK(r5_drm_screen_link(screen) == 0 && sPanelAsked == 3);
+	r5_drm_screen_set_link(NULL);
+	CHECK(r5_drm_screen_link(screen) == 0);
+	set_link_status(panel, DRM_LINK_STATUS_GOOD);
+	CHECK(r5_drm_screen_link(screen) == -1);
+
+	/* a bad cable of another screen is no fault of the card */
+	card->sockets[0].isPlugged = true;
+	commit.outputs[0].connector = 0;
+	commit.outputs[0].buffer = hdmi.number;
+	commit.outputs[0].mode = detect(screen, 0);
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	set_link_status(&card->sockets[0].connector, DRM_LINK_STATUS_BAD);
+	CHECK(r5_drm_screen_link(screen) == -1);
+	set_link_status(&card->sockets[0].connector, DRM_LINK_STATUS_GOOD);
+	commit.count = 0;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	card->sockets[0].isPlugged = false;
+	drop_buffer(screen, &hdmi);
+	drop_buffer(screen, &buffer);
+}
+
+
 void
 layer_test(int seconds, int rounds, int repeats)
 {
@@ -1659,6 +1729,7 @@ layer_test(int seconds, int rounds, int repeats)
 	test_light(card, screen);
 	test_dark(card, screen);
 	test_pointer(card, screen);
+	test_link(card, screen);
 	test_no_memory(screen);
 	test_at_once(screen, seconds * 20);
 	r5_drm_screen_close(screen);

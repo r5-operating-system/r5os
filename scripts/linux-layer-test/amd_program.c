@@ -156,7 +156,7 @@ amd_program(struct r5_core_card* card)
 	kAmdgpuCore.file_close(file);
 	if (amd_card_has_screen())
 		amd_debugger(card);
-
+	amd_link();
 out:
 	kfree(facts);
 }

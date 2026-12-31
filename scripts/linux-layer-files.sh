@@ -75,9 +75,14 @@ core_tree()
 	"core_tree_$1"
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
-	cp "$LAYER"/core/r5_drm_core.* "$OUT/core/drivers/gpu/drm/"
+	cp "$LAYER"/core/* "$OUT/core/drivers/gpu/drm/"
 	CORE_FILES+=("$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
 	# R5's files have some of Linux's in them (#include), with R5's own part
+	if [ "${1%_screen}" != i915 ]; then
+		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
+			-e /scheduler/sched_main.c)
+		CORE_FILES+=("$OUT/core/drivers/gpu/drm/r5_sched_main.c")
+	fi
 	if [ "$1" = amdgpu ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /amdgpu/amdgpu_cs.c -e /amdgpu/amdgpu_kms.c)
@@ -92,7 +97,8 @@ core_tree()
 	fi
 	if [ "$1" = xe ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
-			-e /xe/xe_exec_queue.c -e /xe/xe_sync.c -e /xe/xe_device.c)
+			-e /xe/xe_exec_queue.c -e /xe/xe_sync.c -e /xe/xe_device.c \
+			-e /xe/xe_gpu_scheduler.c -e /xe/xe_exec.c -e /xe/xe_vm.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/xe/r5_xe*.c)
 	fi
 	# the lists of registers of AMD's cards include nothing
@@ -228,7 +234,7 @@ linux_flags()
 				*/amdgpu/r5_amdgpu*.c)
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
-				*/drm/r5_drm_core.c|*/drm/r5_drm_screen.c|*/drm/r5_drm_light.c)
+				*/drm/r5_drm_core.c|*/drm/r5_sched_main.c|*/drm/r5_drm_screen.c|*/drm/r5_drm_light.c)
 					echo "${SHARED_CORE[@]}" "${I915_FLAGS[@]}";;
 				*/drm/drm_panel.c)
 					echo -DCONFIG_DRM_PANEL;;

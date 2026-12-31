@@ -106,7 +106,8 @@ add_names "${C[@]}" "${NO_SCREEN[@]}"
 # A thread of the kernel has 16 KiB of stack, so no function takes much of it.
 KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -Wframe-larger-than=1536 -ffreestanding -finline
 	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
-	-mno-red-zone -mno-avx -fno-omit-frame-pointer -D_KERNEL_MODE)
+	-mno-red-zone -mno-avx -fno-omit-frame-pointer -D_KERNEL_MODE
+	-ffile-prefix-map="$HOME/=" -ffile-prefix-map="$ROOT/=")
 LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
 HAIKU_HEADERS=(-I"$ROOT/distro/kernel/headers/private/kernel"
 	-I"$HAIKU/build/config_headers")
@@ -271,7 +272,7 @@ r5_driver()
 				-I"$ROOT/distro/graphics/headers/private/r5gpu" "${I915_FLAGS[@]}"
 			shell=("${shell[@]/#"$OUT/shell/File.o"/"$OUT/driver_$name/File.o"}");;
 	esac
-	for file in Driver StartTrail Tested VideoStart $maker; do
+	for file in Driver StartCheck StartTrail StartWatch Tested VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \

@@ -53,6 +53,13 @@ int r5_drm_screen_commit(struct r5_drm_screen* screen,
 int r5_drm_screen_frames(struct r5_drm_screen* screen);
 /*	Whether any screen that is on draws pictures; takes about 100 ms. */
 int r5_drm_screen_moves(struct r5_drm_screen* screen);
+/*	Whether the built-in panel that shows a picture receives the signal: 1 or 0. -1:
+	there is none, or nobody knows. */
+int r5_drm_screen_link(struct r5_drm_screen* screen);
+/*	For a core that does not tell DRM about a bad link: asks the panel, with the same
+	answers. Before the first screen opens. */
+struct drm_connector;
+void r5_drm_screen_set_link(int (*link)(struct drm_connector* connector));
 /*	Where the kernel sees a buffer, for its debugger. NULL when it cannot. The memory
 	does not move and the address stays right, also while no screen shows the buffer,
 	until kernel_forget() or until the buffer goes. */
@@ -105,7 +112,6 @@ struct drm_gem_object* r5_drm_screen_own(struct drm_device* device,
 
 
 /* r5_drm_light.c, for r5_drm_screen_brightness() */
-struct drm_connector;
 int r5_drm_light(struct drm_connector* connector,
 	struct r5_screen_brightness* asked, int sets);
 

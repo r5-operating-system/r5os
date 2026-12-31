@@ -102,6 +102,8 @@ static struct {
 /* of a core whose memory can move, or NULL */
 static int (*sPin)(struct drm_gem_object* memory);
 static void (*sUnpin)(struct drm_gem_object* memory);
+/* of a core that does not tell DRM about a bad link, or NULL */
+static int (*sLink)(struct drm_connector* connector);
 
 
 /* #pragma mark - connectors */
@@ -883,6 +885,40 @@ r5_drm_screen_moves(struct r5_drm_screen* screen)
 	}
 	mutex_unlock(&screen->lock);
 	return moves;
+}
+
+
+int
+r5_drm_screen_link(struct r5_drm_screen* screen)
+{
+	struct drm_device* device = screen->device;
+	int works = -1;
+	u32 i;
+
+	mutex_lock(&screen->lock);
+	for (i = 0; i < screen->connectorCount && works != 0; i++) {
+		struct drm_connector* connector = screen->connectors[i];
+		bool bad;
+
+		if (screen->pipes[i] == NULL || type_of(connector) != TYPE_BUILT_IN)
+			continue;
+		drm_modeset_lock(&device->mode_config.connection_mutex, NULL);
+		bad = connector->state->link_status == DRM_LINK_STATUS_BAD;
+		drm_modeset_unlock(&device->mode_config.connection_mutex);
+		if (bad)
+			works = 0;
+		else if (sLink != NULL)
+			works = sLink(connector);
+	}
+	mutex_unlock(&screen->lock);
+	return works;
+}
+
+
+void
+r5_drm_screen_set_link(int (*link)(struct drm_connector* connector))
+{
+	sLink = link;
 }
 
 

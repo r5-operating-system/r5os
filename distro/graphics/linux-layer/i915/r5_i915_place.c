@@ -90,6 +90,40 @@ intel_vgt_deballoon(struct i915_ggtt* table)
 }
 
 
+/*	R5's first frame buffer is in the memory that the firmware set apart. i915 is told
+	that there is none (intel_graphics_stolen_res), but on a Meteor Lake it asks the
+	card itself. Then all of it is taken before anybody wants a part. */
+static struct drm_mm_node sStolen;
+
+
+int
+r5_i915_leave_stolen(struct drm_i915_private* card)
+{
+	struct drm_mm* stolen = &card->mm.stolen;
+	struct drm_mm_node* hole;
+	u64 start, end;
+
+	memset(&sStolen, 0, sizeof(sStolen));
+	if (!drm_mm_initialized(stolen))
+		return 0;
+	/* nobody has a part of it yet, so there is one hole */
+	drm_mm_for_each_hole(hole, stolen, start, end) {
+		sStolen.start = start;
+		sStolen.size = end - start;
+		return drm_mm_reserve_node(stolen, &sStolen);
+	}
+	return -ENOSPC;
+}
+
+
+void
+r5_i915_return_stolen(void)
+{
+	if (drm_mm_node_allocated(&sStolen))
+		drm_mm_remove_node(&sStolen);
+}
+
+
 /*	Between the look at the card's table and the first use of it. Without a window
 	i915 reaches its buffers in memory, as it does with the screen off. */
 int

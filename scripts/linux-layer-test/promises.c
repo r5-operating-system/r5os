@@ -160,6 +160,9 @@ test_work_that_comes_back(void)
 	kthread_destroy_worker(again->worker);
 	destroy_workqueue(again->queue);
 	CHECK(!cancel_work_sync(&again->work) && !flush_work(&again->work));
+	/* nor has one that nobody set up */
+	memset(&again->work, 0, sizeof(again->work));
+	CHECK(!flush_work(&again->work) && !cancel_work_sync(&again->work));
 	kfree(again);
 }
 
