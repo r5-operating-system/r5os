@@ -50,5 +50,9 @@ enum {
 	B_SET_DPMS_MODE
 };
 
+typedef status_t (*set_cursor_bitmap)(uint16 width, uint16 height, uint16 hotX,
+	uint16 hotY, color_space space, uint16 bytesPerRow, const uint8* bits);
+typedef void (*show_cursor)(bool show);
+
 
 #endif	// SCREENS_HOST_ACCELERANT_H

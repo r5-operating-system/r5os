@@ -5057,6 +5057,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 		compositor->DirectAccessChanged(fWindow.Get(),
 			fIsDirectlyAccessing && fDirectWindowInfo.IsSet());
 	}
+	fDesktop->R5DirectAccessChanged();
 // SPDX-SnippetEnd
 }
 

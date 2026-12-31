@@ -77,6 +77,8 @@ struct socket {
 	struct drm_encoder encoder;
 	bool isPlugged;
 	bool isTelevision;		/* it says many sizes and rates */
+	bool isHdr;				/* it says PQ */
+	bool isDeep;			/* it says 10 bits */
 	int width, height;
 	/* only the panel has one */
 	struct backlight_device* light;
@@ -505,6 +507,42 @@ television_modes(struct drm_connector* connector)
 }
 
 
+/* the one size again, with the block of CTA-861 that says PQ */
+static int
+hdr_modes(struct drm_connector* connector)
+{
+	const struct socket* socket = to_socket(connector);
+	u8 raw[2 * EDID_LENGTH];
+	u8* more = raw + EDID_LENGTH;
+	const struct drm_edid* edid;
+	u8 sum = 0;
+	int count, i;
+
+	make_edid(socket, raw);
+	raw[20] = socket->isDeep ? 0xb5 : 0xa5;
+	raw[126] = 1;
+	for (i = 0; i < 127; i++)
+		sum += raw[i];
+	raw[127] = -sum;
+	memset(more, 0, EDID_LENGTH);
+	more[0] = 2;
+	more[1] = 3;
+	more[2] = 8;
+	more[4] = 7 << 5 | 3;
+	more[5] = 6;
+	more[6] = socket->isHdr ? BIT(0) | BIT(2) : BIT(0);
+	more[7] = 1;
+	for (i = 0, sum = 0; i < 127; i++)
+		sum += more[i];
+	more[127] = -sum;
+	edid = drm_edid_alloc(raw, sizeof(raw));
+	CHECK(drm_edid_connector_update(connector, edid) == 0);
+	count = drm_edid_connector_add_modes(connector);
+	drm_edid_free(edid);
+	return count;
+}
+
+
 static int
 socket_modes(struct drm_connector* connector)
 {
@@ -515,6 +553,8 @@ socket_modes(struct drm_connector* connector)
 
 	if (to_socket(connector)->isTelevision)
 		return television_modes(connector);
+	if (to_socket(connector)->isHdr || to_socket(connector)->isDeep)
+		return hdr_modes(connector);
 	make_edid(to_socket(connector), raw);
 	edid = drm_edid_alloc(raw, sizeof(raw));
 	CHECK(drm_edid_connector_update(connector, edid) == 0);
@@ -695,7 +735,7 @@ static const struct drm_driver kDriver = {
 	.desc = "a card with screens that is not there",
 };
 
-static const u32 kFormats[] = { DRM_FORMAT_XRGB8888 };
+static const u32 kFormats[] = { DRM_FORMAT_XRGB8888, DRM_FORMAT_XBGR2101010 };
 static const u32 kPointerFormats[] = { DRM_FORMAT_ARGB8888 };
 
 
@@ -721,6 +761,18 @@ add_socket(struct card* card, int index, int type, int width, int height)
 	socket->encoder.possible_crtcs = GENMASK(PIPES - 1, 0);
 	CHECK(drm_connector_attach_encoder(&socket->connector, &socket->encoder)
 		== 0);
+}
+
+
+/* as amdgpu does for HDMI, DisplayPort and a panel */
+static void
+let_hdr(struct drm_connector* connector)
+{
+	CHECK(drm_mode_create_hdmi_colorspace_property(connector,
+		BIT(DRM_MODE_COLORIMETRY_BT2020_RGB)) == 0);
+	drm_connector_attach_colorspace_property(connector);
+	CHECK(drm_connector_attach_max_bpc_property(connector, 8, 16) == 0);
+	drm_connector_attach_hdr_output_metadata_property(connector);
 }
 
 
@@ -770,6 +822,9 @@ card_plug(void)
 	card->sockets[1].isPlugged = true;
 	CHECK(drm_vblank_init(card->drm, PIPES) == 0);
 	drm_mode_config_reset(card->drm);
+	/* the third one cannot, as DisplayPort through a hub */
+	let_hdr(&card->sockets[0].connector);
+	let_hdr(&card->sockets[1].connector);
 	CHECK(drm_dev_register(card->drm, 0) == 0);
 	card->beam = kthread_run(beam, card, "beam");
 	return card;
@@ -1715,6 +1770,301 @@ test_program_gone(struct card* card)
 }
 
 
+static int
+depth_of(const struct drm_crtc_state* pipe)
+{
+	/* fewer than were asked for, as when they do not fit */
+	return pipe->active ? 8 : 0;
+}
+
+
+static bool
+is_ordinary(const struct card* card, int index)
+{
+	const struct drm_connector_state* now = card->sockets[index].connector.state;
+
+	return now->colorspace == DRM_MODE_COLORIMETRY_DEFAULT
+		&& now->max_requested_bpc == (index == 2 ? 0 : 16)
+		&& now->hdr_output_metadata == NULL;
+}
+
+
+/*	HDR for a while on the second screen, which is larger than the main one and shows a
+	picture that the part that draws has given back. */
+static void
+test_hdr_beside(struct card* card, struct r5_drm_screen* screen,
+	const struct r5_screen_commit* hdr)
+{
+	struct r5_screen_buffer main = make_buffer(screen, 1920, 1080);
+	struct r5_screen_commit desktop = { .count = 2, .main_buffer = main.number };
+	struct r5_screen_commit test;
+	struct r5_core_picture drawn = { .width = 1920, .height = 1200 };
+	struct drm_mode_create_dumb wanted = { .width = 1920, .height = 1200 };
+	const struct drm_connector* panel = &card->sockets[1].connector;
+	struct r5_drm_file drawer;
+	struct drm_gem_object* memory;
+	int kept;
+
+	card->sockets[0].isPlugged = true;
+	desktop.outputs[0].connector = 0;
+	desktop.outputs[0].buffer = main.number;
+	desktop.outputs[0].mode = detect(screen, 0);
+	for (kept = 0; kept < 2; kept++) {
+		struct r5_screen_buffer first = make_buffer(screen, 1920, 1200);
+
+		desktop.outputs[1] = hdr->outputs[0];
+		memset(&desktop.outputs[1].colors, 0, sizeof(desktop.outputs[1].colors));
+		desktop.outputs[1].buffer = first.number;
+		CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+		CHECK(r5_drm_file_open(card->drm, &drawer) == 0);
+		CHECK(make_dumb(drawer.drm, card->drm, &wanted) == 0);
+		memory = drm_gem_object_lookup(drawer.drm, wanted.handle);
+		drawn.bytes_per_row = wanted.pitch;
+		CHECK(r5_drm_screen_offer(memory, &drawn) == R5_CORE_OK);
+		CHECK(r5_drm_screen_flip(screen, 1, drawn.number) == R5_CORE_OK);
+		wait_for_flip(screen, 1);
+		r5_drm_screen_withdraw(memory);
+		drm_gem_object_put(memory);
+		fput(drawer.file);
+		desktop.outputs[1].buffer = drawn.number;
+
+		r5_drm_screen_keep(screen, kept);
+		test = desktop;
+		test.outputs[1] = hdr->outputs[0];
+		CHECK(r5_drm_screen_commit(screen, &test, 0) == R5_CORE_OK);
+		CHECK(!is_ordinary(card, 1) && is_ordinary(card, 0));
+		CHECK(r5_drm_screen_commit(screen, &desktop, 0)
+			== (kept ? R5_CORE_OK : R5_CORE_BAD_VALUE));
+		CHECK(is_ordinary(card, 1) == (kept != 0));
+		if (kept)
+			CHECK(to_pipe(panel->state->crtc)->shows == 1);
+		r5_drm_screen_keep(screen, 0);
+		drop_buffer(screen, &first);
+	}
+	/* the main picture is too small for the second screen; the main one alone goes */
+	desktop.outputs[1].buffer = main.number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_BAD_VALUE);
+	desktop.count = 1;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	CHECK(is_ordinary(card, 1) && panel->state->crtc == NULL);
+	card->sockets[0].isPlugged = false;
+	desktop.count = 0;
+	desktop.main_buffer = 0;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	drop_buffer(screen, &main);
+}
+
+
+/*	The desktop in HDR: two pictures of the part that draws take turns, and the kernel's
+	debugger sees them, also after that part gave them back. */
+static void
+test_hdr_offered(struct card* card, struct r5_drm_screen* screen,
+	const struct r5_screen_commit* hdr)
+{
+	struct r5_screen_commit desktop = *hdr;
+	struct r5_core_picture pictures[2] = {
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 },
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 }
+	};
+	struct r5_core_picture plain = { .width = 1920, .height = 1200 };
+	struct drm_mode_create_dumb wanted = { .width = 1920, .height = 1200 };
+	struct drm_gem_object* memory[3];
+	struct r5_drm_file drawer;
+	u32* address[2];
+	u32 bytesPerRow;
+	int i;
+
+	CHECK(r5_drm_file_open(card->drm, &drawer) == 0);
+	for (i = 0; i < 3; i++) {
+		struct r5_core_picture* picture = i < 2 ? &pictures[i] : &plain;
+
+		CHECK(make_dumb(drawer.drm, card->drm, &wanted) == 0);
+		memory[i] = drm_gem_object_lookup(drawer.drm, wanted.handle);
+		picture->bytes_per_row = wanted.pitch;
+		CHECK(r5_drm_screen_offer(memory[i], picture) == R5_CORE_OK);
+	}
+	desktop.outputs[0].buffer = plain.number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_BAD_VALUE);
+	desktop.outputs[0].buffer = pictures[0].number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	CHECK(!is_ordinary(card, 1));
+	CHECK(r5_drm_screen_flip(screen, 1, plain.number) == R5_CORE_BAD_VALUE);
+	CHECK(r5_drm_screen_flip(screen, 1, pictures[1].number) == R5_CORE_OK);
+	wait_for_flip(screen, 1);
+
+	CHECK(r5_drm_screen_kernel_address(screen, plain.number, &bytesPerRow)
+		== NULL);
+	for (i = 0; i < 2; i++) {
+		address[i] = r5_drm_screen_kernel_address(screen, pictures[i].number,
+			&bytesPerRow);
+		CHECK(address[i] != NULL && bytesPerRow == pictures[i].bytes_per_row);
+		CHECK(r5_drm_screen_kernel_address(screen, pictures[i].number,
+			&bytesPerRow) == address[i]);
+	}
+	for (i = 0; i < 3; i++) {
+		r5_drm_screen_withdraw(memory[i]);
+		drm_gem_object_put(memory[i]);
+	}
+	fput(drawer.file);
+	flush_delayed_fput();
+	for (i = 0; i < 2 && address[i] != NULL; i++)
+		address[i][1920 * 1200 - 1] = 0x25294a52;
+	r5_drm_screen_kernel_forget(screen, pictures[0].number);
+	CHECK(r5_drm_screen_kernel_address(screen, pictures[0].number, &bytesPerRow)
+		== NULL);
+	/* the other one goes with the screen, or here */
+	CHECK(r5_drm_screen_kernel_address(screen, pictures[1].number, &bytesPerRow)
+		== address[1]);
+	r5_drm_screen_kernel_forget(screen, pictures[1].number);
+}
+
+
+/*	The four settings of HDR, and that nothing of them is left behind, on whatever way
+	it ends. */
+static void
+test_hdr(struct card* card)
+{
+	struct r5_drm_screen* screen;
+	struct r5_screen_buffer deep[2] = {
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 },
+		{ .width = 1920, .height = 1200, .format = R5_SCREEN_FORMAT_10 }
+	};
+	struct r5_screen_buffer odd = { .width = 64, .height = 64, .format = 2 };
+	struct r5_screen_buffer plain;
+	struct r5_screen_commit hdr = { .count = 1 };
+	struct r5_screen_commit ordinary = { .count = 1 };
+	struct r5_screen_commit other = { .count = 1 };
+	const struct drm_connector* panel = &card->sockets[1].connector;
+	const struct hdr_metadata_infoframe* light;
+	u32 bytesPerRow;
+	int i;
+
+	CHECK(r5_drm_screen_open(card->drm, &screen) == R5_CORE_OK);
+
+	/* the screen has to say PQ and 10 bits, and the core has to give all it takes */
+	detect(screen, 1);
+	CHECK(sConnector.hdr == 0 && r5_drm_screen_can_hdr(screen, 1) == 0);
+	card->sockets[1].isDeep = true;
+	detect(screen, 1);
+	CHECK(sConnector.hdr == 0);
+	card->sockets[1].isHdr = true;
+	card->sockets[1].isDeep = false;
+	detect(screen, 1);
+	CHECK(sConnector.hdr == 0);
+	card->sockets[1].isDeep = true;
+	ordinary.outputs[0].mode = detect(screen, 1);
+	CHECK(sConnector.hdr == 1 && r5_drm_screen_can_hdr(screen, 1) == 1);
+	card->sockets[2].isPlugged = card->sockets[2].isHdr
+		= card->sockets[2].isDeep = true;
+	detect(screen, 2);
+	CHECK(sConnector.hdr == 0);
+	CHECK(r5_drm_screen_can_hdr(screen, SOCKETS) == 0);
+	card->sockets[2].isPlugged = card->sockets[2].isHdr
+		= card->sockets[2].isDeep = false;
+	detect(screen, 2);
+	CHECK(sConnector.hdr == 0);
+
+	CHECK(r5_drm_screen_buffer_create(screen, &odd) == R5_CORE_BAD_VALUE);
+	plain = make_buffer(screen, 1920, 1200);
+	for (i = 0; i < 2; i++) {
+		u32* pixels;
+
+		CHECK(r5_drm_screen_buffer_create_kernel(screen, &deep[i])
+			== R5_CORE_OK);
+		/* no program sees it */
+		CHECK(deep[i].number != 0 && deep[i].address == 0);
+		pixels = r5_drm_screen_kernel_address(screen, deep[i].number,
+			&bytesPerRow);
+		CHECK(pixels != NULL);
+		if (pixels != NULL)
+			*pixels = deep[i].number;
+	}
+	ordinary.outputs[0].connector = 1;
+	ordinary.outputs[0].buffer = plain.number;
+	hdr = ordinary;
+	hdr.outputs[0].buffer = deep[0].number;
+	hdr.outputs[0].colors.hdr = 1;
+	hdr.outputs[0].colors.brightest = 1000;
+	hdr.outputs[0].colors.brightest_average = 203;
+	hdr.outputs[0].colors.darkest = 50;
+
+	/* a core that does not tell its depth */
+	ordinary.outputs[0].colors.depth = 99;
+	CHECK(r5_drm_screen_commit(screen, &ordinary, 0) == R5_CORE_OK);
+	CHECK(ordinary.outputs[0].colors.depth == 0 && is_ordinary(card, 1));
+	r5_drm_screen_set_depth(depth_of);
+
+	/* the picture and the colours have to be of one kind */
+	hdr.outputs[0].buffer = plain.number;
+	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_BAD_VALUE);
+	ordinary.outputs[0].buffer = deep[0].number;
+	CHECK(r5_drm_screen_commit(screen, &ordinary, 0) == R5_CORE_BAD_VALUE);
+	hdr.outputs[0].buffer = deep[0].number;
+	ordinary.outputs[0].buffer = plain.number;
+	/* a flip cannot change it */
+	CHECK(r5_drm_screen_flip(screen, 1, deep[0].number) == R5_CORE_BAD_VALUE);
+
+	/* only asked */
+	CHECK(r5_drm_screen_commit(screen, &hdr, 1) == R5_CORE_OK);
+	CHECK(hdr.outputs[0].colors.depth == 8 && is_ordinary(card, 1));
+	CHECK(card->pipes[0].shows == plain.number);
+
+	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);
+	CHECK(hdr.outputs[0].colors.depth == 8);
+	CHECK(card->pipes[0].shows == deep[0].number);
+	CHECK(panel->state->colorspace == DRM_MODE_COLORIMETRY_BT2020_RGB);
+	CHECK(panel->state->max_requested_bpc == 10);
+	CHECK(panel->state->hdr_output_metadata != NULL);
+	if (panel->state->hdr_output_metadata != NULL) {
+		light = &((const struct hdr_output_metadata*)
+			panel->state->hdr_output_metadata->data)->hdmi_metadata_type1;
+		CHECK(light->eotf == HDMI_EOTF_SMPTE_ST2084);
+		CHECK(light->max_cll == 1000 && light->max_fall == 203);
+		CHECK(light->max_display_mastering_luminance == 1000
+			&& light->min_display_mastering_luminance == 50);
+	}
+	CHECK(r5_drm_screen_flip(screen, 1, plain.number) == R5_CORE_BAD_VALUE);
+	CHECK(r5_drm_screen_flip(screen, 1, deep[1].number) == R5_CORE_OK);
+	wait_for_flip(screen, 1);
+	CHECK(card->pipes[0].shows == deep[1].number);
+
+	/* an ordinary commit, all off, another screen: each takes it away */
+	CHECK(r5_drm_screen_commit(screen, &ordinary, 0) == R5_CORE_OK);
+	CHECK(is_ordinary(card, 1) && card->pipes[0].shows == plain.number);
+	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);
+	CHECK(!is_ordinary(card, 1));
+	other.count = 0;
+	CHECK(r5_drm_screen_commit(screen, &other, 0) == R5_CORE_OK);
+	CHECK(is_ordinary(card, 1));
+	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);
+	card->sockets[0].isPlugged = true;
+	other.count = 1;
+	other.outputs[0].connector = 0;
+	other.outputs[0].buffer = plain.number;
+	other.outputs[0].mode = detect(screen, 0);
+	CHECK(r5_drm_screen_commit(screen, &other, 0) == R5_CORE_OK);
+	CHECK(is_ordinary(card, 0) && is_ordinary(card, 1));
+	/* this screen does not say PQ */
+	other.outputs[0].buffer = deep[0].number;
+	other.outputs[0].colors.hdr = 1;
+	CHECK(r5_drm_screen_commit(screen, &other, 0) == R5_CORE_NOT_SUPPORTED);
+	card->sockets[0].isPlugged = false;
+
+	test_hdr_beside(card, screen, &hdr);
+	test_hdr_offered(card, screen, &hdr);
+
+	/* and the end of app_server */
+	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);
+	CHECK(!is_ordinary(card, 1));
+	host_area_gone((void*)(unsigned long)plain.address);
+	r5_drm_screen_close(screen);
+	CHECK(is_ordinary(card, 0) && is_ordinary(card, 1) && is_ordinary(card, 2));
+	CHECK(atomic_read(&sMemories) == 0);
+	r5_drm_screen_set_depth(NULL);
+	card->sockets[1].isHdr = card->sockets[1].isDeep = false;
+}
+
+
 /* one asks what is there all the time, the other changes what is shown */
 static struct r5_drm_screen* sScreen;
 
@@ -1873,6 +2223,7 @@ layer_test(int seconds, int rounds, int repeats)
 	r5_drm_screen_close(screen);
 	CHECK(atomic_read(&sMemories) == 0);
 	test_program_gone(card);
+	test_hdr(card);
 	card_unplug(card);
 	rcu_barrier();
 	lx_module_drm_core_exit();

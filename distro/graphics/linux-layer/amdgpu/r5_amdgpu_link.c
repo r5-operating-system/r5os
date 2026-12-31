@@ -2,8 +2,9 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Asks a panel whether it receives the signal. amdgpu trains the link and goes on
- * when that fails, without telling DRM.
+ * Asks a panel whether it receives the signal, and amdgpu how many bits it sends.
+ * amdgpu trains the link and goes on when that fails, without telling DRM; and it
+ * takes fewer bits when those that were asked for do not fit.
  */
 
 
@@ -11,6 +12,7 @@
 
 #include "amdgpu.h"
 #include "amdgpu_dm.h"
+#include "amdgpu_dm_connector.h"
 #include "dc.h"
 
 #include "r5_amdgpu_card.h"
@@ -42,4 +44,17 @@ r5_amdgpu_link(struct drm_connector* connector)
 	if (drm_dp_dpcd_read_link_status(&ours->dm_dp_aux.aux, status) < 0)
 		return -1;
 	return drm_dp_channel_eq_ok(status, lanes) ? 1 : 0;
+}
+
+
+/* As sDepth of r5_drm_screen.c. amdgpu tries every depth that the screen takes, and
+ * goes on with the first that fits. */
+int
+r5_amdgpu_depth(const struct drm_crtc_state* pipe)
+{
+	const struct dc_stream_state* stream
+		= container_of_const(pipe, struct dm_crtc_state, base)->stream;
+
+	return stream == NULL ? 0 : amdgpu_dm_convert_dc_color_depth_into_bpc(
+		stream->timing.display_color_depth);
 }

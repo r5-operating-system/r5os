@@ -88,13 +88,14 @@ struct r5_core_facts {
 	uint32_t			memory_types;
 };
 
-/* a picture for a screen, 32 bits for a pixel: B_RGB32 */
+/* a picture for a screen, 32 bits for a pixel */
 struct r5_core_picture {
 	uint32_t			width;
 	uint32_t			height;
 	uint32_t			bytes_per_row;
 	uint32_t			number;		/* the screens know it by this one */
 	uint64_t			bytes;
+	uint32_t			format;		/* R5_SCREEN_FORMAT_*, r5_screen_calls.h */
 };
 
 /*	A call may sleep, unless its line says otherwise. The shell holds the lock of

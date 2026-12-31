@@ -75,6 +75,28 @@ enum {
 	// choice). B_BAD_VALUE: no such screen, or not a step it may have;
 	// B_NOT_SUPPORTED: the desktop cannot be scaled. 'r5Sc' as a number.
 	AS_R5_SET_SCREEN_SCALE = 0x72355363,
+	// Whether a screen can show HDR, with a reply (docs/design/HDR.md).
+	// Program -> app_server: int32 screen id. Back: bool, what the screen
+	// itself says; bool, whether it can be switched on here; bool, whether it
+	// is on; int32, int32 and int32, the light of ordinary white, the person's
+	// choice for it (0: none) and the most it may be, in cd/m2. B_BAD_VALUE:
+	// no such screen. B_NOT_SUPPORTED: the graphics driver cannot read it.
+	// 'r5Hd' as a number.
+	AS_R5_GET_SCREEN_HDR = 0x72354864,
+	// HDR on or off for a screen until app_server ends, as a screen mode that
+	// is tried, with a reply when it is on the screen. The computer's settings
+	// (screen_hdr) are for the next start. Program -> app_server: int32 screen
+	// id, bool on. B_BAD_VALUE: no such screen; B_NOT_SUPPORTED: not here; any
+	// other: the screen is ordinary. 'r5Hs' as a number.
+	AS_R5_SET_SCREEN_HDR = 0x72354873,
+	// The light of ordinary white on a screen in HDR, for the person of the
+	// desktop, with a reply. Program -> app_server: int32 screen id, int32
+	// cd/m2 (0 forgets the choice), bool whether it is stored too. B_BAD_VALUE:
+	// no such screen. 'r5Hw' as a number.
+	AS_R5_SET_SCREEN_WHITE = 0x72354877,
+	// HDR of a screen ended by itself. Only from app_server to its Desktop, no
+	// data and no reply. 'r5He' as a number.
+	AS_R5_HDR_ENDED = 0x72354865,
 	// Display scaling: gives a bitmap a sharp picture, the same picture made
 	// larger, with a reply. Program -> app_server: int32 token of the
 	// bitmap, int32 token of the sharp one (-1 takes it away). app_server

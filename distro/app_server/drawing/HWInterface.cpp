@@ -34,6 +34,11 @@
 #include "DrawingEngine.h"
 #include "RenderingBuffer.h"
 #include "SystemPalette.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "HDRScreen.h"
+// SPDX-SnippetEnd
 
 
 using std::nothrow;
@@ -704,6 +709,7 @@ HWInterface::_CopyToFront(uint8* src, uint32 srcBPR, int32 x, int32 y,
 	if (fR5OutputCount == 0) {
 		// One screen: the original transfer, unchanged.
 		_R5CopyToBuffer(frontBuffer, src, srcBPR, x, y, right, bottom);
+		_R5TellHDR(x, y, right, bottom);
 		return;
 	}
 	// More than one screen: x and y are desktop coordinates. Each front
@@ -713,6 +719,37 @@ HWInterface::_CopyToFront(uint8* src, uint32 srcBPR, int32 x, int32 y,
 	for (int32 i = 0; i < fR5OutputCount; i++) {
 		_R5CopyClipped(fR5Outputs[i].front, fR5Outputs[i].left,
 			fR5Outputs[i].top, src, srcBPR, x, y, right, bottom);
+	}
+	_R5TellHDR(x, y, right, bottom);
+}
+
+
+void
+HWInterface::_R5TellHDR(int32 x, int32 y, int32 right, int32 bottom) const
+{
+	if (!HDRScreen::Any())
+		return;
+	// one screen renders at (0, 0) whatever its place was
+	const bool one = fR5OutputCount == 0;
+	const int32 left = one ? 0 : fR5MainLeft;
+	const int32 top = one ? 0 : fR5MainTop;
+	HDRScreen::Damage(this, x - left, y - top, right - left, bottom - top);
+	for (int32 i = 0; i < fR5OutputCount; i++) {
+		const r5_output& output = fR5Outputs[i];
+		HDRScreen::Damage(output.iface, x - output.left, y - output.top,
+			right - output.left, bottom - output.top);
+	}
+}
+
+
+void
+HWInterface::_R5TellHDR(const BRegion& region) const
+{
+	if (!HDRScreen::Any())
+		return;
+	for (int32 i = 0; i < region.CountRects(); i++) {
+		const clipping_rect r = region.RectAtInt(i);
+		_R5TellHDR(r.left, r.top, r.right, r.bottom);
 	}
 }
 

@@ -123,6 +123,10 @@ public:
 			// (r5_screen_key()), in percent; 0 is no choice.
 			status_t			SetScreenScale(const char* key, int32 percent);
 			int32				ScreenScale(const char* key) const;
+			// HDR: the person's light of ordinary white for a monitor, in
+			// cd/m2; 0 is no choice.
+			status_t			SetScreenWhite(const char* key, int32 white);
+			int32				ScreenWhite(const char* key) const;
 // SPDX-SnippetEnd
 
 private:
