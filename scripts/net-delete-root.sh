@@ -77,18 +77,37 @@ check $? "at the start: both cards have an address"
 ) &
 pinger=$!
 
-# File descriptor 3 is the connection, 10.0.2.100 is TRTEST_ECHO of the runner.
+# Opens a TCP connection with nc to 10.0.2.100, TRTEST_ECHO of the runner. nc
+# is stopped then: TCP ends a connection when its address is removed, and nc
+# would close the socket, and let go of the old interface, before the card is
+# back. File descriptor 3 is what nc reads.
+trap '' PIPE
 connect() {
 	connected=no
-	(exec 3<> /dev/tcp/10.0.2.100/7) 2> /dev/null || return 1
-	exec 3<> /dev/tcp/10.0.2.100/7
+	rm -f /tmp/6621.in /tmp/6621.out
+	mkfifo /tmp/6621.in || return 1
+	nc 10.0.2.100 7 < /tmp/6621.in > /tmp/6621.out 2>&1 &
+	client=$!
+	exec 3> /tmp/6621.in
 	echo hello >&3
-	read -r -t 5 answer <&3
-	if [ "$answer" != hello ]; then
-		exec 3>&-
-		return 1
-	fi
-	connected=yes
+	waited=0
+	while [ $waited -lt 10 ]; do
+		if grep -q hello /tmp/6621.out; then
+			kill -STOP $client && connected=yes
+			break
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	[ $connected = yes ] && return 0
+	info < /tmp/6621.out
+	disconnect
+	return 1
+}
+disconnect() {
+	exec 3>&-
+	kill -KILL $client 2> /dev/null
+	wait $client 2> /dev/null
 }
 
 round=0
@@ -117,12 +136,15 @@ for pause in 3 3 3 3 3 3 1 1; do
 			2> /dev/null | tail -n 12 | info
 	fi
 	if [ $connected = yes ]; then
+		kill -0 $client 2> /dev/null
+		check $? "round $round: the connection was not closed until now"
 		# its interface is the old one, which goes now
-		exec 3>&-
+		disconnect
 		sleep 2
 		has_address "$first" && has_address "$second"
 		check $? "round $round: the cards are still there after it was closed"
 	fi
 done
 kill $pinger
+rm -f /tmp/6621.in /tmp/6621.out
 finish
