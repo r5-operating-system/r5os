@@ -16,6 +16,7 @@
 	these itself, for the interrupts of the screen. */
 #define OTHER_NAME(type, name) \
 	static __maybe_unused type linux_##name(struct drm_i915_private* card)
+OTHER_NAME(void, irq_fini);
 OTHER_NAME(int, irq_install);
 OTHER_NAME(void, irq_uninstall);
 OTHER_NAME(void, irq_suspend);
@@ -23,6 +24,7 @@ OTHER_NAME(void, irq_resume);
 OTHER_NAME(void, synchronize_irq);
 OTHER_NAME(void, synchronize_hardirq);
 
+#define intel_irq_fini				linux_irq_fini
 #define intel_irq_install			linux_irq_install
 #define intel_irq_uninstall			linux_irq_uninstall
 #define intel_irq_suspend			linux_irq_suspend
@@ -32,6 +34,7 @@ OTHER_NAME(void, synchronize_hardirq);
 
 #include "i915_irq.c"
 
+#undef intel_irq_fini
 #undef intel_irq_install
 #undef intel_irq_uninstall
 #undef intel_irq_suspend
@@ -141,9 +144,11 @@ set_up_banks(struct drm_i915_private* card)
 
 /*	i915 makes a queue for the third small processor of a Meteor Lake (GSC) before it
 	looks for its firmware, and forgets the queue when there is none. R5 gives none
-	(start_card() in r5_i915.c). Nobody can have used the queue yet. */
-static void
-drop_unused_queue(struct drm_i915_private* card)
+	(start_card() in r5_i915.c). The queue has a thread, and that one may not outlive
+	the add-on that has its code. This is where every stop comes by, and every start
+	that fails after the queue was made (i915_driver_late_release()). */
+void
+intel_irq_fini(struct drm_i915_private* card)
 {
 	struct intel_gt* part;
 	unsigned int i;
@@ -151,11 +156,11 @@ drop_unused_queue(struct drm_i915_private* card)
 	for_each_gt(part, card, i) {
 		struct intel_gsc_uc* small = &part->uc.gsc;
 
-		if (small->wq == NULL || intel_uc_wants_gsc_uc(&part->uc))
-			continue;
-		destroy_workqueue(small->wq);
+		if (small->wq != NULL)
+			destroy_workqueue(small->wq);
 		small->wq = NULL;
 	}
+	linux_irq_fini(card);
 }
 
 
@@ -168,7 +173,6 @@ intel_irq_install(struct drm_i915_private* card)
 
 	if (status != 0)
 		return status;
-	drop_unused_queue(card);
 	memset(&sInterrupt, 0, sizeof(sInterrupt));
 	init_waitqueue_head(&sInterrupt.seen);
 	sInterrupt.event = lx_haiku_event_create();

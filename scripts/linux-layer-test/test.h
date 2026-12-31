@@ -108,6 +108,8 @@ _Bool host_word_meanwhile(void* address, unsigned int* value, _Bool write);
 void host_area_gone(void* address);
 /* LOOK is in the environment: who tests wants to see what happens */
 int host_looks(void);
+/* threads that nobody waited for: their code would go with the add-on */
+int host_threads_left(void);
 /* this thread is of that program from now on */
 void host_be_team(int team);
 /* the largest that a mapping asked for its books since the last call */
