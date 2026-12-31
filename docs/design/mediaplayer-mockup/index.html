@@ -7,7 +7,15 @@
 /* The window frame and the colours come from ../tracker-window-mockup/tracker-window.css. 1:1 at font size 12. */
 .d{--trk:rgba(255,255,255,.2);--err:#4a2b30;--errline:#8a4a52;--errink:#ffd9dc;--red:#ff5a5f}
 .l{--trk:rgba(20,20,20,.18);--err:#fdecec;--errline:#e3a5a8;--errink:#7c1d22;--red:#d7262b}
-.mo{--cr:8px}.r5{--cr:0}
+.mo{--cr:8px}.r5,.cl{--cr:0}
+/* Classic (Haiku): Haiku's own frame, colours and buttons; never glass, never round */
+.c{--trk:rgba(0,0,0,.22);--err:#fdecec;--errline:#e3a5a8;--errink:#7c1d22;--red:#d7262b}
+.cl .win .body{margin-top:31px;height:calc(100% - 31px)}
+.cl .b,.cl .btn{border-color:#8c8c8c;background:linear-gradient(#f4f4f4,#d2d2d2);box-shadow:inset 1px 1px #fff}
+.cl .b.on,.cl .btn.acc{background:var(--accent);box-shadow:none}
+.cl .menu{border-bottom:1px solid #b8b8b8}
+.cl .tab .sq{top:4px!important;left:5px!important;width:13px!important;height:13px!important}.cl .tab .sq+.sq{top:4px!important;left:180px!important;width:8px!important;height:8px!important}.cl .tab .sq+.sq+.sq,.cl .tab .sq:nth-of-type(3){top:7px!important;left:183px!important;width:10px!important;height:10px!important}
+.cl .bar{border-color:#424752}.cl .bar .b{border-color:#1f232b;background:linear-gradient(#475062,#343b4a);box-shadow:inset 1px 1px #59627a}
 .win .body{position:relative;top:0;margin-top:32px;height:calc(100% - 32px)}
 .win .tab b{max-width:178px}
 .g{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;flex:none;display:block}
@@ -66,7 +74,7 @@
 </style>
 <div id="nav"></div><div id="root"></div>
 <script>
-// #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #music-r5-l-glass,shot      All names and pictures are made up.
+// #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #music-r5-l-glass,shot, and #film-cl-c-flat for Classic      All names and pictures are made up.
 // New glyphs, on the 24 grid with the 1.6 pen of R5Icons: play, pause, previous, next, full screen, leave full screen.
 const v=(d,f)=>`<svg class="g" viewBox="0 0 24 24"><path ${f?'class="f"':""} d="${d}"/></svg>`;
 const AIR='<svg class="g" viewBox="0 0 24 24"><path d="M6 17H3V4H21V17H18"/><path class="f" d="M12 14.5L17 20.5H7Z"/></svg>';
@@ -109,9 +117,9 @@ const SC={
 function show(){
  const [k,shot]=(location.hash.slice(1)||"music-r5-l-glass").split(","),p=k.split("-"),[name,theme,mode,fx]=p;
  document.body.className=shot?"shot":"";
- root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${SC[name]()}<div class="cap" style="left:16px;top:14px">${CASES[name][0]} <span>${CASES[name][1]}. ${{r5:"R5",mo:"R5 Modern"}[theme]}, ${mode==="l"?"light":"dark"}, ${fx==="glass"?"glass":"without a graphics card"}</span></div></div>`;
+ root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${SC[name]()}<div class="cap" style="left:16px;top:14px">${CASES[name][0]} <span>${CASES[name][1]}. ${{r5:"R5",mo:"R5 Modern",cl:"Classic (Haiku)"}[theme]}, ${{l:"light",d:"dark",c:"its own colours"}[mode]}, ${fx==="glass"?"glass":"without a graphics card"}</span></div></div>`;
  const opt=(i,l)=>l.map(([x,t])=>{const q=[...p];q[i]=x;return `<button class="${p[i]===x?"on":""}" onclick="location.hash='${q.join("-")}'">${t}</button>`}).join("");
- nav.innerHTML="<b>Case</b>"+opt(0,Object.keys(CASES).map(c=>[c,CASES[c][0]]))+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","No graphics card"]]);
+ nav.innerHTML="<b>Case</b>"+opt(0,Object.keys(CASES).map(c=>[c,CASES[c][0]]))+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"],["cl","Classic"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"],["c","Classic"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","No graphics card"]]);
 }
 onhashchange=show;show();
 </script></html>

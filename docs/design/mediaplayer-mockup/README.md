@@ -8,6 +8,7 @@ Chosen by the owner on 31 Dec 2026, on top of the choices of 18 Nov 2026:
 2. **Time:** elapsed at the left, remaining at the right. A click on the right one switches between remaining and the whole length.
 3. **A song on a TV:** the line under the title says "Playing on" and the name of the device, in place of the artist and the format.
 4. **The bar in full screen** is dark in every theme, with and without a graphics card.
+5. **Classic (Haiku)** has the same layout, with Haiku's own frame, colours and buttons, without glass and without round corners (`#film-cl-c-flat`).
 
 | Piece | There already | Missing |
 |---|---|---|
