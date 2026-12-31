@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Network: a connection that is off stays off
+
+RenkuOS found two faults in how net_server reads the saved settings (#6580). Neither was reproduced in R5.
+
+- **A connection that is off** in the `interfaces` file came back when R5 started. net_server skipped it, forgot that, and then set it up as a card without settings. It now counts as done: it is listed, and it is down. The same holds for a card that is plugged in later, which also gets its saved fixed address now.
+- **Wi-Fi networks listed with a connection** were never joined. The loop asked for a network without a name, and it ran before anything was scanned. They are now the first ones that the automatic join tries, after a scan. A listed network that needs a password and is not saved is skipped.
+- **Settings, Connections:** turning a card on removes the "off" from the file, and Revert puts it back. Without that, a card that is really off could not be turned on for good. Changing the address of a card used to drop "off" and the listed networks from the file; Settings and the Network program keep them.
+- **Found on the way:** when a card is gone, its settings go to another card. Every driver has a folder of its own, and the search went on in the next one, so two cards could get the same fixed address. Now one does.
+- **Found on the way:** the list of what a "network" line in `interfaces` may hold had no end mark, so the reader went on into other memory.
+- **The switch of a card (found in review):** the Wi-Fi page could not turn on a card that is "disabled" in the file. It only set the card's "up" flag: no address was asked for, and the "disabled" stayed. The kernel also lets only root set that flag (`Interface::Control()`), and Settings runs as the signed-in person, so by the code this switch and the one on Connections could not work at all. That was not tried on a computer. Both now ask net_server (`kMsgSetInterfaceUp`). It takes "disabled" out of the file and sets the card up as saved. For a Wi-Fi card the person must be an administrator, as for saving a network. For other cards the lock must be open, as before.
+- **A lost card that comes back** kept the defaults until a restart when its settings had gone to another card. net_server now forgets that as soon as the other card is unplugged or has settings of its own.
+- **Not changed:** turning a card off in Settings still lasts until R5 stops. It is not written to the file.
+- **Limits:** a standard account cannot turn Wi-Fi on or off. When the lost card comes back while the other card still uses its settings, it gets the defaults, and any later change of the `interfaces` file gives it its own settings too, so both then have the same address.
+- **Test:** `scripts/net-disabled-root.sh`, with two cards (`TRTEST_NIC2` of `scripts/qemu-tracker-cleanup.py`).
+- **Tested:** the changed files compile with R5's compiler, and the script passes in QEMU: a connection that is off stays off. **Not tested:** the listed networks, which need a computer with Wi-Fi, because QEMU has none. The switches in Settings and a card that is plugged in have no test.
+
 ## 2026-12-31 - Restarting the network after a card was removed no longer stops R5 (#6621)
 
 - **Problem:** net_server stopped, both network cards removed with `ifconfig --delete`, net_server started again: the kernel stopped with a page fault in the `ipv6` add-on, in `JoinGroup()` or `LeaveGroup()`. In QEMU this happened in 2 of 4 runs of an older image and in 3 of 3 of a newer one. The change of #6606 is not the cause.
