@@ -140,6 +140,11 @@ class InputServer : public BApplication {
 		virtual void ArgvReceived(int32 argc, char** argv);
 
 		virtual bool QuitRequested();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		virtual void DispatchMessage(BMessage* message, BHandler* handler);
+// SPDX-SnippetEnd
 		virtual void ReadyToRun();
 		virtual void MessageReceived(BMessage* message);
 

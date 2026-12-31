@@ -10,6 +10,12 @@ layout(location = 0) out vec4 color;
 
 layout(set = 0, binding = 0) uniform sampler2D planes[3];
 
+#ifdef WITH_TABLE
+// An HDR film: the matrix gives the place of the color in this table.
+layout(set = 0, binding = 2) uniform sampler3D table;
+layout(constant_id = 0) const float tableScale = 1.0;
+#endif
+
 layout(push_constant) uniform Constants {
 	vec4 red;
 	vec4 green;
@@ -61,4 +67,9 @@ void main()
 	vec4 numbers = vec4(sum / float(looks.x * looks.y), 1.0);
 	color = vec4(dot(c.red, numbers), dot(c.green, numbers),
 		dot(c.blue, numbers), 1.0);
+#ifdef WITH_TABLE
+	const vec3 size = vec3(textureSize(table, 0));
+	color.rgb = textureLod(table, (color.rgb * (size - 1.0) + 0.5) / size,
+		0.0).bgr * tableScale;
+#endif
 }

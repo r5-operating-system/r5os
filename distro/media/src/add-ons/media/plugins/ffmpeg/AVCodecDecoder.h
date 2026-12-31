@@ -50,6 +50,7 @@ extern "C" {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <String.h>
 
+#include "HDRPicture.h"
 #include "HardwareVideo.h"
 // SPDX-SnippetEnd
 
@@ -116,6 +117,9 @@ private:
 			status_t	_ReceiveNextVideoFrame();
 			const AVFrame* _Deinterlace();
 			status_t	_ConvertPicture(const AVFrame* picture,
+							uint8_t* target, int bytesPerRow, int width,
+							int height, AVPixelFormat format);
+			status_t	_ConvertHDRPicture(const AVFrame* picture,
 							uint8_t* target, int bytesPerRow, int width,
 							int height, AVPixelFormat format);
 			status_t	_ReadPicture(decoder_picture_request* request);
@@ -237,6 +241,8 @@ private:
 				bool		key;
 				bool		shown;
 			};
+
+			HDRPicture			fHDR;
 
 			hardware_video_settings	fHardwareSettings;
 			AVBufferRef*		fHardwareDevice;

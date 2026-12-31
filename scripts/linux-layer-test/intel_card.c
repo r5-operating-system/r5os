@@ -159,6 +159,7 @@ static int sMapped;
 static int sTables;
 static unsigned long sScreen, sScreenEnd;
 static bool sQuit, sIgnoreResets;
+static bool sAway;
 static bool sOwnerRuns;
 static struct intel_card_counts sCounts;
 static void (*sOwner)(unsigned int master);
@@ -419,6 +420,8 @@ host_register_read(const volatile void* address, unsigned int size)
 	long offset = offset_of(address);
 	unsigned long long value = 0;
 
+	if (offset >= 0 && __atomic_load_n(&sAway, __ATOMIC_ACQUIRE))
+		wrong("read while it sleeps", NULL, offset);
 	if (offset < 0 || offset >= (long)TABLE) {
 		switch (size) {
 			case 1:
@@ -456,6 +459,8 @@ host_register_write(volatile void* address, unsigned long long value,
 {
 	long offset = offset_of(address);
 
+	if (offset >= 0 && __atomic_load_n(&sAway, __ATOMIC_ACQUIRE))
+		wrong("written while it sleeps", NULL, offset);
 	if (offset < 0 || offset >= (long)TABLE) {
 		if (offset >= 0) {
 			unsigned long place = (offset - TABLE) / 8 * PAGE;
@@ -1099,6 +1104,72 @@ interrupt_main(void* unused)
 /* #pragma mark - for the test */
 
 
+/* what the registers have after a start; the caller has the lock, or is alone */
+static void
+first_values(void)
+{
+	int i;
+
+	for (i = 0; i < INTEL_ENGINES; i++)
+		reset_engine(&sEngines[i]);
+	/* one slice with three parts of eight units */
+	set(FUSE_CONTROL, 1 << 25 | 1 << 23);
+	small_reset();
+	/* 24 MHz, halved */
+	set(CLOCK_MODE, 2 << 1);
+	for (i = 0; i < 4; i++)
+		set(BANKS + i * 0x10 + 4, ~0u);
+	set(MASTER_IRQ, MASTER_ENABLE);
+}
+
+
+void
+intel_card_away(void)
+{
+	int i;
+
+	pthread_mutex_lock(&sLock);
+	for (i = 0; i < INTEL_ENGINES; i++) {
+		if (sEngines[i].running || sEngines[i].waiting)
+			wrong("it goes to sleep with work", &sEngines[i], 0);
+	}
+	for (i = 0; i < 4; i++) {
+		if (~get(BANKS + i * 0x10 + 4) & get(BANKS + i * 0x10 + 12))
+			wrong("it goes to sleep with interrupts", NULL, i);
+	}
+#ifdef R5_I915_SCREEN
+	screen_away();
+#endif
+	__atomic_store_n(&sAway, true, __ATOMIC_RELEASE);
+	pthread_mutex_unlock(&sLock);
+}
+
+
+void
+intel_card_back(int lost)
+{
+	unsigned long start = TABLE + sScreen / PAGE * 8;
+	unsigned long end = TABLE + sScreenEnd / PAGE * 8;
+
+#ifdef R5_I915_SCREEN
+	/* nobody else puts anything back */
+	end = start;
+#endif
+	pthread_mutex_lock(&sLock);
+	if (lost) {
+		memset(sRegisters, 0, start);
+		memset(sRegisters + end, 0, TABLE + TABLE_SIZE - end);
+		first_values();
+#ifdef R5_I915_SCREEN
+		screen_first_values();
+#endif
+	}
+	__atomic_store_n(&sAway, false, __ATOMIC_RELEASE);
+	pthread_cond_broadcast(&sChanged);
+	pthread_mutex_unlock(&sLock);
+}
+
+
 const struct intel_card_kind*
 intel_card_kind(void)
 {
@@ -1141,16 +1212,7 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 	sScreenEnd = start + bytes;
 	sQuit = sIgnoreResets = false;
 	sRegisters = registers;
-	for (i = 0; i < INTEL_ENGINES; i++)
-		reset_engine(&sEngines[i]);
-	/* one slice with three parts of eight units */
-	set(FUSE_CONTROL, 1 << 25 | 1 << 23);
-	small_reset();
-	/* 24 MHz, halved */
-	set(CLOCK_MODE, 2 << 1);
-	for (i = 0; i < 4; i++)
-		set(BANKS + i * 0x10 + 4, ~0u);
-	set(MASTER_IRQ, MASTER_ENABLE);
+	first_values();
 	for (i = 0; i < INTEL_ENGINES; i++)
 		pthread_create(&sEngines[i].thread, NULL, engine_main, &sEngines[i]);
 #ifdef R5_I915_SCREEN

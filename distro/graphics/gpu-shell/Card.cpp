@@ -56,6 +56,10 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fQuit(0),
 	fLost(false),
 	fInside(0),
+	fRests(false),
+	fAsleep(0),
+	fAsleepSince(0),
+	fSlept(0),
 	fFiles(NULL),
 	fParked(NULL),
 	fHandles(0),
@@ -75,7 +79,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	memset(fJobs, 0, sizeof(fJobs));
 	memset(fBusy, 0, sizeof(fBusy));
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
-	memset(fFenceTeams, 0, sizeof(fFenceTeams));
+	fFenceTeams = NULL;
 	mutex_init(&fLock, "r5 gpu shell");
 	mutex_init(&fTeamLock, "r5 gpu shell teams");
 	fRoom.Init(this, "r5 gpu job");
@@ -116,10 +120,8 @@ Card::~Card()
 			_EndJob(&fJobs[i]);
 	}
 	_ReleaseParked();
-	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (fFenceTeams[i].live)
-			_DropPages(&fFenceTeams[i]);
-	}
+	while (fFenceTeams != NULL)
+		_DropPages(fFenceTeams);
 	_Unlock();
 
 	if (fWakeUp >= 0)
@@ -363,6 +365,8 @@ Card::_SensorControl(uint32 op, void* buffer, size_t length)
 {
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
+	if (atomic_get(&fAsleep) != 0)
+		return B_BUSY;
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -418,6 +422,10 @@ Card::_Retire()
 {
 	atomic_add(&fWakes, 1);
 	_Lock();
+	if (atomic_get(&fAsleep) != 0) {
+		_Unlock();
+		return B_INFINITE_TIMEOUT;
+	}
 	if (!fLost && fOps->lost(fCore) != 0) {
 		dprintf("%s: the card is off until the next start\n", fSettings.driver);
 		_LoseCard();
@@ -442,6 +450,76 @@ Card::_Retire()
 	}
 	_Unlock();
 	return again;
+}
+
+
+status_t
+Card::Sleep()
+{
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	_Lock();
+	fRests = true;
+	_Unlock();
+
+	const bigtime_t end = system_time() + kSleepWait;
+	while (true) {
+		Retire();
+		_Lock();
+		bool runs = false;
+		for (uint32 i = 0; i < kMaxJobs; i++)
+			runs = runs || (fJobs[i].live && fJobs[i].written);
+		const bool lost = fLost;
+		if (!runs && !lost) {
+			atomic_set(&fAsleep, 1);
+			fAsleepSince = system_time();
+		}
+		_Unlock();
+		if (!runs && !lost)
+			return B_OK;
+		if (lost || system_time() > end) {
+			dprintf("%s: no sleep, %s\n", fSettings.driver, lost
+				? "the card is off" : "a job still runs");
+			WakeUp();
+			return lost ? B_ERROR : B_BUSY;
+		}
+		snooze(1000);
+	}
+}
+
+
+void
+Card::WakeUp()
+{
+	_Lock();
+	fRests = false;
+	if (atomic_get(&fAsleep) != 0) {
+		fSlept += system_time() - fAsleepSince;
+		atomic_set(&fAsleep, 0);
+	}
+	_Unlock();
+	_Wake();
+}
+
+
+/*!	The clock may go on while the computer sleeps, and a program could not do then
+	what its job waits for. So the limits of those waits leave a sleep out.
+*/
+bigtime_t
+Card::_AwakeTime() const
+{
+	return system_time() - fSlept;
+}
+
+
+bool
+Card::IsLost()
+{
+	_Lock();
+	const bool lost = fLost;
+	_Unlock();
+	return lost;
 }
 
 

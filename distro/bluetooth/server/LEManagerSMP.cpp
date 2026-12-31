@@ -23,6 +23,7 @@
 #include "LocalDeviceImpl.h"
 #include "PairingNotice.h"
 #include "PasskeyWindow.h"
+#include "R5LinkKey.h"
 #include <R5Admin.h>
 #include "le_parse.h"
 
@@ -41,7 +42,7 @@ static const uint8 kResponderKeys = kKeyEnc | kKeyId;
 // offers 7 left a key that can be searched through (KNOB, CVE-2019-9506;
 // N8 of the network audit, Dec 2026). Every LE HID device we know offers
 // 16; one that does not fails with Encryption Key Size.
-static const uint8 kMinimumKeySize = 16;
+static const uint8 kMinimumKeySize = R5_ENCRYPTION_KEY_SIZE;
 
 // keysReceived: halves of a key pair seen so far.
 static const uint8 kGotEncryptionInformation = 0x10;

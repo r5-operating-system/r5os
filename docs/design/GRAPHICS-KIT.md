@@ -88,6 +88,7 @@ Anything else is a question for `Features()` or `HasExtension()`. Known differen
 - **One device.** The FFmpeg add-on decodes on the device of `BGPUDevice`, so the view can use the image as it is. A picture of another or a lost device is not rendered. When the card may not render in windows, the add-on still decodes on it, and copies each picture to memory for the window.
 - **Waiting.** The view waits for the decoder with `AddWait()` on the picture's own semaphore, and holds the picture until the GPU has shown the next one.
 - **Colours.** The add-on gives a matrix with the picture, from the rule in `VideoColors.h`. The kit has no rule of its own.
+- **An HDR film** has a table with the picture instead: for 65 x 65 x 65 colors of the film the color on the screen. The add-on makes it once for each film, and the processor uses the same one (`docs/FFMPEG.md`, "HDR films"). The view keeps it as a 3D texture. The shader for it is made at the first such picture.
 - **A picture from the processor** is copied to a texture. Colours and size are then still done by the graphics card.
 - **The subtitle** is a bitmap that the view copies and draws over the video.
 
