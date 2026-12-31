@@ -82,7 +82,9 @@ typedef uint32 (*r5_display_output_count_hook)(void);
 typedef status_t (*r5_get_display_output_hook)(uint32 index,
 	r5_display_output_info* info);
 // Starts the output with one of its modes and returns its buffer. A mode
-// the output does not list is B_BAD_VALUE.
+// the output does not list is B_BAD_VALUE. After an error the output shows what
+// it did before, in the same buffer, when r5_display_output_info says that it is
+// active; else it is off.
 typedef status_t (*r5_set_display_output_mode_hook)(uint32 index,
 	const display_mode* mode, r5_display_output_buffer* buffer);
 typedef status_t (*r5_display_output_off_hook)(uint32 index);

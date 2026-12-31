@@ -49,4 +49,35 @@ r5_mode_list_tidy(r5_display_mode* modes, uint32 count)
 }
 
 
+/*!	The mode of a list that app_server means. One of a size can have the same clock
+	at another rate (1920x1080 at 50 and 60 Hz are both 148500 kHz), so the whole
+	timing counts. When none is the same it is the one of that size with the nearest
+	rate, and NULL when the size is not there.
+*/
+static inline const r5_display_mode*
+r5_mode_list_find(const r5_display_mode* modes, uint32 count,
+	const r5_display_mode& wanted)
+{
+	const int64 rate = r5_mode_rate(wanted);
+	const r5_display_mode* best = NULL;
+	int64 bestDifference = 0;
+	for (uint32 i = 0; i < count; i++) {
+		const r5_display_mode& mode = modes[i];
+		if (mode.hActive != wanted.hActive || mode.vActive != wanted.vActive)
+			continue;
+		if (mode.pixelClockKHz == wanted.pixelClockKHz
+			&& mode.hTotal == wanted.hTotal && mode.vTotal == wanted.vTotal)
+			return &mode;
+		int64 difference = (int64)r5_mode_rate(mode) - rate;
+		if (difference < 0)
+			difference = -difference;
+		if (best == NULL || difference < bestDifference) {
+			best = &mode;
+			bestDifference = difference;
+		}
+	}
+	return best;
+}
+
+
 #endif	// R5_MODE_LIST_H

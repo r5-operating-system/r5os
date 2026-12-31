@@ -1150,6 +1150,10 @@ void
 DisplayModule::UserEdited(const DisplayChoice& choice, bool workspaces)
 {
 	fSelected = choice;
+	// another size may not have the rate of the last one: the nearest that it has
+	display_mode mode;
+	if (_Match(fSelected, mode))
+		fSelected.refresh = display_refresh_rate(mode);
 	if (workspaces && fContext != NULL && fContext->AdminChangeAllowed()) {
 		BPrivate::set_workspaces_layout(choice.columns, choice.rows);
 		uint32 columns = choice.columns;

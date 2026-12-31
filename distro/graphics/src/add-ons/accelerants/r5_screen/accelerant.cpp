@@ -125,27 +125,20 @@ log_line(void* /*cookie*/, int level, const char* line)
 }
 
 
-/*!	The mode of the main screen that app_server means: of that size, with the clock
-	that is nearest. The driver takes only the screen's own modes.
+/*!	The mode of the main screen that app_server means. The driver takes only the
+	screen's own modes.
 */
 static const r5_display_mode*
 find_mode(const display_mode& wanted)
 {
-	const r5_display_mode* best = NULL;
-	int64 bestDifference = 0;
-	for (uint32 i = 0; i < sMainModeCount; i++) {
-		const r5_display_mode& mode = sMainModes[i];
-		if (mode.hActive != wanted.timing.h_display
-			|| mode.vActive != wanted.timing.v_display)
-			continue;
-		int64 difference = llabs((int64)mode.pixelClockKHz
-			- wanted.timing.pixel_clock);
-		if (best == NULL || difference < bestDifference) {
-			best = &mode;
-			bestDifference = difference;
-		}
-	}
-	return best;
+	r5_display_mode mode;
+	memset(&mode, 0, sizeof(mode));
+	mode.pixelClockKHz = wanted.timing.pixel_clock;
+	mode.hActive = wanted.timing.h_display;
+	mode.hTotal = wanted.timing.h_total;
+	mode.vActive = wanted.timing.v_display;
+	mode.vTotal = wanted.timing.v_total;
+	return r5_mode_list_find(sMainModes, sMainModeCount, mode);
 }
 
 

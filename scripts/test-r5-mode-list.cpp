@@ -126,6 +126,19 @@ test_many()
 		&& has(modes, count, 1280, 720, 500));
 	CHECK(has(modes, count, 720, 576, 500) && has(modes, count, 640, 480, 599));
 	CHECK(r5_mode_list_tidy(modes, count) == count);
+
+	// every one of them is found, also 50 and 60 Hz with the same clock
+	for (uint32 i = 0; i < count; i++)
+		CHECK(r5_mode_list_find(modes, count, modes[i]) == &modes[i]);
+	const r5_display_mode* slow = r5_mode_list_find(modes, count,
+		make({ 148500, 1920, 2640, 1080, 1125 }));
+	CHECK(slow != NULL && r5_mode_rate(*slow) == 500);
+	// one that is not there: the nearest rate of that size, or nothing
+	const r5_display_mode* near = r5_mode_list_find(modes, count,
+		make({ 85500, 1680, 1800, 1050, 1070 }));
+	CHECK(near != NULL && near->hActive == 1680);
+	CHECK(r5_mode_list_find(modes, count, make({ 9999, 1000, 1100, 700, 720 }))
+		== NULL);
 }
 
 
