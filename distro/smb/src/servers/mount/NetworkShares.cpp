@@ -1040,6 +1040,10 @@ NetworkShares::_Release(uid_t owner)
 			// what still has it open had its time to save
 			error = _Unmount(ids[i], true);
 		}
+		// The kernel gives up after 10 seconds when a program that was started
+		// from the share still runs. Login ends their programs meanwhile.
+		for (int32 tries = 0; error == B_BUSY && tries < 3; tries++)
+			error = _Unmount(ids[i], true);
 		if (error != B_OK) {
 			syslog(LOG_ERR, "mount_server: share %" B_PRId32 " of uid %"
 				B_PRIu32 ", who logged out, was not unmounted: %s", ids[i],
