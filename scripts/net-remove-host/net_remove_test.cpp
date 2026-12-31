@@ -208,6 +208,8 @@ add_lock(const void* address, const char* name, bool recursive)
 	char* copy = (char*)malloc(strlen(name) + 1);
 	strcpy(copy, name);
 	sLocks[sLockCount++] = (Lock){address, copy, recursive, true, 0};
+	// sLocks keeps the copy until the program ends.
+	// cppcheck-suppress memleak
 }
 
 
@@ -468,6 +470,11 @@ get_device_interface(const char* name, bool)
 			free = i;
 		else if (strcmp(sDevices[i]->device->name, name) == 0)
 			return acquire_device_interface(sDevices[i]);
+	}
+
+	if (free < 0) {
+		fatal("too many devices", name);
+		return NULL;
 	}
 
 	static uint32 sIndex = 100;
