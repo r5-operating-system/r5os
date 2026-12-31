@@ -165,7 +165,8 @@ static void
 try_card(int video, uint16 device, int files, uint32 rings, uint32 huc)
 {
 	fprintf(stderr, "i915: card %04x, video %s, firmware %d\n",
-		device != 0 ? device : 0x9b41, video ? "on" : "off", files);
+		device != 0 ? device : intel_card_kind()->device,
+		video ? "on" : "off", files);
 	shell_card_video(video, device, files);
 	gRings = rings;
 	start();
@@ -175,7 +176,8 @@ try_card(int video, uint16 device, int files, uint32 rings, uint32 huc)
 	for (uint32 i = 0; i < 4; i++)
 		CHECK(a.Chain(false));
 	leave(a);
-	CHECK(video != 0 || intel_card_files_read() == 0);
+	CHECK(video != 0 || intel_card_kind()->hasSmall
+		|| intel_card_files_read() == 0);
 	stop();
 }
 
@@ -256,7 +258,8 @@ test_after_failure()
 	// a new R5 is one too, and this one goes well
 	VideoStart fourth = video_start("2");
 	CHECK(fourth.Begin(true));
-	try_card(1, 0, INTEL_FILES_GOOD, 2, R5_GPU_INTEL_HUC_RUNS);
+	try_card(1, 0, INTEL_FILES_GOOD, intel_card_kind()->rings,
+		R5_GPU_INTEL_HUC_RUNS);
 	fourth.Done();
 	CHECK(!mark_is_there());
 	// no video without a word on the disk; and half a word counts as none
@@ -279,10 +282,10 @@ test_after_failure()
 }
 
 
-void
-i915_video(int seconds)
+/* i915 can do without its firmware here, as long as that does not say no. */
+static void
+start_without_small(uint32 rings)
 {
-	fill_ops();
 	// Skylake, Kaby Lake, Coffee Lake, and Gemini Lake, which has no cache in common
 	// with the processor. Broxton is refused in a virtual machine, so not here.
 	static const uint16 kDevices[] = { 0, 0x1916, 0x5916, 0x3e9b,
@@ -292,19 +295,49 @@ i915_video(int seconds)
 #endif
 	};
 	for (uint32 i = 0; i < B_COUNT_OF(kDevices); i++)
-		try_card(1, kDevices[i], INTEL_FILES_GOOD, 2, R5_GPU_INTEL_HUC_RUNS);
-	try_card(1, 0, INTEL_FILES_NONE, 2, R5_GPU_INTEL_HUC_FAILED);
-	try_card(1, 0, INTEL_FILES_VIDEO_BAD, 2, R5_GPU_INTEL_HUC_FAILED);
-	try_card(1, 0, INTEL_FILES_VIDEO_DAMAGED, 2, R5_GPU_INTEL_HUC_FAILED);
-	try_card(1, 0, INTEL_FILES_ALL_DAMAGED, 2, R5_GPU_INTEL_HUC_FAILED);
+		try_card(1, kDevices[i], INTEL_FILES_GOOD, rings, R5_GPU_INTEL_HUC_RUNS);
+	try_card(1, 0, INTEL_FILES_NONE, rings, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_VIDEO_BAD, rings, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_VIDEO_DAMAGED, rings, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_ALL_DAMAGED, rings, R5_GPU_INTEL_HUC_FAILED);
 	// i915 gives this card up, until the computer starts again
 	shell_card_video(1, 0, INTEL_FILES_CHECKER_BAD);
 	shell_card_refuses_firmware();
 	try_card(0, 0, INTEL_FILES_GOOD, 1, R5_GPU_INTEL_HUC_OFF);
 	test_after_failure();
+}
+
+
+/* Here nothing goes without the small processor that gives the engines their work.
+ * The firmware for video may still fail alone. */
+static void
+start_with_small(uint32 rings)
+{
+	static const int kNothing[] = { INTEL_FILES_NONE, INTEL_FILES_ALL_DAMAGED,
+		INTEL_FILES_CHECKER_BAD };
+	try_card(1, 0, INTEL_FILES_GOOD, rings, R5_GPU_INTEL_HUC_RUNS);
+	try_card(1, 0, INTEL_FILES_VIDEO_BAD, rings, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_VIDEO_DAMAGED, rings, R5_GPU_INTEL_HUC_FAILED);
+	for (uint32 i = 0; i < B_COUNT_OF(kNothing); i++) {
+		fprintf(stderr, "i915: no card with firmware %d\n", kNothing[i]);
+		shell_card_video(1, 0, kNothing[i]);
+		shell_card_refuses_firmware();
+	}
+}
+
+
+void
+i915_video(int seconds)
+{
+	fill_ops();
+	const uint32 rings = intel_card_kind()->rings;
+	if (intel_card_kind()->hasSmall)
+		start_with_small(rings);
+	else
+		start_without_small(rings);
 
 	shell_card_video(1, 0, INTEL_FILES_GOOD);
-	gRings = 2;
+	gRings = rings;
 	start();
 	Program a, b;
 	memset(&a, 0, sizeof(a));
@@ -320,6 +353,6 @@ i915_video(int seconds)
 	run_programs(seconds * 1000000, false);
 	run_programs(500000, true);
 
-	shell_card_video(0, 0, INTEL_FILES_NONE);
+	shell_card_video(!intel_card_kind()->hasCache, 0, INTEL_FILES_GOOD);
 	gRings = 1;
 }

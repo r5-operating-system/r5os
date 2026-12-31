@@ -56,6 +56,7 @@ struct thread {
 
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
+static int sThreadsAlive;
 static int sLeaves;
 static __thread int tThread;
 static __thread bool tKilled;
@@ -762,6 +763,7 @@ lx_haiku_spawn(int (*entry)(void*), const char* name, int priority,
 	snprintf(thread->name, sizeof(thread->name), "%s", name);
 	sem_init(&thread->start, 0, 0);
 	check(pthread_create(&thread->handle, NULL, thread_main, thread), "spawn");
+	__atomic_add_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
 	return id;
 }
 
@@ -777,6 +779,14 @@ void
 lx_haiku_wait_for_thread(lx_thread_id thread)
 {
 	check(pthread_join(sThreads[thread].handle, NULL), "wait_for_thread");
+	__atomic_sub_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
+}
+
+
+int
+host_threads_left(void)
+{
+	return __atomic_load_n(&sThreadsAlive, __ATOMIC_SEQ_CST);
 }
 
 
@@ -995,7 +1005,7 @@ struct region {
 	int kind;
 };
 
-#define REGIONS		256
+#define REGIONS		16384
 
 static struct region sRegions[REGIONS];
 
@@ -1121,7 +1131,7 @@ none:
 
 found:
 	memset(sUsed + first, 1, count);
-	sFramesUsed += count;
+	__atomic_add_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 	for (i = 0; i < count * PAGE; i++) {
 		if ((unsigned char)sRamBase[first * PAGE + i] != kFree) {
@@ -1150,7 +1160,7 @@ lx_haiku_frames_free(unsigned long frame, unsigned long count)
 			host_fail("a page is freed with a type of its own");
 		sUsed[frame + i] = 0;
 	}
-	sFramesUsed -= count;
+	__atomic_sub_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 }
 
@@ -1185,7 +1195,7 @@ region_find(const void* address, int kind, int remove)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		if (sRegions[i].address != address || address == NULL
 				|| sRegions[i].kind != kind) {
 			continue;
@@ -1207,7 +1217,7 @@ host_regions(void)
 	int count = 0;
 	int i;
 
-	for (i = 0; i < 256; i++)
+	for (i = 0; i < REGIONS; i++)
 		count += sRegions[i].address != NULL;
 	return count;
 }
@@ -1278,7 +1288,7 @@ lx_haiku_is_area_alloc(const void* address)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		const char* start = sRegions[i].address;
 
 		found = start != NULL && at >= start && at < start + sRegions[i].size

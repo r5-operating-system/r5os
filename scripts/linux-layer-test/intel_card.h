@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What a test may do with the made-up card of intel_card.c.
+ * What a test of i915 may do with a made-up card: that of intel_card.c, or one with
+ * a small processor of xe_card_i915.c.
  */
 #ifndef INTEL_CARD_H
 #define INTEL_CARD_H
@@ -22,6 +23,17 @@ struct intel_card_counts {
 	int fullResets;		/* of all of them at once */
 	int interrupts;
 };
+
+/* which card it is; CARD in the environment chooses between those of xe_card_i915.c */
+struct intel_card_kind {
+	const char* name;
+	unsigned short device;
+	unsigned int clock;	/* of the engines, in a second */
+	int rings;			/* for 3D, and each for video */
+	int hasSmall;		/* a small processor gives the engines their work */
+	int hasCache;		/* it is a part of the processor's */
+};
+const struct intel_card_kind* intel_card_kind(void);
 
 /*	Where the screen of R5 is, in the card's own table: "bytes" from "start" on.
 	The test fails when that part of the table changes. */

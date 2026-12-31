@@ -68,9 +68,10 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
-	// the file of a start with video that did not end well. Two add-ons for one card
-	// have the same name; each keeps a file of its own, or one stops the other's video
-	const char*			video_mark;
+	// How the files begin that say how a start went (StartCheck.h, VideoStart.h).
+	// Two add-ons for one card have the same name above; each keeps files of its own,
+	// or a bad start of one turns off the other
+	const char*			marks;
 	uint16				vendor;
 	const r5_core_ops*	ops;
 
@@ -111,8 +112,8 @@ extern const gpu_driver_maker kMaker;
 */
 status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 	const char* name);
-/*!	A screen shows a picture of this driver. Until somebody says so, the next start
-	of the computer leaves the card alone.
+/*!	A screen shows a picture of this driver, so the log need not go to the disk every
+	second any more. Whether the start was good is for StartWatch.h.
 */
 void gpu_driver_start_is_good();
 

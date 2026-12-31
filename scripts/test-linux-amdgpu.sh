@@ -34,10 +34,10 @@ done
 core_tree amdgpu
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
 	"${CORE_FILES[@]}" "$FROM/amdgpu.c" "$FROM/amdgpu_video.c" "$FROM/amd_program.c"
-	"$FROM/amd_debugger.c")
+	"$FROM/amd_debugger.c" "$FROM/amd_link.c")
 
 # a header that nobody has in this set is empty, as in the other tests
-for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
+for name in $(cat "${FILES[@]}" "$OUT"/core/drivers/gpu/drm/scheduler/*.c "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
 		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 		| sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' | sort -u); do
 	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
@@ -98,16 +98,17 @@ for file in "${FILES[@]}"; do
 	object="$OBJECTS/$(echo "${object%.c}" | tr / _).o"
 	extra=()
 	case "$file" in "$FROM"/amd*) extra=("${SHELL_INC[@]}");; esac
-	# this one looks inside amdgpu
-	[ "${file##*/}" != amd_debugger.c ] || extra+=($(linux_flags \
-		"$OUT/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu.c"))
+	# these look inside amdgpu
+	case "${file##*/}" in amd_debugger.c|amd_link.c) extra+=($(linux_flags \
+		"$OUT/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu.c"));; esac
 	# Linux wants a function of it inline, and -O1 does not do that
 	[ "${file##*/}" != sched_rq.c ] || extra=(-O2)
 	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
 		$(linux_flags "$file") "${extra[@]}"
 done
 for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_bios_old \
-		amd_bonaire amd_polaris amd_navi21 amd_navi31 amd_navi48; do
+		amd_verde amd_bonaire amd_polaris amd_navi10 amd_navi21 amd_navi31 \
+		amd_strix amd_navi48; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
 		-I"$PORTED/include" -I"$LAYER/include" \
 		-idirafter "$OUT/core/drivers/gpu/drm/amd/include"
@@ -139,6 +140,13 @@ END
 # amdgpu gives up before a file that is missing, and keeps the ones it has read
 { cat "$OUT/known"; echo leak:amdgpu_ucode_request
 	echo leak:amdgpu_gfx_rlc_init_microcode; } > "$OUT/known-no-file"
+# what only these kinds of cards forget
+for name in vega10 vega10-rest; do
+	{ cat "$OUT/known"; echo leak:smu9_register_irq_handlers; } > "$OUT/known-$name"
+done
+for name in strix strix-rest; do
+	{ cat "$OUT/known"; echo leak:amdgpu_irq_add_domain; } > "$OUT/known-$name"
+done
 run() {
 	local known="$OUT/known-$1"
 	[ -e "$known" ] || known="$OUT/known"
@@ -161,10 +169,17 @@ run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
 # two rings that copy, where Linux runs into a NULL pointer
 run bonaire-no-copies "KIND=bonaire NO_COPIES=1" &
 wait
+run verde KIND=verde & run vega10 KIND=vega10 &
+run navi10 KIND=navi10 & run strix KIND=strix &
+wait
+run verde-rest "KIND=verde REST=1" & run vega10-rest "KIND=vega10 REST=1" &
+run navi10-rest "KIND=navi10 REST=1" & run strix-rest "KIND=strix REST=1" &
+wait
 failed=0
 for kind in all no-screen rest broken video no-engine no-file no-copies raven navi21 navi31 navi48 \
 		raven-rest navi21-rest navi31-rest navi48-rest bonaire bonaire-rest polaris \
-		polaris-rest bonaire-no-copies; do
+		polaris-rest bonaire-no-copies verde verde-rest vega10 vega10-rest navi10 \
+		navi10-rest strix strix-rest; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

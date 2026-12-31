@@ -23,7 +23,7 @@ if [[ ! -f "$SRC/vulkaninfo.cpp" ]]; then
 fi
 
 mkdir -p "$STAGE"
-"$CXX" -std=c++17 -O2 \
+"$CXX" -std=c++17 -O2 -s -ffile-prefix-map="$HOME/=" \
 	-DVK_ENABLE_BETA_EXTENSIONS -DVK_NO_PROTOTYPES -DVK_USE_PLATFORM_DISPLAY_KHR \
 	-I"$SRC" -I"$SRC/generated" -I"$SYS/develop/headers" \
 	-o "$STAGE/vulkaninfo" "$SRC/vulkaninfo.cpp"

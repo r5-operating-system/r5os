@@ -1133,6 +1133,9 @@ mark_of_the_screen()
 	CHECK(intel_screen_start_failed(file));
 	unlink(file);
 	CHECK(!intel_screen_start_failed(file));
+	// a card that Intel's core refuses
+	CHECK(intel_screen_give_up(file) == B_OK && intel_screen_start_failed(file));
+	unlink(file);
 
 	// in the start that failed nobody else gets the card
 	CHECK(!intel_card_is_for_screen_driver());

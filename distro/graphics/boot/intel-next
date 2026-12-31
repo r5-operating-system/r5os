@@ -17,7 +17,10 @@
 settings=${R5_SYSTEM_SETTINGS:-/boot/system/settings}
 log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/intel_extreme
-mark=$settings/kernel/drivers/intel_extreme_screen_start
+# what the driver remembers of its starts: the first says that it stays off
+mark=$settings/kernel/drivers/intel_extreme_screen_screen_start
+tries=$settings/kernel/drivers/intel_extreme_screen_start_try
+films=$settings/kernel/drivers/intel_extreme_screen_video_start
 nodes=${R5_GRAPHICS:-/dev/graphics}
 own=${R5_NON_PACKAGED:-/boot/system/non-packaged}
 answers=${R5_SCREEN_ANSWERS:-/boot/system/var/log/r5-screen-test.txt}
@@ -79,18 +82,19 @@ screen | 'screen cpu' | streaks)
 		exit 1
 	fi
 	put_settings screen_settings "$draws" "$1"
-	# left by the last try; with it there is no new one
-	if [ -e "$mark" ]; then
+	# left by the last try; with the first there is no new one
+	for left in "$mark" "$tries" "$films"; do
+		[ -e "$left" ] || continue
 		if [ -w "$settings/kernel/drivers" ]; then
-			rm -f "$mark"
+			rm -f "$left"
 		else
-			r5-machine-file --remove kernel/drivers/intel_extreme_screen_start
+			r5-machine-file --remove "kernel/drivers/${left##*/}"
 		fi
-		if [ -e "$mark" ]; then
-			echo "FAIL: $mark is still there. Run this again and choose Yes."
+		if [ -e "$left" ]; then
+			echo "FAIL: $left is still there. Run this again and choose Yes."
 			exit 1
 		fi
-	fi
+	done
 	if [ "$1" = streaks ]; then
 		echo "In the next start: sign in when it asks for that, and then do not touch"
 		echo "anything. The test begins by itself, about 15 seconds after the desktop"
@@ -110,7 +114,7 @@ screen | 'screen cpu' | streaks)
 	{
 		date
 		cat "$file"
-		ls -l "$mark" "$nodes" /dev/gpu/intel_extreme
+		ls -l "$mark" "$tries" "$films" "$nodes" /dev/gpu/intel_extreme
 		r5gpuinfo
 		grep -a 'intel_extreme\|i915\|gpu layer\|\[drm\]\|framebuffer\|app_server' "$log"
 	} > "$name" 2>&1

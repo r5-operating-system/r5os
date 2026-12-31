@@ -14,6 +14,7 @@
 
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -74,6 +75,30 @@ r5_start_mark_text(char text[R5_START_MARK_SIZE], const char* version,
 {
 	snprintf(text, R5_START_MARK_SIZE, "R5 %s\nfirmware %016llx\n", version,
 		(unsigned long long)r5_firmware_sum(folders, folderCount, maker));
+}
+
+
+/*!	The file is whole on the disk after this, or not there: the next thing may stop
+	the computer.
+*/
+static inline status_t
+r5_start_mark_write(const char* file, const char* text)
+{
+	int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0)
+		return errno;
+	ssize_t length = strlen(text);
+	errno = B_OK;
+	status_t status = B_OK;
+	if (write(fd, text, length) != length)
+		status = errno != B_OK ? errno : B_IO_ERROR;
+	// its contents, and its name in the folder
+	else if (fsync(fd) != 0)
+		status = errno;
+	close(fd);
+	if (status != B_OK)
+		unlink(file);
+	return status;
 }
 
 

@@ -30,10 +30,13 @@
 
 
 #define INTEL_SCREEN_DRIVER	"intel_gpu_screen"
-/*	intel_gpu_screen writes this file before it starts, and removes it when a
-	screen shows a picture (Driver.cpp of the GPU drivers). */
+/*	What intel_gpu_screen remembers of its starts (StartCheck.h of the GPU drivers):
+	the first says that it stays off, the second that a start has not passed yet.
+	intel_gpu has its own, without "_screen". */
 #define INTEL_SCREEN_MARK \
-	"/boot/system/settings/kernel/drivers/intel_extreme_screen_start"
+	"/boot/system/settings/kernel/drivers/intel_extreme_screen_screen_start"
+#define INTEL_SCREEN_TRY \
+	"/boot/system/settings/kernel/drivers/intel_extreme_screen_start_try"
 /*	A semaphore of the kernel, there from the moment that Intel's core gets the card
 	until the computer goes off. */
 #define INTEL_SCREEN_BEGUN	"intel_gpu_screen begun"
@@ -50,20 +53,37 @@ intel_file_is_there(const char* path)
 }
 
 
-/*!	Whether the last start with it showed no picture, and nothing is new since. The
-	mark of an older R5, or from before other firmware, does not count: then
-	intel_gpu_screen tries once more, and writes a new one.
+static inline void
+intel_screen_mark_text(char text[R5_START_MARK_SIZE])
+{
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
+	r5_start_mark_text(text, get_haiku_revision(), kFolders,
+		sizeof(kFolders) / sizeof(kFolders[0]), "i915");
+}
+
+
+/*!	Whether its starts did not pass the checks, and nothing is new since. The mark of
+	an older R5, or from before other firmware, does not count: then intel_gpu_screen
+	tries again.
 */
 static inline bool
 intel_screen_start_failed(const char* mark)
 {
-	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
 	if (!intel_file_is_there(mark))
 		return false;
 	char text[R5_START_MARK_SIZE];
-	r5_start_mark_text(text, get_haiku_revision(), kFolders,
-		sizeof(kFolders) / sizeof(kFolders[0]), "i915");
+	intel_screen_mark_text(text);
 	return r5_start_mark_is_there(mark, text);
+}
+
+
+/*!	From now on intel_extreme has the card, without a second try. */
+static inline status_t
+intel_screen_give_up(const char* mark)
+{
+	char text[R5_START_MARK_SIZE];
+	intel_screen_mark_text(text);
+	return r5_start_mark_write(mark, text);
 }
 
 
@@ -100,8 +120,8 @@ intel_screen_was_begun()
 }
 
 
-/*!	False too when the last start with it showed no picture, in safe mode, and when
-	a file is missing. Then intel_extreme has the card, as always. Turning the
+/*!	False too when its starts did not pass the checks, in safe mode, and when a file
+	is missing. Then intel_extreme has the card, as always. Turning the
 	setting off for one start lets the next one try again.
 */
 static inline bool
@@ -118,6 +138,7 @@ intel_maker_screen_is_wanted()
 	unload_driver_settings(settings);
 	if (!wanted) {
 		unlink(INTEL_SCREEN_MARK);
+		unlink(INTEL_SCREEN_TRY);
 		return false;
 	}
 	if (get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)

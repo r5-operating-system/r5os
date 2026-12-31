@@ -93,7 +93,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_xe/0",
 	"sensors/gpu/intel_xe/0",
 	"xe",
-	"intel_xe_video_start",
+	"intel_xe",
 	kVendorIntel,
 	&kXeCore,
 	xe_take,
