@@ -19,6 +19,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** it is only information. The desktop is not shown in HDR yet. A screen whose driver does not give its EDID to R5's screen code, as in Safe mode and in QEMU, never has the row. The new texts are not translated yet.
 - **Tested:** on a host, `scripts/test-display-edid.c` with the blocks of two real screens and with damaged and cut-off ones, also with the address and undefined behaviour sanitizers, and `scripts/test-r5-screens.cpp` for the hook. The changed files compile with R5's compiler. Not run in R5 yet: neither the row nor the hook on a real screen.
 
+## 2026-12-31 - Appsolutely: the check for apps from other makers
+
+- **What it does:** nothing for people who use R5 yet. A maker who wants to put an app in Appsolutely gets a program that says what is wrong with the app's folder, which file, and how to repair it. GitHub will run the same program for a pull request.
+- **Where:** in the local repository `appsolutely-apps`, which is not public: `check/check.py`, its tests, the workflow, `docs/recipe.md`, and clearer steps in the README. The owner decides when it becomes public.
+- **Here:** `scripts/appsolutely-names.py` writes the list of names that are taken, about 20,000, from HaikuPorts, R5's own apps and R5's programs and libraries. `docs/design/APPSOLUTELY-MAKERS.md` says how the check works and what the build on GitHub (S3) needs.
+- **Limits:** the check reads a recipe as text, so a person reads every line that is more than `NAME="text"`. A pull request can change the workflow for its own run; the person who merges looks at the list of changed files.
+- **Tested on a PC:** 57 tests with good and bad submissions pass on Windows (Python 3.15; the two tests with links and pipes can't run there) and in WSL (Python 3.14, all of them), in about 10 seconds. One real download from GitHub went well. The commands of the workflow ran on a merge commit on this computer. **In R5 in QEMU,** build 10134: the 57 tests pass in 7 seconds, and the example app Tally counts, resets and remembers its number. It was compiled by calling the parts of the compiler by hand. **Open:** `make`, the recipe and HaikuPorter cannot work on R5 until #6609 (two packages that cannot be installed) and #6615 (the compiler crashes) are repaired. The repository stays private until then. **Not tested:** the workflow on GitHub, and a package that HaikuPorter made.
+
+## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
+
+- `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
+- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
+- Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
+
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
 - **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".
