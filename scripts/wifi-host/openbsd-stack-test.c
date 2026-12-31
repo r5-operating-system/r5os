@@ -108,6 +108,9 @@ random_number(void)
 static void
 add(struct frame* frame, const void* data, int length)
 {
+	// A frame without a payload.
+	if (data == NULL)
+		return;
 	memcpy(frame->data + frame->length, data, length);
 	frame->length += length;
 }
