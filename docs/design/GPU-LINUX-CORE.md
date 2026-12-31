@@ -693,7 +693,7 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 **Chosen (owner, 29 Dec 2026): when the makers' drivers work, R5 goes on with those only.** R5's own drivers are phased out and kept, so that this way stays open.
 
 - **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
-- **Never both, and no setting to go back** (owner, 29 Dec 2026). The table in `r5_gpu_maker.h` says per card whether the maker's driver is the default. From that moment R5's own drawing driver is off for that card. When the maker's driver does not start or stops, the processor draws, and the log and Settings, Display say why. `gpu false` turns all use of the card off.
+- **Never both, and no setting to go back** (owner, 29 Dec 2026). `r5_gpu_maker.h` says per card whether the maker's driver is the default. From that moment R5's own drawing driver is off for that card. When the maker's driver does not start or stops, the processor draws, and the log and Settings, Display say why. `gpu false` turns all use of the card off.
 - **Then the old drawing driver of that card leaves R5,** in a change of its own right after, and goes to the archive. There is no release in between. First the archive, then the removal.
 - **On Intel that is one step.** R5's own drawing side knew one Intel card, Comet Lake `9b41`. When that card went over, all of it left `intel_extreme`.
 - **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
@@ -705,21 +705,36 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 
 **Decided (owner, 31 Dec 2026): a maker's driver is on by default on every card that it knows.** A test on one computer says little about another card, and an owner cannot test every card. So R5 looks at each start whether the card works (`gpu-linux-core/START-CHECKS.md`), and nobody sees that. When it does not work, the processor renders.
 
-This is not in the image yet. Now only the cards in `r5_gpu_maker.h` are on. The steps, in this order:
+Built on 31 Dec 2026. **Only two cards have run on a real computer:** Comet Lake GT2 (`8086:9b41`) and Barcelo (`1002:15e7`). For every other card there is at most a made-up card on a PC (section 12, `gpu-linux-core/AMD-FAMILIES.md`).
 
-1. The AMD test computer starts with AMD's driver on by default.
-2. The start checks run on that computer and on the Intel test computer: a good start, a start that is cut off twice, and a start without a monitor.
-3. `r5_gpu_maker.h` changes from a list of cards that are on to a list of cards that are not. The rule in `AGENTS.md` changes in the same pull request, with the owner's yes on the text.
+- **What the drivers know** is in `r5_gpu_cards.h`. `scripts/gpu-cards.py` writes it from the tables of `amdgpu` and `i915` themselves and from R5's two tables for the picture on Intel, and the build of the image stops when it is not the same any more. `r5_gpu_maker.h` has only the families that are off, each with its reason.
+- **RDNA 3 and newer have no number in `amdgpu`.** It takes every graphics card of AMD that it has no row for and reads on the card what it is. R5 does the same, so an AMD card with a number that nobody knows is on too. An unknown Intel card is off.
+- **Intel, on:** Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Jasper Lake, Tiger Lake and Alder Lake-P, and of those only the models that have a row in both `intel_extreme` and `intel_gart`. `intel_extreme` keeps the screen.
+- **AMD, on:** every family from GCN 1 on, except those below.
+- **Video** is on where the shell can check a job: on AMD VCN 2 and newer. On Intel it is on for every card that is on; `i915` says what the card can play.
 
-**Not on, also after step 3:**
+**Not on:**
 
 | Cards | Why | Until |
 |---|---|---|
 | Lunar Lake and Arc B | The way around seven faults in the chip is built, on the owner's choice, but it has run on no real card. One of the seven can damage memory. R5 has two guards against it and no proof that they are enough, and a check at the start does not see that fault (section 18) | A real card has shown that the way around holds, or Intel has said what the fault is; and `intel_xe` is in the image |
 | The other cards of `xe`: Arc A, Panther Lake, Nova Lake | `intel_xe` is in no image | It is in the image, and one of them starts on a real computer |
-| Intel from before Broadwell | R5 does not build the Mesa driver they need, and no made-up card has started | Both are there |
-| Any other family that section 12 says is missing a piece, such as a row in `intel_extreme` | The card would have no picture, or no program could use it | That piece is there |
+| Intel from before Skylake | R5 does not build the Mesa drivers they need (`hasvk` for Broadwell), and no made-up card has started. Cherryview cannot be shared either | Both are there |
+| Ice Lake | `intel_extreme` drives it as an older chip and would not see the interrupts of the engines | That is repaired |
+| Elkhart Lake, Rocket Lake, Alder Lake-S, Raptor Lake, Meteor Lake, Arrow Lake, and models of other families without a row | No driver of R5 shows their picture | They have a row, or Intel's screen code is on |
+| DG1 | It has memory of its own, which R5's part of `i915` does not give out | That is there |
 | AMD from before GCN (2012) | `radeon` is not taken over | They stay with the processor |
+| The first Cyan Skillfish | Its file `cyan_skillfish_gpu_info.bin` is not published | It is |
+| Arcturus and Aldebaran | Cards for computing: no screen, and nothing to render with | |
+
+Three newer kinds of AMD card (graphics 11.5.4, 11.5.6 and 12.1) have no published firmware in the image and no number to put on a list. `amdgpu` asks for those files before it touches the screen, so such a card keeps the firmware's picture and the processor renders.
+
+**When a card does not pass,** the picture is the firmware's, in one size, and the processor renders until R5 or the firmware has a new version. `radeon_hd` never takes such a card, also not for the screen alone (owner, 31 Dec 2026: one way). On newer AMD cards that is what `radeon_hd` showed before too, except on `1002:15e7`. **On GCN 1 and 2 it is less:** there `radeon_hd` could change the resolution.
+
+**Two cards in one computer:**
+
+- Two of AMD: `amd_gpu` takes the one that the computer's firmware shows its picture on, or else the first on the bus. The other one is not used.
+- One of AMD and one of Intel: each has its own driver. Programs and the desktop render on the AMD card (`r5_gpu_node.h`). When the screen is on the Intel card, the processor copies each picture over. No such computer has been tried.
 
 **R5's own driver for a card** leaves only after the maker's driver has worked on that card, on a real computer. A passed start check on somebody's computer is not enough for that.
 
@@ -1076,4 +1091,4 @@ What only a real card can show, beside pictures, speed and the faults of the chi
 
 **Mesa on Meteor Lake is not done.** The R5 DRM library (`r5_translate_i915.c`) still says "no" to three things that exist from version 12.70 on: a type of memory per buffer (`SET_PAT`), which parts are for geometry (`GEOMETRY_SUBSLICES`), and Intel's table of facts (`HWCONFIG_BLOB`). What `anv` does without them was not looked up. Alder Lake is asked like Tiger Lake. Mesa ran on neither.
 
-**No card of these families is on R5's list** (`r5_gpu_maker.h`), so none starts with it by itself.
+**These families are off in `r5_gpu_maker.h`**, so none starts with it by itself.

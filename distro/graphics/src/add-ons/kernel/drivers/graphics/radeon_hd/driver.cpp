@@ -827,8 +827,8 @@ radeon_hd_family_untested(uint16 chipsetID)
 static bool
 is_for_maker(const pci_info& info)
 {
-	return info.class_base == PCI_display
-		&& r5_gpu_maker_is_default(info.vendor_id, info.device_id);
+	return info.vendor_id == 0x1002 && r5_gpu_maker_takes(info.vendor_id,
+		info.device_id, info.class_base, info.class_sub);
 }
 
 

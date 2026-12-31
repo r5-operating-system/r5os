@@ -47,6 +47,14 @@ When does a start pass? Never after a wrong picture, a hang or a bad link, or wh
 - the computer restarted or went off in order;
 - the core runs, app_server found no connector with a screen, and the card rendered the test picture, or a desktop is there that the processor or another card renders. Nobody can see anything then, so such a computer is switched off with the button, and that must not count. Without a screen app_server gives the screens back before the test picture. The mark stays until that picture is done, so a card that freezes the computer in it is not tried at every start. This rule does not hold for a card with a built-in panel that was not found.
 
+## What a person loses when a card does not pass
+
+There is one way for every card that AMD's driver is on for (owner, 31 Dec 2026): AMD's driver, and when it does not pass, the processor renders on the picture of the computer's firmware. `radeon_hd` never takes such a card, also not for the screen alone. It stays for the cards from before GCN.
+
+- **GCN 1 and 2** (2012 to 2015): the choice of resolution, which `radeon_hd` did give there. The picture has the one size that the firmware chose, until a new version of R5 or of the firmware tries again.
+- **Newer AMD cards:** nothing of that kind. `radeon_hd` gave them the firmware's picture too, except on `0x15e7`, where it had modes of its own.
+- **Intel:** no resolution. `intel_extreme` keeps the screen, and only the rendering goes to the processor.
+
 ## Two cards
 
 app_server renders with one card and shows its pictures on one card. The other gets no picture, and nothing says that it is bad: it passes after three minutes or at a restart. What app_server says about the test picture has the number of the card that Vulkan rendered with, and every driver gets it, so a wrong picture never turns off the other card. Two cards with the same number cannot be told apart. Which card app_server takes first for the screens was not looked into, and the rules above do not depend on it.

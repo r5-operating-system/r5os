@@ -12,6 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
+
+- **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.
+- **On:** AMD from GCN 1 (2012) to RDNA 4. Of Intel: Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Jasper Lake, Tiger Lake and two models of Alder Lake-P, where `intel_extreme` can show the picture.
+- **Off:** AMD before GCN, its compute cards and the first Cyan Skillfish; Intel before Skylake, Ice Lake, DG1, everything for `xe` (Arc, Lunar Lake and later), and every Intel card that `intel_extreme` or `intel_gart` has no row for.
+- **The list is not typed by hand:** `scripts/gpu-cards.py` writes `r5_gpu_cards.h` from the makers' own tables, and the build of the image stops when the two differ.
+- **Video** is on for those Intel cards, and on AMD from VCN 2 on. Elsewhere the processor decodes.
+- **Two AMD cards:** `amd_gpu` now takes the one that shows the firmware's picture, not the first on the bus.
+- **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. A card that fails keeps the picture of the computer's firmware, in one size. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
+- **Tested on a PC only:** @@TESTS@@ Not in an image, not in QEMU and not on a real computer yet.
+
 ## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
 
 - `libr5servo.so` contained the path of the folder it was built in. servo-haiku's `scripts/build-r5servo.sh` now maps that folder to a fixed name (servo-haiku PR 8). The engine itself is the same.

@@ -813,8 +813,10 @@ def check_amd_default(commit: str, out: str, iso_wsl: str) -> None:
     """The stick tests what users get: the driver of the package, on by the table,
     with its firmware, and nothing that hides radeon_hd or puts another amd_gpu in
     its place."""
-    table = blob(commit, "distro/graphics/headers/private/r5gpu/r5_gpu_maker.h").decode()
-    if "{ 0x1002, 0x15e7, true, true }" not in table:
+    headers = "distro/graphics/headers/private/r5gpu/"
+    cards = blob(commit, headers + "r5_gpu_cards.h").decode()
+    if "{ 0x1002, 0x15e7, R5_GPU_AMD_RENOIR, true }" not in cards \
+            or "R5_GPU_AMD_RENOIR" in blob(commit, headers + "r5_gpu_maker.h").decode():
         die("AMD's own driver is not on by default (r5_gpu_maker.h)")
     left = f"{out}/left"
     for name in ("system/settings/packages",

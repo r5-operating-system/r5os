@@ -73,6 +73,8 @@ struct gpu_driver_maker {
 	// or a bad start of one turns off the other
 	const char*			marks;
 	uint16				vendor;
+	// Whether r5_gpu_maker.h can turn it on. The cards of xe are not in there.
+	bool				by_table;
 	const r5_core_ops*	ops;
 
 	status_t			(*take)(gpu_driver_card* _card);

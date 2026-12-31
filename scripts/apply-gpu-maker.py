@@ -17,6 +17,9 @@ src/add-ons/kernel/drivers/graphics/<driver> in the Haiku tree. The Jamfile ther
 builds it with check-linux-layer-haiku.sh (MakerDriver.jam). The file "inputs"
 there has a checksum of everything that is compiled, so jam compiles the driver
 again when one of them changed. It links it again when the kernel changed.
+
+It also checks that r5_gpu_cards.h, by which every driver knows for which cards these
+are, is what this release of Linux says (gpu-cards.py).
 """
 import hashlib
 import os
@@ -236,6 +239,7 @@ def put_in(haiku, driver, headers):
 			path.read_bytes().replace(b"\r\n", b"\n"))
 	hook_jam(haiku, driver)
 	print("%s: %d inputs in %s" % (driver.name, inputs.count("\n"), driver.folder))
+	return tree
 
 
 def main():
@@ -243,8 +247,9 @@ def main():
 		raise SystemExit("usage: apply-gpu-maker.py HAIKU_TREE")
 	haiku = pathlib.Path(sys.argv[1]).resolve()
 	headers = headers_of(haiku)
-	for driver in DRIVERS:
-		put_in(haiku, driver, headers)
+	trees = {driver.core: put_in(haiku, driver, headers) for driver in DRIVERS}
+	subprocess.run([sys.executable, str(ROOT / "scripts/gpu-cards.py"), "check",
+		str(trees["amdgpu"]), str(trees["i915"])], check=True)
 
 
 if __name__ == "__main__":

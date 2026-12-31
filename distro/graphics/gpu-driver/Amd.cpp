@@ -15,6 +15,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <boot_item.h>
+#include <frame_buffer_console.h>
 #include <KernelExport.h>
 #include <PCI.h>
 
@@ -51,19 +53,57 @@ radeon_hd_is_there()
 }
 
 
-/*!	The first such card, as in radeon_hd: there is one render node.
-*/
-static status_t
-find_card(pci_module_info* pci, bool isDefault, pci_info& info)
+/*!	Whether the picture of the computer's firmware is in the memory of this card. */
+static bool
+shows_picture(const pci_info& info)
 {
-	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.vendor_id == kVendorAmd && info.class_base == PCI_display
-			&& (!isDefault
-				|| r5_gpu_maker_is_default(info.vendor_id, info.device_id))) {
-			return B_OK;
+	const frame_buffer_boot_info* picture = (const frame_buffer_boot_info*)
+		get_boot_item(FRAME_BUFFER_BOOT_INFO, NULL);
+	if (picture == NULL || picture->physical_frame_buffer == 0)
+		return false;
+	for (int bar = 0; bar < 6; bar++) {
+		const uint8 flags = info.u.h0.base_register_flags[bar];
+		if ((flags & PCI_address_space) != 0)
+			continue;
+		uint64 start = info.u.h0.base_registers[bar] & PCI_address_memory_32_mask;
+		uint64 size = info.u.h0.base_register_sizes[bar];
+		if ((flags & PCI_address_type) == PCI_address_type_64 && bar < 5) {
+			bar++;
+			start |= (uint64)info.u.h0.base_registers[bar] << 32;
+			size |= (uint64)info.u.h0.base_register_sizes[bar] << 32;
+		}
+		if (picture->physical_frame_buffer >= start
+			&& picture->physical_frame_buffer - start < size) {
+			return true;
 		}
 	}
-	return B_ENTRY_NOT_FOUND;
+	return false;
+}
+
+
+/*!	One card: there is one render node. In a computer with two it is the one that the
+	firmware shows its picture on, because the screen is there. A laptop often has the
+	other one first on the bus, without a screen.
+*/
+static status_t
+find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
+{
+	status_t status = B_ENTRY_NOT_FOUND;
+	pci_info info;
+	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (info.vendor_id != kVendorAmd || info.class_base != PCI_display
+			|| (isDefault && !r5_gpu_maker_takes(info.vendor_id, info.device_id,
+				info.class_base, info.class_sub))) {
+			continue;
+		}
+		const bool shows = shows_picture(info);
+		if (status != B_OK || shows)
+			_info = info;
+		status = B_OK;
+		if (shows)
+			break;
+	}
+	return status;
 }
 
 
@@ -124,6 +164,7 @@ const gpu_driver_maker kMaker = {
 	"amdgpu",
 	"radeon_hd",
 	0x1002,
+	true,
 	&kAmdgpuCore,
 	amd_take,
 	amd_give_back,

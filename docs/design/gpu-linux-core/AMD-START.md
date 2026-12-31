@@ -277,7 +277,7 @@ When that start shows nothing either: hold Shift at the start, open the safe mod
 | `for PSP TMR`, `SMU is initialized successfully!` | The security processor and the power firmware answer |
 | `uses VM inv eng` | The engines are being set up |
 | `radeon_hd: programs may hold` | R5's shell runs on top |
-| `radeon_hd: the maker's core draws on` | The core is complete |
+| `radeon_hd: the maker's core renders on` | The core is complete |
 | `radeon_hd: the maker's core has the screens` | app_server can take the screen |
 | `radeon_hd: screen: …` | The table under "What the first picture writes in the log" |
 
