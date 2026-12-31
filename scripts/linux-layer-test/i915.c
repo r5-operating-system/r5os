@@ -347,6 +347,7 @@ shell_card_refuses_firmware(void)
 }
 
 
+#ifndef R5_I915_SCREEN
 /*	A start that ends before i915 has its interrupts: the place of the screen is not
 	in whole pages. Nothing of it stays, and the next start is good. */
 static void
@@ -367,6 +368,7 @@ fail_early(void)
 		host_threads_left() - threads);
 	CHECK(host_threads_left() == threads);
 }
+#endif
 
 
 /* for the next starts; device 0: the usual one */
@@ -509,7 +511,10 @@ layer_test(int seconds, int rounds, int repeats)
 		shell_card_start();
 		shell_card_end();
 		CHECK(host_threads_left() == threads);
+#ifndef R5_I915_SCREEN
+		/* with the screens there is no place that another driver has */
 		fail_early();
+#endif
 	}
 #ifdef R5_I915_SCREEN
 	gHostPowerOff = power_off;

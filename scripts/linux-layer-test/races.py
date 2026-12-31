@@ -68,6 +68,10 @@ KNOWN = {
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),
 	("rb_link_node", "reuse_idle_barrier"),
+	# the card is given up, and what an engine does with its jobs becomes "nothing". That
+	# is one word, changed while nobody may call it. Who looks at it only asks whether
+	# there is one, and calls it later, after the lock and the look whether it may
+	("execlists_reset_cancel", "__intel_engine_flush_submission"),
 	# a pointer that moves copies the state of the screen, while the picture before it
 	# still puts its list of registers away there. The copy forgets that list at once
 	("intel_atomic_commit_tail", "intel_crtc_duplicate_state"),
