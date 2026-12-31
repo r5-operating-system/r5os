@@ -422,6 +422,20 @@ Location: `distro/graphics/linux-layer/xe/r5_xe_wa.c`, `r5_xe_lrc.c` and `r5_xe_
 
 R5's own files. The blocks in SPDX snippets are the register numbers and commands of five repairs from Linux 7.3.11, `drivers/gpu/drm/i915/gt/` (`intel_workarounds.c`, `intel_lrc.c`, `intel_reset.c`, `intel_engine_cs.c`, `intel_engine_regs.h`, `intel_gt_regs.h`). Copyright 2014-2022 Intel Corporation. License: MIT. The snippets are MIT, like the files. They are part of the driver `intel_xe`, which is not in an image.
 
+### AMD's driver from Linux (amd_gpu)
+
+Location: built from Linux 7.3.11, the same archive as for `intel_gpu`, fetched unmodified by `scripts/apply-gpu-maker.py` when the image is built. The 2,877 files are listed in `docs/design/gpu-linux-core/amdgpu-7.3.11.tsv`. With R5's own layer and shell they are one kernel driver, `/system/add-ons/kernel/drivers/bin/amd_gpu`, in the regular and the minimum image. It renders and has the screens on the cards that are on in `r5_gpu_maker.h`.
+
+| Piece | Copyright | License |
+|---|---|---|
+| The core: AMD's `amdgpu` with its screen code, 958 files | Advanced Micro Devices, and the others that the files name (ATI Technologies, Jerome Glisse, Raptor Engineering, Mauro Rossi, Dave Airlie and others) | MIT; six files offer the GPL or MIT, and R5 takes MIT |
+| Shared files of Linux's DRM and TTM, 67 files | Intel, Red Hat, VMware, Advanced Micro Devices, VA Linux Systems, Precision Insight, Tungsten Graphics, Valve, Google, Samsung, The Linux Foundation, NVIDIA, Keith Packard, Dave Airlie, David Herrmann and others | MIT, or a permissive text in the file; where a file offers the GPL or a free licence, R5 takes the free one |
+| Headers of Linux, compile time, 1,852 files | The same | The same |
+| `distro/third_party/linux-layer` | As for `intel_gpu` | MIT and BSD-2-Clause |
+| `distro/third_party/umr/dcn_4_1_0.reg`, a list of registers | 2017 Advanced Micro Devices, Inc. (umr, commit `5ff3c0504af2`) | MIT |
+
+The checks are those of `intel_gpu`: no file under only the GPL and none without a licence text is read or copied, and the build stops when one is not free. Every notice of copyright and every licence text: `LICENSES/Linux-graphics-core-AMD.txt`, written from the files by `scripts/linux-core.py notices`; the build stops when it does not match them. A release ships it with this list. No source offer is required. The firmware has its own entry. AMD does not endorse R5.
+
 ### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
 
 Location: `distro/rest/src/add-ons/kernel/drivers/misc/virtio_console/` (`virtio_console.cpp`, `Jamfile`), `distro/rest/headers/private/drivers/virtio_console_driver.h`, `distro/rest/headers/private/virtio/virtio.h`, `distro/rest/src/add-ons/kernel/drivers/misc/Jamfile`, `distro/kernel/src/system/kernel/device_manager/device_manager.cpp`, `distro/desktop/build/jam/packages/Haiku`; `distro/rest/src/add-ons/kernel/network/stack/stack.cpp` and `.../datalink_protocols/loopback_frame/loopback_frame.cpp`; `distro/rest/headers/private/drivers/smbios.h` and `distro/rest/src/add-ons/kernel/generic/smbios/smbios.cpp`; `distro/rest/src/add-ons/kernel/network/protocols/unix/unix.cpp`.
