@@ -1,19 +1,21 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Real HDR on an HDR screen
 
-A design, written on 31 Dec 2026. Nothing of it is built. Showing an HDR film on an ordinary screen is separate work ([#6583](https://github.com/r5-operating-system/r5os/pull/6583)); this document uses its conversion.
+A design, written on 31 Dec 2026 and rewritten the same day after the owner's choices (section 8). Nothing of it is built. Showing an HDR film on an ordinary screen is separate work ([#6583](https://github.com/r5-operating-system/r5os/pull/6583)); this document uses its conversion.
 
 ## In plain words
 
 An HDR screen can show brighter light, darker black and stronger colours. R5 sends every screen an ordinary picture, so such a screen never gets to show that.
 
-**The plan:** a film or game that fills an HDR screen gets that screen in HDR. When it leaves full screen, closes or crashes, the screen goes back. Every other screen stays ordinary. The whole desktop in HDR is a later step.
+**The plan:** a switch for each HDR screen, as in Windows. When it is on, the whole desktop is shown in HDR. Windows, text and websites look as they do now. A film or game in HDR gets its real light and colours, in a window and full screen. A slider sets how bright the ordinary things are. An ordinary screen beside it stays ordinary.
 
-**One way for all cards.** R5's own shader makes the picture, and the card only sends it with a note that says "this is HDR". Whether a card, a cable and a screen can do that is asked from the driver and the screen. R5 keeps no list of cards.
+**How it can stay small:** no program and no window is rendered in another way. app_server keeps mixing the desktop with the same numbers as now. Only two things are new: HDR pictures are allowed to be brighter than white in that mix, and a last step turns the finished picture into what the HDR screen wants.
 
-**What people will notice:** the screen goes black for a moment when HDR starts and stops. The drivers of AMD and Intel both set the screen up again for it.
+**One way for all cards.** R5's own shader does that last step, and the card only sends the picture with a note that says "this is HDR". Whether a card, a cable and a screen can do that is asked from the driver and the screen. R5 keeps no list of cards.
 
-**Which computers:** only those where the driver of the card's maker runs the screens (`docs/design/GPU-LINUX-CORE.md`). R5's own older drivers get no HDR.
+**What people will notice:** the screen goes black for a moment when the switch is used, not each time a film starts. The drivers of AMD and Intel both set the screen up again for it.
+
+**Which computers:** only those where the driver of the card's maker runs the screens and the card renders the desktop (`docs/design/GPU-LINUX-CORE.md`). R5's own older drivers and software rendering get no HDR.
 
 "Not known yet" means that there is no source or measurement for it here.
 
@@ -25,6 +27,7 @@ An HDR screen can show brighter light, darker black and stronger colours. R5 sen
 | BT.2020 | The larger set of colours that HDR uses |
 | cd/m2 | Brightness, also called nits. White paper on an ordinary screen is about 200 here (203, BT.2408) |
 | Metadata | The note with the picture: which curve, how bright it was made |
+| White level | How bright ordinary white is on an HDR screen. This is what the slider sets |
 | Plane | A layer that the display part of a card lays over the picture by itself |
 
 Linux is 7.3.11 and Mesa 26.3.2. `dm/` is `drivers/gpu/drm/amd/display/amdgpu_dm/`, `dc/` is `drivers/gpu/drm/amd/display/dc/` and `intel/` is `drivers/gpu/drm/i915/display/`. Every Linux file named here has an MIT header or the same terms in full. `drm_connector.c` has the older permission text of X11.
@@ -32,8 +35,9 @@ Linux is 7.3.11 and Mesa 26.3.2. `dm/` is `drivers/gpu/drm/amd/display/amdgpu_dm
 ## 1. What R5 has now
 
 - **8 bits all the way.** The screen buffer is `DRM_FORMAT_XRGB8888` (`distro/graphics/linux-layer/screen/r5_drm_screen.c:274`). The calls between accelerant and driver have no format, depth, colours or metadata (`r5_screen_calls.h`). The accelerant takes only `B_RGB32` and `B_RGBA32` (`accelerants/r5_screen/accelerant.cpp:341`).
-- **One picture for the whole desktop.** app_server draws all screens into one 32-bit buffer, and each screen gets a copy of its part (`distro/app_server/R5OutputHWInterface.h`). There can be a buffer for each screen, off by default (`CompositorScanout.h`, `gpu_multi_scanout`).
+- **One picture for the whole desktop.** app_server composes all screens in one 32-bit buffer, and each screen gets a copy of its part (`distro/app_server/R5OutputHWInterface.h`). There can be a buffer for each screen, off by default (`CompositorScanout.h`, `gpu_multi_scanout`).
 - **Programs get ordinary colours only.** R5's Vulkan surface offers `B8G8R8A8` with sRGB and nothing else (`distro/mesa/wsi/wsi_common_haiku.cpp:601`).
+- **Colours are mixed as they are stored.** The compositor blends windows, glass and shadows on the 8-bit sRGB numbers themselves (`distro/app_server/compositor/effects.comp`). Only the edge of a round corner is mixed as light (`blendLinear()`).
 - **What helps:** the drivers of AMD and Intel are compiled with their HDR parts in. A 10-bit pixel takes 4 bytes, as now. And `r5_drm_screen_commit()` can already ask "would this work?" without doing it (`test`, `drm_atomic_check_only()`).
 
 ## 2. Newer and older cards
@@ -73,34 +77,85 @@ So the Intel card that R5 renders on now, `8086:9b41`, is of version 9: HDR over
 
 ### The one way of working
 
-1. **R5's shader makes the finished picture**: BT.2020, PQ, 10 bits (`A2B10G10R10`), with the brightness fitted to this screen. It is the shader and table of #6583, with another table: PQ out in place of an ordinary curve.
+1. **R5's shader makes the finished picture**: BT.2020, PQ, 10 bits (`A2B10G10R10`), with the brightness fitted to this screen. Section 3 has the steps. The film part is the shader and table of #6583 with another table.
 2. **The driver gets four things with it:** the 10-bit format, the BT.2020 setting, the depth, and the metadata. All of them are standard in DRM, the same for both makers.
 3. **R5 asks, it does not know.** Can this connector do it: does it have the metadata property? Can the screen: what does it say about itself (section 4)? Does it fit: a commit with `test`. What came out: read back the depth. A new card needs nothing from us.
 4. **PQ only to the screen.** An HLG film is converted to PQ by the same table. A second curve would double the tests and give nothing that people see.
 
-**What about the card's own curves and tables?** Not used. They differ in each generation, are missing on the first cards that R5 supports, and would need a list and a test for each. The shader costs little: the film is already converted, scaled and laid over by one. There is one real gain, later: a film on a plane of its own lets the 3D part of the card sleep, which saves battery. Then the card's own steps are worth another look, asked from the driver through Linux's colour pipeline, with our shader for every card that says no.
+**What about the card's own curves and tables?** Not used. They differ in each generation, are missing on the first cards that R5 supports, and would need a list and a test for each. There is one real gain, later: a film on a plane of its own lets the 3D part of the card sleep, which saves battery. Then the card's own steps are worth another look, asked from the driver through Linux's colour pipeline, with our shader for every card that says no.
 
-## 3. More than one screen
+## 3. The desktop in HDR
 
-HDR belongs to **one screen**, for as long as **one window fills it**.
+### Where colours are mixed
 
-| Situation | What each screen shows | Who converts |
+**In the numbers of today, with room above white.** In the compositor's picture 0 is black and 1 is ordinary white, on the sRGB curve. That stays. An HDR film may go above 1, on the same curve carried on, and a colour that sRGB does not have gets a number below 0. Vulkan knows this as `VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT`.
+
+| Way | Good | Bad |
 |---|---|---|
-| HDR film full screen on the HDR screen, an ordinary one beside it | HDR on the one, the desktop unchanged on the other | R5's shader, for the HDR screen |
-| HDR film in a window | The ordinary picture of #6583, also on an HDR screen | The player's view |
-| A window half on each | The same: ordinary on both | The player's view |
-| A full-screen film moves to the other screen | The first goes back to ordinary, then the second changes, if it can do HDR | app_server |
-| The same picture on two screens (mirror) | Ordinary on both. Two screens almost never have the same light | The player's view |
-| The HDR screen is unplugged during a film | The window goes to a screen that is left; the film goes on there as an ordinary picture | app_server tells the view, the view changes its table |
-| An HDR screen is plugged in during a film | Nothing changes by itself. HDR comes when the film is full screen there | app_server |
-| Subtitle, volume panel or a notification over the film | At the brightness of white paper (203 cd/m2), not at the brightest that the screen can do | app_server's shader |
-| Screenshot | An ordinary picture. The film in it is converted with the table of #6583 | app_server |
+| **The numbers of today, with room above white (advice)** | Every ordinary pixel, shadow and glass keeps the number it has now. Nothing in the look has to be tuned again, and it can be checked: the picture before the last step must be equal to the one without HDR | See-through things over a film are mixed as they are now, which is not how light really mixes |
+| Mix as light | Correct for light | Every shadow, glass and see-through edge changes its look on an HDR screen, and differs from the ordinary screen beside it |
+| Mix in PQ | No last step | Shadows and glass come out wrong, and the white level is in every number |
 
-Three things to watch:
+### The steps of a frame
 
-- **The HDR screen needs a buffer of its own.** The desktop's buffer stays ordinary, with 8 bits. This builds on `gpu_multi_scanout`, which is still off.
-- **The pointer.** The card lays it over the picture itself and would send ordinary white as the brightest HDR light. So app_server draws the pointer into the picture while a screen is in HDR.
-- **R5's kernel debugger** writes ordinary 32-bit pixels. On a 10-bit HDR screen its text has wrong, very bright colours. The shapes should stay readable; that needs a test.
+1. **Windows render as always**, in 8 bits, by Skia or by the software Painter.
+2. **The compositor puts them together** as now. An HDR picture is converted by the table for the screen that this part of the desktop lies on.
+3. **The last step, for each HDR screen:** the light of ordinary white from the slider, then BT.2020, then PQ, into the screen's own 10-bit buffer. For an ordinary screen this is the copy of today.
+
+**The picture between 2 and 3 is only wide when it has to be.** With nothing in HDR on any HDR screen it keeps 8 bits a colour. With an HDR film or game it has 16-bit floating point numbers, so twice the size. Only the part of the HDR screen is wide; the part of an ordinary screen beside it stays as it is.
+
+**Is 10-bit PQ fine enough for ordinary things?** Counted for the 256 greys: with white at 203, 300 and 400 cd/m2 each one keeps a number of its own. At 100 two of them become the same. So no new bands in a grey wall; colours were not counted.
+
+### What each part does
+
+| Part | In HDR | Work |
+|---|---|---|
+| Software Painter, Skia | Nothing changes: windows stay 8-bit sRGB | None |
+| Shadows | The same formula. Over a film they darken its light too | The wide picture in `effects.comp` |
+| Glass | It blurs what lies behind, **limited to ordinary white.** So glass never shines brighter than paper, and the small pictures of the blur stay 8 bits | A limit in the first blur step |
+| Opening, closing, sliding workspaces | The same formula on the wide picture | The same shader |
+| Film | `BVideoView` hands over 10-bit PQ when its window is on a screen in HDR, and the ordinary picture of #6583 when it is on none | A mark on shared pictures (section 5) |
+| Subtitle, volume, notification, HDR label | Ordinary content, so at the white level of the slider | None |
+| Pointer | The card lays it over the finished picture. Its pixels are therefore written in PQ, at the white level, and written again when the slider moves. This is the same for each maker. Its soft edge is mixed in PQ, which should hardly show; that needs a look | app_server, small |
+| Screenshot, `BScreen::ReadBitmap()` | An ordinary picture. The part with a film is composed once more with the ordinary table | app_server |
+| `BDirectWindow` | The program writes 32-bit pixels straight to the screen. In HDR it gets the ordinary picture of step 2 instead, and the last step runs over its part at each refresh | app_server, middle |
+| `BWindowScreen` (old full-screen games) | It sets a screen mode of its own. That mode is ordinary, so HDR is off until it ends | None, by the rule of section 4 |
+| Lavapipe and rendering without a card | No HDR: the last step on the processor is too slow for a desktop. When the card fails during a session, the screen goes back to ordinary first | One more way back |
+| Kernel debugger | It has colours for 30-bit pixels already (`sPalette30` in `frame_buffer_console.cpp`), but the driver now always tells it 32 (`distro/graphics/gpu-driver/Screen.cpp`). In PQ those colours are far too bright | The right depth, and a darker set of colours |
+
+### How bright ordinary things are
+
+- **It starts at 203 cd/m2**, the value of BT.2408 for white paper.
+- **A slider for each HDR screen** (owner), shown only while HDR is on. It goes from 100 to the brightest full picture that the screen says it can hold; on the built-in panel of the AMD test computer that is 400.
+- **A film keeps its own light.** Its paper white is at 203 whatever the slider says, as the film was made. So with the slider high a film looks darker than the windows around it. That is how it should be, and the reason to start both at the same value.
+- **The brightness keys** still set the light of a panel as a whole, if it allows that in HDR (section 4).
+
+### More than one screen
+
+| Situation | What each screen shows |
+|---|---|
+| An ordinary screen beside one in HDR | The ordinary one gets today's 8-bit copy. Nothing on it changes |
+| A film in a window, half on each | On the HDR screen its real light, on the other the ordinary picture of #6583. The table is chosen for each part, so the window has no gap |
+| The same picture on two screens (mirror) | The table of the weaker screen, so ordinary when one of them is |
+| The HDR screen is unplugged | Its windows go to a screen that is left, and the film goes on there as an ordinary picture |
+| An HDR screen is plugged in | It comes on as it was last time: the switch and the slider are remembered with the screen, as its place is |
+
+Each screen in HDR needs a buffer of its own, because the format differs. This builds on `gpu_multi_scanout`, which is still off.
+
+### What it costs
+
+Memory traffic for each pixel that changes, counted from the formats, against a page flip of today. It is not measured.
+
+| | Extra for a pixel | 1080p, everything changes 60 times a second | 4K, the same |
+|---|---|---|---|
+| HDR on, nothing in HDR shown | 8 bytes | 1.0 GB/s | 4.0 GB/s |
+| HDR film or game in a window | 16 bytes | 2.0 GB/s | 8.0 GB/s |
+| HDR film or game that fills the screen, with the short road of step H5 | 0 | 0 | 0 |
+
+- **A desktop that stands still costs nothing extra.** Only what changes is composed, and the display part reads 4 bytes for a pixel as before.
+- **To compare:** two channels of DDR4-3200 carry 51.2 GB/s at most, shared by everything in a computer without memory of its own on the card. So 1080p should be no problem. A 4K screen where everything moves has to be measured.
+- **Memory:** the wide picture is 16 MB for 1080p and 63 MB for 4K, only while it is needed.
+- **Battery: not known yet.** The light of the panel is probably the larger part, not the shader: HDR lets it shine brighter. H0 measures it on Linux, with the same ordinary desktop and the switch off and on, and H3 measures it on R5.
 
 ## 4. Does the screen have HDR?
 
@@ -112,31 +167,33 @@ R5's two test screens, from the study before this design and not read again here
 
 **When the screen says wrong things:**
 
-- Numbers that cannot be right are not used: a brightest light under 203 or over 10000 becomes 1000. That is the rule of #6583.
+- Numbers that cannot be right are not used: a brightest light under 203 or over 10000 becomes 1000, the rule of #6583. A brightest full picture that is missing becomes 203, so the slider then ends there.
 - Linux corrects known bad screens in `drm_edid.c`, and the driver inside R5 has that list.
-- A person can turn HDR off for one screen. That is remembered with the screen, as its place and size are.
-- The first time, the screen shows a test picture and asks "Do you see this well?". Without an answer it goes back after 12 seconds, as with a new resolution in Settings, Display.
+- The switch is for one screen (owner), so a bad one can stay off.
+- When the switch is turned on, the screen shows a test picture and asks "Do you see this well?". Without an answer it goes back after 12 seconds, as with a new resolution in Settings, Display.
 
 **Back to an ordinary picture.** HDR is a state of the driver that stays until somebody clears it: Linux keeps the metadata with the connector, also when a screen goes off (`drm_atomic_state_helper.c:729`), and `r5_drm_screen_commit()` does not touch it. So the rule is: **every commit writes all four settings for every screen, and "nothing asked" means ordinary.** Then each way out ends well:
 
-| What happens | What brings it back |
+| What happens | What the screen does |
 |---|---|
-| The film stops, leaves full screen, or the program quits or crashes | The window is gone or smaller: app_server commits without HDR |
-| The program hangs | The window still fills the screen. Any window over it, the Team Monitor for one, ends full screen, and with it HDR |
-| Log out, another person, the lock screen | Same: Sign in lies over it |
+| A film stops, or its program hangs or crashes | It stays in HDR. The window goes, or shows its last picture, as now |
+| Log out, another person, the lock screen | It stays in HDR; the switch belongs to the computer. Before somebody signs in, white is at 203 |
+| The card fails and app_server goes on without it | app_server commits an ordinary picture first |
 | app_server crashes | The driver closes the screens (`r5_drm_screen_close()`). That has to clear the four settings too, which it does not do now |
-| Sleep | `amd_gpu` refuses to sleep now. When it can: ordinary before, and again HDR only when the film asks |
+| Sleep | Ordinary before, HDR again after |
+| Safe mode | Never HDR |
+| A start that fails with HDR on | The start checks of the makers' drivers (`docs/design/GPU-LINUX-CORE.md`) count it, and the next try is without HDR |
 | A crash of the whole computer | The next start sets the screen up from the beginning. Whether every screen then leaves HDR by itself is not known |
 
 ## 5. What programs get
 
 **Vulkan** (games, and `BVideoView` itself). Mesa already has both extensions switched on for RADV, ANV and Lavapipe: `VK_EXT_swapchain_colorspace` and `VK_EXT_hdr_metadata` (`radv_instance.c:215`, `radv_physical_device.c:872`). R5's surface does nothing with them. It needs:
 
-- `A2B10G10R10` with `VK_COLOR_SPACE_HDR10_ST2084_EXT` in its list, only when the window is on a screen where HDR works and is on;
+- `A2B10G10R10` with `VK_COLOR_SPACE_HDR10_ST2084_EXT` in its list, only when the window is on a screen where HDR is on;
 - a `set_hdr_metadata` call that hands the numbers to app_server, as Mesa has for Wayland (`wsi_common_wayland.c:1474`);
-- shared pictures that say which format and colours they have. `CompositorShare` takes 32-bit ones without that.
+- shared pictures that say which format and colours they have. `CompositorShare` takes only `B_RGBA32` and `B_RGB32` now.
 
-When a game with an HDR picture is not full screen, app_server converts it with the same table as a film. So a program never has to know when HDR starts and stops.
+app_server converts a game's picture as it does a film's, for each screen. So when a window moves to an ordinary screen, or the switch goes off, the program does not have to do anything.
 
 **app_server and the driver.** `r5_screen_calls.h` gets a format in `r5_screen_buffer`, the four settings in `r5_screen_output`, and in the answer the depth that was really set. These calls are private and change together with the driver, so nothing old breaks. The accelerant passes them on in new hooks beside those in `r5_display_outputs.h`.
 
@@ -147,6 +204,7 @@ When a game with an HDR picture is not full screen, app_server converts it with 
 ```cpp
 struct screen_light {
 	bool	hdr;			// this screen can show it, and it is on
+	float	white;			// cd/m2, ordinary white: the slider
 	float	brightest;		// cd/m2, a small part of the screen
 	float	brightest_full;	// cd/m2, the whole screen
 	float	darkest;
@@ -158,36 +216,52 @@ status_t r5_get_screen_light(screen_id screen, screen_light* light);
 
 ## 6. Steps
 
+AMD first, on the built-in panel (owner).
+
 | Step | What | Risk |
 |---|---|---|
 | H0 | Record Linux on both test computers (below). No code | None, but it takes a start of Linux on each |
 | H1 | Read HDR from the EDID, and show it in Settings, Display: "HDR: yes, up to 600 cd/m2". Host test with recorded EDIDs | Small |
-| H2 | The driver calls: 10-bit buffer and the four settings, always written, and the depth read back. A test program shows a test picture for 10 seconds. AMD first | **The largest:** a black screen. It goes back by itself after a time, and it is behind a setting |
-| H3 | app_server: a buffer of its own for a full-screen window, and every way back of section 4 | Large. It touches the path that every frame takes. Needs `gpu_multi_scanout` to be good first |
-| H4 | Films: `BVideoView` with a PQ table for the screen | Small after H3. Needs the player's GPU road (`show`) on by default |
-| H5 | Games: Mesa's surface, and `r5_get_screen_light()` | Middle. New Mesa packages |
-| H6 | Intel: the same steps on an Intel computer whose screen has HDR | Its screen code is still off by default (#6493), and it is not known here whether R5 has a fitting screen |
-| H7 | Later: the whole desktop in HDR | Very large: every part that mixes colours, among them Skia, shadows, glass and Lavapipe. Not before H1 to H6 are used daily |
+| H2 | The driver calls: 10-bit buffer and the four settings, always written, and the depth read back. A test program shows a test picture for 10 seconds | **The largest:** a black screen. It goes back by itself after a time, and it is behind a setting |
+| H3 | The ordinary desktop on an HDR screen: the last step, a buffer for that screen, the pointer, `BDirectWindow`, screenshots, the kernel debugger and every way back of section 4. With the switch and the slider | **Large.** Every frame goes through it. Needs `gpu_multi_scanout` to be good first. The test: the picture before the last step is equal to the one without HDR |
+| H4 | HDR films, in a window and full screen: the mark on shared pictures, the wide picture, a table for each screen | Large. The shaders for shadows, glass and corners get a second form. Needs the player's GPU road (`show`) on by default |
+| H5 | The short road: one HDR window that fills the screen goes straight to PQ, without the wide picture | Small after H4. It only saves work and battery |
+| H6 | Games: Mesa's surface, and `r5_get_screen_light()` | Middle. New Mesa packages |
+| H7 | Intel: the same steps on an Intel computer whose screen has HDR | Only the driver part can differ. Its screen code is still off by default (#6493), and it is not known here whether R5 has a fitting screen |
 
-**What must be recorded from Linux first (H0).** `AGENTS.md` asks for the reference before the first test on hardware. For each computer: the same film full screen in HDR and ordinary, on the built-in panel and on an external HDR screen.
+**The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery.
+
+**Is HDR for a full-screen film alone still a useful step on the way?** No, not as a step that people get. The first form of this plan had it as its end point. What it shares with the whole desktop is H2, the buffer for the screen and the last step, and all of that is in this plan. What would be thrown away is the rule that starts and stops HDR with each film, with a black moment each time and its own ways back. So that is left out. A film that fills the screen comes back in H5, as a short road and not as a mode.
+
+**What must be recorded from Linux first (H0).** `AGENTS.md` asks for the reference before the first test on hardware. For each computer: the same film full screen in HDR and ordinary, and the desktop with a window in HDR, on the built-in panel and on an external HDR screen.
 
 - the properties before, during and after (`modetest -c -p`, or `drm_info`);
 - the EDID as raw bytes, and the panel's registers over AUX: 0x340 to 0x359 on Intel;
 - the depth and form on the wire, and the link speed;
 - an mmiotrace of the change to HDR and back;
 - how long the screen is black;
-- the brightness keys during HDR.
+- the brightness keys during HDR;
+- the power from the battery with the same ordinary desktop, HDR off and on, at the same white level.
 
 **What R5 lacks for the tests:** an external HDR screen with HDMI, as far as the study before this design shows. Without one, only the built-in panel can be tested. The numbers of brightness can only be judged by eye without a light meter.
 
-## 7. Choices for the owner
+## 7. Still open for the owner
 
-1. **When does HDR start?** Advice: **by itself when a film or game fills an HDR screen,** with a switch per screen in Settings, Display, on after the test question was answered with yes. The other way is a switch for the whole desktop, as Windows has; that waits for H7.
-2. **An HDR film in a window on an HDR screen.** Advice: **the ordinary picture,** until H7. Otherwise the whole screen has to change for one window.
-3. **Which computer first?** Advice: **AMD, on its built-in panel.** Its driver is on by default, its panel says that it has HDR, and no screen has to be bought for H0 to H4.
-4. **An external HDR screen for the tests.** Advice: **wait until H4 works on the panel,** then one with both HDMI and DisplayPort.
+1. **An external HDR screen for the tests.** Advice: **wait until H4 works on the panel,** then one with both HDMI and DisplayPort.
+2. **How the switch and the slider look** in Settings, Display. A picture comes before H3. Advice: the switch waits for the lock and asks to keep the picture, as a new resolution does. The slider is personal and works at once, as Scale does.
+3. **HDR on battery.** Stay on, or go off by itself? That needs the measurement of H0 first.
 
-Nothing here needs a decision today. H0 and H1 can start after choice 3.
+Nothing here needs a decision today. H0 and H1 can start.
+
+## 8. Chosen by the owner (31 Dec 2026)
+
+| Question | Choice |
+|---|---|
+| When does HDR start? | A switch for the whole desktop, as in Windows |
+| An HDR film in a window on an HDR screen | Real HDR too |
+| Which computer first? | AMD, the built-in screen |
+| One switch, or one for each screen? | One for each screen |
+| Can a person set how bright ordinary things are? | Yes, a slider for each HDR screen, shown when HDR is on |
 
 ## Not in this plan
 

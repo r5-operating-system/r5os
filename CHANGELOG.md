@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-31 - The plan for real HDR (a document only)
 
-- `docs/design/HDR.md`: how a film or game that fills an HDR screen can get that screen in HDR, with one way of working for all AMD and Intel cards, more than one screen, the ways back to an ordinary picture, what programs get, the steps with their risks, and four choices for the owner. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
 
 ## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
 
