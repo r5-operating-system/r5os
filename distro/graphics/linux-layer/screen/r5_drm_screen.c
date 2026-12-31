@@ -76,6 +76,9 @@ struct r5_drm_screen {
 	 * buffer back while a screen shows it. */
 	struct drm_framebuffer* shown[R5_SCREEN_MAX_CONNECTORS];
 	u32 shownNumbers[R5_SCREEN_MAX_CONNECTORS];
+	/* the same, for r5_drm_screen_keep() */
+	struct drm_framebuffer* kept[R5_SCREEN_MAX_CONNECTORS];
+	u32 keptNumbers[R5_SCREEN_MAX_CONNECTORS];
 	struct drm_crtc* first;			/* of the last commit, or NULL */
 	/* smaller sizes in the commit that is described now (small_mode()) */
 	struct drm_display_mode small[R5_SCREEN_MAX_OUTPUTS];
@@ -190,37 +193,25 @@ to_r5_mode(const struct drm_display_mode* mode, struct r5_screen_mode* to)
 }
 
 
-static bool
-has_property(const struct drm_connector* connector,
-	const struct drm_property* property)
-{
-	int i;
-
-	for (i = 0; property != NULL && i < connector->base.properties->count; i++) {
-		if (connector->base.properties->properties[i] == property)
-			return true;
-	}
-	return false;
-}
-
-
 /*	Whether HDR can go over this connector to the screen that is there now. The core
 	says what it can by the properties that it gave the connector. Whether it fits is
 	for a commit. */
 static bool
-can_hdr(const struct drm_connector* connector)
+can_hdr(struct drm_connector* connector)
 {
 	const struct drm_display_info* info = &connector->display_info;
 	const struct drm_property* colors = connector->colorspace_property;
+	const struct drm_property* light
+		= connector->dev->mode_config.hdr_output_metadata_property;
 	const struct drm_property_enum* one;
 
 	if ((info->hdr_sink_metadata.hdmi_type1.eotf
 				& BIT(HDMI_EOTF_SMPTE_ST2084)) == 0
 			|| info->bpc < 10
 			|| connector->max_bpc_property == NULL
-			|| !has_property(connector,
-				connector->dev->mode_config.hdr_output_metadata_property)
-			|| !has_property(connector, colors))
+			|| light == NULL || colors == NULL
+			|| drm_mode_obj_find_prop_id(&connector->base, light->base.id) == NULL
+			|| drm_mode_obj_find_prop_id(&connector->base, colors->base.id) == NULL)
 		return false;
 	list_for_each_entry(one, &colors->enum_list, head) {
 		if (one->value == DRM_MODE_COLORIMETRY_BT2020_RGB)
@@ -487,6 +478,8 @@ picture_for(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 	/* The part that draws gave it back after a flip. The screen still has it. */
 	if (screen->shownNumbers[output->connector] == output->buffer)
 		picture = screen->shown[output->connector];
+	else if (screen->keptNumbers[output->connector] == output->buffer)
+		picture = screen->kept[output->connector];
 	if (picture != NULL)
 		drm_framebuffer_get(picture);
 	else if (which == 0 && commit->main_buffer != 0)
@@ -530,6 +523,26 @@ note_shown(struct r5_drm_screen* screen, u32 connector, u32 number,
 	screen->shownNumbers[connector] = number;
 	if (before != NULL)
 		drm_framebuffer_put(before);
+}
+
+
+void
+r5_drm_screen_keep(struct r5_drm_screen* screen, int keep)
+{
+	u32 i;
+
+	mutex_lock(&screen->lock);
+	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++) {
+		struct drm_framebuffer* before = screen->kept[i];
+
+		screen->kept[i] = keep != 0 ? screen->shown[i] : NULL;
+		screen->keptNumbers[i] = keep != 0 ? screen->shownNumbers[i] : 0;
+		if (screen->kept[i] != NULL)
+			drm_framebuffer_get(screen->kept[i]);
+		if (before != NULL)
+			drm_framebuffer_put(before);
+	}
+	mutex_unlock(&screen->lock);
 }
 
 
@@ -1509,6 +1522,7 @@ r5_drm_screen_close(struct r5_drm_screen* screen)
 	forget_flips(screen);
 	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++)
 		note_shown(screen, i, 0, NULL);
+	r5_drm_screen_keep(screen, 0);
 	set_own(NULL);
 	/* the part that draws may stay */
 	mutex_lock(&sLock);

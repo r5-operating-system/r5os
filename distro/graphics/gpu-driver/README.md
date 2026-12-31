@@ -84,9 +84,11 @@ A step that fails takes back all steps before it. The screen stays, and programs
 
 ### The test picture for HDR
 
-`gpu_hdr_test true` in the settings of the driver (`amd_gpu`, or `intel_extreme` for `intel_gpu_screen`) shows a test picture in HDR once in each start (`HDRTest.cpp`, step H2 of `docs/design/HDR.md`). It is off without that line. **It has not run on a card yet.**
+`gpu_hdr_test true` shows a test picture in HDR (`HDRTest.cpp`, step H2 of `docs/design/HDR.md`). The line goes in the settings `radeon_hd` for `amd_gpu`, and `intel_extreme` for `intel_gpu_screen`, in `/boot/system/settings/kernel/drivers`. It is off without that line. **It has not run on a card yet.**
 
-It comes half a minute after the last change of the screens, for ten seconds, on the first screen that can show HDR. The desktop stands still meanwhile and then comes back by itself; the screen can go black for a moment at both changes. When the desktop's last picture is gone, app_server's own picture comes. In safe mode this driver is not loaded, so there is no test either. A driver that is built with `R5_SCREEN_TEST` does not show it.
+It comes once for each time that the settings are written. The file `radeon_hd_hdr_test` or `intel_extreme_screen_hdr_test` next to them says that it was tried, and is there before the screen changes, so a dark picture does not come back at the next start. To see the test again, save the settings again or remove that file, and restart.
+
+It comes half a minute after the last change of the screens or after sleep, and not before the start has passed its checks (somebody signed in, or three minutes), so it never counts against the driver. It lasts ten seconds, on the first screen that can show HDR. The desktop stands still meanwhile and then comes back by itself; the screen can go black for a moment at both changes. When that fails, the main screen comes back alone with app_server's own picture. The pointer is much too bright during the ten seconds. That is expected: its picture is not made for HDR yet. In safe mode this driver is not loaded, so there is no test either. A driver that is built with `R5_SCREEN_TEST` does not show it.
 
 From the top the picture has:
 
@@ -94,7 +96,7 @@ From the top the picture has:
 - a grey that rises evenly. With 8 bits it has steps;
 - red, green and blue, each as an ordinary screen has it and next to it the strongest of BT.2020.
 
-In the middle part of the ten seconds the light of a built-in panel goes to half and back. The log has lines with `HDR test:` that say how long each change took, how many bits for each colour go to the screen (0: the driver does not say it), how many frames the card counted, and whether the light could be set.
+In the middle part of the ten seconds the light of a built-in panel goes to half and back. The lines in the log start with `radeon_hd: HDR test:` or `intel_extreme: HDR test:`. They say how long each change took, how many bits for each colour go to the screen (0: the driver does not say it), how many frames the card counted, and whether the light could be set.
 
 ### The test for streaks
 

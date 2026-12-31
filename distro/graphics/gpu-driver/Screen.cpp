@@ -378,6 +378,7 @@ do_job(Job* job)
 			if (sBufferBefore != 0)
 				tell_debugger(sBufferBefore, &sModeShown);
 			bool moves = r5_drm_screen_moves(sScreen) != 0;
+			hdr_test_woke();
 			dprintf("%s: screen: after the sleep %s%s\n", kMaker.name,
 				moves ? "there is a picture" : "NO SCREEN MOVES",
 				sMovedBefore ? "" : ", it was off before");

@@ -5,10 +5,11 @@
 
 
 /*!	A test picture in HDR, step H2 of docs/design/HDR.md. Only with "gpu_hdr_test true"
-	in the settings, once in each start: half a minute after the last change of the
-	screens, for ten seconds, on the first screen that can do it. Then the desktop comes
-	back. The log says how long each change took, how many bits go to the screen, and
-	what the light of the panel does.
+	in the settings, once for each time that somebody writes the settings: half a minute
+	after the last change of the screens and when the start has passed (StartCheck.h),
+	for ten seconds, on the first screen that can do it. Then the desktop comes back.
+	The log says how long each change took, how many bits go to the screen, and what the
+	light of the panel does.
 
 	Safe mode never comes here: it does not load a maker's driver.
 */
@@ -16,18 +17,26 @@
 
 #include "HDRTest.h"
 
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <KernelExport.h>
+#include <StorageDefs.h>
+
+#include <r5_start_mark.h>
 
 #include "Driver.h"
 #include "r5_drm_screen.h"
 #include "r5_screen_calls.h"
 #include "Shell.h"
+#include "StartWatch.h"
 
 
 static const bigtime_t kQuiet = 30000000;
 static const bigtime_t kPart = 3300000;		// three of them
+static const bigtime_t kAskAgain = 5000000;
+static const char* const kFolder = "/boot/system/settings/kernel/drivers/";
 static const uint32 kBrightest = 1000;		// cd/m2, of this picture
 static const uint32 kAverage = 203;
 
@@ -90,6 +99,51 @@ bigtime_t
 hdr_test_time()
 {
 	return sTime;
+}
+
+
+void
+hdr_test_woke()
+{
+	if (sTime != B_INFINITE_TIMEOUT)
+		sTime = system_time() + kQuiet;
+}
+
+
+// #pragma mark - once
+
+
+/*!	The file that says that the test was tried, and what is in it: when the settings
+	were written. A picture that nobody can see does not come back at the next start.
+*/
+static void
+mark_of(char* file, size_t size, char* text, size_t textSize)
+{
+	snprintf(file, size, "%s%s", kFolder, kMaker.name);
+	struct stat info;
+	const int64 written = stat(file, &info) == 0 ? info.st_mtime : 0;
+	snprintf(text, textSize, "HDR test, settings of %" B_PRId64 "\n", written);
+	snprintf(file, size, "%s%s_hdr_test", kFolder, kMaker.marks);
+}
+
+
+static bool
+was_tried()
+{
+	char file[B_PATH_NAME_LENGTH / 4];
+	char text[64];
+	mark_of(file, sizeof(file), text, sizeof(text));
+	return r5_start_mark_is_there(file, text);
+}
+
+
+static status_t
+note_tried()
+{
+	char file[B_PATH_NAME_LENGTH / 4];
+	char text[64];
+	mark_of(file, sizeof(file), text, sizeof(text));
+	return r5_start_mark_write(file, text);
 }
 
 
@@ -189,13 +243,13 @@ show_desktop(r5_drm_screen* screen, uint32 which)
 {
 	if (show(screen, sDesktop, which, "the desktop again") == R5_CORE_OK)
 		return;
-	// The picture of the last flip may be gone. This one is there.
-	for (uint32 i = 0; i < sDesktop.count; i++) {
-		r5_screen_output& output = sDesktop.outputs[i];
-		output.buffer = sDesktop.main_buffer;
-		output.width = output.height = output.bytes_per_row = 0;
-	}
-	show(screen, sDesktop, which, "app_server's own picture");
+	// app_server's own picture is only as large as the main screen, so that one alone.
+	// The others come back when app_server sets a mode.
+	sDesktop.count = 1;
+	r5_screen_output& output = sDesktop.outputs[0];
+	output.buffer = sDesktop.main_buffer;
+	output.width = output.height = output.bytes_per_row = 0;
+	show(screen, sDesktop, 0, "the main screen alone");
 }
 
 
@@ -226,21 +280,40 @@ test(r5_drm_screen* screen, uint32 which, const r5_screen_buffer& buffer,
 			strerror(R5Shell::to_status(answer)));
 		return;
 	}
+	status_t status = note_tried();
+	if (status != B_OK) {
+		dprintf("%s: HDR test: not shown, because its mark cannot be written: %s\n",
+			kMaker.name, strerror(status));
+		return;
+	}
+	// the renderer may have given back what the screens show
+	r5_drm_screen_keep(screen, 1);
 	if (show(screen, sTest, which, "HDR") == R5_CORE_OK) {
 		keep_showing(rests);
 		try_brightness(screen, output.connector, rests);
 		keep_showing(rests);
 	}
 	show_desktop(screen, which);
+	r5_drm_screen_keep(screen, 0);
 }
 
 
 void
 hdr_test_run(r5_drm_screen* screen, int32* rests)
 {
-	// once in a start
+	// A dark picture now would make somebody switch the computer off, and the driver
+	// would get the blame.
+	if (!start_watch_has_passed()) {
+		sTime = system_time() + kAskAgain;
+		return;
+	}
 	sTime = B_INFINITE_TIMEOUT;
 	sIsWanted = false;
+	if (was_tried()) {
+		dprintf("%s: HDR test: shown before with these settings. Write the settings "
+			"again to see it once more\n", kMaker.name);
+		return;
+	}
 	uint32 which = 0;
 	while (which < sDesktop.count
 		&& r5_drm_screen_can_hdr(screen, sDesktop.outputs[which].connector) == 0)

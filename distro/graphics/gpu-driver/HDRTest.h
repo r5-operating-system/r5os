@@ -21,6 +21,8 @@ void hdr_test_start(bool wanted);
 //!	What app_server shows now.
 void hdr_test_saw(const r5_screen_commit& commit);
 void hdr_test_saw_flip(const r5_screen_flip& flip);
+//!	The card slept, so the wait begins again.
+void hdr_test_woke();
 //!	The screens close.
 void hdr_test_forget();
 //!	When hdr_test_run() has to be called; B_INFINITE_TIMEOUT: never.

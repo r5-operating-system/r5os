@@ -1789,6 +1789,72 @@ is_ordinary(const struct card* card, int index)
 }
 
 
+/*	HDR for a while on the second screen, which is larger than the main one and shows a
+	picture that the part that draws has given back. */
+static void
+test_hdr_beside(struct card* card, struct r5_drm_screen* screen,
+	const struct r5_screen_commit* hdr)
+{
+	struct r5_screen_buffer main = make_buffer(screen, 1920, 1080);
+	struct r5_screen_commit desktop = { .count = 2, .main_buffer = main.number };
+	struct r5_screen_commit test;
+	struct r5_core_picture drawn = { .width = 1920, .height = 1200 };
+	struct drm_mode_create_dumb wanted = { .width = 1920, .height = 1200 };
+	const struct drm_connector* panel = &card->sockets[1].connector;
+	struct r5_drm_file drawer;
+	struct drm_gem_object* memory;
+	int kept;
+
+	card->sockets[0].isPlugged = true;
+	desktop.outputs[0].connector = 0;
+	desktop.outputs[0].buffer = main.number;
+	desktop.outputs[0].mode = detect(screen, 0);
+	for (kept = 0; kept < 2; kept++) {
+		struct r5_screen_buffer first = make_buffer(screen, 1920, 1200);
+
+		desktop.outputs[1] = hdr->outputs[0];
+		memset(&desktop.outputs[1].colors, 0, sizeof(desktop.outputs[1].colors));
+		desktop.outputs[1].buffer = first.number;
+		CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+		CHECK(r5_drm_file_open(card->drm, &drawer) == 0);
+		CHECK(make_dumb(drawer.drm, card->drm, &wanted) == 0);
+		memory = drm_gem_object_lookup(drawer.drm, wanted.handle);
+		drawn.bytes_per_row = wanted.pitch;
+		CHECK(r5_drm_screen_offer(memory, &drawn) == R5_CORE_OK);
+		CHECK(r5_drm_screen_flip(screen, 1, drawn.number) == R5_CORE_OK);
+		wait_for_flip(screen, 1);
+		r5_drm_screen_withdraw(memory);
+		drm_gem_object_put(memory);
+		fput(drawer.file);
+		desktop.outputs[1].buffer = drawn.number;
+
+		r5_drm_screen_keep(screen, kept);
+		test = desktop;
+		test.outputs[1] = hdr->outputs[0];
+		CHECK(r5_drm_screen_commit(screen, &test, 0) == R5_CORE_OK);
+		CHECK(!is_ordinary(card, 1) && is_ordinary(card, 0));
+		CHECK(r5_drm_screen_commit(screen, &desktop, 0)
+			== (kept ? R5_CORE_OK : R5_CORE_BAD_VALUE));
+		CHECK(is_ordinary(card, 1) == (kept != 0));
+		if (kept)
+			CHECK(to_pipe(panel->state->crtc)->shows == 1);
+		r5_drm_screen_keep(screen, 0);
+		drop_buffer(screen, &first);
+	}
+	/* the main picture is too small for the second screen; the main one alone goes */
+	desktop.outputs[1].buffer = main.number;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_BAD_VALUE);
+	desktop.count = 1;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	CHECK(is_ordinary(card, 1) && panel->state->crtc == NULL);
+	card->sockets[0].isPlugged = false;
+	desktop.count = 0;
+	desktop.main_buffer = 0;
+	CHECK(r5_drm_screen_commit(screen, &desktop, 0) == R5_CORE_OK);
+	drop_buffer(screen, &main);
+}
+
+
 /*	The four settings of HDR, and that nothing of them is left behind, on whatever way
 	it ends. */
 static void
@@ -1919,6 +1985,8 @@ test_hdr(struct card* card)
 	other.outputs[0].colors.hdr = 1;
 	CHECK(r5_drm_screen_commit(screen, &other, 0) == R5_CORE_NOT_SUPPORTED);
 	card->sockets[0].isPlugged = false;
+
+	test_hdr_beside(card, screen, &hdr);
 
 	/* and the end of app_server */
 	CHECK(r5_drm_screen_commit(screen, &hdr, 0) == R5_CORE_OK);

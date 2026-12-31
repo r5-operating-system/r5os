@@ -238,7 +238,7 @@ AMD first, on the built-in panel (owner).
 
 The accelerant does not ask for any of it yet. That comes with H3, which is the first to need it.
 
-The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a program, so it also ends when app_server hangs. `gpu_hdr_test true` in the settings of `amd_gpu` turns it on, for one time in each start. The README of `gpu-driver` has what it shows and what the log says.
+The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a program, so it also ends when app_server hangs. `gpu_hdr_test true` turns it on, in the settings `radeon_hd` for AMD and `intel_extreme` for Intel. It comes once for each time that the settings are written: a mark on the disk before the change keeps a dark picture from coming back at the next start, and the test waits until the start has passed its checks. The README of `gpu-driver` has what it shows and what the log says.
 
 **The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery.
 

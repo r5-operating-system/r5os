@@ -54,6 +54,10 @@ int r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number);
 	the depth of each output. */
 int r5_drm_screen_commit(struct r5_drm_screen* screen,
 	struct r5_screen_commit* commit, int test);
+/*	Keeps the pictures that the screens show now, for a commit later that shows them
+	again. The part that draws may have given them back, and then only the screen has
+	them. With 0 they may go. */
+void r5_drm_screen_keep(struct r5_drm_screen* screen, int keep);
 /*	How a core tells the depth that it chose for a pipe. Before the first screen
 	opens. */
 struct drm_crtc_state;
