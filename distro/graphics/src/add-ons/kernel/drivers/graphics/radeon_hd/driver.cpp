@@ -38,6 +38,11 @@
 #include "r5_gpu.h"
 #include "r5_gpu_checks.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_gpu_maker.h"
+// SPDX-SnippetEnd
 
 extern "C" void r5_gpu_init();
 extern "C" void r5_gpu_uninit();
@@ -813,6 +818,36 @@ radeon_hd_family_untested(uint16 chipsetID)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A card on which AMD's own driver, amd_gpu, is on without a setting. This driver
+	never takes it, also when the other one does not start (r5_gpu_maker.h).
+*/
+static bool
+is_for_maker(const pci_info& info)
+{
+	return info.class_base == PCI_display
+		&& r5_gpu_maker_is_default(info.vendor_id, info.device_id);
+}
+
+
+/*!	Whether this computer has one. The paths for programs, gpu/radeon_hd/0 and the
+	one for sensors, are then those of amd_gpu.
+*/
+static bool
+maker_has_a_card()
+{
+	pci_info info;
+	for (int32 i = 0; gPCI->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (is_for_maker(info))
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 get_next_radeon_hd(int32* _cookie, pci_info &info, uint32 &type)
 {
@@ -826,7 +861,7 @@ get_next_radeon_hd(int32* _cookie, pci_info &info, uint32 &type)
 // SPDX-License-Identifier: MIT
 		// VGA, display-other, or a processing accelerator. The zero row
 		// is the IP-discovery fallback, not a real PCI ID.
-		if (!radeon_hd_pci_class(info))
+		if (!radeon_hd_pci_class(info) || is_for_maker(info))
 			continue;
 
 		uint32 discovery = ~(uint32)0;
@@ -1026,11 +1061,13 @@ init_driver(void)
 		sR5Published[published++] = gDeviceNames[0];
 		/* No node unless the kernel, the interrupt and the GART are on.
 		 * RADV then finds nothing, as on Linux without amdgpu. */
-		if (r5_gpu_node_on(kernel, irq, gart)) {
+		const bool makerHasCard = maker_has_a_card();
+		if (!makerHasCard && r5_gpu_node_on(kernel, irq, gart)) {
 			sR5GpuName = strdup("gpu/radeon_hd/0");
 			if (sR5GpuName != NULL)
 				sR5Published[published++] = sR5GpuName;
 		}
+		sensors = sensors && !makerHasCard;
 		r5_gpu_set_sensors(sensors ? 1 : 0);
 		sR5SensorNode = sensors;
 		if (sensors)

@@ -14,8 +14,9 @@
 
 
 /*	A card on which a maker's driver was tried. When "is_default" is true it is on
-	there without a setting, and R5's own drawing driver is off for that card, also
-	when the maker's does not start: then the processor draws. "has_video" says
+	there without a setting, and R5's own driver never takes that card, also when the
+	maker's does not start or "gpu false" turns it off: then the processor renders, and
+	an AMD card shows the picture of the computer's firmware. "has_video" says
 	whether the engine for video is on when the maker's driver is. The owner decides
 	both for each card after a test stick.
 */
@@ -29,6 +30,8 @@ struct r5_gpu_tested_card {
 static const r5_gpu_tested_card kR5TestedCards[] = {
 	// Comet Lake GT2: the desktop, 3D and films, 29 Dec 2026 (CHANGELOG.md)
 	{ 0x8086, 0x9b41, true, true },
+	// Barcelo, with the screens: the desktop with flips, and films, 30 Dec 2026
+	{ 0x1002, 0x15e7, true, true },
 };
 
 

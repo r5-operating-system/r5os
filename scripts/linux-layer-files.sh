@@ -22,7 +22,10 @@ taken()
 }
 
 mapfile -t LINUX_FILES < <(taken i915 shared)
-mapfile -t LINUX_HEADERS < <(taken i915 header)
+# where the names of headers are looked up; those of AMD's own code come with the core
+mapfile -t LINUX_HEADERS < <(for driver in ${CORES:-i915}; do
+	taken "$driver" header
+done | grep -v /drivers/gpu/drm/amd/ | sort -u)
 
 I915="$LINUX_SRC/drivers/gpu/drm/i915"
 
@@ -162,7 +165,7 @@ core_tree_i915_screen()
 	mv "$i915/intel_display_trace.h" "$i915/display/"
 	I915_FLAGS=(-DR5_I915_SCREEN)
 	# what r5-screen-test needs, never in the driver of an image
-	[ -n "${R5_ONLY_DRIVER:-}" ] || I915_FLAGS+=(-DR5_SCREEN_TEST)
+	[ -n "${R5_OBJECT:-}" ] || I915_FLAGS+=(-DR5_SCREEN_TEST)
 	cp "$LAYER"/screen/* "$OUT/core/drivers/gpu/drm/"
 }
 
