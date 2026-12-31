@@ -18,7 +18,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Settings, Display:** the row "HDR" has a check box "On" and, while it is on, a slider "Brightness" on the same line (owner's choice). The check box waits for the lock; turning HDR on asks to keep the picture and goes back after 12 seconds. The slider is for the person and works at once.
 - **Off by default:** without `gpu_hdr_desktop true` in the settings of the graphics driver the row stays "HDR: Supported". With HDR off, app_server only looks at one number after each copy to the screen.
 - **Ways back:** a new mode, sleep, a failing card, an old full-screen program (`BWindowScreen`), Safe mode, and a start that did not get far with HDR (section "H3 as it is written").
-- **Limits:** the ordinary desktop only; a film or a game in HDR gets no brighter light yet (H4). It uses more memory traffic and power while it is on. A computer that is switched off within 30 seconds after HDR started, starts once without HDR. The new texts are not translated yet.
+- **After a review of the code:** when the display does not take the ordinary picture back, R5 asks three times, the driver leaves HDR on every screen, and Settings shows the error. A screen that cannot have HDR any more does not stop the others. HDR that fails four times in an hour stays off until somebody turns it on. Storing HDR, or anything else that is no place of a screen, does not set the mode of another screen again. The colours of the pointer are worked out once for each brightness, and R5's own driver for AMD refuses a 10-bit screen buffer.
+- **Limits:** the ordinary desktop only; a film or a game in HDR gets no brighter light yet (H4). It uses more memory traffic and power while it is on. After a start that does not get 30 seconds far with HDR, also because the computer was switched off, HDR stays off until somebody turns it on in Settings. The new texts are not translated yet.
 - **Mistakes, found before a build:** the makers' drivers refused a screen buffer from a program that does not say the format, as R5's own screen test; that is an ordinary picture again. And app_server had no monitor key for the main screen, so HDR would never have started there.
 - **Tested on a PC:** `scripts/test-hdr-shader.sh` runs the shader on llvmpipe: every number is within one step of 1023 of the standards. The host tests of the screens, of Linux's screen code and of the drivers pass (`test-r5-screens.cpp`, `test-display-edid.c`, `test-linux-screen.sh`, `test-linux-amdgpu.sh`, `test-linux-i915.sh`, `test-linux-layer.sh`). The changed files of app_server and Settings compile with R5's compiler.
 - **Not tested:** nothing of this has run in R5, in QEMU or on a real screen. No picture in HDR was seen.
@@ -39,6 +40,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** `r5_display_edid_hdr()` in `libr5display` reads them, the same for every maker. The accelerant passes them on with the new private hook `R5_GET_DISPLAY_HDR`, and Settings, Display shows the row "HDR: Supported" as the last one of the selected screen (owner's choice). The design no longer begins with a recording from Linux, because R5 runs the makers' own drivers; the measuring is done in R5 in H2 and H3.
 - **Limits:** it is only information. The desktop is not shown in HDR yet. A screen whose driver does not give its EDID to R5's screen code, as in Safe mode and in QEMU, never has the row. The new texts are not translated yet.
 - **Tested:** on a host, `scripts/test-display-edid.c` with the blocks of two real screens and with damaged and cut-off ones, also with the address and undefined behaviour sanitizers, and `scripts/test-r5-screens.cpp` for the hook. The changed files compile with R5's compiler. Not run in R5 yet: neither the row nor the hook on a real screen.
+
+## 2026-12-31 — BFS: reading a page of a file that the same thread has locked (#6577)
+
+**Problem.** `bfs_io()` takes the read lock of the file, and another thread releases it when the disk is ready. That does not work when the caller already has the write lock of that file: the count of the lock goes wrong and the kernel stops, or the file stays locked. Not reproduced here. Haiku found the same in `9d5d73b3f0`.
+
+**Where R5 can get there.** Found by reading the code; both need a page to leave memory at the wrong moment, so they are rare.
+
+- `Inode::WriteAttribute()` read the data of the program a second time for the index, after the folder of the attributes was made. Making that folder locks the file. When the data is a mapped part of the same file and its page is not in memory, the page fault asks BFS for that file again.
+- A live query that names two attributes. To make space in the inode, BFS can move one of them to a file of its own in the same transaction, which locks it, and the query then reads it.
+
+An ordinary write is not one of them: it lets go of its locks before it uses the file cache.
+
+**Changed.** `bfs_io()` returns `B_UNSUPPORTED` when the caller has the write lock, and the VFS then reads or writes the pages in the same thread, where the lock may be taken again. `WriteAttribute()` copies what the index needs before anything is locked. That also takes away a wait for ever: another thread could be reading that same page and wait for the lock. An address that is not valid is now refused before the attribute is changed.
+
+FAT, exFAT, btrfs, UDF and ISO 9660 were looked at for the same mistake. FAT and exFAT let go of their lock before they use the file cache, and the others only read. They are not changed.
+
+**Tested.** Compiled only, plus the BFS host tests (`scripts/quality/host-tests.py --only bfs`), which pass; those do not run `bfs_io()` itself. `scripts/bfs-attr-mapped-root.sh` with `bfs_attr_mapped_test` is ready for QEMU and has not run yet.
 
 ## 2026-12-31 - Kernel: fork() and memory areas, threads that exit under a CPU-time timer, and a forced unmount that ends
 
