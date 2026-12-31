@@ -34,7 +34,11 @@ Off means: the processor renders, and the reason is in the syslog. The card is t
 
 A start that passes removes both.
 
-Two add-ons can be for one Intel card: `intel_gpu` beside `intel_extreme`, and `intel_gpu_screen` with the screens. Each has files of its own, or a bad start of one would turn off the other. Those of `intel_gpu_screen` begin with `intel_extreme_screen`. `intel_extreme` reads its second file too, and takes the card back when it is there.
+Two add-ons are for one Intel card: `intel_gpu_screen` with the screens, the usual one, and `intel_gpu` beside `intel_extreme`. Each has files of its own, or a bad start of one would turn off the other. Those of `intel_gpu_screen` begin with `intel_extreme_screen`. `intel_extreme` reads its second file too, and takes the card back when it is there.
+
+Both have the same core, so a fault in the engines goes along from one to the other. The second start of `intel_gpu_screen` without a good end therefore counts for `intel_gpu` as well: that one then has one try, not two. A start that froze does not say how far it came, so it counts. It does not count when the built-in panel received no signal, because then only the screen was wrong. A good start of either takes it back (`StartCheck::_CountForNext()`).
+
+Somebody who turned `intel_gpu` off in Device Manager, or in the boot menu, does not get the same core back through `intel_gpu_screen`: `intel_extreme` then has the card, and the processor renders. Turning `intel_gpu` on again brings both back.
 
 With `gpu_maker_screen_once true` a start is the only one. The second file is then written before the core starts, and nothing in that start removes it. `intel_gpu_screen` also writes it at once when `i915` refuses the card by its number, because a second try has no use.
 
@@ -53,17 +57,17 @@ There is one way for every card that AMD's driver is on for (owner, 31 Dec 2026)
 
 - **GCN 1 and 2** (2012 to 2015): the choice of resolution, which `radeon_hd` did give there. The picture has the one size that the firmware chose, until a new version of R5 or of the firmware tries again.
 - **Newer AMD cards:** nothing of that kind. `radeon_hd` gave them the firmware's picture too, except on `0x15e7`, where it had modes of its own.
-- **Intel:** no resolution. `intel_extreme` keeps the screen, and only the rendering goes to the processor.
+- **Intel:** nothing of that kind. `intel_extreme` has the screen from the third start on, with its own sizes, and `intel_gpu` lets the card render beside it when that passes its own checks.
 
 ### What a person sees in a bad start
 
-This is about AMD, where the core has the screens too. On Intel `intel_extreme` keeps the picture in every start.
+This is about a core that has the screens too: AMD's, and since 31 Dec 2026 Intel's `intel_gpu_screen`.
 
 | Start | What happens | The screen |
 |---|---|---|
 | 1 | The core starts and fails | It depends on how far it came. Before `amdgpu` takes the screens, for example when a firmware file is missing: the firmware's picture stays, and the processor renders. After that: **dark, until the computer is switched off** |
 | 2 | The last try. Video is off now when start 1 failed with it. When the fault was in there, this start is good | As start 1 |
-| 3 and later | The core does not start | The firmware's picture; the processor renders |
+| 3 and later | The core does not start with the screens. On Intel `intel_gpu` starts it in start 3 without them, as its last try | AMD: the firmware's picture; the processor renders. Intel: `intel_extreme` has the screen. When the fault is in the engines, start 3 can freeze too; from start 4 on the processor renders |
 
 A start in which the core runs and the card renders a wrong picture is not dark: the core keeps the screens and the processor renders.
 
@@ -126,8 +130,13 @@ So it is left out. `intel_pipe_crc.c` was not read for this. The same first two 
 ## What changes for a person
 
 - Before this, a start with AMD's screens that froze was not tried again. Now it is tried once more, so such a computer freezes twice, not once. That is the price for not turning off a good card after one power cut.
-- On Intel nothing kept a card off that froze in the start. Now two do.
+- On Intel nothing kept a card off that froze in the start. Now two bad starts do, and three when the fault is in the engines (`intel_gpu` has one try after `intel_gpu_screen`).
+- On Intel a bad start can leave the screen dark, as on AMD, because Intel's own driver has the screens since 31 Dec 2026. Before, `intel_extreme` kept the picture in every start.
 - A computer that is held off with the button twice in a row at the sign-in screen loses the card until the next version of R5. The syslog says so.
+
+## An update while the computer runs
+
+An update puts the new files of the drivers in place at once, and the computer restarts later. Haiku's kernel loads a driver again as soon as its file changed and nothing uses it, so after a crash of app_server in between. `intel_gpu_screen` would then stop, and not take the card a second time: no driver, and a dark screen until the restart. The new file is also for the kernel that comes with it, not for the one that runs. So these drivers ask the kernel to stay (`r5_driver_stays` in `Driver.cpp`, read by `legacy_drivers.cpp`), and the new file is for the next start.
 
 ## Not covered
 

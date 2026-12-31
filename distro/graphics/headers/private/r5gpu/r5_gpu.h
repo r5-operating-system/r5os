@@ -630,8 +630,8 @@ typedef struct {
  * multiple of
  * R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
  * R5_GPU_SCANOUT_MAX_BYTES. R5's own driver refuses it without VRAM. format is
- * B_RGB32, or R5_GPU_SCANOUT_RGB10 for a screen in HDR, which only a maker's own
- * driver knows.
+ * B_RGB32 (0 means the same), or R5_GPU_SCANOUT_RGB10 for a screen in HDR, which
+ * only a maker's own driver knows.
  *
  * Out for both: handle, gpu_va, bytes, and display_offset, the offset in
  * the VRAM window that the graphics driver's display engine reads (the

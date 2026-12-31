@@ -194,7 +194,8 @@ HOST_TESTS = [
         "haiku/headers/private/graphics",
         "haiku/headers/os/add-ons/graphics",
         "haiku/headers/os/interface",
-        "haiku/headers/os/drivers"]),
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-launch-job.cpp", [
         "scripts/launch-job-host",
         "haiku/src/servers/launch"]),
@@ -229,6 +230,14 @@ HOST_TESTS = [
     ("scripts/test-gpu-maker.cpp", [
         "scripts/start-host",
         "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-intel-one-driver.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/linux-layer/i915",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-gpu-second-card.cpp", [
         "scripts/intel-host",
         "distro/graphics/gpu-shell",

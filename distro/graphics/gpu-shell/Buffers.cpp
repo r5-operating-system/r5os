@@ -171,7 +171,9 @@ Card::_Scanout(File* file, void* buffer, size_t length)
 			|| in.bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN != 0
 			|| (uint64)in.bytes_per_row * in.height > R5_GPU_SCANOUT_MAX_BYTES)
 			return _Refuse("SCANOUT_BO", "size", B_BAD_VALUE);
-		if (in.format != B_RGB32 && in.format != R5_GPU_SCANOUT_RGB10)
+		// 0: the program does not say it, an ordinary picture
+		if (in.format != 0 && in.format != B_RGB32
+			&& in.format != R5_GPU_SCANOUT_RGB10)
 			return _Refuse("SCANOUT_BO", "format", B_BAD_VALUE);
 		if (in.format == R5_GPU_SCANOUT_RGB10)
 			picture.format = R5_SCREEN_FORMAT_10;

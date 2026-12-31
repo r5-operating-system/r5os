@@ -53,8 +53,7 @@
 
 		<p>Every call here takes its picture from a public source, whether that is an HVIF buffer, a file's
 		icon or a MIME type's icon. Do not open Tracker's private resources or read
-		<code class="inline">libtracker.so</code> to draw an icon. None of these calls adds the preferences
-		wrench that Settings draws on its own icons.</p>
+		<code class="inline">libtracker.so</code> to draw an icon.</p>
 
 		<!-- bitmaps -->
 		<section class="entry" id="icon-bitmaps">
@@ -198,8 +197,7 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type, float button
 
 		<section class="entry" id="r5_icon_apply_overlay">
 			<div class="entry-header"><h2>r5_icon_apply_overlay</h2><span class="kind">function</span></div>
-			<p>Lays an icon over the lower right of another icon, the way Haiku puts the wrench on a preferences
-			icon. Use it to mark one item among others, such as the default printer.</p>
+			<p>Lays an icon over the lower right of another icon. Use it to mark one item among others, such as the default printer.</p>
 			<div class="member"><div class="sig">status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction);</div>
 				<p><code class="inline">data</code> is an HVIF icon. It is drawn at <code class="inline">fraction</code>
 				of the icon's side and blended into <code class="inline">icon</code> with its alpha. An overlay that

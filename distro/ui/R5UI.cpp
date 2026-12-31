@@ -470,7 +470,8 @@ r5_menu_field_set_frame_height(BMenuField* field, float height)
 
 
 /*!	The newest modification time, in seconds, of the add-ons/Settings
-	folders and the files in them: the same folders and the same rule as
+	folders and the files in them, and of settings-index, which has the
+	pictures of the pages in it: the same files and the same rule as
 	newest_settings_addon() in Settings (distro/settings/SettingsWindow.cpp),
 	which writes the time into the index. A change of either is a change of
 	the index format.
@@ -501,6 +502,13 @@ newest_settings_addon()
 			if (entry.GetStat(&st) == B_OK)
 				newest = std::max(newest, (int64)st.st_mtime);
 		}
+	}
+	BPath helper;
+	struct stat st;
+	if (find_directory(B_SYSTEM_BIN_DIRECTORY, &helper) == B_OK
+		&& helper.Append("settings-index") == B_OK
+		&& stat(helper.Path(), &st) == 0) {
+		newest = std::max(newest, (int64)st.st_mtime);
 	}
 	return newest;
 }

@@ -766,7 +766,7 @@ see_offered(struct r5_drm_screen* screen, u32 number)
 		if (screen->seen[i].memory == NULL)
 			seen = &screen->seen[i];
 		else if (screen->seen[i].number == number)
-			return &screen->seen[i];
+			return screen->seen + i;
 	}
 	if (seen == NULL)
 		return NULL;

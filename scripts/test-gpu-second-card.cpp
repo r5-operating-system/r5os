@@ -11,7 +11,6 @@
 #define get_boot_item host_get_boot_item
 #include "intel_host.h"
 #undef get_boot_item
-#define _PRINTFLIKE(format, arguments)
 static void* get_boot_item(const char* name, size_t* _size);
 
 #include "../distro/graphics/gpu-driver/Tested.cpp"
@@ -63,6 +62,14 @@ get_boot_item(const char* name, size_t*)
 {
 	return sHasPicture && strcmp(name, FRAME_BUFFER_BOOT_INFO) == 0
 		? &sPicture : NULL;
+}
+
+
+// no file of settings: the card decides
+void*
+load_driver_settings(const char*)
+{
+	return NULL;
 }
 
 
@@ -123,7 +130,7 @@ is_on(uint64 picture)
 {
 	sHasPicture = picture != 0;
 	sPicture.physical_frame_buffer = picture;
-	return gpu_driver_has_default_card();
+	return gpu_driver_is_wanted();
 }
 
 

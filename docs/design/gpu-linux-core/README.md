@@ -39,7 +39,7 @@ More than half of `i915` is screen code. The rest of `i915` uses 90 of its funct
 
 The price is five more GPL files and the DRM screen half in the layer. Only one of the two may drive the screen at a time, so `intel_extreme` steps aside for that card, and the driver falls back to it when the start fails.
 
-**Built on 29 Dec 2026 (step L4b, first part): the built-in panel with one picture.** It is a second add-on, `intel_gpu_screen`, next to `intel_gpu`, which ran on the real card without the screen and stays as it was. It has not run on a card. How to turn it on and what happens when it fails is in `distro/graphics/gpu-driver/README.md`. The PC test has a made-up panel (`distro/graphics/linux-layer/README.md`).
+**Built on 29 Dec 2026 (step L4b, first part): the built-in panel with one picture.** It is a second add-on, `intel_gpu_screen`, next to `intel_gpu`, which ran on the real card without the screen and stays as it was. On 31 Dec 2026 it ran on a card, with the panel and an HDMI screen, and it is on by default since then. What happens when it fails is in `distro/graphics/gpu-driver/README.md`. The PC test has a made-up panel (`distro/graphics/linux-layer/README.md`).
 
 **Left out, and why.** `CUT_SCREEN` in `scripts/linux-core.py` has the names; `i915_screen/r5_i915_left_out.c` answers for them. What has to come still is in [#6461](https://github.com/r5-operating-system/r5os/issues/6461).
 

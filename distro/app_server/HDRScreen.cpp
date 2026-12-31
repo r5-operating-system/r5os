@@ -152,7 +152,7 @@ find_choice(const char* key)
 			choice.asked = -1;
 			choice.failures = 0;
 		}
-		return &choice;
+		return sChoices + i;
 	}
 	return NULL;
 }

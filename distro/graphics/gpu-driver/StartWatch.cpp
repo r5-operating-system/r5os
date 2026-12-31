@@ -55,7 +55,7 @@ new_check()
 {
 	return new(std::nothrow) StartCheck(kMaker.marks, kFolder, sCard.vendor,
 		sCard.device, kFirmware, B_COUNT_OF(kFirmware), kMaker.firmware, get_haiku_revision(),
-		rtc_boot_time());
+		rtc_boot_time(), kMaker.next_marks);
 }
 
 

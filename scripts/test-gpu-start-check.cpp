@@ -65,10 +65,11 @@ fresh()
 
 
 struct Start : StartCheck {
-	Start(bool newBoot = true, bool once = false)
+	Start(bool newBoot = true, bool once = false, const char* driver = "card",
+			const char* next = NULL)
 		:
-		StartCheck("card", sFolder.c_str(), 0x1002, sDevice, sFolders, 1, "maker", sVersion,
-			newBoot ? ++sBoot : sBoot)
+		StartCheck(driver, sFolder.c_str(), 0x1002, sDevice, sFolders, 1, "maker", sVersion,
+			newBoot ? ++sBoot : sBoot, next)
 	{
 		sLog[0] = '\0';
 		status = Begin(once);
@@ -720,6 +721,70 @@ test_full_disk()
 }
 
 
+/*!	intel_gpu_screen and intel_gpu: "screens" gets the card first, "card" after it. */
+static void
+test_next_driver()
+{
+	const std::string mark = sFolder + "screens_screen_start";
+	const std::string tried = sFolder + "screens_start_try";
+	for (int screenOnly = 0; screenOnly < 2; screenOnly++) {
+		fresh();
+		unlink(mark.c_str());
+		unlink(tried.c_str());
+		{
+			Start start(true, false, "screens", "card");
+			CHECK(start.status == B_OK && is_clean());
+		}
+		{
+			Start start(true, false, "screens", "card");
+			CHECK(start.status == B_OK && is_there("start_try"));
+			if (screenOnly != 0)
+				start.Link(false);
+			CHECK(is_there("start_try") == (screenOnly == 0));
+		}
+		CHECK(Start(true, false, "screens", "card").status == B_NOT_ALLOWED);
+		{
+			// freezes too
+			Start start;
+			CHECK(start.status == B_OK);
+			CHECK(is_there("screen_start") == (screenOnly == 0));
+		}
+		CHECK((Start().status == B_NOT_ALLOWED) == (screenOnly == 0));
+	}
+
+	// the engines are well after all: then they are as good as new
+	fresh();
+	unlink(mark.c_str());
+	unlink(tried.c_str());
+	for (int i = 0; i < 2; i++)
+		Start start(true, false, "screens", "card");
+	{
+		Start start;
+		start.Good();
+		start.TimeIsUp();
+		CHECK(is_clean());
+	}
+	for (int i = 0; i < 2; i++)
+		CHECK(Start().status == B_OK);
+	CHECK(Start().status == B_NOT_ALLOWED);
+
+	// the second start of the screens is a good one
+	fresh();
+	unlink(mark.c_str());
+	unlink(tried.c_str());
+	{
+		Start start(true, false, "screens", "card");
+	}
+	{
+		Start start(true, false, "screens", "card");
+		CHECK(is_there("start_try"));
+		start.Good();
+		start.TimeIsUp();
+	}
+	CHECK(is_clean() && access(mark.c_str(), F_OK) != 0);
+}
+
+
 static void
 test_no_place_to_write()
 {
@@ -763,6 +828,7 @@ main()
 	test_only_once();
 	test_two_cards();
 	test_full_disk();
+	test_next_driver();
 	test_no_place_to_write();
 
 	fresh();
