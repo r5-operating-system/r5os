@@ -267,8 +267,8 @@ struct r5_display_hdr {
  * Vendor neutral. Returns whether the screen takes HDR as R5 sends it: PQ in
  * the colours of BT.2020. "hdr" is filled in either way.
  */
-bool r5_display_edid_hdr(const uint8_t *edid, size_t size,
-	struct r5_display_hdr *hdr);
+bool r5_display_edid_hdr(const uint8_t* edid, size_t size,
+	struct r5_display_hdr* hdr);
 
 /*
  * Whether a screen is plugged in, from the hot-plug detect pin alone: no

@@ -355,7 +355,7 @@ light_of(uint8_t value)
 
 /* The data blocks of CTA-861 from "at" up to "end". */
 static void
-parse_cta_hdr(const uint8_t *at, const uint8_t *end, struct r5_display_hdr *hdr)
+parse_cta_hdr(const uint8_t* at, const uint8_t* end, struct r5_display_hdr* hdr)
 {
 	for (; at < end; at += 1 + (at[0] & 0x1f)) {
 		uint32_t length = at[0] & 0x1f;
@@ -364,7 +364,7 @@ parse_cta_hdr(const uint8_t *at, const uint8_t *end, struct r5_display_hdr *hdr)
 		/* 7: the first byte says which block it is */
 		if (at[0] >> 5 != 7 || length < 3)
 			continue;
-		const uint8_t *data = at + 1;
+		const uint8_t* data = at + 1;
 		if (data[0] == 0x05) {
 			hdr->bt2020 = (data[1] & 0x80) != 0;
 		} else if (data[0] == 0x06) {
@@ -391,14 +391,14 @@ parse_cta_hdr(const uint8_t *at, const uint8_t *end, struct r5_display_hdr *hdr)
  * blocks with tag 0x81. A block with a wrong checksum is not used.
  */
 bool
-r5_display_edid_hdr(const uint8_t *edid, size_t size,
-	struct r5_display_hdr *hdr)
+r5_display_edid_hdr(const uint8_t* edid, size_t size,
+	struct r5_display_hdr* hdr)
 {
 	memset(hdr, 0, sizeof(*hdr));
 	if (!edid_header_valid(edid, size))
 		return false;
 	for (size_t block = 1; block < size / 128; block++) {
-		const uint8_t *b = edid + block * 128;
+		const uint8_t* b = edid + block * 128;
 		uint8_t sum = 0;
 		for (size_t i = 0; i < 128; i++)
 			sum += b[i];
