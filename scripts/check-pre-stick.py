@@ -580,7 +580,7 @@ def check_p6_boots(commit: str) -> None:
 
 # "INTEL_GPU_SCREEN=FILE plant-m10-stick.sh hang": Intel's own driver, and after
 # "intel-next screen" one start with Intel's own screen code.
-HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true"]
+HANG_ALWAYS = ["gpu_debug true"]
 # What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
 # the line that video, and hang with HANG_VIDEO=1, add.
 INTEL_MAKER = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
@@ -594,7 +594,7 @@ SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
 def screen_start(draws: str) -> list[str]:
     """The settings after "intel-next screen" (true) and "... screen cpu"."""
     return HANG_ALWAYS + [f"{name} {draws}" for name in SCREEN_SWITCHES] + [
-        "gpu_maker_screen true", "gpu_maker_screen_once true"]
+        "gpu_maker_core true", "gpu_maker_screen true", "gpu_maker_screen_once true"]
 
 
 # r5-machine-file on a PC: Login's own rule (MachineFiles.h) for a folder that the

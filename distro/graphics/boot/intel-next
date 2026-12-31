@@ -31,10 +31,12 @@ mkdir -p "$keep"
 
 other_settings() {
 	grep -v '^gpu_maker_screen\|^gpu_present \|^gpu_opengl \|^gpu_compositor' \
-		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_'
+		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_\|^gpu_maker_core '
 }
 
-# the usual ones of the stick: intel_extreme has the screen, and the card renders
+# the usual ones of the stick: intel_extreme has the screen, and the card renders,
+# because that is the default for it. Only the start with the screen code asks for the
+# driver by name (intel_maker_screen.h).
 usual_settings() {
 	other_settings
 	echo "gpu_present true"
@@ -52,6 +54,7 @@ screen_settings() {
 	echo "gpu_compositor $1"
 	echo "gpu_compositor_scanout $1"
 	echo "gpu_page_flip $1"
+	echo "gpu_maker_core true"
 	echo "gpu_maker_screen true"
 	echo "gpu_maker_screen_once true"
 	case "$2" in streaks | sleep) echo "gpu_screen_test true";; esac

@@ -75,7 +75,8 @@ maker|video|hang)
 	# non-packaged: the boot menu's "Disable user add-ons" leaves it out.
 	wants=intel_gpu
 	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
-	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ true \
+	# No gpu_maker_core: the driver is on by default for this card.
+	printf '%s\n' gpu_debug\ true gpu_present\ true \
 		gpu_opengl\ true gpu_compositor\ true > "$STAGE/intel_extreme"
 	if [ "$1" = hang ]; then
 		[ -f "${GPU_HANG:-}" ] || { echo "plant FAIL: GPU_HANG is no file" >&2; exit 1; }
