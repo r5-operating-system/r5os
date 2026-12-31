@@ -89,6 +89,8 @@ static const float kRowSpacing = 5.0f;
 	// the mockup's (docs/design/scaling-mockup)
 static const int32 kMaxWorkspaces = 32;
 	// as app_server's
+static const float kSameRefresh = 0.05f;
+	// display_refresh_rate() rounds to 0.1 Hz; 59.9 and 60 are two choices
 
 
 struct DisplayChoice {
@@ -104,7 +106,7 @@ struct DisplayChoice {
 	{
 		return width == other.width && height == other.height
 			&& space == other.space
-			&& fabs(refresh - other.refresh) < 0.15f
+			&& fabs(refresh - other.refresh) < kSameRefresh
 			&& allWorkspaces == other.allWorkspaces
 			&& columns == other.columns && rows == other.rows;
 	}
@@ -1045,7 +1047,7 @@ DisplayModule::_OtherScreenChanged() const
 			|| mode.virtual_height != opened.mode.virtual_height
 			|| mode.space != opened.mode.space
 			|| fabs(display_refresh_rate(mode)
-				- display_refresh_rate(opened.mode)) >= 0.15f)
+				- display_refresh_rate(opened.mode)) >= kSameRefresh)
 			return true;
 	}
 	return false;
@@ -2018,7 +2020,7 @@ DisplayView::_UpdateApply()
 		&& fModule->Selected().height == fModule->Active().height
 		&& fModule->Selected().space == fModule->Active().space
 		&& fabs(fModule->Selected().refresh - fModule->Active().refresh)
-			< 0.15f
+			< kSameRefresh
 		&& fModule->Selected().allWorkspaces
 			== fModule->Active().allWorkspaces;
 	bool unlocked = fModule->Unlocked();

@@ -17,6 +17,8 @@
 
 #include <edid.h>
 
+#include "r5_mode_list.h"
+
 
 struct r5_display* sDisplay;
 bool sHardwareCursor;
@@ -72,15 +74,8 @@ output_take_edid(core_output& output, const r5_display_connector_info& info)
 	output.modeCount = 0;
 	if (!output.connected)
 		return;
-	r5_display_mode modes[16];
-	uint32 count = r5_screens_modes(output, modes, B_COUNT_OF(modes));
-	for (uint32 i = 0; i < count
-			&& output.modeCount < R5_DISPLAY_OUTPUT_MAX_MODES; i++) {
-		// app_server's screens are progressive.
-		if ((modes[i].flags & R5_DISPLAY_MODE_INTERLACED) != 0)
-			continue;
-		output.modes[output.modeCount++] = modes[i];
-	}
+	output.modeCount = r5_mode_list_tidy(output.modes,
+		r5_screens_modes(output, output.modes, B_COUNT_OF(output.modes)));
 }
 
 

@@ -83,13 +83,17 @@ screen | 'screen cpu' | streaks)
 	fi
 	put_settings screen_settings "$draws" "$1"
 	# left by the last try; with the first there is no new one
+	there=
 	for left in "$mark" "$tries" "$films"; do
-		[ -e "$left" ] || continue
-		if [ -w "$settings/kernel/drivers" ]; then
-			rm -f "$left"
-		else
-			r5-machine-file --remove "kernel/drivers/${left##*/}"
-		fi
+		[ ! -e "$left" ] || there="$there kernel/drivers/${left##*/}"
+	done
+	if [ -n "$there" ] && [ -w "$settings/kernel/drivers" ]; then
+		rm -f "$mark" "$tries" "$films"
+	elif [ -n "$there" ]; then
+		# all in one question
+		r5-machine-file --remove $there
+	fi
+	for left in "$mark" "$tries" "$films"; do
 		if [ -e "$left" ]; then
 			echo "FAIL: $left is still there. Run this again and choose Yes."
 			exit 1

@@ -596,6 +596,120 @@ def screen_start(draws: str) -> list[str]:
         "gpu_maker_screen true", "gpu_maker_screen_once true"]
 
 
+# r5-machine-file on a PC: Login's own rule (MachineFiles.h) for a folder that the
+# person cannot write. It counts the questions, and says no as Login does.
+MACHINE_FILE = r"""
+#include "MachineFiles.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int
+main(int argc, char** argv)
+{
+	const std::string settings = std::string(getenv("R5_SYSTEM_SETTINGS")) + "/";
+	const std::string folder = settings + "kernel/drivers";
+	const bool remove = argc >= 3 && strcmp(argv[1], "--remove") == 0;
+	if (argc < 3 || (!remove && (argc != 3 || strcmp(argv[2], "-") != 0)))
+		return 2;
+	FILE* asked = fopen(getenv("R5_ASKED"), "a");
+	fputs("asked\n", asked);
+	fclose(asked);
+	int result = 0;
+	for (int i = remove ? 2 : 1; i < (remove ? argc : 2); i++) {
+		if (strncmp(argv[i], "kernel/drivers/", 15) != 0
+			|| !is_driver_file_allowed(argv[i] + 15, remove)) {
+			fprintf(stderr, "r5-machine-file: %s: Operation not allowed\n",
+				argv[i]);
+			result = 1;
+			continue;
+		}
+		const std::string file = settings + argv[i];
+		chmod(folder.c_str(), 0755);
+		unlink(file.c_str());
+		if (!remove) {
+			FILE* out = fopen(file.c_str(), "w");
+			for (int c = getchar(); c != EOF; c = getchar())
+				fputc(c, out);
+			fclose(out);
+			chmod(file.c_str(), 0444);
+		}
+		chmod(folder.c_str(), 0555);
+	}
+	return result;
+}
+"""
+
+
+def check_as_administrator(commit: str) -> None:
+    """intel-next as somebody who is not root, right after a start with Intel's own
+    screen code, and what Login refuses. amd-next has the same marks."""
+    stage = ROOT / "generated" / "_pre-stick-administrator"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name, path in (("intel-next", "distro/graphics/boot/intel-next"),
+            ("amd-next", "distro/graphics/boot/amd-next"),
+            ("MachineFiles.h", "distro/users/MachineFiles.h")):
+        (stage / name).write_bytes(blob(commit, path).replace(b"\r\n", b"\n"))
+    (stage / "machine-file.cpp").write_text(MACHINE_FILE, encoding="utf-8",
+        newline="\n")
+    intel = ["intel_extreme_screen_screen_start", "intel_extreme_screen_start_try",
+        "intel_extreme_screen_video_start"]
+    amd = ["radeon_hd_screen_start", "radeon_hd_start_try", "radeon_hd_video_start"]
+    run = stage / "run.sh"
+    run.write_text("\n".join([
+        "#!/bin/sh", "set -u", 'H="$(cd "$(dirname "$0")" && pwd)"', "T=$(mktemp -d)",
+        "trap 'chmod -R u+w $T; rm -rf $T' EXIT", "d=$T/s/kernel/drivers",
+        "[ $(id -u) != 0 ] || { echo 'this needs somebody who is not root'; exit 1; }",
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes R5_ASKED=$T/asked R5_KERNEL_ADDONS=$T/addons",
+        "mkdir -p $HOME $T/nodes $T/bin $d", ": > $T/syslog",
+        "g++ -Wall -Wextra -Werror -I$H $H/machine-file.cpp "
+        "-o $T/bin/r5-machine-file || exit 1", "export PATH=$T/bin:$PATH",
+        "echo '- drivers/bin/radeon_hd' > $T/s/packages",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in HANG_START)
+        + " > $d/intel_extreme", ": > $d/radeon_hd",
+        f"for mark in {' '.join(intel + amd)}; do : > $d/$mark; done",
+        "chmod 444 $d/*", "chmod 555 $d",
+        'echo "== screen"', ": > $T/asked", "sh $H/intel-next screen",
+        'echo "== askedintel"', "cat $T/asked", 'echo "== settings"',
+        "cat $d/intel_extreme",
+        'echo "== amd"', ": > $T/asked", "sh $H/amd-next amd",
+        'echo "== askedamd"', "cat $T/asked",
+        'echo "== left"', "ls $d",
+        'echo "== refused"',
+        "for target in kernel/drivers/other_start "
+        "kernel/drivers/radeon_hd_/../../x_start kernel/drivers/radeon_hd_start_other "
+        "network/x_start; do r5-machine-file --remove $target 2>&1; done",
+        "echo text | r5-machine-file kernel/drivers/radeon_hd_screen_start - 2>&1",
+        'echo "== end"']) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        return out.split(f"== {name}\n", 1)[1].split("== ", 1)[0].splitlines()
+
+    if part("screen")[:1] != ["In the next start the card renders."]:
+        die(f"intel-next screen, not as root: {part('screen')}")
+    if part("settings") != screen_start("true"):
+        die(f"intel-next screen, not as root, writes {part('settings')}")
+    if part("amd") != ["The next start is with AMD's own driver. Restart now."]:
+        die(f"amd-next amd, not as root: {part('amd')}")
+    if part("left") != ["intel_extreme", "radeon_hd"]:
+        die(f"marks that stay, not as root: {part('left')}")
+    for name in ("askedintel", "askedamd"):
+        # the settings, and all marks together
+        if len(part(name)) != 2:
+            die(f"questions for an administrator ({name}): {part(name)}")
+    refused = part("refused")
+    if len(refused) != 5 or any("Operation not allowed" not in line
+            for line in refused):
+        die(f"Login does not refuse: {refused}")
+    print("not as root ok: the marks go with one Yes, and nothing else does")
+
+
 def check_intel_next(commit: str) -> None:
     """What the hang stick plants for the Intel laptop, what intel-next makes of
     it, and what intel-next says in each kind of start."""
@@ -1388,6 +1502,7 @@ def main() -> int:
     check_perf1_boots(commit)
     check_p6_boots(commit)
     check_intel_next(commit)
+    check_as_administrator(commit)
     check_maker(commit)
     check_two_copies()
     check_amd_maker(commit)

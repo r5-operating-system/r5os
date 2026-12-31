@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - All sizes and rates of a screen with the maker's driver
+
+Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. Settings showed one resolution for both.
+
+- **HDMI:** the driver found 38 modes, but the accelerant had room for 8. Linux puts the largest size first, so those 8 were all 1920x1080 at different rates. Now there is room for 128, with one entry for each size and rate (`r5_mode_list.h`). `r5_display_outputs.h` is shared, so `radeon_hd`'s Display Core and app_server have the larger list too. `radeon_hd` itself still reads only the detailed timings of a screen.
+- **Built-in panel:** it says one size, at two rates, and `i915` lists only that. `intel_extreme` also listed the usual smaller sizes, from Haiku's own table. `i915` takes a smaller size when a program asks for one: its panel fitter makes the picture as large as the panel. R5 now lists the usual sizes from 800x600 up that fit in the panel, with the panel's own size first. This is in the part that all makers share. `amdgpu` lists sizes up to 1920x1200 itself, without 1600x900 and 1366x768; those come with it now.
+- **Limits:** a size of another shape than the panel has black bars, as in Linux.
+- **Settings, Display:** 59.9 and 60 Hz counted as the same choice, so Apply stayed gray between them. They are two choices now.
+- **Stick commands:** `intel-next` and `amd-next` remove the marks that a driver keeps of its last start. An administrator who is not root got "Operation not allowed", because Login had a list of names without them. Login now removes such a mark for an administrator, by its form and only to remove it (`MachineFiles.h`), and all marks go with one Yes. `check-pre-stick.py` ran these commands as root and missed it; it now also runs them as somebody who is not, with Login's own rule.
+- **Tested on a PC only:** a list of 38 modes in Linux's order: the first 8 have one size, the whole list 14 (`scripts/test-r5-mode-list.cpp`). DRM's own code with a made-up HDMI screen that says 44 modes, and with a panel of one size. `i915` itself, on the made-up card with a 1920x1200 panel (`CORE=i915_screen scripts/test-linux-i915.sh`): it takes all 11 smaller sizes, and sets its scaler to the size of the panel or, for another shape, to the largest that fits. `scripts/test-linux-amdgpu.sh`, the host tests, and a compile with R5's compiler.
+- **Not tested:** nothing ran in R5 or on a real card since the change. The smaller sizes of AMD's own driver were read in its source and tested only in the part that all makers share.
+
 ## 2026-12-31 - HDR films look right on an ordinary screen
 
 - **Problem:** a film in HDR (PQ or HLG, with the colors of BT.2020) was shown as if it were an ordinary film: gray, dull and with weak colors.

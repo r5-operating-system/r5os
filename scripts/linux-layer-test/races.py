@@ -103,6 +103,10 @@ KNOWN = {
 	# goes and the card has to forget its address. The stop resets the card, and that
 	# forgets all of them. Neither side is marked in Linux. Seen once, on 31 Dec 2026
 	("intel_guc_ct_sanitize", "intel_guc_ct_send"),
+	# DRM looks at how many numbers a picture has before it takes the lock, only to
+	# warn when that is 0. It looks again under the lock. Two pictures of a screen that
+	# go at once do this; scripts/test-linux-screen.sh knows it too
+	("drm_gem_object_handle_put_unlocked", "drm_gem_object_handle_put_unlocked"),
 }
 # i915 writes or reads a piece of memory at once, and the made-up card has it before or
 # after that. A letter to the card says when, and the sanitizer does not know of that

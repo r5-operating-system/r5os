@@ -49,7 +49,8 @@
 // for an output.
 #define R5_DISPLAY_FLIP_OWN				0xffffffffffffffffull
 
-#define R5_DISPLAY_OUTPUT_MAX_MODES		8
+// Of a television with many sizes and rates too (R5_SCREEN_MAX_MODES).
+#define R5_DISPLAY_OUTPUT_MAX_MODES		128
 
 
 typedef struct r5_display_output_info {
@@ -59,7 +60,8 @@ typedef struct r5_display_output_info {
 	bool			active;				// a mode is set and scanned out
 	bool			hasEdid;
 	edid1_info		edid;
-	// The modes this output can drive now; the first is the preferred one.
+	// The modes this output can drive now, one for each size and rate; the first
+	// is the preferred one.
 	uint32			modeCount;
 	display_mode	modes[R5_DISPLAY_OUTPUT_MAX_MODES];
 } r5_display_output_info;

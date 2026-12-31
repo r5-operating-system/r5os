@@ -16,6 +16,7 @@
 */
 
 
+#include "r5_mode_list.h"
 #include "r5_screens.h"
 
 #include <errno.h>
@@ -32,7 +33,7 @@
 #include <r5_screen_calls.h>
 
 
-static const uint32 kMaxModes = 64;
+static const uint32 kMaxModes = R5_SCREEN_MAX_MODES;
 // a row of a picture in memory from the driver, before a screen shows it
 static const uint32 kRowPixels = 4096;
 
@@ -205,6 +206,7 @@ find_screens()
 	sMainModeCount = sMainInfo.connected
 		? r5_display_kernel_modes(sDisplay, sMainInfo.index, sMainModes,
 			kMaxModes) : 0;
+	sMainModeCount = r5_mode_list_tidy(sMainModes, sMainModeCount);
 	if (sMainModeCount == 0)
 		return B_ENTRY_NOT_FOUND;
 

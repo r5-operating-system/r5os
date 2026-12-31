@@ -84,13 +84,17 @@ amd|flips|video)
 	[ "$1" != flips ] || renders=true
 	put_settings true $video $renders
 	# left by a start that did not get to its end; with it there is no second try
+	there=
 	for left in "$mark" "$tries" "$films"; do
-		[ -e "$left" ] || continue
-		if [ -w "$settings/kernel/drivers" ]; then
-			rm -f "$left"
-		else
-			r5-machine-file --remove "kernel/drivers/${left##*/}"
-		fi
+		[ ! -e "$left" ] || there="$there kernel/drivers/${left##*/}"
+	done
+	if [ -n "$there" ] && [ -w "$settings/kernel/drivers" ]; then
+		rm -f "$mark" "$tries" "$films"
+	elif [ -n "$there" ]; then
+		# all in one question
+		r5-machine-file --remove $there
+	fi
+	for left in "$mark" "$tries" "$films"; do
 		if [ -e "$left" ]; then
 			echo "FAIL: $left is still there, so AMD's driver would not start. Run this again and choose Yes."
 			exit 1

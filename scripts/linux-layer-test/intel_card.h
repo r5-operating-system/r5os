@@ -70,6 +70,8 @@ unsigned int intel_card_pointer(int* _x, int* _y, int* _side);
 void intel_card_picture_uncached(int checks);
 /* whether it has power, and its light in 1/1000 */
 int intel_card_panel(int* _light);
+/* the size that the card makes of the picture, or 0 when it leaves it as it is */
+unsigned int intel_card_scales(void);
 
 /* the firmware that the system has, from before the card is plugged in */
 enum {
