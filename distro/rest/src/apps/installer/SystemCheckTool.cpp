@@ -8,16 +8,28 @@
 	each disk, for the guest test (scripts/installer-next-to-guest.sh). It
 	only reads; with --no-mount it does not mount either. --resize-dry-run
 	also runs ntfsresize's minimum and its dry run (--no-action) for the
-	room chosen in advance; it never runs the real resize. --hold tests that
+	room chosen in advance; it does not run the real resize. --hold tests that
 	nobody can mount an NTFS partition that a program holds, or change the
-	partitions around it; it mounts read-only, and changes nothing.
+	partitions around it; it mounts read-only, and changes nothing on the disk.
+
+	--shrink runs install_ntfs_shrink(), so the real ntfsresize, and tries to
+	get at the partition while that writes. It works only on a disk that is a
+	file (diskimage register), and refuses every other one. With "die" it kills
+	itself at the first progress of the write, with "fail" it kills ntfsresize.
+
+	--write holds the partition for some seconds as one that is being written
+	to, without writing, and then writes "ended" to the file: a shutdown must
+	wait for that.
 
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 	installer-check --hold <partition device path>
+	installer-check --shrink <partition device path> <MiB> [die | fail]
+	installer-check --write <partition device path> <seconds> <file>
 */
 
 
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +40,9 @@
 
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
+#include <FindDirectory.h>
 #include <fs_volume.h>
+#include <OS.h>
 #include <Path.h>
 #include <R5Storage.h>
 #include <StringForSize.h>
@@ -189,28 +203,109 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 }
 
 
+static const char* sTest = "hold";
+
+
 static bool
 check_status(const char* what, status_t status, status_t expected)
 {
-	printf("hold: %s %s: %s\n", status == expected ? "ok" : "FAILED", what,
-		strerror(status));
+	printf("%s: %s %s: %s\n", sTest, status == expected ? "ok" : "FAILED",
+		what, strerror(status));
+	fflush(stdout);
 	return status == expected;
 }
 
 
-/*!	A mount that works is undone at once. */
+/*!	A mount that works is undone at once. With \a _hold, that is first the
+	result of a hold of the mounted partition.
+*/
 static status_t
-try_mount(const char* device)
+try_mount(const char* device, status_t* _hold = NULL)
 {
 	static const char* kPoint = "/tmp/installer-check-hold";
 	if (mkdir(kPoint, 0700) != 0 && errno != EEXIST)
 		return errno;
 	dev_t volume = fs_mount_volume(kPoint, device, "ntfs", B_MOUNT_READ_ONLY,
 		NULL);
-	status_t status = volume < 0 ? (status_t)volume
-		: fs_unmount_volume(kPoint, 0);
+	status_t status = volume < 0 ? (status_t)volume : B_OK;
+	if (status == B_OK) {
+		if (_hold != NULL) {
+			int hold = install_ntfs_hold(device);
+			*_hold = hold < 0 ? hold : B_OK;
+			if (hold >= 0)
+				close(hold);
+		}
+		status = fs_unmount_volume(kPoint, 0);
+	}
 	rmdir(kPoint);
 	return status;
+}
+
+
+static status_t
+check_writes()
+{
+	return _kern_generic_syscall(R5_DEVFS_SYSCALLS, R5_DEVFS_CHECK_WRITES,
+		NULL, 0);
+}
+
+
+static status_t
+hold_ioctl(int hold, uint32 op)
+{
+	return ioctl(hold, op) == 0 ? B_OK : errno;
+}
+
+
+/*!	Whatever somebody else could do with a held partition: mount it, mount the
+	whole disk, hold it, and take away the disk when that is a file.
+*/
+static bool
+check_held(const char* device)
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice disk;
+	BPartition* partition = NULL;
+	BPath raw;
+	if (!check_status("find the disk",
+			roster.GetPartitionForPath(device, &disk, &partition), B_OK)
+		|| !check_status("path of the disk", disk.GetPath(&raw), B_OK)) {
+		return false;
+	}
+	bool ok = check_status("mount while held", try_mount(device), B_BUSY);
+	ok &= check_status("mount the whole disk while held",
+		try_mount(raw.Path()), B_BUSY);
+	int second = install_ntfs_hold(device);
+	ok &= check_status("second hold", second < 0 ? second : B_OK, B_BUSY);
+	if (second >= 0)
+		close(second);
+	if (disk.IsFile()) {
+		ok &= check_status("unregister the disk while held",
+			roster.UnregisterFileDevice(disk.ID()), B_BUSY);
+	}
+	return ok;
+}
+
+
+/*!	A new file among the file systems lets the kernel look at all disks again.
+	Whether it has done that cannot be seen from here.
+*/
+static bool
+check_rescan(const char* device)
+{
+	BPath path;
+	if (find_directory(B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY, &path) != B_OK
+		|| path.Append("kernel/file_systems/installer-check-rescan") != B_OK) {
+		return check_status("rescan: no folder", B_ERROR, B_OK);
+	}
+	int fd = open(path.Path(), O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (!check_status("rescan: new file", fd < 0 ? errno : B_OK, B_OK))
+		return false;
+	close(fd);
+	sleep(3);
+	bool ok = check_held(device);
+	unlink(path.Path());
+	return ok;
 }
 
 
@@ -309,18 +404,27 @@ test_hold(const char* device)
 	int hold = install_ntfs_hold(device);
 	if (!check_status("hold", hold < 0 ? hold : B_OK, B_OK))
 		return 1;
-	ok &= check_status("mount while held", try_mount(device), B_BUSY);
+	ok &= check_held(device);
 	ok &= check_table("table while held", device, true);
-	int second = install_ntfs_hold(device);
-	ok &= check_status("second hold", second < 0 ? second : B_OK, B_BUSY);
-	if (second >= 0)
-		close(second);
+	ok &= check_rescan(device);
+	ok &= check_status("no write yet", check_writes(), B_OK);
+	ok &= check_status("begin a write", hold_ioctl(hold, R5_DEVFS_BEGIN_WRITE),
+		B_OK);
+	ok &= check_status("a write is seen", check_writes(), B_BUSY);
+	ok &= check_status("begin it twice", hold_ioctl(hold, R5_DEVFS_BEGIN_WRITE),
+		B_BUSY);
+	ok &= check_status("end the write", hold_ioctl(hold, R5_DEVFS_END_WRITE),
+		B_OK);
+	ok &= check_status("no write any more", check_writes(), B_OK);
+	ok &= check_status("begin a write again",
+		hold_ioctl(hold, R5_DEVFS_BEGIN_WRITE), B_OK);
 
 	pid_t child = start_child();
 	close(hold);
 	if (child < 0)
 		return 1;
 	ok &= check_status("mount while a child has it", try_mount(device), B_BUSY);
+	ok &= check_status("the child has the write", check_writes(), B_BUSY);
 	end_child(child);
 	// Its descriptors can be closed a moment after waitpid() returned.
 	status_t status = B_BUSY;
@@ -330,6 +434,10 @@ test_hold(const char* device)
 		status = try_mount(device);
 	}
 	ok &= check_status("mount after the child was killed", status, B_OK);
+	ok &= check_status("the write ended with it", check_writes(), B_OK);
+	status_t mounted = B_ERROR;
+	ok &= check_status("mount once more", try_mount(device, &mounted), B_OK);
+	ok &= check_status("hold while mounted", mounted, B_BUSY);
 
 	hold = install_ntfs_hold(device);
 	ok &= check_status("hold again", hold < 0 ? hold : B_OK, B_OK);
@@ -337,7 +445,9 @@ test_hold(const char* device)
 		child = start_child();
 		ok &= child > 0;
 		ok &= check_status("release",
-			ioctl(hold, R5_DEVFS_RELEASE_PARTITION) == 0 ? B_OK : errno, B_OK);
+			hold_ioctl(hold, R5_DEVFS_RELEASE_PARTITION), B_OK);
+		ok &= check_status("a write without a hold",
+			hold_ioctl(hold, R5_DEVFS_BEGIN_WRITE), B_BAD_VALUE);
 		ok &= check_status("mount after the release", try_mount(device), B_OK);
 		ok &= check_table("table after the release", device, false);
 		if (child > 0)
@@ -349,11 +459,140 @@ test_hold(const char* device)
 }
 
 
+struct shrink_test {
+	const char*	device;
+	const char*	mode;
+	int			passes;
+		// the dry run says as well that it begins to write
+	bool		tried;
+	bool		ok;
+};
+
+
+static bool
+kill_ntfsresize()
+{
+	BString program;
+	if (install_ntfs_resize_program(&program) != B_OK)
+		return false;
+	int32 cookie = 0;
+	team_info info;
+	while (get_next_team_info(&cookie, &info) == B_OK) {
+		if (strncmp(info.args, program.String(), program.Length()) == 0)
+			return kill(info.team, SIGKILL) == 0;
+	}
+	return false;
+}
+
+
+static void
+shrink_hook(float percent, const char* line, void* cookie)
+{
+	shrink_test* test = (shrink_test*)cookie;
+	print_progress(percent, line, NULL);
+	if (strstr(line, "Schedule chkdsk") != NULL)
+		test->passes++;
+	if (percent < 0 || test->passes != 2 || test->tried)
+		return;
+
+	test->tried = true;
+	printf("shrink: writing\n");
+	if (strcmp(test->mode, "die") == 0) {
+		fflush(stdout);
+		kill(getpid(), SIGKILL);
+	}
+	test->ok &= check_status("the write is seen", check_writes(), B_BUSY);
+	test->ok &= check_held(test->device);
+	if (strcmp(test->mode, "fail") == 0) {
+		test->ok &= check_status("kill ntfsresize",
+			kill_ntfsresize() ? B_OK : B_ERROR, B_OK);
+	}
+}
+
+
+/*!	The real shrink, on a disk that is a file. */
+static int
+test_shrink(const char* device, off_t newSize, const char* mode)
+{
+	sTest = "shrink";
+	BDiskDeviceRoster roster;
+	BDiskDevice disk;
+	BPartition* partition = NULL;
+	status_t status = roster.GetPartitionForPath(device, &disk, &partition);
+	if (status != B_OK) {
+		printf("shrink: FAILED %s: %s\n", device, strerror(status));
+		return 1;
+	}
+	if (!disk.IsFile()) {
+		printf("shrink: refused, %s is not on a disk that is a file\n",
+			device);
+		return 2;
+	}
+
+	shrink_test test = { device, mode, 0, false, true };
+	BString log;
+	status = install_ntfs_shrink(partition->ID(), newSize, shrink_hook, &test,
+		&log);
+	printf("%s", log.String());
+	bool ok = test.ok;
+	if (!test.tried) {
+		printf("shrink: FAILED no progress was seen during the write\n");
+		ok = false;
+	}
+	ok &= check_status("no write any more", check_writes(), B_OK);
+	if (strcmp(mode, "fail") == 0) {
+		printf("shrink: %s own result: %" B_PRId32 "\n",
+			status == kInstallNtfsWriteFailed ? "ok" : "FAILED", status);
+		ok &= status == kInstallNtfsWriteFailed;
+		ok &= check_held(device);
+	} else {
+		ok &= check_status("shrink", status, B_OK);
+		ok &= check_status("mount afterwards", try_mount(device), B_OK);
+	}
+	printf("shrink: %s\n", ok ? "all passed" : "FAILED");
+	return ok ? 0 : 1;
+}
+
+
+/*!	A shutdown must wait until this has written its file. */
+static int
+test_write(const char* device, int seconds, const char* file)
+{
+	sTest = "write";
+	int hold = install_ntfs_hold(device);
+	if (!check_status("hold", hold < 0 ? hold : B_OK, B_OK)
+		|| !check_status("begin a write",
+			hold_ioctl(hold, R5_DEVFS_BEGIN_WRITE), B_OK)) {
+		return 1;
+	}
+	sleep(seconds);
+	static const char kEnded[] = "ended\n";
+	int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	bool ok = fd >= 0
+		&& write(fd, kEnded, sizeof(kEnded) - 1) == sizeof(kEnded) - 1
+		&& fsync(fd) == 0;
+	if (fd >= 0)
+		close(fd);
+	sync();
+	close(hold);
+	return ok ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
 	if (argc == 3 && strcmp(argv[1], "--hold") == 0)
 		return test_hold(argv[2]);
+	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--shrink") == 0) {
+		const char* mode = argc == 5 ? argv[4] : "";
+		if (argc == 4 || strcmp(mode, "die") == 0 || strcmp(mode, "fail") == 0) {
+			return test_shrink(argv[2], strtoll(argv[3], NULL, 10) * 1024 * 1024,
+				mode);
+		}
+	}
+	if (argc == 5 && strcmp(argv[1], "--write") == 0)
+		return test_write(argv[2], atoi(argv[3]), argv[4]);
 
 	uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT;
 	const char* only = NULL;
@@ -367,8 +606,10 @@ main(int argc, char** argv)
 			only = argv[i];
 		else {
 			fprintf(stderr, "usage: %s [--no-mount] [--resize-dry-run] "
-				"[<device path>]\n       %s --hold <partition>\n", argv[0],
-				argv[0]);
+				"[<device path>]\n       %s --hold <partition>\n"
+				"       %s --shrink <partition> <MiB> [die | fail]\n"
+				"       %s --write <partition> <seconds> <file>\n", argv[0],
+				argv[0], argv[0], argv[0]);
 			return 2;
 		}
 	}

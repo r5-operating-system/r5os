@@ -395,6 +395,47 @@ KPartition::UnmarkBusy(bool includeDescendants)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+int32 KPartitionHold::sWriting = 0;
+
+
+void
+KPartitionHold::End()
+{
+	atomic_set(&fActive, 0);
+	EndWrite();
+}
+
+
+status_t
+KPartitionHold::BeginWrite()
+{
+	if (atomic_get_and_set(&fWriting, 1) != 0)
+		return B_BUSY;
+	atomic_add(&sWriting, 1);
+	// End() can have come in between, before there was a write to end.
+	if (!IsActive()) {
+		EndWrite();
+		return B_BAD_VALUE;
+	}
+	return B_OK;
+}
+
+
+void
+KPartitionHold::EndWrite()
+{
+	if (atomic_get_and_set(&fWriting, 0) != 0)
+		atomic_add(&sWriting, -1);
+}
+
+
+/*static*/ bool
+KPartitionHold::IsAnyWriting()
+{
+	return atomic_get(&sWriting) > 0;
+}
+
+
 void
 KPartition::SetHold(KPartitionHold* hold)
 {

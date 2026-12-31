@@ -175,14 +175,14 @@ struct devfs_cookie {
 	// SPDX-License-Identifier: MIT
 	int32				flush_errors_seen;
 	KPartitionHold*		hold;
-		// R5_DEVFS_HOLD_PARTITION: NULL, or kHoldStarts for a moment
+		// R5_DEVFS_HOLD_PARTITION: NULL, or kHoldInUse for a moment
 	// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static KPartitionHold* const kHoldStarts = (KPartitionHold*)1;
+static KPartitionHold* const kHoldInUse = (KPartitionHold*)1;
 
 
 /*!	Also for a descriptor that somebody waits for with the disk locked, so this
@@ -192,7 +192,7 @@ static status_t
 end_hold(struct devfs_cookie* cookie)
 {
 	KPartitionHold* hold = atomic_pointer_get(&cookie->hold);
-	if (hold == NULL || hold == kHoldStarts
+	if (hold == NULL || hold == kHoldInUse
 		|| atomic_pointer_test_and_set(&cookie->hold, (KPartitionHold*)NULL,
 			hold) != hold) {
 		return B_BAD_VALUE;
@@ -200,6 +200,28 @@ end_hold(struct devfs_cookie* cookie)
 	hold->End();
 	hold->ReleaseReference();
 	return B_OK;
+}
+
+
+/*!	The program that holds the partition begins to write to it, or has ended.
+	The hold is out of the cookie meanwhile, so nobody else can free it.
+*/
+static status_t
+set_hold_writes(struct devfs_cookie* cookie, bool writes)
+{
+	KPartitionHold* hold = atomic_pointer_get(&cookie->hold);
+	if (hold == NULL || hold == kHoldInUse
+		|| atomic_pointer_test_and_set(&cookie->hold, kHoldInUse, hold)
+			!= hold) {
+		return B_BAD_VALUE;
+	}
+	status_t status = B_OK;
+	if (writes)
+		status = hold->BeginWrite();
+	else
+		hold->EndWrite();
+	atomic_pointer_set(&cookie->hold, hold);
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -1175,6 +1197,12 @@ r5_devfs_control(const char* subsystem, uint32 function, void* buffer,
 			}
 			return B_OK;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case R5_DEVFS_CHECK_WRITES:
+			return KPartitionHold::IsAnyWriting() ? B_BUSY : B_OK;
+		// SPDX-SnippetEnd
 	}
 	return B_BAD_HANDLER;
 }
@@ -1802,7 +1830,7 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 				// The partition of this node, whatever its name is now.
 				if (vnode->stream.u.dev.partition == NULL)
 					return B_NOT_SUPPORTED;
-				if (atomic_pointer_test_and_set(&cookie->hold, kHoldStarts,
+				if (atomic_pointer_test_and_set(&cookie->hold, kHoldInUse,
 						(KPartitionHold*)NULL) != NULL) {
 					return B_BUSY;
 				}
@@ -1815,6 +1843,12 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 
 			case R5_DEVFS_RELEASE_PARTITION:
 				return end_hold(cookie);
+
+			case R5_DEVFS_BEGIN_WRITE:
+				return set_hold_writes(cookie, true);
+
+			case R5_DEVFS_END_WRITE:
+				return set_hold_writes(cookie, false);
 
 			// SPDX-SnippetEnd
 			case B_GET_GEOMETRY:

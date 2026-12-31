@@ -21,6 +21,10 @@
 #                     (--no-action) on the room chosen on windows.img, once
 #                     the ntfsresize package is in the image; never the
 #                     real resize
+#   next-to-shrink    the real shrink, on a disk that is a file, and nothing
+#                     else. Attach one empty disk of 8 GiB instead of the three:
+#                     truncate -s 8G shrink.img; TRTEST_DISKS=shrink.img. The
+#                     guest formats it and restarts itself twice.
 # Use a fresh copy of the image for each boot (the planted files stay).
 
 out=/boot/home/users/user/trtest-out
@@ -191,6 +195,175 @@ if [ -e /boot/home/users/user/next-to-prepare ]; then
 	sync
 	say "done $fails"
 	exit 0
+fi
+
+# The real shrink (install_ntfs_shrink()), on a file that is registered as a
+# disk. installer-check refuses every other disk.
+if [ -e /boot/home/users/user/next-to-shrink ]; then
+	home=/boot/home/users/user
+	state=$home/next-to-shrink-state
+	log=$out/shrink.txt
+	finish() {
+		note "done, $fails failed"
+		sync
+		say "done $fails"
+		exit 0
+	}
+	stop() {
+		note "FAIL shrink: $*"
+		fails=$((fails + 1))
+		finish
+	}
+	# The file system on the test disk, and the image in it as a disk.
+	attach() {
+		[ -d /next-to-shrink ] && unmount /next-to-shrink >> "$log" 2>&1
+		mkdir -p /shrink-test
+		mount -t bfs "$disk" /shrink-test >> "$log" 2>&1 \
+			|| stop "cannot mount $disk"
+	}
+	register() {
+		diskimage register /shrink-test/windows.img > "$out/register.txt" 2>&1
+		raw=$(sed -n 's/^Registered file as disk device "\(.*\)" with.*/\1/p' \
+			"$out/register.txt")
+		part=${raw%/raw}/0
+		[ -n "$raw" ] && [ -e "$part" ] || stop "no partition in the image"
+	}
+	automounted() {
+		# The mount_server may have mounted the volume.
+		sleep 3
+		[ -d /Shrink ] && unmount /Shrink >> "$log" 2>&1
+	}
+	# A new volume with 200 MiB of data behind 600 MiB that is free again, so
+	# that ntfsresize has something to move.
+	fresh() {
+		mkfs -q -t ntfs "$part" Shrink >> "$log" 2>&1 || stop "mkfs ntfs"
+		automounted
+		mkdir -p /tmp/next-to-ntfs
+		mount -t ntfs "$part" /tmp/next-to-ntfs >> "$log" 2>&1 \
+			|| stop "mount $part"
+		dd if=/dev/zero of=/tmp/next-to-ntfs/gone bs=1M count=600 2>> "$log"
+		dd if=/dev/urandom of=/tmp/next-to-ntfs/stays bs=1M count=200 \
+			2>> "$log"
+		sync
+		sum=$(sha256sum < /tmp/next-to-ntfs/stays)
+		rm /tmp/next-to-ntfs/gone
+		unmount /tmp/next-to-ntfs >> "$log" 2>&1
+	}
+	# intact <label>: smaller now, sound for ntfsresize, and the data is there.
+	# (--force: every resize leaves the volume marked for chkdsk.)
+	intact() {
+		ntfsresize --info --force "$part" > "$out/info.txt" 2>&1
+		code=$?
+		cat "$out/info.txt" >> "$log"
+		size=$(sed -n 's/^Current volume size *: *\([0-9]*\) bytes.*/\1/p' \
+			"$out/info.txt")
+		if [ "$code" = 0 ] && [ "${size:-999999999999}" -le 419430400 ]; then
+			note "PASS $1: ntfsresize finds a sound volume of $size bytes"
+		else
+			note "FAIL $1: ntfsresize exit $code, size \"$size\""
+			fails=$((fails + 1))
+		fi
+		mount -ro -t ntfs "$part" /tmp/next-to-ntfs >> "$log" 2>&1
+		if [ "$(sha256sum < /tmp/next-to-ntfs/stays)" = "$sum" ]; then
+			note "PASS $1: the data is the same"
+		else
+			note "FAIL $1: the data has changed"
+			fails=$((fails + 1))
+		fi
+		unmount /tmp/next-to-ntfs >> "$log" 2>&1
+	}
+	# restart <n> <options of shutdown>: a program says that it writes for 40
+	# seconds; its file is only there after the start when the restart waited.
+	restart() {
+		echo "$1 $disk" > "$state"
+		"$check" --write "$part" 40 "$home/next-to-shrink-proof$1" \
+			>> "$log" 2>&1 &
+		sleep 3
+		sync
+		shift
+		shutdown "$@"
+		sleep 300
+		stop "shutdown $* did not restart"
+	}
+	restarted() {
+		# restarted <n> <label> <line in the syslog>
+		if [ "$(cat "$home/next-to-shrink-proof$1" 2> /dev/null)" = ended ]; then
+			note "PASS $2 waited until the write had ended"
+		else
+			note "FAIL $2 did not wait for the write"
+			fails=$((fails + 1))
+		fi
+		cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+			> "$out/syslog-restart.txt" 2> /dev/null
+		expect "$2 says so in the syslog" "$3" "$out/syslog-restart.txt"
+	}
+
+	if [ -e "$state" ]; then
+		read -r step disk < "$state"
+		if [ "$step" = 1 ]; then
+			restarted 1 "shutdown -r" "the shutdown waits for a program"
+			attach
+			register
+			restart 2 -q -r
+		fi
+		restarted 2 "shutdown -q -r" "shutdown: waits for a program"
+		finish
+	fi
+
+	"$check" --no-mount > "$out/shrink-disks.txt" 2>&1
+	awk -v want=8 "$disk_size_awk"' is_size($0) { print $2 }' \
+		"$out/shrink-disks.txt" > "$out/shrink-match.txt"
+	[ "$(wc -l < "$out/shrink-match.txt")" -eq 1 ] \
+		|| stop "not exactly one 8 GB disk"
+	disk=$(cat "$out/shrink-match.txt")
+	[ "$(dd if="$disk" bs=1M count=1 2> /dev/null | tr -d '\000' | wc -c)" \
+		-eq 0 ] || stop "$disk is not empty; nothing written"
+	mkfs -q -t bfs "$disk" next-to-shrink >> "$log" 2>&1 || stop "mkfs bfs"
+	sleep 3
+	attach
+	# An MBR with one NTFS partition of 1 GiB that starts at 1 MiB.
+	img=/shrink-test/windows.img
+	dd if=/dev/zero of=$img bs=1M count=1025 2>> "$log"
+	printf '\000\376\377\377\007\376\377\377\000\010\000\000\000\000\040\000' \
+		| dd of=$img bs=1 seek=446 conv=notrunc 2>> "$log"
+	printf '\125\252' | dd of=$img bs=1 seek=510 conv=notrunc 2>> "$log"
+	register
+	note "shrink: $part in $img on $disk"
+
+	"$check" --shrink "$disk" 400 > "$out/shrink-real.txt" 2>&1
+	expect "shrink: a real disk is refused" "shrink: refused" \
+		"$out/shrink-real.txt"
+
+	fresh
+	"$check" --shrink "$part" 400 > "$out/shrink-ok.txt" 2>&1
+	expect "shrink: held while it writes" "shrink: all passed" \
+		"$out/shrink-ok.txt"
+	automounted
+	intact "shrink"
+
+	fresh
+	"$check" --shrink "$part" 400 die > "$out/shrink-die.txt" 2>&1
+	expect "killed: during the write" "^shrink: writing" "$out/shrink-die.txt"
+	# ntfsresize goes on alone, and has the hold until it ends.
+	n=0
+	while ps | grep -v grep | grep -q "/ntfsresize " && [ $n -lt 300 ]; do
+		n=$((n + 1))
+		sleep 1
+	done
+	note "killed: ntfsresize ended $n s later"
+	automounted
+	intact "killed"
+
+	fresh
+	"$check" --shrink "$part" 400 fail > "$out/shrink-fail.txt" 2>&1
+	expect "failed write: stays held" "shrink: all passed" \
+		"$out/shrink-fail.txt"
+
+	fresh
+	"$check" --hold "$part" > "$out/hold.txt" 2>&1
+	expect "hold: on a disk that is a file" "hold: all passed" "$out/hold.txt"
+	automounted
+	restart 1 -r
 fi
 
 # Each disk's block, from "disk " to the next "disk ".

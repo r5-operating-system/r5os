@@ -46,6 +46,8 @@
 
 #include <R5Admin.h>
 #include <R5Icons.h>
+
+#include <r5_devfs_defs.h>
 // SPDX-SnippetEnd
 
 #include "AppInfoListMessagingTargetSet.h"
@@ -1556,6 +1558,14 @@ ShutdownProcess::_WorkerDoShutdown()
 		_WaitForDebuggedTeams();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Here, because the person can still cancel, and the Installer has gone
+	// or has cancelled by itself.
+	_WaitForWrites();
+	// SPDX-SnippetEnd
+
 	// tell TRoster not to accept new applications anymore
 	fRoster->SetShuttingDown(true);
 
@@ -1889,10 +1899,60 @@ ShutdownProcess::_KillBackgroundApps()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits for a program that makes a file system smaller, such as ntfsresize
+	for the Installer (R5_DEVFS_BEGIN_WRITE). The file system is lost when that
+	is killed halfway.
+*/
+void
+ShutdownProcess::_WaitForWrites()
+{
+	bool waiting = false;
+	while (_kern_generic_syscall(R5_DEVFS_SYSCALLS, R5_DEVFS_CHECK_WRITES,
+			NULL, 0) == B_BUSY) {
+		if (!waiting) {
+			waiting = true;
+			syslog(LOG_INFO, "registrar: the shutdown waits for a program that "
+				"changes a partition\n");
+			_SetShutdownWindowCurrentApp(-1);
+			_SetShutdownWindowText(
+				B_TRANSLATE("Waiting until a partition has been changed."));
+		}
+
+		uint32 event;
+		do {
+			team_id team;
+			int32 phase;
+			status_t error = _GetNextEvent(event, team, phase, false);
+			if (error != B_OK)
+				throw_error(error);
+
+			// The Cancel button; it is off from the system apps on.
+			if (event == ABORT_EVENT && team == -1
+				&& fCurrentPhase == USER_APP_TERMINATION_PHASE) {
+				throw_error(B_SHUTDOWN_CANCELLED);
+			}
+		} while (event != NO_EVENT);
+
+		snooze(250000);
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 ShutdownProcess::_QuitNonApps()
 {
 	PRINT("ShutdownProcess::_QuitNonApps()\n");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a write that began after the user apps were gone
+	_WaitForWrites();
+	// SPDX-SnippetEnd
 
 	_SetShutdownWindowText(B_TRANSLATE("Asking other processes to quit."));
 

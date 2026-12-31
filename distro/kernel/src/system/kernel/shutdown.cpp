@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include <debug.h>
+#include <disk_device_manager/KPartition.h>
 #include <lock.h>
 #include <team.h>
 #include <thread.h>
@@ -330,6 +331,23 @@ _user_shutdown(bool reboot)
 {
 	if (geteuid() != 0)
 		return B_NOT_ALLOWED;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file system that a program makes smaller is lost when that stops
+	// halfway (R5_DEVFS_BEGIN_WRITE). The registrar has waited already; this is
+	// for a program that calls the kernel by itself.
+	if (KPartitionHold::IsAnyWriting()) {
+		dprintf("shutdown: waits for a program that changes a partition\n");
+		do {
+			status_t status = snooze_etc(500000, B_SYSTEM_TIMEBASE,
+				B_RELATIVE_TIMEOUT | B_KILL_CAN_INTERRUPT);
+			if (status == B_INTERRUPTED)
+				return status;
+		} while (KPartitionHold::IsAnyWriting());
+	}
+	// SPDX-SnippetEnd
 	return system_shutdown(reboot);
 }
 

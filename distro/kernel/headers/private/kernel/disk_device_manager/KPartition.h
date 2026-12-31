@@ -47,10 +47,20 @@ class KPhysicalPartition;
 class KPartitionHold : public BReferenceable {
 public:
 	bool IsActive() const	{ return atomic_get((int32*)&fActive) != 0; }
-	void End()				{ atomic_set(&fActive, 0); }
+	void End();
+
+	// Between these the program writes, and a shutdown waits for it. End() is
+	// also the end of the write.
+	status_t BeginWrite();
+	void EndWrite();
+	static bool IsAnyWriting();
 
 private:
 	int32				fActive = 1;
+	int32				fWriting = 0;
+
+	static int32		sWriting;
+		// how many holds have a write now
 };
 // SPDX-SnippetEnd
 

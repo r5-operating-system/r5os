@@ -29,6 +29,8 @@ enum {
 	B_BAD_TYPE,
 	B_READ_ONLY_DEVICE,
 	B_DEV_NOT_READY,
+	B_NOT_SUPPORTED,
+	B_ERRORS_END = -500,
 	B_NOT_ALLOWED = -EPERM,
 	B_ENTRY_NOT_FOUND = -ENOENT,
 	B_NO_MEMORY = -ENOMEM,
@@ -94,12 +96,23 @@ struct HostDisk {
 	std::string	folder;			/* has ntfsresize and the partition */
 	bool		mounted;
 	bool		held;			/* by another program */
-	bool		moved;			/* another path after the hold */
+	int			changed;		/* after the hold, see below */
+	bool		removable;
 	uint32		flags;
 	int			lookups;
 };
 
 extern HostDisk gDisk;
+
+enum { CHANGED_PATH = 1, CHANGED_TYPE, CHANGED_OFFSET, CHANGED_SIZE };
+
+
+/*!	The first look at the partition is right, the second one is not. */
+static inline bool
+host_changed(int what)
+{
+	return gDisk.changed == what && gDisk.lookups > 1;
+}
 
 enum { B_SYSTEM_BIN_DIRECTORY };
 
@@ -114,13 +127,16 @@ find_directory(int, BPath* path)
 
 class BPartition {
 public:
-	const char* ContentType() const { return "NT File System"; }
+	const char* ContentType() const
+		{ return host_changed(CHANGED_TYPE) ? "Be File System" : "NT File System"; }
 	bool IsMounted() const { return gDisk.mounted; }
 	bool IsReadOnly() const { return false; }
-	off_t Size() const { return 100LL << 30; }
+	off_t Offset() const { return host_changed(CHANGED_OFFSET) ? 4096 : 0; }
+	off_t Size() const
+		{ return host_changed(CHANGED_SIZE) ? 99LL << 30 : 100LL << 30; }
 	status_t GetPath(BPath* path) const
 	{
-		path->SetTo(gDisk.folder + (gDisk.moved && gDisk.lookups > 1
+		path->SetTo(gDisk.folder + (host_changed(CHANGED_PATH)
 			? "/other" : "/partition"));
 		return B_OK;
 	}
@@ -130,6 +146,7 @@ public:
 class BDiskDevice : public BPartition {
 public:
 	int32 ID() const { return 1; }
+	bool IsRemovableMedia() const { return gDisk.removable; }
 };
 
 
@@ -183,6 +200,12 @@ private:
 static inline int
 host_ioctl(int fd, unsigned long op)
 {
+	/* The file "writing" is there between the begin and the end of a write. */
+	const std::string writing = gDisk.folder + "/writing";
+	if (op == 0x52354257)
+		return close(open(writing.c_str(), O_CREAT | O_WRONLY, 0600));
+	if (op == 0x52354557)
+		return unlink(writing.c_str());
 	if (op == 0x52355250)
 		return flock(fd, LOCK_UN);
 	if (op != 0x52354850 || gDisk.mounted || gDisk.held

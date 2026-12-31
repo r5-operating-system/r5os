@@ -35,6 +35,7 @@ static const char* kProgram =
 	"#!/bin/sh\n"
 	"cd \"$(dirname \"$0\")\"\n"
 	"if flock -n partition true; then state=free; else state=held; fi\n"
+	"[ -e writing ] && state=\"$state marked\"\n"
 	"case \"$*\" in\n"
 	"--info*) echo \"info $state\" >> calls; echo 'Minsize (in MB): 1000';;\n"
 	"--no-action*) echo \"dry $state\" >> calls\n"
@@ -42,6 +43,10 @@ static const char* kProgram =
 	"	[ -e dry-fails ] && exit 1\n"
 	"	echo 'The read-only test run ended successfully.';;\n"
 	"--size*) read answer; echo \"write $state $answer\" >> calls\n"
+	"	[ -e refuses ] && exit 1\n"
+	"	[ -e killed ] && kill -9 $$\n"
+	"	echo 'Schedule chkdsk for NTFS consistency check at Windows boot'\n"
+	"	[ -e write-fails ] && exit 1\n"
 	"	if [ -e slow ]; then touch started\n"
 	"		while [ ! -e go ]; do sleep 0.05; done; fi\n"
 	// as the real one, which prints while it writes
@@ -130,14 +135,14 @@ main()
 
 	// held in every step, and free afterwards
 	CHECK(shrink() == B_OK);
-	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
+	CHECK(calls() == "info held\ndry held\nwrite held marked y\nwritten\n");
 	CHECK(is_free());
 
 	// free at once, also when the copy of ntfsresize is closed later
 	write_file("late", "");
 	CHECK(shrink() == B_OK);
 	CHECK(is_free());
-	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
+	CHECK(calls() == "info held\ndry held\nwrite held marked y\nwritten\n");
 	unlink(in_folder("late").c_str());
 
 	// another disk has the name after the dry run: nothing is written
@@ -167,9 +172,37 @@ main()
 	gDisk.flags = BStorageKit::B_SYSTEM_CHECK_HIBERNATED;
 	CHECK(shrink() == B_NOT_ALLOWED && calls() == "");
 	gDisk.flags = 0;
-	gDisk.moved = true;
-	CHECK(shrink() == B_BUSY && calls() == "" && is_free());
-	gDisk.moved = false;
+	for (int changed = CHANGED_PATH; changed <= CHANGED_SIZE; changed++) {
+		gDisk.changed = changed;
+		CHECK(shrink() == B_BUSY && calls() == "" && is_free());
+	}
+	gDisk.changed = 0;
+	gDisk.removable = true;
+	CHECK(shrink() == B_NOT_SUPPORTED && calls() == "" && is_free());
+	gDisk.removable = false;
+
+	// it stops before its first write: an error like the others
+	write_file("refuses", "");
+	CHECK(shrink() == B_ERROR && is_free());
+	CHECK(calls() == "info held\ndry held\nwrite held marked y\n");
+	unlink(in_folder("refuses").c_str());
+
+	// It fails after that, or nobody knows: a result of its own, and held until
+	// the Installer ends. The write is over, so a shutdown does not wait.
+	for (const char* how : { "write-fails", "killed" }) {
+		write_file(how, "");
+		pid_t installer = fork();
+		CHECK(installer >= 0);
+		if (installer == 0) {
+			_exit(shrink() == kInstallNtfsWriteFailed && !is_free()
+				&& access(in_folder("writing").c_str(), F_OK) != 0 ? 0 : 1);
+		}
+		int status = -1;
+		CHECK(waitpid(installer, &status, 0) == installer && status == 0);
+		CHECK(is_free());
+		CHECK(calls() == "info held\ndry held\nwrite held marked y\n");
+		unlink(in_folder(how).c_str());
+	}
 
 	// The Installer is killed while ntfsresize writes: held until that ends,
 	// and it does all its work, though nobody reads what it prints.
@@ -188,10 +221,10 @@ main()
 	CHECK(!is_free());
 	write_file("go", "");
 	CHECK(wait_for(is_free));
-	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
+	CHECK(calls() == "info held\ndry held\nwrite held marked y\nwritten\n");
 
 	for (const char* name : { "partition", "ntfsresize", "calls", "slow",
-			"started", "go" })
+			"started", "go", "writing" })
 		unlink(in_folder(name).c_str());
 	rmdir(folder);
 	printf("ok ntfs shrink %d checks\n", sChecks);

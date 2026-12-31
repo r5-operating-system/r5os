@@ -40,6 +40,8 @@ static const char* kProgress = "percent completed";
 static const char* kDryRunPassed = "The read-only test run ended successfully.";
 static const char* kResized = "Successfully resized NTFS on device";
 static const char* kMinimum = "Minsize (in MB):";
+// Printed right before its first write.
+static const char* kWriteBegins = "Schedule chkdsk for NTFS consistency check";
 
 
 status_t
@@ -64,18 +66,17 @@ install_ntfs_resize_program(BString* path)
 struct ntfs_hold {
 	int			fd;
 	const char*	path;
-	bool		childLeft;
-		// nobody knows whether ntfsresize still runs
+	bool		keep;
+		// a write has failed: held as long as this program runs
 
 	~ntfs_hold()
 	{
-		if (fd < 0)
+		if (fd < 0 || keep)
 			return;
 		// The copy of an ntfsresize that has ended can be closed a moment
 		// later than waitpid() returns. The caller goes on with the partition
 		// at once, so the hold does not wait for that.
-		if (!childLeft)
-			ioctl(fd, R5_DEVFS_RELEASE_PARTITION);
+		ioctl(fd, R5_DEVFS_RELEASE_PARTITION);
 		close(fd);
 	}
 };
@@ -85,7 +86,7 @@ struct ntfs_hold {
 	name), writes  input to its standard input, and hands each line it
 	prints to  hook and  log. ntfsresize sends its errors to the same
 	stream itself. A progress line ends with '\r'. The exit code is put in
-	exitCode.  hold can be NULL. ntfsresize gets its descriptor as well, so the
+	exitCode, -1 when a signal ended it.  hold can be NULL. ntfsresize gets its descriptor as well, so the
 	hold lasts as long as it writes, also when the Installer ends before it. It
 	must also reach its end then: it does not look at SIGPIPE, and prints while
 	it writes, so without a reader the signal would stop it halfway.
@@ -257,15 +258,14 @@ run_ntfsresize(const char* const* arguments, const char* input,
 	close(output[0]);
 
 	int waitStatus = 0;
-	while (waitpid(child, &waitStatus, 0) < 0) {
-		if (errno != EINTR) {
-			status = errno;
-			if (hold != NULL)
-				hold->childLeft = true;
-			return status;
-		}
-	}
-	*exitCode = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : -1;
+	pid_t ended;
+	do {
+		ended = waitpid(child, &waitStatus, 0);
+	} while (ended < 0 && errno == EINTR);
+	// An error means that there is no such child any more: it has ended, and
+	// nobody knows how.
+	*exitCode = ended == child && WIFEXITED(waitStatus)
+		? WEXITSTATUS(waitStatus) : -1;
 	if (log != NULL)
 		*log << "exit " << *exitCode << "\n";
 	return B_OK;
@@ -401,6 +401,10 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 			// ntfsresize cannot see Haiku's mounts (no mtab)
 	if (partition->IsReadOnly() || device.IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	// The kernel does not look for another card in the reader while a part of
+	// the disk is held.
+	if (device.IsRemovableMedia())
+		return B_NOT_SUPPORTED;
 	if (newSize <= 0 || newSize % kMebibyte != 0
 		|| newSize >= partition->Size()) {
 		return B_BAD_VALUE;
@@ -409,6 +413,8 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	status = partition->GetPath(&path);
 	if (status != B_OK)
 		return status;
+	const off_t offset = partition->Offset();
+	const off_t oldSize = partition->Size();
 
 	// 2. The checks again, right before writing: nothing on this disk
 	// may be encrypted, hibernated or left open by Windows.
@@ -443,12 +449,16 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 			*log << "refused: no hold, " << strerror(hold.fd) << "\n";
 		return hold.fd;
 	}
-	// The path still belongs to the partition that was checked. While that is
-	// held, the kernel does not let the disk's other partitions change, so it
-	// keeps this name.
+	// It is still the partition that was checked. While that is held, the
+	// kernel does not let the disk's other partitions change, so it stays so.
 	BPath heldPath;
 	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
-		|| partition->GetPath(&heldPath) != B_OK || heldPath != path) {
+		|| partition->GetPath(&heldPath) != B_OK || heldPath != path
+		|| partition->ContentType() == NULL
+		|| strcmp(partition->ContentType(), "NT File System") != 0
+		|| partition->Offset() != offset || partition->Size() != oldSize) {
+		if (log != NULL)
+			*log << "refused: the partition has changed\n";
 		return B_BUSY;
 	}
 
@@ -469,13 +479,27 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 
 	// 6. The real resize. No --force: a volume Windows marked for chkdsk
 	// is refused, and so is a disk with bad sectors (no --bad-sectors).
-	// The one question is answered with "y".
+	// The one question is answered with "y". A shutdown waits until it ends.
 	const char* arguments[] = { "--size", size.String(), path.Path(), NULL };
 	BString output;
 	int exitCode = -1;
+	if (ioctl(hold.fd, R5_DEVFS_BEGIN_WRITE) != 0)
+		return errno;
 	status = run_and_collect(arguments, "y\n", &hold, hook, cookie, log,
 		&output, &exitCode);
+	ioctl(hold.fd, R5_DEVFS_END_WRITE);
 	if (status != B_OK)
 		return status;
-	return exitCode == 0 && output.FindFirst(kResized) >= 0 ? B_OK : B_ERROR;
+			// it was not started
+	if (exitCode == 0 && output.FindFirst(kResized) >= 0)
+		return B_OK;
+
+	// It prints all it has to say when it ends by itself, so without the text
+	// nothing was written. After a signal nobody knows.
+	if (exitCode >= 0 && output.FindFirst(kWriteBegins) < 0)
+		return B_ERROR;
+	hold.keep = true;
+	if (log != NULL)
+		*log << "the write failed: the partition stays held\n";
+	return kInstallNtfsWriteFailed;
 }
