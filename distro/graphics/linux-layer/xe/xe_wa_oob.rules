@@ -47,9 +47,13 @@
 # version 20 on (HAS_LNCF_MOCS in xe_mocs.c).
 1607983814	GRAPHICS_VERSION_RANGE(1200, 1274)
 # gen12_emit_timestamp_wa() in intel_lrc.c, on every engine of version 12. Whether
-# version 20 has the fault is OPEN, see the last group.
+# version 20 has the fault is not known. It is on there, because it only reads back
+# what the card has just read itself.
 16010904313	GRAPHICS_VERSION_RANGE(1200, 1274)
 		MEDIA_VERSION(1300)
+		GRAPHICS_VERSION_RANGE(2001, 2004)
+		MEDIA_VERSION(1301)
+		MEDIA_VERSION(2000)
 
 # 2. Not known, and on for all chips from version 20: it costs some speed or some
 #    power and does no harm on a chip without the fault. Page tables that the
@@ -98,6 +102,10 @@
 #    wrong, after which the card does not start
 #    (XE_GUC_LOAD_STATUS_KLV_WORKAROUND_INIT_ERROR in xe_guc.c). What each one does is
 #    read from the name of the request in guc_klvs_abi.h; more is not said anywhere.
+#    Six of them R5 goes around on graphics 20.x, without the request and without
+#    knowing the chip (r5_xe_safe.h): 14022293748, 22019794406, 14022866841,
+#    13011645652, 14020001231 and 22022079272. They stay open here: a way around is not
+#    the repair.
 #    Not reached as long as R5 has no video, no compute engine and no memory that comes
 #    in by a page fault: 16026007364, 16023683509, 16022287689 and 18024947630.
 #    Two resets of the drawing engine, soon after each other
@@ -119,5 +127,3 @@
 16022287689	FUNC(r5_xe_not_known)
 #    Forgetting addresses: GuC changes a request for a range
 22022079272	FUNC(r5_xe_not_known)
-#    16010904313 (group 1) for version 20: the clock of a job is read again after a
-#    switch

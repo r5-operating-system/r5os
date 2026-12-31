@@ -111,12 +111,25 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 - **`r5_i915_no_screen.c`** is for `i915`, which knows cards without a screen. It does the same as Linux's code then: an empty description, and `DRIVER_MODESET` off. There is no code here that can write a register. The memory that the firmware keeps for graphics is reported as empty, because R5's first picture is in it.
 - **The screen's interrupts are not answered here.** `intel_extreme` keeps the only handler of the card (design, section 5). `i915`'s own handler must not be installed next to this: a screen interrupt would come again and again. `i915/r5_i915_irq.c` sees to that.
 
+## There is a screen, for Intel
+
+`i915_screen` is `i915` with its own screen code (`scripts/linux-layer-files.sh`, `core_tree_i915_screen`). `no_screen/`, `r5_i915_irq.c` and `r5_i915_place.c` are not in it: the card, its interrupt and its table of addresses are all `i915`'s. `R5_I915_SCREEN` is defined in this build only.
+
+| File in `i915_screen/` | What |
+|---|---|
+| `r5_i915_screen.h` | What the screen code asks of Linux and the layer did not have: the settings of its build, the settings of the card on the PCI bus, ACPI and the maker's name of the computer, brightness, and the types of what is left out |
+| `intel_display_trace.h` | Empty marks in the place of a GPL header |
+| `r5_i915_wires.c` | The slow two wires to a screen (I2C) by hand, when the card's own part for it fails. Written from the I2C rules, because Linux's file is GPL |
+| `r5_i915_left_out.c` | "Not there" for protected films (HDCP), panels on DSI, the sound of Valleyview and `intel_acpi.c`. A computer with a panel on DSI is refused before the screen is touched |
+
+`CORE=i915_screen scripts/test-linux-i915.sh` runs it on this PC with a made-up built-in panel (`scripts/linux-layer-test/intel_card_screen.c`). The panel answers over DisplayPort's thin wires, and a thread reads the picture through the card's table 60 times a second. The test looks at the corners of the picture and at the light behind it. The card says it when i915 lets the panel or itself keep a copy of the picture: R5 turns that off (`always_read_the_picture()`), because nobody tells i915 when the processor renders. It costs some battery. How a real cable is trained and how long a real panel takes is not seen there.
+
 ## There is a screen, for AMD
 
 `amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run on a card.** `no_screen/` is not in that build.
 
 - **`screen/r5_drm_screen.c` asks it for a picture.** It stands on DRM's own way to change screens (`drm_atomic_commit()`) and names no maker. It can say what there is, look for a screen, make a picture that a program and the card both see, calculate a change without doing it, and do it. `scripts/test-linux-screen.sh` runs it on this PC, with DRM's real code and a made-up card with three sockets.
-- **Flips and the pointer** use DRM's own calls too (`page_flip()`, `drm_mode_cursor2_ioctl()`). A flip shows a picture from the next blank on. A buffer of the part that draws gets a number, so that app_server can have the screen show it; the screen keeps the memory as long as it shows it.
+- **Flips and the pointer** use DRM's own calls too (`page_flip()`, `drm_mode_cursor2_ioctl()`). A flip shows a picture from the next blank on. A buffer of the part that renders gets a number, so that app_server can have the screen show it; the screen keeps the memory as long as it shows it.
 - **DRM leaves the pointer of a screen that goes off.** R5 takes it off itself.
 - **When its user goes, all screens go off** before the pictures are given back.
 - **Protection against copying (HDCP) is not offered.** Linux's file for it is GPL, and without the property no program can ask for it.
@@ -248,6 +261,7 @@ What is not as on Linux:
 | `r5_xe_support.c` | Small calls that only `xe` needs, and "not there" for what R5 leaves out |
 | `r5_xe_gpu_scheduler.c` | A queue that is stopped stays stopped, also when a letter to the card gets no answer at that moment |
 | `r5_xe_wa.c`, `r5_xe_lrc.c`, `r5_xe_gt.c` | Repairs for Arc A that `i915` has and `xe` does not |
+| `r5_xe_safe.h`, `r5_xe_guc_tlb_inval.c`, `r5_xe_guc_rc.c`, `r5_xe_gt_idle.c`, `r5_xe_guc_ads.c`, `r5_xe_guc_submit.c` | Lunar Lake and Arc B only: the way around faults that have no repair here. All addresses are forgotten each time, the card does not sleep, and after a hang the whole renderer is reset |
 | `r5_xe_exec.c`, `r5_xe_vm.c` | A job does not wait for others to make room; the shell hears "busy" |
 | `*.rules` | R5's own list of faults in the chips. **Not complete** |
 

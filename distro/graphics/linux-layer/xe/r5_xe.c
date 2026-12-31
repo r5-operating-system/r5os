@@ -41,6 +41,7 @@
 #include "r5_drm_core.h"
 #include "r5_xe.h"
 #include "r5_xe_picture.h"
+#include "r5_xe_safe.h"
 
 
 /* page 0 has nothing, so that a program's mistake is found */
@@ -155,6 +156,26 @@ new_queue(struct r5_core_file* file)
 }
 
 
+/*	Before each job the engine forgets all addresses itself. xe does so in address spaces
+	with a spare page behind the empty places; here it is the second guard against
+	22022079272 (r5_xe_safe.h), for when GuC did not forget one. */
+static int
+forget_before_jobs(struct r5_core_file* file)
+{
+	struct xe_vm* addresses;
+
+	if (!r5_xe_is_safe_way(file->card->xe))
+		return 0;
+	addresses = xe_vm_lookup(to_xe_file(file->own.drm), file->addresses);
+	if (addresses == NULL)
+		return -ENOENT;
+	/* it is new, and has no job yet */
+	addresses->batch_invalidate_tlb = true;
+	xe_vm_put(addresses);
+	return 0;
+}
+
+
 static int
 xe_core_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 {
@@ -182,8 +203,10 @@ xe_core_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 	} while (r5_drm_try_again(status));
 	if (status == 0) {
 		file->addresses = create.vm_id;
-		status = new_queue(file);
+		status = forget_before_jobs(file);
 	}
+	if (status == 0)
+		status = new_queue(file);
 	if (status != 0) {
 		fput(file->own.file);
 		kfree(file);

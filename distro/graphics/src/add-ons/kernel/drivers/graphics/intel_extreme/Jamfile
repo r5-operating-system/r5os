@@ -4,6 +4,7 @@ UsePrivateHeaders [ FDirName graphics intel_extreme ] ;
 UsePrivateHeaders [ FDirName graphics vesa ] ;
 UsePrivateHeaders [ FDirName graphics common ] ;
 UsePrivateHeaders graphics kernel ;
+UsePrivateHeaders r5gpu ;
 UsePrivateHeaders shared ;
 UsePrivateKernelHeaders ;
 

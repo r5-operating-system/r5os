@@ -183,6 +183,7 @@ HOST_TESTS = [
     ("scripts/test-intel-share.cpp", [
         "scripts/intel-host",
         "distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme",
+        "distro/graphics/headers/private/r5gpu",
         "distro/graphics/headers/private/graphics/intel_extreme",
         "haiku/headers/private/graphics/intel_extreme",
         "haiku/headers/private/graphics/common",
