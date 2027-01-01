@@ -17,7 +17,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **Problem 1:** another computer finds an IPv6 address by asking a group that is made from its last 24 bits. The address that a computer makes for itself often ends the same as its link-local one, so both share a group. Removing one left the group for both, and nobody found the other one any more.
 - **Problem 2:** an address that was set while the interface was down never joined its group, because the interface counts as busy while it goes up. For the same reason an interface that went down did not leave its groups.
-- **What changed:** neighbour discovery only leaves the group when no other address of the interface needs it (`ndp_shares_group()`). `Interface::fBusy` now holds the thread that takes the interface up or down, and that thread can use the interface. `Interface::SetDown()` closes the device after all protocols, so that they can still leave their groups.
+- **Problem 3:** with two network cards, the answer to such a question could leave through the wrong card, so on one of the networks nobody found the computer over IPv6. The question comes to a group, and then the buffer has no interface address, only the number of the device. The answer then followed the routing table.
+- **What changed:** neighbour discovery only leaves the group when no other address of the interface needs it (`ndp_shares_group()`). `Interface::fBusy` now holds the thread that takes the interface up or down, and that thread can use the interface. `ndp_receive_solicitation()` takes the interface from the device number. `Interface::SetDown()` closes the device after all protocols, so that they can still leave their groups.
 - **Still open in the issue:** PPP, which is not in the build, and a tunnel with an open connection that can't be added again.
 
 ## 2027-01-01 - NTFS: a full disk says so, and a deleted file is gone at once (#6494)
