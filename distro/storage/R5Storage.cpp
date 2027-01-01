@@ -301,7 +301,8 @@ r5_save_file(const char* path, const void* data, size_t size, mode_t mode)
 		return status;
 
 	struct stat st;
-	if (stat(target.Path(), &st) == 0) {
+	const bool replaces = stat(target.Path(), &st) == 0;
+	if (replaces) {
 		if (!S_ISREG(st.st_mode))
 			return B_BAD_VALUE;
 		mode = st.st_mode & 07777;
@@ -319,17 +320,27 @@ r5_save_file(const char* path, const void* data, size_t size, mode_t mode)
 	if (fd < 0)
 		return error;
 
+	const uint8* bytes = static_cast<const uint8*>(data);
+	size_t left = size;
+	while (status == B_OK && left > 0) {
+		const ssize_t written = write(fd, bytes, left);
+		if (written > 0) {
+			bytes += written;
+			left -= written;
+		} else if (written == 0)
+			status = B_IO_ERROR;
+		else if (errno != EINTR)
+			status = errno;
+	}
+	// A service that saves somebody's file leaves it theirs. Another program
+	// may not give a file away; then it is the caller's, as a new file is.
+	if (status == B_OK && replaces)
+		(void)fchown(fd, st.st_uid, st.st_gid);
+	if (status == B_OK && fchmod(fd, mode) != 0)
+		status = errno;
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
 	close(fd);
-
-	BFile file(temporary.String(), B_WRITE_ONLY);
-	status = file.InitCheck();
-	if (status == B_OK)
-		status = file.WriteExactly(data, size);
-	if (status == B_OK)
-		status = file.SetPermissions(mode);
-	if (status == B_OK)
-		status = file.Sync();
-	file.Unset();
 	if (status == B_OK && rename(temporary.String(), target.Path()) != 0)
 		status = errno;
 	if (status != B_OK)
