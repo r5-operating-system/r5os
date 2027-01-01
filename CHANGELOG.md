@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Disks with sectors of 4096 bytes: a new partition map clears the whole first sector (#5876)
+
+- **Problem:** the first sector of such a disk is 4096 bytes, and only the 512 bytes of the table were written. An old partition map from an image for 512-byte sectors could stay at byte 512. R5 does not look there, but another program might.
+- **What changed:** a new map writes the whole first sector, with zeros behind the table, in one write. This is the same for an MBR and a GUID partition map. A change in an existing MBR leaves the rest of the sector alone.
+
 ## 2027-01-01 - Disks over 2 TiB get a right protective partition table (#5875)
 
 - **Problem:** a GUID partition map starts with a small old partition table that covers the whole disk, so that old programs leave the disk alone. Its size has 32 bits. On a disk over 2 TiB only the low 32 bits were written, so on a disk of 3 TiB it covered about 1 TiB.
