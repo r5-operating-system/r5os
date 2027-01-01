@@ -756,17 +756,16 @@ QueryEntryListCollection::GetNextDirents(struct dirent* buffer, size_t length,
 			result = fQueryListRep->fQueryList.
 				ItemAt(fQueryListRep->fQueryListIndex)->
 					GetNextDirents(buffer, length, count);
-			if (result <= 0) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				// The next volume is still searched, but this one may have
-				// more files (#6257).
-				if (result < 0)
-					fQueryListRep->fStoppedEarly = true;
-				// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The next volume is still searched, but this one may have more
+			// files (#6257).
+			if (result < 0)
+				fQueryListRep->fStoppedEarly = true;
+			// SPDX-SnippetEnd
+			if (result <= 0)
 				break;
-			}
 			if (!fQueryListRep->fPathFilters.IsEmpty()) {
 				entry_ref ref(buffer->d_pdev, buffer->d_pino, buffer->d_name);
 				if (!PathFilter(&ref)) {
