@@ -890,6 +890,22 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether one of these blocks is not for files: see
+	BlockAllocator::_FindSystemBlocks(). Without an allocator the volume is
+	read-only, and nothing can go wrong.
+*/
+bool
+Volume::IsSystemBlock(fsblock_t start, uint32 length) const
+{
+	return fBlockAllocator != NULL
+		&& fBlockAllocator->IsSystemBlock(start, length);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Volume::FreeBlocks(Transaction& transaction, fsblock_t start, uint32 length)
 {

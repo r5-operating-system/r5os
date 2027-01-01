@@ -13,6 +13,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ext2, ext3, ext4: a damaged file can no longer overwrite the file system's own tables (#5980)
+
+- **Problem:** a damaged file can say that one of its blocks is a block where the file system keeps its own things: a bitmap, the table with all files, the journal, or a copy of the superblock. R5 only checked that the block was on the disk. Writing to such a file then spoiled the table, and making the file shorter marked the table's block as free, so a later file could be put on top of it.
+- **What changed:** when a volume is mounted for writing, the driver makes a list of the blocks of every group's tables and of the journal (`BlockAllocator::_FindSystemBlocks()`). `Inode::FindBlock()`, `BlockAllocator::Free()` and the places that read the map of a file refuse a block from that list with "bad data". So does `AllocateBlocks()`, for a volume whose bitmap calls such a block free, and the code that reads the blocks with block numbers. The list is sorted and joined, so most volumes have only a few entries. A volume that is mounted read-only has no list, because nothing is written there.
+- **A damaged folder:** creating something in a folder without any block stopped R5 in the kernel debugger (`We need to add the first node`). It is an error now.
+- **Tested:** new cases in the ext2 tests point a file at each kind of table, on every kind of volume, and let `e2fsck` look afterwards. With the new check switched off, these tests find the damage.
+- **Limits:** a damaged file can be deleted, but its blocks stay in use until `e2fsck` runs. The journal's own map blocks and the orphan file are not in the list.
+- **Still open in #5980:** the extra inode size that the superblock asks for, two threads that share one folder position, and removing an entry while another thread reads the folder.
+
 ## 2027-01-01 - ext2, ext3, ext4: a program can't wipe blocks with a test call any more (#5856, part)
 
 - **Problem:** `ext2_ioctl()` had a test for the block allocator (call 56742) in the normal driver. It took all free blocks, filled them with zeros and never gave them back. It also counted the start of the block group twice, so it cleared blocks that are in use. Every program that could open a file on the disk could call it.
