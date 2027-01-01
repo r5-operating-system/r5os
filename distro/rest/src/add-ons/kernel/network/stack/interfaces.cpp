@@ -535,7 +535,11 @@ InterfaceAddress::_Init(net_interface* netInterface, net_domain* netDomain)
 Interface::Interface(const char* interfaceName,
 	net_device_interface* deviceInterface)
 	:
-	fBusy(false)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBusy(0)
+	// SPDX-SnippetEnd
 {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
