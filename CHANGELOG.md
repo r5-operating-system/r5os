@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Appsolutely: no Open button for a package without a program (#6382)
+
+- **Problem:** every installed package had Open, also a library. A press gave "This package has no program to start."
+- **What changed:** such a package shows a grey "Installed" in its place: in the search results, in a category, on its own page, in the list of versions and on the banner.
+- The store sees it from the links in Deskbar's menu and the package each link belongs to (`SYS:PACKAGE`), so no package file is read for it. Open starts the same links.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
