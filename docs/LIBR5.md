@@ -891,7 +891,7 @@ A place in the text is a `document_position` (section, block, byte offset in the
 
 ## Spelling Kit
 
-`libr5spell.so` (`namespace BSpellingKit`, header `<R5Spelling.h>`, source `distro/spelling`; added 3 Dec 2026, Writan round 5) checks spelling and finds hyphenation points for any program. R5's own code, MIT, written from the documented formats (hunspell(5) for `.aff` and `.dic`, Liang's TeX patterns); no Hunspell or Hyphen code. It links `libbe` only.
+`libr5spell.so` (`namespace BSpellingKit`, header `<R5Spelling.h>`, source `distro/spelling`; added 3 Dec 2026, Writan round 5) checks spelling and finds hyphenation points for any program. R5's own code, MIT, written from the documented formats (hunspell(5) for `.aff` and `.dic`, Liang's TeX patterns); no Hunspell or Hyphen code. It links `libbe`, and `libr5storage.so` to save the personal word list.
 
 | Call or class | What it does |
 |---|---|
@@ -1089,6 +1089,7 @@ The calls take Haiku's disk device objects, whose headers are private (`UsePriva
 | `r5_is_haiku_loader(const char* path)` | Added 14 Dec 2026. True when the file is a boot loader of Haiku's family, Haiku's or R5's (its data hold "Welcome to the Haiku boot loader!", which both log at the start, or "Haiku Boot Loader", the menu title of Haiku's and of older R5 loaders); false when it cannot be read. Until 24 Dec 2026 only the second text counted, and R5's own loader had lost it (#5930); `scripts/check-loader-mark.py` now looks for the texts in the loader of every build. R5 replaces such a loader on an EFI partition and never another system's. The Installer and the update service use it (moved from the Installer). Reads only |
 | `r5_is_external_disk(const BDiskDevice* device)` | Added 9 Dec 2026 (installer and recovery audit A6). True for a disk that is plugged in from outside: removable media, or any disk under `/dev/disk/usb/` or `/dev/disk/mmc/`, also a USB hard disk or SSD that says it is fixed. Never the disk R5 started from; false when that disk is not known. Reads only. The mount_server, Recovery and DriveSetup use it to tell a USB disk from the computer's own disks |
 | `r5_install_file(sourcePath, targetDirectory, targetName)` | Added 17 Dec 2026 (#5651). Moves `sourcePath` into `targetDirectory` as `targetName` when possible; otherwise copies (preserving attributes via `BCopyEngine`) into a hidden temporary file (`.<targetName>.tmp.<pid>`) inside `targetDirectory` and atomically renames it over the destination. On any error the temporary file is removed and an existing target file stays untouched. Used by `settings_datatranslations` and the `DataTranslations` launcher |
+| `r5_save_file(path, data, size, mode)` | Added 1 Jan 2027 (#6518). Writes the data to a hidden file in the same folder, brings it to the disk and renames it over `path`. The file has the old contents or all of the new ones, also after a full disk or a stop halfway. A replaced file keeps its mode, a new one gets `mode` (0644); attributes are not kept. A link is followed. For small files a program has in memory. Used by the personal word list of `libr5spell.so` |
 
 ```
 Application Example :

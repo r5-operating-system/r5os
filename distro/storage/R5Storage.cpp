@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <pwd.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -17,6 +18,7 @@
 #include <Directory.h>
 #include <DiskDevice.h>
 #include <Entry.h>
+#include <File.h>
 #include <FindDirectory.h>
 #include <fs_info.h>
 #include <Path.h>
@@ -279,4 +281,58 @@ r5_install_file(const char* sourcePath, const char* targetDirectory,
 	}
 
 	return B_OK;
+}
+
+
+status_t
+r5_save_file(const char* path, const void* data, size_t size, mode_t mode)
+{
+	if (path == NULL || path[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+
+	BEntry entry(path, true);
+	BPath target;
+	status_t status = entry.GetPath(&target);
+	if (status != B_OK)
+		return status;
+	BPath folder;
+	status = target.GetParent(&folder);
+	if (status != B_OK)
+		return status;
+
+	struct stat st;
+	if (stat(target.Path(), &st) == 0) {
+		if (!S_ISREG(st.st_mode))
+			return B_BAD_VALUE;
+		mode = st.st_mode & 07777;
+	}
+
+	// mkstemp() gives a file that only this program has, mode 0600
+	BString temporary;
+	temporary.SetToFormat("%s/.%s.XXXXXX", folder.Path(), target.Leaf());
+	char* name = temporary.LockBuffer(temporary.Length() + 1);
+	if (name == NULL)
+		return B_NO_MEMORY;
+	const int fd = mkstemp(name);
+	const int error = errno;
+	temporary.UnlockBuffer();
+	if (fd < 0)
+		return error;
+
+	close(fd);
+
+	BFile file(temporary.String(), B_WRITE_ONLY);
+	status = file.InitCheck();
+	if (status == B_OK)
+		status = file.WriteExactly(data, size);
+	if (status == B_OK)
+		status = file.SetPermissions(mode);
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+	if (status == B_OK && rename(temporary.String(), target.Path()) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temporary.String());
+	return status;
 }
