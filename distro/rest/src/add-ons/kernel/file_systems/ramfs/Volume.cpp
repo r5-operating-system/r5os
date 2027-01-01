@@ -139,6 +139,11 @@ Volume::Volume(fs_volume* volume)
 	fAccessTime(0),
 	fMounted(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fDataBlocks = 0;
+	// SPDX-SnippetEnd
 	rw_lock_init(&fLocker, "ramfs volume");
 	recursive_lock_init(&fListenersLock, "ramfs listeners");
 	recursive_lock_init(&fIteratorLock, "ramfs iterators");
@@ -259,9 +264,27 @@ Volume::Unmount()
 off_t
 Volume::CountBlocks() const
 {
-	// TODO: Compute how many pages we are using across all DataContainers.
-	return 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// there is no fixed size: what the files and attributes take, and what is
+	// still free
+	return atomic_get64(const_cast<int64*>(&fDataBlocks)) + CountFreeBlocks();
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Called for each file or attribute that gets another size. */
+void
+Volume::DataSizeChanged(off_t oldSize, off_t newSize)
+{
+	atomic_add64(&fDataBlocks, (newSize + B_PAGE_SIZE - 1) / B_PAGE_SIZE
+		- (oldSize + B_PAGE_SIZE - 1) / B_PAGE_SIZE);
+}
+// SPDX-SnippetEnd
 
 
 off_t

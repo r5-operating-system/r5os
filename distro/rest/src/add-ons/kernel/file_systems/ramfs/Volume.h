@@ -102,6 +102,11 @@ public:
 
 	off_t CountBlocks() const;
 	off_t CountFreeBlocks() const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void DataSizeChanged(off_t oldSize, off_t newSize);
+	// SPDX-SnippetEnd
 
 	status_t SetName(const char *name);
 	const char *GetName() const;
@@ -173,6 +178,11 @@ private:
 	rw_lock					fLocker;
 	String					fName;
 	ino_t					fNextNodeID;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int64					fDataBlocks;
+	// SPDX-SnippetEnd
 	NodeTable				*fNodeTable;
 	DirectoryEntryTable		*fDirectoryEntryTable;
 	IndexDirectory			*fIndexDirectory;
