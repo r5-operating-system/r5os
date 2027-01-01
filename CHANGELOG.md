@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel - a debug kernel accepts an address that does not fit (#3853)
+
+**Problem.** When a program asks for memory at a place where the whole area does not fit, a debug build of the kernel stopped on its own check. The address was moved by a random amount in a range that was smaller than nothing.
+
+**What changed.** The kernel only picks a random place when there is room for one. The program gets "no memory" or another place, as it asked.
+
+**Limits.** The normal R5 does not have that check, and did not stop.
+
+**Tested.** It compiles, and in QEMU the test program that asks for such addresses ends without an error. A debug kernel was not built.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
