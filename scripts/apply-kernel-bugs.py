@@ -1066,6 +1066,7 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
+        "src/add-ons/kernel/partitioning_systems/intel/PartitionMap.cpp",
         "src/tools/fs_shell/block_cache.cpp",
         # R5: the target of a symlink that does not fit
         "src/tools/fs_shell/command_cp.cpp",
