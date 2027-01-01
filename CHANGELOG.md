@@ -70,7 +70,8 @@ RenkuOS found two faults in how net_server reads the saved settings (#6580). Nei
 - **Problem:** on the first real screen with HDR, a click on "On" did nothing: no change of the picture, no question and no error.
 - **Cause:** `DisplayView::AttachedToWindow()` did not name the page as the target of the check box and the brightness slider. A control without a target sends its message to the window, and the Settings window does not know these messages. The log of that start has no line about HDR at all, so app_server was never asked.
 - **What changed:** both controls have the page as their target, like the others on it. The other pages of Settings were searched for the same mistake; there is none.
-- **Limits:** QEMU has no screen with HDR, so the row with the check box is never there. HDR itself has still not been seen on a real screen.
+- **Tested on a real computer** with AMD graphics, its built-in HDR screen and a second screen without HDR: the check box turns HDR on (1920 x 1080, 10 bits), it stays on for 40 seconds and after the screens were off for 5 seconds, it comes back by itself after a restart, and it goes off again with the ordinary picture back.
+- **Limits:** QEMU has no screen with HDR, so the row with the check box is never there. Nobody measured the light or the colours.
 
 ## 2026-12-31 - HDR, step H3: the desktop on a screen in HDR (off)
 
