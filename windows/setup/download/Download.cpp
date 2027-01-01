@@ -286,6 +286,22 @@ file_url(const std::string& tag, const char* name)
 }
 
 
+// "alpha1" as the person reads it: "Alpha 1". "rc1" is "RC 1".
+static std::string
+release_name(const std::string& word)
+{
+	size_t digits = word.find_first_of("0123456789");
+	std::string name = word.substr(0, digits);
+	if (name == "rc")
+		name = "RC";
+	else if (!name.empty())
+		name[0] = (char)toupper((unsigned char)name[0]);
+	if (digits != std::string::npos)
+		name += (name.empty() ? "" : " ") + word.substr(digits);
+	return name;
+}
+
+
 int
 r5_release_latest(ReleaseInfo& info, std::string& error)
 {
@@ -314,6 +330,14 @@ r5_release_latest(ReleaseInfo& info, std::string& error)
 		size_t end = info.tag.find('-', 3);
 		info.version = info.tag.substr(3, end == std::string::npos
 			? std::string::npos : end - 3);
+		// The name of the release is between the two, when it has one.
+		if (end != std::string::npos) {
+			size_t next = info.tag.find('-', end + 1);
+			std::string word = info.tag.substr(end + 1,
+				next == std::string::npos ? std::string::npos : next - end - 1);
+			if (!word.empty() && word.compare(0, 5, "build") != 0)
+				info.version += " " + release_name(word);
+		}
 	}
 	size_t build = info.tag.rfind("build");
 	if (build != std::string::npos)

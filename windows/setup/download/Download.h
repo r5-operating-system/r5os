@@ -24,7 +24,7 @@
 
 struct ReleaseInfo {
 	std::string	tag;			// "r5-2026.1-alpha1-build10102"
-	std::string	version;		// "2026.1"
+	std::string	version;		// "2026.1 Alpha 1", or "2026.1" without a name
 	std::string	build;			// "10102"
 	int64_t		xzBytes;		// the .iso.xz
 	int64_t		imageBytes;		// the image, from the .xz's own index
