@@ -45,8 +45,20 @@ BProxySecureSocket::~BProxySecureSocket()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
+{
+	return ConnectToHost(peer.HostName(), peer.Port(), timeout);
+}
+// SPDX-SnippetEnd
+
+
+status_t
+BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
+	bigtime_t timeout)
 {
 	status_t status = InitCheck();
 	if (status != B_OK)
@@ -60,11 +72,13 @@ BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// an IPv6 address needs its brackets before a port
-	const BString host = peer.HostName();
+	// an IPv6 address needs its brackets before a port, and only there
+	BString host(hostName);
+	if (host.StartsWith("[") && host.EndsWith("]"))
+		host.SetTo(hostName + 1, strlen(hostName) - 2);
 	const bool isIPv6 = host.FindFirst(':') >= 0;
 	connectRequest.SetToFormat("CONNECT %s%s%s:%d HTTP/1.0\r\n\r\n",
-		isIPv6 ? "[" : "", host.String(), isIPv6 ? "]" : "", peer.Port());
+		isIPv6 ? "[" : "", host.String(), isIPv6 ? "]" : "", port);
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -138,7 +152,7 @@ BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	return _SetupConnect(peer.HostName().String());
+	return _SetupConnect(host.String());
 	// SPDX-SnippetEnd
 }
 

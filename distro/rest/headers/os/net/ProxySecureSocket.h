@@ -22,6 +22,14 @@ public:
 	virtual	status_t			Connect(const BNetworkAddress& peer,
 									bigtime_t timeout = B_INFINITE_TIMEOUT);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The proxy looks up the name of the host. This computer may not be able to.
+			status_t			ConnectToHost(const char* hostName, uint16 port,
+									bigtime_t timeout = B_INFINITE_TIMEOUT);
+// SPDX-SnippetEnd
+
 private:
 	const BNetworkAddress		fProxyAddress;
 };
