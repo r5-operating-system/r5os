@@ -202,6 +202,9 @@ def install_kernel_sources() -> None:
         # the debugger's text on a screen in HDR (docs/design/HDR.md)
         "headers/private/kernel/frame_buffer_console.h",
         "src/system/kernel/debug/frame_buffer_console.cpp",
+        # the text console does not write to a picture that is gone (#6502)
+        "src/add-ons/kernel/drivers/common/console.cpp",
+        "src/add-ons/kernel/drivers/graphics/virtio/virtio_gpu.cpp",
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
         "src/add-ons/kernel/busses/scsi/ahci/ahci_port.cpp",
