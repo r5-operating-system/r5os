@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Icon-O-Matic - the color field reaches pure black (#3116)
+
+**Problem.** Drag to the black corner of the color field and the color was almost black, because the field counted one pixel too many.
+
+**What changed.** The last pixel is the end of the field now.
+
+**Tested.** In QEMU: a drag to the corner and past it gives a swatch of exactly 0, 0, 0.
+
 ## 2027-01-01 - Kernel - the system cannot be unmounted, not even by force (#3696)
 
 **Problem.** `unmount -f /boot/system` took the running system away. After that not even `ls` worked, and R5 could not shut down the normal way.
