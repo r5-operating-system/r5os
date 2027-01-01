@@ -1549,6 +1549,126 @@ test_full()
 }
 
 
+// What is written later must fit as well, and the program must hear when it does not.
+static void
+test_reserved()
+{
+	sTest = "space for what is written later";
+	ino_t dir = make_dir(kRoot, "q");
+	make_file(dir, "file", "data");
+	struct fs_info before, after;
+	CHECK(sVolume.ops->read_fs_info(&sVolume, &before) == B_OK);
+	File file = open_file(dir, "file");
+	sKeepUnsaved = true;
+	const std::string chunk(1024 * 1024, 'x');
+	status_t status;
+	off_t offset = 0;
+	do {
+		size_t size = chunk.size();
+		status = file.vnode->ops->write(&sVolume, file.vnode, file.cookie, offset,
+			chunk.data(), &size);
+		if (status == B_OK)
+			offset += size;
+	} while (status == B_OK && offset < 1024 * 1024 * 1024);
+	CHECK(status == -ENOSPC);
+	CHECK(offset <= before.free_blocks * before.block_size);
+	CHECK(offset > (before.free_blocks - 1024) * before.block_size);
+
+	// a write behind the end that does not fit leaves the size as it was
+	struct stat st;
+	size_t size = chunk.size();
+	CHECK(file.vnode->ops->write(&sVolume, file.vnode, file.cookie,
+		offset + 5000000, chunk.data(), &size) == -ENOSPC);
+	CHECK(file.vnode->ops->read_stat(&sVolume, file.vnode, &st) == B_OK);
+	CHECK(st.st_size == offset);
+
+	// all of it goes to the disk
+	sKeepUnsaved = false;
+	CHECK(file.vnode->ops->fsync(&sVolume, file.vnode, false) == B_OK);
+	char text[16];
+	size = sizeof(text);
+	CHECK(file.vnode->ops->read(&sVolume, file.vnode, file.cookie, offset - 16,
+		text, &size) == B_OK && size == 16 && text[15] == 'x');
+	close_file(file);
+	evict_all();
+	CHECK(remove_entry(dir, "file") == B_OK);
+	evict_all();
+
+	// a hole stays a hole, and is empty
+	make_file(dir, "file", "data");
+	file = open_file(dir, "file");
+	size = 4;
+	CHECK(file.vnode->ops->write(&sVolume, file.vnode, file.cookie,
+		20 * 1024 * 1024 + 7, "tail", &size) == B_OK);
+	char around[16];
+	size = sizeof(around);
+	CHECK(file.vnode->ops->read(&sVolume, file.vnode, file.cookie,
+		20 * 1024 * 1024 - 5, around, &size) == B_OK && size == 16);
+	CHECK(memcmp(around, "\0\0\0\0\0\0\0\0\0\0\0\0tail", 16) == 0);
+	CHECK(sVolume.ops->read_fs_info(&sVolume, &after) == B_OK);
+	CHECK((before.free_blocks - after.free_blocks) * before.block_size < 65536);
+	close_file(file);
+	evict_all();
+	CHECK(remove_entry(dir, "file") == B_OK);
+	CHECK(remove_entry(kRoot, "q", true) == B_OK);
+}
+
+
+// The pages of a deleted file that the page writer still has.
+static void
+test_deleted_pages()
+{
+	sTest = "the pages of a deleted file";
+	ino_t dir = make_dir(kRoot, "p");
+	ino_t id = make_file(dir, "file", "data");
+	File file = open_file(dir, "file");
+	// the reference of the page writer
+	Vnode* vnode;
+	CHECK(get_vnode_etc(id, &vnode, false) == B_OK);
+	CHECK(remove_entry(dir, "file") == B_OK);
+
+	char text[] = "more";
+	const iovec vec = {text, 4};
+	size_t size = 4;
+	CHECK(vnode->ops->write_pages(&sVolume, vnode, NULL, 0, &vec, 1, &size)
+		== B_OK && size == 4);
+	char read[5] = "";
+	const iovec readVec = {read, 4};
+	CHECK(vnode->ops->read_pages(&sVolume, vnode, NULL, 0, &readVec, 1, &size)
+		== B_OK);
+	// a program still had it open
+	CHECK(strcmp(read, "more") == 0);
+	close_file(file);
+
+	sCaches[id].areas.used = true;
+	strcpy(text, "maps");
+	CHECK(vnode->ops->write_pages(&sVolume, vnode, NULL, 0, &vec, 1, &size)
+		== B_OK);
+	CHECK(vnode->ops->read_pages(&sVolume, vnode, NULL, 0, &readVec, 1, &size)
+		== B_OK);
+	CHECK(strcmp(read, "maps") == 0);
+	sCaches[id].areas.used = false;
+
+	strcpy(text, "gone");
+	size = 4;
+	CHECK(vnode->ops->write_pages(&sVolume, vnode, NULL, 0, &vec, 1, &size)
+		== B_OK && size == 4);
+	CHECK(vnode->ops->read_pages(&sVolume, vnode, NULL, 0, &readVec, 1, &size)
+		== B_OK);
+	CHECK(strcmp(read, "maps") == 0);
+	void* cookie;
+	CHECK(vnode->ops->open(&sVolume, vnode, O_RDONLY, &cookie)
+		== B_ENTRY_NOT_FOUND);
+	const Names hidden = list(dir);
+	CHECK(hidden.size() == 1);
+	CHECK(rename_entry(dir, hidden.begin()->c_str(), dir, "back")
+		== B_ENTRY_NOT_FOUND);
+	put_vnode_etc(id, false);
+	CHECK(list(dir).empty());
+	CHECK(remove_entry(kRoot, "p", true) == B_OK);
+}
+
+
 static void
 test_last_review()
 {
@@ -1668,6 +1788,8 @@ main(int, char** args)
 		{"rules", &test_rules},
 		{"short", &test_short_names},
 		{"full", &test_full},
+		{"deleted", &test_deleted_pages},
+		{"space", &test_reserved},
 		{"last", &test_last_review},
 	};
 	int ran = 0;
