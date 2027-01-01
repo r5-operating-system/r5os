@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Printing: brightness, contrast and saturation for Epson printers (#5105)
+
+- **What changed:** the print window of the Epson Inkjet driver has three sliders, from -50 to 50, with 0 in the middle (`EpsonInkjetCap.cpp`). The printer does the work: R5 passes the three numbers on with the job (`EscprJob.c`).
+- **A fault in the print window, also in Haiku:** a slider for whole numbers always began at its lowest value, whatever was set, because its place was worked out with a division of whole numbers (`JobSetupView::AddIntSlider()`). Anyone who only clicked OK then printed with the lowest value. The Gutenprint driver has such sliders too. It begins at the right value now, an arrow key moves it by one, and a value no longer drops by one each time the window opens.
+- **Limits:** not printed yet. What the numbers look like on paper is up to the printer.
+
 ## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
 
 - **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.
