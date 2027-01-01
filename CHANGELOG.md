@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Packages - a missing file no longer spoils the first start (#4007)
+
+**Problem.** At the first start, R5 sets up every installed package. When one package names a settings file that is not in it, that setup never counted as done, and it ran again at every start.
+
+**What changed.** Only the missing file is left out, with a line in the log that names the package. The rest of that package and all other packages are set up, and the first start is finished.
+
+**Limits.** The crash of package_daemon in the Haiku ticket did not happen in R5.
+
+**Tested.** In QEMU, with a package that names a file it does not have. Before: "Failed to prepare 1 first boot packages" and the mark of the first start stayed. Now: the setup is done and the mark is gone.
+
 ## 2027-01-01 - Find - says when a file on a bad disk can't be read (#6696)
 
 **Problem.** When a disk gives an error, a file that cannot be read was left out of the results without a word. There were two places: Tracker left out a file that it could not open, and BFS skipped a file during the search.
