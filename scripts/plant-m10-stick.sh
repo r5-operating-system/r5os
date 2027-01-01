@@ -40,6 +40,8 @@
 # "PLAY=FOLDER plant-m10-stick.sh amd-default" asks whether AMD's own driver can be
 # on by default, with the command amd-check: the driver is the one in the image, and
 # no setting turns it or anything else on.
+# "PLAY=FOLDER plant-m10-stick.sh amd-hdr" is the same stick with HDR for the desktop
+# in Settings, Display, for "amd-check hdr". HDR itself is off until a person turns it on.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 # When the image has a driver in its own package already, as it has intel_gpu,
 # intel_gpu_screen and amd_gpu, that one is used and FILE is left out: with two, R5
@@ -123,8 +125,9 @@ amd | amd-flips)
 	blocked=add-ons/kernel/drivers/bin/radeon_hd
 	[ -z "${AMD_GPU:-}" ] || cp "$AMD_GPU" "$STAGE/amd_gpu"
 	;;
-amd-default)
+amd-default | amd-hdr)
 	printf 'gpu_debug true\n' > "$STAGE/radeon_hd"
+	[ "$1" = amd-default ] || echo 'gpu_hdr_desktop true' >> "$STAGE/radeon_hd"
 	[ -n "${PLAY:-}" ] || { echo "plant FAIL: PLAY is no folder" >&2; exit 1; }
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-check" > "$STAGE/amd-check"
 	chmod 755 "$STAGE/amd-check"
@@ -132,7 +135,7 @@ amd-default)
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd, amd-flips or amd-default)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd, amd-flips, amd-default or amd-hdr)" >&2
 	exit 1
 	;;
 esac
