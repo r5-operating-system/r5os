@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel: memory stays reserved when a program frees a piece in the middle of an area (#5920)
+
+- **Problem:** R5 reserves memory for what a program may write to. When a program had changed the access rights of part of an area and then freed a piece in the middle, the last part became an area of its own, and its reservation was computed before it had its access rights. Only the pages that were present counted, so memory the program could write to was not reserved any more. Haiku has the same code.
+- **What changed:** the second area gets its access rights before that step.
+- **Also:** a lock was taken twice when there was no memory left to move pages in the swap space to the second area. The lower locks are released first now.
+- **Left in the issue:** the panic when the pages cannot be moved back either. The other point of the issue, pages and bytes that were mixed up, was repaired before.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.

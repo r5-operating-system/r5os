@@ -1257,6 +1257,22 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 			free_etc(secondAreaNewProtections, allocationFlags);
 			return B_NO_MEMORY;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The second area needs its bits before its commitment is computed. The
+		// old array stays as it is until nothing can fail any more.
+		memset(secondAreaNewProtections, 0,
+			area_page_protections_size(secondSize));
+		const size_t firstPage = (offset + size) / B_PAGE_SIZE;
+		for (size_t i = 0; i < secondSize / B_PAGE_SIZE; i++) {
+			const size_t page = firstPage + i;
+			const uint8 bits
+				= (area->page_protections[page / 2] >> ((page % 2) * 4)) & 0x0f;
+			secondAreaNewProtections[i / 2] |= bits << ((i % 2) * 4);
+		}
+		// SPDX-SnippetEnd
 	}
 
 	virtual_address_restrictions addressRestrictions = {};
@@ -1323,6 +1339,15 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		}
 
 		if (error != B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// When Adopt() failed the lower caches are still locked. Letting go
+			// of the second cache below locks its source itself.
+			cacheChainLocker.Unlock(cache);
+			cacheChainLocker.SetTo(cache);
+			// SPDX-SnippetEnd
+
 			cache->TakeCommitmentFrom(secondCache, commitmentStolen);
 
 			// Move the pages back.
@@ -1363,6 +1388,11 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 			}
 			area->cache->Commit(areaCommit, priority);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			secondArea->page_protections = secondAreaNewProtections;
+			// SPDX-SnippetEnd
 			const off_t secondCommit = compute_area_page_commitment(secondArea) * B_PAGE_SIZE;
 			secondArea->cache->Commit(secondCommit, priority);
 		}
@@ -1433,16 +1463,7 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		uint8* areaOldProtections = area->page_protections;
 		area->page_protections = areaNewProtections;
 
-		// Shift the protection bits of the second area to the start of
-		// the old array.
-		const size_t oldBytes = area_page_protections_size(oldSize);
-		addr_t secondAreaOffset = secondBase - area->Base();
-		ssize_t secondAreaPagesShifted = secondAreaOffset / B_PAGE_SIZE;
-		bitmap_shift<uint8>(areaOldProtections, oldBytes * 8, -(secondAreaPagesShifted * 4));
-
-		// Copy the protection bits of the second area.
-		const size_t secondAreaBytes = area_page_protections_size(secondSize);
-		memcpy(secondAreaNewProtections, areaOldProtections, secondAreaBytes);
+		// The bits of the second area were copied above.
 		secondArea->page_protections = secondAreaNewProtections;
 
 		// We don't need this anymore.
