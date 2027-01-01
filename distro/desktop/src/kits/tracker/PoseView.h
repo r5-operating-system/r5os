@@ -925,7 +925,13 @@ private:
 // SPDX-SnippetEnd
 	BStringList fMimeTypesInSelectionCache;
 		// used for mime string based icon highliting during a drag
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+protected:
 	BObjectList<Model, true>* fZombieList;
+private:
+// SPDX-SnippetEnd
 	BObjectList<BColumn, true>* fColumnList;
 	BStringList fMimeTypeList;
 	BObjectList<Model>* fBrokenLinks;
