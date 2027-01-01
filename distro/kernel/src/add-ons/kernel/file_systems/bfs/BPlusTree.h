@@ -174,7 +174,7 @@ struct node_and_key {
 
 class CachedNode {
 public:
-	CachedNode(BPlusTree* tree)
+	CachedNode(BPlusTree* tree = NULL)
 		:
 		fTree(tree),
 		fNode(NULL),
@@ -205,6 +205,8 @@ public:
 #endif
 	}
 
+			void				SetTree(BPlusTree* tree);
+
 			const bplustree_node* SetTo(off_t offset, bool check = true);
 			status_t			SetTo(off_t offset,
 									const bplustree_node** _node,
@@ -215,6 +217,8 @@ public:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			SetToHeader(const bplustree_header** _header);
+			// why the SetTo() that returns the node returned none
+			status_t			Status() const { return fStatus; }
 // SPDX-SnippetEnd
 			void				Unset();
 
@@ -237,6 +241,12 @@ public:
 protected:
 			status_t			InternalSetTo(Transaction* transaction,
 									off_t offset);
+
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			fStatus = B_NO_INIT;
+			// SPDX-SnippetEnd
 
 			BPlusTree*			fTree;
 			bplustree_node*		fNode;
@@ -277,8 +287,16 @@ public:
 			status_t			Validate(bool repair, bool& _errorsFound,
 									bool* _entriesMissed = NULL);
 			status_t			DropFreeList();
+			void				IteratorsDone(bool success);
 			// SPDX-SnippetEnd
 			status_t			MakeEmpty();
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			RebuildDone();
+	static	void				FillHeader(bplustree_header* header,
+									Inode* stream);
+			// SPDX-SnippetEnd
 
 			status_t			Remove(Transaction& transaction,
 									const uint8* key, uint16 keyLength,
@@ -313,6 +331,20 @@ public:
 									off_t* value);
 
 #if !_BOOT_MODE
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Why Insert() or Remove() failed when it is not the tree that is
+			// damaged: no memory, or no space on the disk
+			status_t			PassingError() const { return fPassingError; }
+			void				ForgetPassingError() { fPassingError = B_OK; }
+			// An index without the magic number in its header is not whole
+			// (Volume::MarkDamagedIndex()). While checkfs makes it again, all
+			// that changes belongs in it.
+			bool				IsLeftAlone() const
+									{ return fHeader.magic == 0 && !fInRebuild; }
+			void				RebuildStopped() { fInRebuild = false; }
+			// SPDX-SnippetEnd
 	static	int32				TypeCodeToKeyType(type_code code);
 	static	int32				ModeToKeyType(mode_t mode);
 
@@ -406,6 +438,12 @@ private:
 #if !_BOOT_MODE
 			mutex				fIteratorLock;
 			SinglyLinkedList<TreeIterator> fIterators;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			fPassingError = B_OK;
+			bool				fInRebuild = false;
+			// SPDX-SnippetEnd
 #endif
 };
 
@@ -418,22 +456,31 @@ public:
 								TreeIterator(BPlusTree* tree);
 								~TreeIterator();
 
-			status_t			Goto(int8 to);
-			status_t			Traverse(int8 direction, void* key,
-									uint16* keyLength, uint16 maxLength,
+			status_t			Goto(CachedNode& cached, int8 to);
+			status_t			Traverse(CachedNode& cached, int8 direction,
+									void* key, uint16* keyLength, uint16 maxLength,
 									off_t* value, uint16* duplicate = NULL);
 			status_t			Find(const uint8* key, uint16 keyLength);
 
-			status_t			Rewind();
-			status_t			GetNextEntry(void* key, uint16* keyLength,
+			status_t			Rewind(CachedNode& cached);
+			status_t			GetNextEntry(CachedNode& cached,
+									void* key, uint16* keyLength,
 									uint16 maxLength, off_t* value,
 									uint16* duplicate = NULL);
-			status_t			GetPreviousEntry(void* key, uint16* keyLength,
+			status_t			GetPreviousEntry(CachedNode& cached,
+									void* key, uint16* keyLength,
 									uint16 maxLength, off_t* value,
 									uint16* duplicate = NULL);
 			void				SkipDuplicates();
 
 			BPlusTree*			Tree() const { return fTree; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The last error was in the files of one key: the next call goes
+			// on with the next key.
+			bool				IsPastDamage() const { return fIsPastDamage; }
+			// SPDX-SnippetEnd
 
 #ifdef DEBUG
 			void				Dump();
@@ -451,6 +498,8 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			void				Moved(off_t oldOffset, off_t newOffset,
 									int32 keyShift);
+			void				TransactionDone(bool success);
+			void				_SavePosition();
 			// SPDX-SnippetEnd
 			void				Stop();
 
@@ -472,6 +521,20 @@ private:
 			bool				fBetweenKeys;
 									// a merge put the iterator between two
 									// keys: fCurrentKey is the one before
+			bool				fIsPastDamage = false;
+
+			// Where it was before the open transaction moved it
+			struct {
+				off_t			node;
+				int32			key;
+				off_t			duplicate_node;
+				uint16			duplicate;
+				uint16			num_duplicates;
+				bool			is_fragment;
+				bool			between_keys;
+				off_t			nodes_passed;
+			}					fSaved;
+			bool				fIsSaved;
 			// SPDX-SnippetEnd
 };
 
@@ -558,26 +621,26 @@ BPlusTree::Insert(Transaction& transaction, double key, off_t value)
 
 
 inline status_t
-TreeIterator::Rewind()
+TreeIterator::Rewind(CachedNode& cached)
 {
-	return Goto(BPLUSTREE_BEGIN);
+	return Goto(cached, BPLUSTREE_BEGIN);
 }
 
 
 inline status_t
-TreeIterator::GetNextEntry(void* key, uint16* keyLength, uint16 maxLength,
+TreeIterator::GetNextEntry(CachedNode& cached, void* key, uint16* keyLength, uint16 maxLength,
 	off_t* value, uint16* duplicate)
 {
-	return Traverse(BPLUSTREE_FORWARD, key, keyLength, maxLength, value,
+	return Traverse(cached, BPLUSTREE_FORWARD, key, keyLength, maxLength, value,
 		duplicate);
 }
 
 
 inline status_t
-TreeIterator::GetPreviousEntry(void* key, uint16* keyLength, uint16 maxLength,
+TreeIterator::GetPreviousEntry(CachedNode& cached,void* key, uint16* keyLength, uint16 maxLength,
 	off_t* value, uint16* duplicate)
 {
-	return Traverse(BPLUSTREE_BACKWARD, key, keyLength, maxLength, value,
+	return Traverse(cached, BPLUSTREE_BACKWARD, key, keyLength, maxLength, value,
 		duplicate);
 }
 

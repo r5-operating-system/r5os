@@ -7,7 +7,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #define SERVER_SOFTWARE "R5/PoorMan"
-#define SERVER_ADDRESS "https://r5-operating-system.github.io/"
+#define SERVER_ADDRESS "https://www.r5os.org/"
 // SPDX-SnippetEnd
 
 #endif /* _VERSION_H_ */

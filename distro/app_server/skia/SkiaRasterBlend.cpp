@@ -14,6 +14,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "comp_op.h"
+
 #if defined(__x86_64__)
 #include <immintrin.h>
 
@@ -230,6 +232,7 @@ public:
 	}
 
 	bool Linear() const { return fB.linear != 0; }
+	bool Glass() const { return fB.glass != 0; }
 
 	inline I4 OverPixel(const I4& d, const I4& s, int32 cov) const
 	{
@@ -319,6 +322,11 @@ private:
 				alpha = 255;
 				if (cov == 255)
 					return Channel(s, k);
+				if (fB.glass != 0 && d.a != 255) {
+					I4 r = Composite(d, s.r, s.g, s.b, cov);
+					alpha = r.a;
+					return Channel(r, k);
+				}
 				return AlphaChannel(dk, Channel(s, k), cov);
 			}
 			default:
@@ -382,6 +390,9 @@ private:
 	{
 		if (cov == 255)
 			return I4{ sr, sg, sb, 255 };
+		// see over() in SkiaShaders.h
+		if (fB.glass != 0 && d.a != 255)
+			return Composite(d, sr, sg, sb, cov);
 		I4 r;
 		AlphaRGB(d, sr, sg, sb, cov, r);
 		r.a = 255;
@@ -432,13 +443,7 @@ private:
 		return r;
 	}
 
-	static inline I4 ScaleBy(const I4& s, int32 cov)
-	{
-		return I4{ (s.r * cov + 255) / 256, (s.g * cov + 255) / 256,
-			(s.b * cov + 255) / 256, (s.a * cov + 255) / 256 };
-	}
-
-	I4 CompOp(int32 op, const I4& d, I4 s, int32 cov) const;
+	I4 CompOp(int32 op, const I4& d, const I4& s, int32 cov) const;
 
 	static inline int32 Brightness(int32 r, int32 g, int32 b)
 	{
@@ -471,117 +476,12 @@ private:
 
 
 I4
-Blender::CompOp(int32 op, const I4& d, I4 s, int32 cov) const
+Blender::CompOp(int32 op, const I4& d, const I4& s, int32 cov) const
 {
-	if (op == 0 || op == 1) {
-		// source in, source out
-		int32 da = op == 0 ? d.a : 255 - d.a;
-		I4 v{ (s.r * da + 255) / 256, (s.g * da + 255) / 256,
-			(s.b * da + 255) / 256, (s.a * da + 255) / 256 };
-		if (cov < 255) {
-			int32 k = 255 - cov;
-			return I4{ (d.r * k + 255) / 256 + (v.r * cov + 255) / 256,
-				(d.g * k + 255) / 256 + (v.g * cov + 255) / 256,
-				(d.b * k + 255) / 256 + (v.b * cov + 255) / 256,
-				(d.a * k + 255) / 256 + (v.a * cov + 255) / 256 };
-		}
-		return v;
-	}
-	if (op == 2) {
-		// source atop
-		if (cov < 255)
-			s = ScaleBy(s, cov);
-		int32 sa = 255 - s.a;
-		return I4{ (s.r * d.a + d.r * sa + 255) / 256,
-			(s.g * d.a + d.g * sa + 255) / 256,
-			(s.b * d.a + d.b * sa + 255) / 256, d.a };
-	}
-	if (op == 3) {
-		// destination over
-		if (cov < 255)
-			s = ScaleBy(s, cov);
-		int32 d1a = 255 - d.a;
-		return I4{ d.r + (s.r * d1a + 255) / 256, d.g + (s.g * d1a + 255) / 256,
-			d.b + (s.b * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 255) / 256 };
-	}
-	if (op == 4) {
-		// destination in
-		int32 sa = s.a;
-		if (cov < 255)
-			sa = 255 - (cov * (255 - sa) + 255) / 256;
-		return I4{ (d.r * sa + 255) / 256, (d.g * sa + 255) / 256,
-			(d.b * sa + 255) / 256, (d.a * sa + 255) / 256 };
-	}
-	if (op == 5) {
-		// destination out
-		int32 sa = s.a;
-		if (cov < 255)
-			sa = (sa * cov + 255) / 256;
-		sa = 255 - sa;
-		return I4{ (d.r * sa + 8) / 256, (d.g * sa + 8) / 256,
-			(d.b * sa + 8) / 256, (d.a * sa + 8) / 256 };
-	}
-	if (op == 6) {
-		// destination atop
-		int32 da = 255 - d.a;
-		if (cov < 255) {
-			int32 vr = (d.r * s.a + s.r * da + 255) / 256;
-			int32 vg = (d.g * s.a + s.g * da + 255) / 256;
-			int32 vb = (d.b * s.a + s.b * da + 255) / 256;
-			int32 alpha = 255 - cov;
-			return I4{ (d.r * alpha + 255) / 256 + (vr * cov + 255) / 256,
-				(d.g * alpha + 255) / 256 + (vg * cov + 255) / 256,
-				(d.b * alpha + 255) / 256 + (vb * cov + 255) / 256,
-				(d.a * alpha + 255) / 256 + (s.a * cov + 255) / 256 };
-		}
-		return I4{ (d.r * s.a + s.r * da + 255) / 256,
-			(d.g * s.a + s.g * da + 255) / 256,
-			(d.b * s.a + s.b * da + 255) / 256, s.a };
-	}
-	if (op == 8) {
-		// clear
-		if (cov < 255) {
-			int32 k = 255 - cov;
-			return I4{ (d.r * k + 255) / 256, (d.g * k + 255) / 256,
-				(d.b * k + 255) / 256, (d.a * k + 255) / 256 };
-		}
-		return I4{ 0, 0, 0, 0 };
-	}
-	if (cov < 255)
-		s = ScaleBy(s, cov);
-	if (s.a == 0)
-		return d;
-	if (op == 7) {
-		// xor
-		int32 s1a = 255 - s.a;
-		int32 d1a = 255 - d.a;
-		return I4{ (d.r * s1a + s.r * d1a + 255) / 256,
-			(d.g * s1a + s.g * d1a + 255) / 256,
-			(d.b * s1a + s.b * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 127) / 128 };
-	}
-	int32 alpha = s.a + d.a - (s.a * d.a + 255) / 256;
-	if (op == 9) {
-		// difference
-		int32 mr = imin(s.r * d.a, d.r * s.a);
-		int32 mg = imin(s.g * d.a, d.g * s.a);
-		int32 mb = imin(s.b * d.a, d.b * s.a);
-		return I4{ s.r + d.r - (2 * mr + 255) / 256,
-			s.g + d.g - (2 * mg + 255) / 256,
-			s.b + d.b - (2 * mb + 255) / 256, alpha };
-	}
-	// lighten (10) and darken (11)
-	int32 d1a = 255 - d.a;
-	int32 s1a = 255 - s.a;
-	int32 sdr = s.r * d.a, sdg = s.g * d.a, sdb = s.b * d.a;
-	int32 dsr = d.r * s.a, dsg = d.g * s.a, dsb = d.b * s.a;
-	int32 mr = op == 10 ? imax(sdr, dsr) : imin(sdr, dsr);
-	int32 mg = op == 10 ? imax(sdg, dsg) : imin(sdg, dsg);
-	int32 mb = op == 10 ? imax(sdb, dsb) : imin(sdb, dsb);
-	return I4{ (mr + s.r * d1a + d.r * s1a + 255) / 256,
-		(mg + s.g * d1a + d.g * s1a + 255) / 256,
-		(mb + s.b * d1a + d.b * s1a + 255) / 256, alpha };
+	const comp_op_pixel destination = { d.r, d.g, d.b, d.a };
+	const comp_op_pixel source = { s.r, s.g, s.b, s.a };
+	const comp_op_pixel r = comp_op(op, destination, source, cov);
+	return I4{ r.r, r.g, r.b, r.a };
 }
 
 
@@ -619,9 +519,9 @@ Blender::BlendPixel(const I4& d, int32 cov, int32 x, int32 y,
 				}
 				break;
 			case 6:
-				// bilinearDirectHit() is only true with sampling 3,
-				// which stays with the shader
-				r = I4{ c.r, c.g, c.b, d.a };
+				// only with Painter's sampling, which stays with the
+				// shader
+				r = c;
 				break;
 			case 7:
 				if (c.a == 255)
@@ -829,11 +729,13 @@ static const bool sOverAvx = (r5_x86_cpu_flags() & R5_CPU_AVX2) != 0;
 	pixels at a time: no coverage leaves the pixel, full coverage writes
 	the source with alpha 255, the rest ((s - d) * cov + d * 256) / 256
 	per channel with alpha 255. That sum is never negative (cov <= 255),
-	so the shift is the division. Returns how many pixels it did; the
-	caller does the rest one by one.
+	so the shift is the division. With glass it stops before the first 8 that
+	have a pixel with another alpha than 255. Returns how many pixels it did;
+	the caller does the rest one by one.
 */
 static int32 __attribute__((target("avx2")))
-over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
+over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s,
+	bool glass)
 {
 	const __m256i byteMask = _mm256_set1_epi32(0xff);
 	const __m256i sr = _mm256_set1_epi32(s.r);
@@ -853,6 +755,9 @@ over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
 		if (_mm256_movemask_epi8(none) == -1)
 			continue;
 		__m256i dst = _mm256_loadu_si256((const __m256i*)(row + i * 4));
+		if (glass && _mm256_movemask_epi8(_mm256_cmpeq_epi32(
+				_mm256_and_si256(dst, alpha), alpha)) != -1)
+			break;
 		__m256i db = _mm256_and_si256(dst, byteMask);
 		__m256i dg = _mm256_and_si256(_mm256_srli_epi32(dst, 8), byteMask);
 		__m256i dr = _mm256_and_si256(_mm256_srli_epi32(dst, 16), byteMask);
@@ -1007,8 +912,10 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 			int32 count = to - from + 1;
 			int32 i = 0;
 #if defined(__x86_64__)
-			if (!blender.Linear() && sOverAvx)
-				i = over_span_avx(row, coverRow, count, overSource);
+			if (!blender.Linear() && sOverAvx) {
+				i = over_span_avx(row, coverRow, count, overSource,
+					blender.Glass());
+			}
 #endif
 			for (; i < count; i++) {
 				int32 cov = coverRow[i * 4 + 3];

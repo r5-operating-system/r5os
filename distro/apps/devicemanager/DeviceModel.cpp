@@ -22,6 +22,13 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <R5UI.h>
+#include <SensorRoster.h>
+#include <r5_screen_calls.h>
+// SPDX-SnippetEnd
 #include <USBKit.h>
 
 #include <bus/PCI.h>
@@ -98,6 +105,17 @@ DeviceRecord::CanToggleDriver() const
 		return false;
 	return DriverUtils::IsPackagedDriver(driverPath);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+const BString&
+DeviceRecord::DriverLabel() const
+{
+	return makerDriver.IsEmpty() ? driverName : makerDriver;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - helpers
@@ -292,6 +310,11 @@ DeviceModel::Scan()
 	_FindDrivers();
 	_FindBusDrivers();
 	_MatchGraphics();
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	_MatchMakerDrivers();
+	// SPDX-SnippetEnd
 	for (size_t i = 0; i < fRecords.size(); i++) {
 		_Classify(fRecords[i]);
 		_SetStatus(fRecords[i]);
@@ -676,6 +699,13 @@ DeviceModel::_MatchGraphics()
 			if (!hexPrefix) {
 				record->driverName = prefix;
 				record->driverPath = _DriverFile(prefix);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// The one with the screens has another name than its node.
+				if (BString("graphics/") << prefix == R5_SCREEN_NODE_INTEL)
+					record->driverPath = _DriverFile(R5_SCREEN_DRIVER_INTEL);
+				// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -702,6 +732,48 @@ DeviceModel::_MatchGraphics()
 		only->driverPath = _DriverFile(genericDriver);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	A graphics card that is drawn on by its maker's driver. The driver of the
+	screen stays the one that names the card in the log and in the paths, so
+	driverName does not change.
+*/
+void
+DeviceModel::_MatchMakerDrivers()
+{
+	r5_gpu_activity_info info;
+	for (int32 gpu = 0; r5_get_gpu_activity(gpu, &info) == B_OK; gpu++) {
+		const char* maker = r5_gpu_maker_name(info.vendor);
+		if (info.driver[0] == '\0' || maker == NULL)
+			continue;
+
+		BString label;
+		r5_graphics_driver_name(maker, info.driver, &label);
+		// distro/graphics/gpu-driver names its files after the maker.
+		BString file(maker);
+		file.ToLower() << "_gpu";
+		BString path = _DriverFile(file);
+
+		for (size_t i = 0; i < fRecords.size(); i++) {
+			DeviceRecord* record = fRecords[i];
+			if (dynamic_cast<DevicePCI*>(record->device) == NULL
+				|| (uint32)atoi(record->RawValue(B_DEVICE_VENDOR_ID))
+					!= info.vendor
+				|| (uint32)atoi(record->RawValue(B_DEVICE_ID)) != info.device) {
+				continue;
+			}
+			record->makerDriver = label;
+			record->maker = maker;
+			// When the maker's driver has the screens too, _MatchGraphics() knows it.
+			if (!path.IsEmpty() && record->driverName != file)
+				record->driverPath = path;
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ BString
@@ -796,9 +868,17 @@ DeviceModel::_Classify(DeviceRecord* record)
 	// Location, in words.
 	BString pciBus = record->RawValue(B_PCI_DEVICE_BUS);
 	if (dynamic_cast<DevicePCI*>(device) != NULL && !pciBus.IsEmpty()) {
-		record->location.SetToFormat(B_TRANSLATE("PCI bus %s, device %s, function %s"),
-			pciBus.String(), record->RawValue(B_PCI_DEVICE_DEVICE).String(),
-			record->RawValue(B_PCI_DEVICE_FUNCTION).String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		record->location = B_TRANSLATE(
+			"PCI bus %bus%, device %device%, function %function%");
+		record->location.ReplaceFirst("%bus%", pciBus);
+		record->location.ReplaceFirst("%device%",
+			record->RawValue(B_PCI_DEVICE_DEVICE));
+		record->location.ReplaceFirst("%function%",
+			record->RawValue(B_PCI_DEVICE_FUNCTION));
+		// SPDX-SnippetEnd
 	} else if (!record->RawValue("acpi/path").IsEmpty()) {
 		record->location = record->RawValue("acpi/path");
 	} else if (record->parent != NULL) {

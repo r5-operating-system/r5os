@@ -81,6 +81,13 @@ public:
 	const char* FittingText(const BPoseView*);
 		// returns text, recalculating if not yet calculated
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static int32 Today();
+		// a number for the calendar day of now
+// SPDX-SnippetEnd
+
 	virtual int Compare(WidgetAttributeText&, BPoseView* view) = 0;
 		// override to define a compare of two different attributes for
 		// sorting
@@ -311,6 +318,12 @@ protected:
 	bool fLastClockIs24;
 	DateOrder fLastDateOrder;
 	FormatSeparator fLastTimeFormatSeparator;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32 fLastDay;
+		// the day the text was made for: "Today" is another date tomorrow
+// SPDX-SnippetEnd
 };
 
 

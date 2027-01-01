@@ -53,17 +53,20 @@ Inode::Inode(Volume* volume, cluster_t cluster, uint32 offset)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		uint64 bytes = fVolume->ChainBytes(Cluster());
+		uint64 bytes;
+		fInitStatus = fVolume->ChainBytes(Cluster(), bytes);
 		fFileInfoEntry.file_info.size1 = B_HOST_TO_LENDIAN_INT64(bytes);
 		fFileInfoEntry.file_info.size2 = fFileInfoEntry.file_info.size1;
 		fCommittedValid = bytes;
 		// SPDX-SnippetEnd
 	} else {
 		fInitStatus = UpdateNodeFromDisk();
-		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
-			fMap = file_map_create(fVolume->ID(), ID(), Size());
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fInitStatus == B_OK)
+			EnsureCache();
+		// SPDX-SnippetEnd
 	}
 	TRACE("Inode::Inode(%" B_PRIdINO ") end\n", ID());
 }
@@ -100,15 +103,14 @@ Inode::Inode(Volume* volume, ino_t ino)
 	// SPDX-License-Identifier: MIT
 	if (fInitStatus == B_OK && ID() != 1) {
 		fInitStatus = UpdateNodeFromDisk();
-		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
-			fMap = file_map_create(fVolume->ID(), ID(), Size());
-		}
+		if (fInitStatus == B_OK)
+			EnsureCache();
 	} else if (fInitStatus == B_OK && ID() == 1) {
 		fFileEntry.file.SetAttribs(EXFAT_ENTRY_ATTRIB_SUBDIR);
 		fFileInfoEntry.file_info.SetStartCluster(Cluster());
 		fFileInfoEntry.file_info.SetFlag(0);
-		uint64 bytes = fVolume->ChainBytes(Cluster());
+		uint64 bytes;
+		fInitStatus = fVolume->ChainBytes(Cluster(), bytes);
 		fFileInfoEntry.file_info.size1 = B_HOST_TO_LENDIAN_INT64(bytes);
 		fFileInfoEntry.file_info.size2 = fFileInfoEntry.file_info.size1;
 		fCommittedValid = bytes;
@@ -189,6 +191,14 @@ Inode::UpdateNodeFromDisk()
 			strerror(status));
 		return status;
 	}
+	if ((int64)found.data_length < 0) {
+		// off_t cannot have this length. It is damaged.
+		return B_BAD_DATA;
+	}
+	// What seems to be in a damaged folder can be the entry of a file in another
+	// folder, which has an inode of its own.
+	fDamaged = !exfat_length_ok(fVolume->Disk(), &found)
+		|| (!dir.root && !exfat_length_ok(fVolume->Disk(), &dir));
 	memcpy(&fFileEntry, found.primary, 32);
 	fFileInfoEntry.file_info.SetStartCluster(found.first_cluster);
 	fFileInfoEntry.file_info.SetFlag(found.flags);
@@ -322,7 +332,13 @@ Inode::CheckChain()
 			dprintf("exfat: ino %" B_PRIdINO " has a FAT chain that loops\n",
 				ID());
 		}
-		fVolume->MarkReadOnly();
+		// Not in the middle of what another thread changes on the disk. It
+		// can wait for this one, so without the lock nothing more is written.
+		MutexTryLocker allocation(fVolume->AllocLock());
+		if (allocation.IsLocked())
+			fVolume->StopWriting();
+		else
+			fVolume->MarkReadOnly();
 	}
 	atomic_set(&fChainState, loops ? -1 : 1);
 	return loops ? B_BAD_DATA : B_OK;
@@ -330,17 +346,19 @@ Inode::CheckChain()
 // SPDX-SnippetEnd
 
 
-cluster_t
-Inode::NextCluster(cluster_t cluster) const
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Inode::NextCluster(cluster_t cluster, cluster_t& _next) const
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (!IsContiguous())
-		return GetVolume()->NextCluster(cluster);
-	// SPDX-SnippetEnd
-	return cluster + 1;
+		return GetVolume()->NextCluster(cluster, _next);
+	_next = cluster + 1;
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 mode_t
@@ -374,6 +392,12 @@ Inode::CheckPermissions(int accessMode) const
 	// you never have write access to a read-only volume
 	if ((accessMode & W_OK) != 0 && fVolume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((accessMode & W_OK) != 0 && IsDamaged())
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	return check_access_permissions(accessMode, Mode(), (gid_t)GroupID(),
 		(uid_t)UserID());
@@ -397,9 +421,23 @@ Inode::EnsureCache()
 {
 	if (fCache != NULL || IsDirectory() || IsSymLink() || ID() == 1)
 		return;
-	fCache = file_cache_create(fVolume->ID(), ID(), Size());
+	// The map comes first: the VFS keeps its own reference to a cache once it
+	// is created.
 	if (fMap == NULL)
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+	if (fMap != NULL)
+		fCache = file_cache_create(fVolume->ID(), ID(), Size());
+}
+
+
+/*!	False for a file whose cache or map could not be made, without memory. The
+	kernel must not get such an inode.
+*/
+bool
+Inode::HasCaches() const
+{
+	return IsDirectory() || IsSymLink() || ID() == 1
+		|| (fCache != NULL && fMap != NULL);
 }
 // SPDX-SnippetEnd
 
@@ -442,9 +480,10 @@ Inode::_Init()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	fDamaged = false;
 	fDeleted = false;
 	fDataDirty = false;
-	fTimeKept = false;
+	fKeptTimes = 0;
 	fChanges = 0;
 	mutex_init(&fWriterLock, "exfat writer");
 	atomic_set(&fWriter, -1);

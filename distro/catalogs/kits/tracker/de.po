@@ -62,6 +62,10 @@ msgid "Ignore case"
 msgstr "Ignoriere Groß-/Kleinschreibung"
 
 msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr "Query-Vorlage speichern:"
+
+msgctxt "FindPanel"
 msgid "Save query:"
 msgstr "Query speichern:"
 
@@ -72,10 +76,6 @@ msgstr ""
 msgctxt "Tracker"
 msgid "Network shares…"
 msgstr ""
-
-msgctxt "FindPanel"
-msgid "Save as query template:"
-msgstr "Query-Vorlage speichern:"
 
 msgctxt "ConflictAlert"
 msgid "Do the same for the other files"
@@ -168,6 +168,10 @@ msgstr ""
 msgctxt "AttributesView"
 msgid "Type"
 msgstr "Typ"
+
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again."
+msgstr ""
 
 msgctxt "PoseView"
 msgid "Error in regular expression:\n\n'%errstring'"
@@ -640,6 +644,10 @@ msgctxt "FindPanel"
 msgid "Save query template:"
 msgstr "Query-Vorlage speichern:"
 
+msgctxt "NetworkSharesSettings"
+msgid "Your key store is not open, so the password could not be read."
+msgstr ""
+
 msgctxt "ContainerWindow"
 msgid "Increase size"
 msgstr "Vergrößern"
@@ -675,6 +683,10 @@ msgstr "Datenträger"
 msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr "Query als Vorlage erstellen"
+
+msgctxt "AutoMounterSettings"
+msgid "All Be File System disks"
+msgstr "Alle Be-File-System-Datenträger"
 
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
@@ -777,11 +789,6 @@ msgstr "Infos zu '%name'"
 msgctxt "FSUtils"
 msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
 msgstr "Wird der Home-Ordner verschoben, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem verschieben?\n\nUm den Home-Ordner trotzdem zu verschieben, Shift-Taste gedrückt halten und \"Verschieben\" klicken."
-
-#. Number of selected items out of a total: "10/30 selected"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total selected}}"
-msgstr "{0, plural, other{#/%total gewählt}}"
 
 msgctxt "AttributesView"
 msgid "Property info"
@@ -1047,7 +1054,6 @@ msgstr ""
 
 #. The '×' is the Unicode multiplication sign U+00D7
 #, fuzzy
-#| msgid "%ld × %ld"
 msgctxt "ContainerWindow"
 msgid "%d × %d"
 msgstr "%ld × %ld"
@@ -1200,6 +1206,10 @@ msgstr "Punkt"
 msgctxt "PoseView"
 msgid "You can't move or copy items to read-only volumes."
 msgstr "Auf schreibgeschützte Datenträger kann nichts verschoben oder kopiert werden."
+
+msgctxt "NetworkSharesSettings"
+msgid "The answers are not signed correctly. They may not come from the server itself."
+msgstr ""
 
 msgctxt "B_USER_DIRECTORY"
 msgid "home"
@@ -1374,11 +1384,6 @@ msgctxt "ContainerWindow"
 msgid "Select all"
 msgstr "Alles auswählen"
 
-#. Number of selected items from a filtered set: "10/30 view"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total %filter}}"
-msgstr "{0, plural, other{#/%total %filter}}"
-
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
 msgstr "Anwendungen"
@@ -1418,6 +1423,10 @@ msgstr ""
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
 msgstr ""
+
+msgctxt "PoseView"
+msgid "Kind"
+msgstr "Art"
 
 msgctxt "AttributesView"
 msgid "Atom reference"
@@ -1968,10 +1977,6 @@ msgctxt "NetworkSharesSettings"
 msgid "Mount"
 msgstr ""
 
-msgctxt "AutoMounterSettings"
-msgid "All Be File System disks"
-msgstr "Alle Be-File-System-Datenträger"
-
 msgctxt "ContainerWindow"
 msgid "Close all"
 msgstr "Alle schließen"
@@ -1983,6 +1988,10 @@ msgstr "Pausiert: Klicken zum Fortfahren oder Abbrechen"
 msgctxt "QueryPoseView"
 msgid "Name"
 msgstr "Name"
+
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be put in your key store."
+msgstr ""
 
 msgctxt "ContainerWindow"
 msgid "Error %error loading add-On %name."
@@ -2153,6 +2162,10 @@ msgctxt "RenameMany"
 msgid "OK"
 msgstr ""
 
+msgctxt "StatusWindow"
+msgid "Working on files"
+msgstr ""
+
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
 msgstr ""
@@ -2184,6 +2197,11 @@ msgstr "Ausdruck zu lange."
 msgctxt "AttributesView"
 msgid "Color"
 msgstr "Farbe"
+
+#. Number of selected items in the status line: "3 selected"
+msgctxt "CountView"
+msgid "{0, plural, one{# selected} other{# selected}}"
+msgstr "{0, plural, one{# gewählt} other{# gewählt}}"
 
 msgctxt "ContainerWindow"
 msgid "Copy layout"

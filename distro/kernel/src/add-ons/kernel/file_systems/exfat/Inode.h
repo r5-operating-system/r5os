@@ -41,7 +41,11 @@ public:
 							{ return fFileInfoEntry.file_info.StartCluster(); }
 			bool		IsContiguous() const
 							{ return fFileInfoEntry.file_info.IsContiguous(); }
-			cluster_t	NextCluster(cluster_t cluster) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	NextCluster(cluster_t cluster, cluster_t& _next) const;
+			// SPDX-SnippetEnd
 
 			rw_lock*	Lock() { return &fLock; }
 			// SPDX-SnippetBegin
@@ -60,6 +64,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			void		EnsureCache();
+			bool		HasCaches() const;
 			// SPDX-SnippetEnd
 
 			bool		IsDirectory() const
@@ -99,6 +104,10 @@ public:
 							uint64& from);
 			void		RememberChain(uint64 index, cluster_t cluster);
 			status_t	CheckChain();
+			// Its length on the disk is damaged. It can be read, as far as
+			// there is something, but not changed or removed: the clusters
+			// it seems to have can be of other files.
+			bool		IsDamaged() const { return fDamaged; }
 			bool		IsDeleted() const { return fDeleted; }
 			void		SetDeleted() { fDeleted = true; }
 			void		SetParent(ino_t parent) { fParent = parent; }
@@ -108,9 +117,10 @@ public:
 							{ fLastCluster = cluster; fLastIndex = index; }
 			bool		IsDataDirty() const { return fDataDirty; }
 			void		SetDataDirty(bool dirty) { fDataDirty = dirty; }
-			// The modification time was set after the last write.
-			bool		IsTimeKept() const { return fTimeKept; }
-			void		SetTimeKept(bool kept) { fTimeKept = kept; }
+			// The times that were set after the last write, EXFAT_TIME_*.
+			uint32		KeptTimes() const { return fKeptTimes; }
+			void		KeepTimes(uint32 times) { fKeptTimes |= times; }
+			void		ClearKeptTimes() { fKeptTimes = 0; }
 			bool		NeedsCommit() const
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
@@ -207,9 +217,10 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
+			bool		fDamaged;
 			bool		fDeleted;
 			bool		fDataDirty;
-			bool		fTimeKept;
+			uint32		fKeptTimes;
 			uint32		fChanges;
 			mutex		fWriterLock;
 			int32		fWriter;

@@ -63,6 +63,11 @@ public:
 	// Fast user switching: hide or show this desktop's compositor without
 	// destroying its window buffers. Called with fWindowLock write-locked.
 			void				SetHidden(bool hidden, HWInterface* screen);
+	// Before a screen goes to HDR: the main screen shows its own buffer
+	// again, which HDR is converted from. After a change: the page flip
+	// starts again when it can, and the screens in HDR get all there is.
+			void				HDRStarting();
+			void				HDRChanged();
 			bool				IsHidden() const { return fHidden; }
 			uint64				WindowBytes() const
 									{ return (uint64)atomic_get64(
@@ -147,6 +152,9 @@ public:
 	// window's outline, and the window is drawn at its new size at the end.
 			bool				OutlineResize() const
 									{ return IsActive() && fOnLavapipe; }
+	// A graphics card renders the desktop now, not the processor.
+			bool				OnGraphicsCard() const
+									{ return IsActive() && !fOnLavapipe; }
 
 	// Start splash (owner, 17 Nov 2026): Window::EndUpdate of a window with
 	// a frame that has no update left. While the boot picture is held, the
@@ -158,6 +166,9 @@ public:
 			bool				DebugEnabled() const { return fDebug; }
 	// All windows locked: a view of this window was marked or unmarked.
 			void				GlassViewChanged(Window* window, View* view);
+	// With the window locked: whether its glass views are elsewhere than in
+	// the last ClippingChanged(), which then has to run again.
+			bool				GlassAreaMoved(Window* window);
 	// 9 Dec 2026, from View::Draw() (window locked): a glass view of this
 	// window has a new colour; the glass effect takes the colours of its
 	// glass views again, for the edges of what is drawn on them.
@@ -458,8 +469,10 @@ private:
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
-			bool				_ShareReady(uint64 sequence,
-									bigtime_t* _budget = NULL);
+			bool				_ShareWait(uint64 sequence,
+									bigtime_t* _budget);
+			int					_ShareReady(uint32 importId,
+									bigtime_t* _budget, uint64* _sequence);
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);

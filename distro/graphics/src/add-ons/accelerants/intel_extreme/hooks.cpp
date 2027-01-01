@@ -15,7 +15,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	The hooks that queue commands in the legacy ring: the 2D acceleration
-	and the overlay. Without that ring (intel_ring on, see engine.cpp) they
+	and the overlay. Without that ring (see engine.cpp) they
 	are not offered; app_server and BWindowScreen then draw in software and
 	show video without an overlay.
 */

@@ -58,6 +58,7 @@
 
 #include <map>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <vector>
@@ -656,6 +657,7 @@ DiscoveryView::_SearchThread(void* data)
 		{ "_pdl-datastream._tcp.local", B_TRANSLATE("Printer") },
 		{ "_printer._tcp.local", B_TRANSLATE("Printer") },
 		{ "_airplay._tcp.local", B_TRANSLATE("AirPlay speaker") },
+		{ "_googlecast._tcp.local", B_TRANSLATE("TV") },
 		{ "_ssh._tcp.local", "SSH" },
 		{ "_smb._tcp.local", B_TRANSLATE("File sharing") }
 	};
@@ -666,7 +668,9 @@ DiscoveryView::_SearchThread(void* data)
 	for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
 		int count = r5_mdns_browse(types[t].type, services,
 			R5_MDNS_MAX_SERVICES, 800);
-		bool printer = strcmp(types[t].type, "_airplay._tcp.local") != 0
+		bool cast = strcmp(types[t].type, "_googlecast._tcp.local") == 0;
+		bool printer = !cast
+			&& strcmp(types[t].type, "_airplay._tcp.local") != 0
 			&& strcmp(types[t].type, "_ssh._tcp.local") != 0
 			&& strcmp(types[t].type, "_smb._tcp.local") != 0;
 		for (int i = 0; i < count; i++) {
@@ -675,10 +679,29 @@ DiscoveryView::_SearchThread(void* data)
 					continue;
 				seenPrinters.Add(services[i].name);
 			}
+			BString name(services[i].name);
 			BString detail(types[t].kind);
+			if (cast) {
+				// The service has a made-up name. What people named it, the
+				// model, and whether it has a picture are in the TXT record.
+				char value[128];
+				// As BCastRoster: one that does not say so has a picture, and a
+				// group of speakers is left out.
+				r5_mdns_txt_value(&services[i], "ca", value, sizeof(value));
+				if (value[0] != '\0' && (strtoul(value, NULL, 10) & 1) == 0)
+					detail = B_TRANSLATE("Speaker");
+				r5_mdns_txt_value(&services[i], "md", value, sizeof(value));
+				if (strcmp(value, "Google Cast Group") == 0)
+					continue;
+				if (value[0] != '\0')
+					detail << " · " << value;
+				r5_mdns_txt_value(&services[i], "fn", value, sizeof(value));
+				if (value[0] != '\0')
+					name = value;
+			}
 			if (services[i].host[0] != '\0')
 				detail << " · " << services[i].host;
-			found.AddString("name", services[i].name);
+			found.AddString("name", name);
 			found.AddString("detail", detail);
 		}
 	}

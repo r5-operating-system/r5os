@@ -354,8 +354,14 @@ waiter_fence()
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
 			"r5_gpu_eop()\n{", "gpu_counter(", text, sizeof(text)) != 0)
 		return 1;
-	if (strstr(text, "gpu_hw_seen()") == NULL)
+	if (strstr(text, "seen = gpu_hw_rings_seen()") == NULL)
 		return fail("retire fence");
+	if (snippet(
+			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
+			"gpu_hw_rings_seen()\n{", "\n}\n", text, sizeof(text)) != 0)
+		return 1;
+	if (strstr(text, "seen.ring[0] = gpu_hw_seen()") == NULL)
+		return fail("retire fence of ring 0");
 	if (snippet(
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
 			"gpu_counter(volatile uint64* value, uint64 target)", "gpu_wait_value(", text,
@@ -495,14 +501,8 @@ main()
 			return fail("span room full");
 	}
 	{
-		// the GTT limit also counts exports whose buffer was freed
-		static char room[16000];
-		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
-				"r5gpu/r5_gpu_core.cpp",
-				"gpu_gtt_room(gpu_client* client, const r5_gpu_bo& in, "
-				"uint64 bytes,",
-				"\n}\n", room, sizeof(room)) != 0)
-			return 1;
+		// The memory is counted before the lock is free, so another file
+		// cannot take the same room. test-r5-shell.cpp runs the limits.
 		static char fill[16000];
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
 				"r5gpu/r5_gpu_core.cpp",
@@ -510,24 +510,18 @@ main()
 				"uint64 bytes)",
 				"\n}\n", fill, sizeof(fill)) != 0)
 			return 1;
-		if (strstr(room, "gpu_export_only(client, R5_GPU_DOMAIN_GTT)") == NULL
-				|| strstr(fill, "gpu_export_only(client, R5_GPU_DOMAIN_VRAM)")
-					== NULL)
-			return fail("export-only memory in the limits");
-		if (strstr(room, "sBacking[i].domain == R5_GPU_DOMAIN_GTT") == NULL
-				|| strstr(room, "r5_gtt_fits(limit * 2, total, bytes)") == NULL)
-			return fail("system-wide gtt limit");
-		// the area is made with the lock free, so the limit is asked for
-		// before it and again after it
-		const char* asked[] = {
-			"gpu_gtt_room(client, in, bytes, bo->backing)",
+		if (strstr(fill, "held += gpu_export_only(client)") == NULL)
+			return fail("export-only memory in the VRAM limit");
+		const char* counted[] = {
+			"gpu_memory_room(client, in, bo->backing",
+			"gpu_memory_count(bo->backing, R5_GPU_DOMAIN_GTT)",
+			"gpu_unlock()",
 			"create_area(\"r5 gpu gtt\"",
 			"gpu_lock()",
-			"gpu_gtt_room(client, in, bytes, bo->backing)",
 			"bo->backing->kernelArea = area"
 		};
-		if (text_order(fill, asked, 5) != 0)
-			return fail("gtt limit asked again");
+		if (text_order(fill, counted, 6) != 0)
+			return fail("memory counted before the lock is free");
 	}
 	{
 		// a too large free block without a row for its rest does not hide
@@ -817,11 +811,43 @@ main()
 			"gR5GpuOps.user_room(dwords)",
 			"gpu_ibs_mapped(client, job->ibs, job->ibCount, 0)",
 			"if (status != B_OK)\n\t\treturn status;",
-			"gpu_flush_lines(cpu, bytes)",
+			"gpu_job_flush(job, true)",
 			"gR5GpuOps.user_submit("
 		};
 		if (text_order(jobWrite, ibAgain, 6) != 0)
 			return fail("ib looked up again");
+		/* The flush itself: every line of a buffer, the buffers it chains
+		 * to, then the fence. */
+		if (snippet(
+				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_job_flush(gpu_job* job, bool chains)\n{", "\n}\n",
+				jobWrite, sizeof(jobWrite)) != 0)
+			return 1;
+		const char* flush[] = {
+			"gpu_flush_lines(cpu, bytes)",
+			"gpu_flush_chain(client, cpu, job->ibs[i].dwords)",
+			"asm volatile("
+		};
+		if (text_order(jobWrite, flush, 3) != 0)
+			return fail("ib flush");
+		/* The same for a ring other than ring 0. */
+		if (snippet(
+				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_job_write_ring(gpu_job* job, bigtime_t now, "
+				"const char** why)\n{", "\n}\n",
+				jobWrite, sizeof(jobWrite)) != 0)
+			return 1;
+		const char* ringAgain[] = {
+			"gR5GpuOps.ring_room(job->ring, job->ibCount)",
+			"gpu_ibs_mapped(client, job->ibs, job->ibCount,",
+			"if (status != B_OK)\n\t\t\treturn status;",
+			"gpu_job_flush(job, false)",
+			"gR5GpuOps.ring_submit("
+		};
+		if (text_order(jobWrite, ringAgain, 5) != 0)
+			return fail("ib looked up again, other ring");
 		char body[12000];
 		if (snippet(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
@@ -944,14 +970,13 @@ main()
 		if (!r5_vm_lookup(&spaceB, va, &gotBook) || gotBook != leaf)
 			return fail("space other");
 		const char* book[] = {
-			"gpu_prt_release_tree(&tree->space)",
 			"gpu_same_vm(range->vm, vm)",
-			"gpu_same_vm(sPrt[i].vm, vm)",
-			"sPrt[i].vm = vm"
+			"return tree != NULL ? tree->prts : sSharedPrts;",
+			"const gpu_prt* prts = gpu_prt_table(vm);"
 		};
 		if (source_order(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
-				"r5gpu/r5_gpu_core.cpp", book, 4) != 0)
+				"r5gpu/r5_gpu_core.cpp", book, 3) != 0)
 			return 1;
 	}
 	{

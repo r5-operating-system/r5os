@@ -1,0 +1,315 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The stick that asks whether AMD's own driver can be on by default, planted by
+# "plant-m10-stick.sh amd-default". Nothing on it turns the driver on. The same
+# command in both starts; it knows which one it is.
+#   1  the defaults, the brightness, the screens off and on, a second screen with
+#      its cable in and out, and films (play-test)
+#   2  after a restart with the cable in: two screens from the start
+# "amd-check hdr" is another test, for "plant-m10-stick.sh amd-hdr", also of two
+# starts (hdr1 and hdr2), both with the second screen plugged in: two screens from
+# the start, and HDR on the built-in screen, which
+# has to come back by itself after the restart.
+# "amd-check again" begins with 1 again. The answers go to ~/m10/amd, which
+# read-stick-logs.py copies.
+
+settings=${R5_SYSTEM_SETTINGS:-/boot/system/settings}/kernel/drivers/radeon_hd
+log=${R5_SYSLOG:-/boot/system/var/log/syslog}
+node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
+screens=${R5_SCREEN_NODES:-/dev/graphics}
+# the tests on a PC make a second shorter
+second=${R5_SECOND:-1}
+keep=$HOME/m10/amd
+mkdir -p "$keep"
+[ "${1:-}" != again ] || rm -f "$keep/next"
+start=$(cat "$keep/next" 2> /dev/null || echo 1)
+if [ "${1:-}" = hdr ]; then
+	case $start in
+	hdr*) ;;
+	*) start=hdr1 ;;
+	esac
+fi
+answers=$keep/check-$start-$(date +%H%M%S).txt
+failed=0
+before=0
+
+say() {
+	echo "$*" | tee -a "$answers"
+}
+
+check() {
+	if [ "$1" = 0 ]; then
+		say "PASS $2"
+	else
+		say "FAIL $2"
+		failed=1
+	fi
+	sync
+}
+
+# The lines of this start of the computer. The log has earlier ones too.
+this_start() {
+	cat "$log.old" "$log" 2> /dev/null | awk '
+		/Welcome to the Haiku boot loader!/ { n = 0 }
+		{ line[n++] = $0 }
+		END { for (i = 0; i < n; i++) print line[i] }
+	'
+}
+
+# From here on, news has only what comes after it.
+begin() {
+	say ""
+	say "== $(date +%T) $*"
+	before=$(wc -l < "$log")
+}
+
+news() {
+	# the log starts anew when it is full
+	[ "$(wc -l < "$log")" -ge "$before" ] || before=0
+	tail -n +$((before + 1)) "$log"
+}
+
+# wait_for <seconds> <pattern>
+wait_for() {
+	i=0
+	until news | grep -aq "$2"; do
+		[ $i -lt "$1" ] || return 1
+		sleep "$second"
+		i=$((i + 1))
+	done
+}
+
+in_log() {
+	wait_for 5 "$1"
+	check $? "$2"
+}
+
+defaults() {
+	begin "the driver, without a setting for it"
+	[ -e "$node" ] && ls "$screens" | grep -q '^amd_gpu_'
+	running=$?
+	check $running "AMD's own driver has the card and the screen"
+	! ls "$screens" | grep -q '^radeon_hd'
+	check $? "R5's own driver left the card alone"
+	! grep -Eqs '^gpu(_maker|_present|_opengl|_compositor|_app_server|_page| )' \
+		"$settings"
+	check $? "no setting turns anything on or off"
+	r5gpuinfo > "$keep/info.txt" 2>&1
+	cap=$(sed -n 's/.* cap \([0-9a-f]*\).*/\1/p' "$keep/info.txt" | head -n 1)
+	[ $((0x${cap:-0} & 24)) = 24 ]
+	check $? "the driver says that programs may use the card (cap ${cap:-none})"
+	this_start > "$keep/this.txt"
+	grep -aq 'app_server: gpu compositor on radv' "$keep/this.txt"
+	check $? "the card renders the desktop"
+	# app_server flips on one screen only
+	if ! grep -aq 'screen: 2 on, the first' "$keep/this.txt"; then
+		grep -aq 'app_server: page flip on' "$keep/this.txt"
+		check $? "it is shown with flips"
+	fi
+	bad=$(grep -a "IT STANDS STILL\|TOO LITTLE\|DMCUB error\|the core refused\|card is off until\|Fatal error during GPU" \
+		"$keep/this.txt" | head -n 3)
+	[ -z "$bad" ]
+	check $? "no error of the driver in the log $bad"
+}
+
+# near <a> <b>: at most 0.05 apart
+near() {
+	awk "BEGIN { d = $1 - $2; exit !(d < 0.05 && d > -0.05) }"
+}
+
+brightness() {
+	begin "the brightness of the built-in screen: dark, bright, and back"
+	old=$(screenmode -s -B 2> /dev/null)
+	if [ -z "$old" ]; then
+		check 1 "the driver knows the brightness"
+		return
+	fi
+	for level in 0.15 1.0 "$old"; do
+		screenmode -b "$level"
+		sleep $((2 * second))
+		now=$(screenmode -s -B 2> /dev/null)
+		near "${now:-9}" "$level"
+		check $? "asked for $level, the screen says ${now:-nothing}"
+	done
+}
+
+# dark <screens that are on>
+dark() {
+	begin "the screens go off for 5 seconds ($1 on now)"
+	r5-effects-test screens-off 5
+	check $? "app_server turned them off and on"
+	in_log 'r5_screen: screens off: done' "they went off"
+	in_log 'r5_screen: screens on: done' "they came back"
+	in_log "screen: $1 on, the first" "$1 on again"
+	! news | grep -aq 'IT STANDS STILL'
+	check $? "the picture moves again"
+}
+
+cable() {
+	begin "a second screen"
+	echo
+	echo ">>> Plug the cable of the second screen in now (one minute)."
+	if ! wait_for 60 'app_server: screen .* plugged in'; then
+		say "not tested: no second screen came"
+		return
+	fi
+	in_log 'r5_screen: commit of 2 screens: done' "the second screen came on"
+	in_log 'screen: 2 on, the first' "the card sends both a picture"
+	say "$(news | grep -a 'has a screen, ' | tail -n 1)"
+	sleep $((5 * second))
+	dark 2
+
+	begin "the cable out"
+	echo
+	echo ">>> Pull the cable out now (one minute)."
+	if wait_for 60 'app_server: screen .* unplugged'; then
+		in_log 'r5_screen: commit of 1 screens: done' "the desktop is on one screen again"
+		wait_for 10 'app_server: page flip on'
+		check $? "with one screen it is shown with flips again"
+	else
+		say "not tested: the cable was not pulled out"
+	fi
+}
+
+films() {
+	if ! command -v play-test > /dev/null; then
+		say "films are not tested: play-test is not on this stick"
+		return
+	fi
+	begin "films (play-test)"
+	play-test
+	check $? "play-test"
+	last=$(ls "$HOME"/m10/video/play-??????.txt 2> /dev/null | tail -n 1)
+	grep -s 'FAIL\|not judged\|not tested' "$last" | while read -r line; do
+		say "play-test: $line"
+	done
+}
+
+two_screens() {
+	begin "two screens from the start"
+	this_start > "$keep/this.txt"
+	grep -aq 'screen: 2 on, the first' "$keep/this.txt"
+	check $? "both screens were on from the start"
+}
+
+# what the log says of HDR since begin
+hdr_lines() {
+	news | grep -a 'hdr: ' | tail -n 5 | while read -r line; do
+		say "$line"
+	done
+}
+
+hdr_on() {
+	begin "HDR on the built-in screen"
+	echo
+	echo ">>> Open Settings, Display, and open the lock."
+	echo ">>> Click the built-in screen, and turn on HDR at the bottom."
+	echo ">>> The screen can be black for a moment. Choose Keep (two minutes)."
+	if ! wait_for 120 'hdr: on, '; then
+		check 1 "HDR came on"
+		hdr_lines
+		return
+	fi
+	check 0 "HDR came on"
+	bits=$(news | sed -n 's/.*hdr: on, .* \([0-9]*\) bits on the cable.*/\1/p' | tail -n 1)
+	[ "${bits:-0}" -ge 10 ]
+	check $? "the cable has ${bits:-no} bits, 10 or more are needed"
+	echo
+	echo ">>> Leave HDR on for now. Move windows and the brightness slider (40 seconds)."
+	sleep $((40 * second))
+	! news | grep -aq 'hdr: ended by itself\|hdr: off'
+	check $? "HDR is still on after 40 seconds"
+	hdr_lines
+	begin "the screens go off for 5 seconds, with HDR on"
+	r5-effects-test screens-off 5
+	check $? "app_server turned them off and on"
+	in_log 'r5_screen: screens on: done' "they came back"
+	sleep $((5 * second))
+	! news | grep -aq 'IT STANDS STILL'
+	check $? "the picture moves again"
+	hdr_lines
+}
+
+hdr_again() {
+	begin "HDR after the restart"
+	this_start > "$keep/this.txt"
+	grep -aq 'hdr: on, ' "$keep/this.txt"
+	check $? "HDR came back by itself"
+	grep -a 'hdr: ' "$keep/this.txt" | tail -n 5 | tee -a "$answers"
+	echo
+	echo ">>> Turn HDR off in Settings, Display (two minutes)."
+	wait_for 120 'hdr: off: No error'
+	check $? "HDR went off, with the ordinary picture back"
+	hdr_lines
+}
+
+restarted() {
+	last=$(this_start | grep -a 'r5 previous shutdown:' | tail -n 1)
+	say "$last"
+	echo "$last" | grep -q 'gpu at rest'
+	check $? "the restart brought the card to rest"
+}
+
+keep_log() {
+	this_start > "$keep/log-$start.txt"
+	for trail in start.txt start-before.txt; do
+		cp "/boot/system/var/log/r5-gpu/$trail" "$keep/" 2> /dev/null
+	done
+	sync
+}
+
+say "amd-check, start $start of 2, $(date)"
+defaults
+if [ $running != 0 ]; then
+	this_start | grep -a "the maker's core does not run\|did not end well\|Fatal error\|firmware" \
+		| tail -n 5 | tee -a "$answers"
+	keep_log
+	echo
+	echo "AMD's own driver does not run. This was all: shut the computer down."
+	exit 1
+fi
+
+case $start in
+1)
+	brightness
+	dark 1
+	cable
+	films
+	next=2
+	what="Plug the cable in again, restart the computer, and run amd-check again."
+	;;
+hdr1)
+	two_screens
+	hdr_on
+	next=hdr2
+	what="Leave HDR on and the cable in, restart the computer, and run amd-check again."
+	;;
+hdr2)
+	restarted
+	two_screens
+	hdr_again
+	next=hdr1
+	what="That was all. Shut the computer down; the stick can go back."
+	;;
+*)
+	restarted
+	begin "two screens from the start"
+	this_start > "$keep/this.txt"
+	if grep -aq 'screen: 2 on, the first' "$keep/this.txt"; then
+		check 0 "both screens were on from the start"
+		dark 2
+	else
+		say "not tested: there was one screen in this start"
+	fi
+	next=1
+	what="That was all. Shut the computer down; the stick can go back."
+	;;
+esac
+keep_log
+echo $next > "$keep/next"
+sync
+echo
+[ $failed = 0 ] && echo "All good in this start." || echo "Something failed; go on anyway."
+echo "$what"

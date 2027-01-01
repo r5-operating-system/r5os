@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "app_server"
 
@@ -37,7 +37,7 @@ def main() -> int:
     for name in ("Compositor.cpp", "Compositor.h", "CompositorPrivate.h",
             "CompositorVulkan.cpp", "CompositorEffects.cpp",
             "CompositorAnimations.cpp", "CompositorShare.cpp",
-            "CompositorScanout.cpp", "CompositorScanout.h",
+            "CompositorScanout.cpp", "CompositorScanout.h", "HDRScreen.cpp",
             "WindowBuffer.cpp", "WindowBuffer.h",
             "WindowHWInterface.cpp", "WindowHWInterface.h"):
         copy(name, local / name)
@@ -48,8 +48,12 @@ def main() -> int:
             "SkiaPainter.h", "SkiaShaders.h", "SkiaText.cpp", "SkiaDrawingEngine.cpp",
             "SkiaDrawingEngine.h", "DrawCompare.cpp", "DrawCompare.h",
             "MemoryRows.h", "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h",
-            "PipelineDump.cpp", "PipelineDump.h"):
+            "PipelineDump.cpp", "PipelineDump.h",
+            "SkiaStartCheck.cpp", "SkiaStartCheck.h", "StartPicture.h"):
         copy("skia/" + name, local / name)
+    # The start check compares two pictures as VulkanTeapot does.
+    for name in ("r5_pixels.c", "r5_pixels.h"):
+        copy("../apps/vulkanteapot/" + name, local / name)
     app = HAIKU / "src" / "servers" / "app"
     copy("app_server-Jamfile", app / "Jamfile")
     # SkiaDrawingEngine needs to know which HWInterface it is bound to.
@@ -64,12 +68,24 @@ def main() -> int:
     # Alpha 0 keeps the pixel's colour in BLEND_COMPOSITE (glass text specks).
     copy("drawing/Painter/drawing_modes/DrawingMode.h",
         app / "drawing" / "Painter" / "drawing_modes" / "DrawingMode.h")
+    # The B_ALPHA_COMPOSITE_* functions on straight colours (#6416).
+    copy("drawing/Painter/drawing_modes/PixelFormat.h",
+        app / "drawing" / "Painter" / "drawing_modes" / "PixelFormat.h")
+    copy("drawing/comp_op.h", app / "drawing" / "comp_op.h")
+    copy("drawing/Painter/bitmap_painter/BitmapPainter.cpp",
+        app / "drawing" / "Painter" / "bitmap_painter" / "BitmapPainter.cpp")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
+    # Bitmaps in a layer, whose buffer starts at an offset (#6506).
+    for name in ("DrawBitmapNoScale.h", "DrawBitmapNearestNeighbor.h"):
+        copy("drawing/Painter/bitmap_painter/" + name,
+            app / "drawing" / "Painter" / "bitmap_painter" / name)
     copy("ServerBitmap.h", app / "ServerBitmap.h")
     copy("ServerBitmap.cpp", app / "ServerBitmap.cpp")
     copy("ServerFont.h", app / "ServerFont.h")
     copy("font/FontCache.cpp", app / "font" / "FontCache.cpp")
+    copy("font/FontCache.h", app / "font" / "FontCache.h")
+    copy("font/FontCacheEntry.h", app / "font" / "FontCacheEntry.h")
     copy("font/FontCacheEntry.cpp", app / "font" / "FontCacheEntry.cpp")
     copy("font/FontStyle.h", app / "font" / "FontStyle.h")
     copy("font/FontStyle.cpp", app / "font" / "FontStyle.cpp")
@@ -88,6 +104,8 @@ def main() -> int:
     # Display scaling: one shape can have masks of two sizes
     copy("drawing/AlphaMaskCache.cpp", app / "drawing" / "AlphaMaskCache.cpp")
     copy("skia/SkiaOffscreen.h", app / "drawing" / "SkiaOffscreen.h")
+    # A screen in HDR (docs/design/HDR.md); HWInterface tells it what changed.
+    copy("HDRScreen.h", app / "drawing" / "HDRScreen.h")
     return 0
 
 

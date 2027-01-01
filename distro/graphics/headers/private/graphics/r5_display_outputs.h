@@ -49,7 +49,8 @@
 // for an output.
 #define R5_DISPLAY_FLIP_OWN				0xffffffffffffffffull
 
-#define R5_DISPLAY_OUTPUT_MAX_MODES		8
+// Of a television with many sizes and rates too (R5_SCREEN_MAX_MODES).
+#define R5_DISPLAY_OUTPUT_MAX_MODES		128
 
 
 typedef struct r5_display_output_info {
@@ -59,7 +60,8 @@ typedef struct r5_display_output_info {
 	bool			active;				// a mode is set and scanned out
 	bool			hasEdid;
 	edid1_info		edid;
-	// The modes this output can drive now; the first is the preferred one.
+	// The modes this output can drive now, one for each size and rate; the first
+	// is the preferred one.
 	uint32			modeCount;
 	display_mode	modes[R5_DISPLAY_OUTPUT_MAX_MODES];
 } r5_display_output_info;
@@ -80,7 +82,9 @@ typedef uint32 (*r5_display_output_count_hook)(void);
 typedef status_t (*r5_get_display_output_hook)(uint32 index,
 	r5_display_output_info* info);
 // Starts the output with one of its modes and returns its buffer. A mode
-// the output does not list is B_BAD_VALUE.
+// the output does not list is B_BAD_VALUE. After an error the output shows what
+// it did before, in the same buffer, when r5_display_output_info says that it is
+// active; else it is off.
 typedef status_t (*r5_set_display_output_mode_hook)(uint32 index,
 	const display_mode* mode, r5_display_output_buffer* buffer);
 typedef status_t (*r5_display_output_off_hook)(uint32 index);
@@ -128,6 +132,72 @@ typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
 #define R5_DISPLAY_MAIN_BUILT_IN		0x52356f09
 
 typedef int32 (*r5_display_main_built_in_hook)(void);
+
+
+// All screens off (true) for a sleep in S0ix, and on again (false) with the
+// modes, buffers and places they had. While they are off the other hooks stay
+// allowed: what they change is on the screens after the wake. An error on the
+// way to sleep: the screens are on again. When they do not come on in two tries,
+// the main screen comes on alone: B_OK, the outputs are not active, and the
+// generation changes. B_DEV_NOT_READY, either way: that did not work either, and
+// all count as off until the next (false) that works.
+// NULL: the accelerant cannot do it.
+#define R5_DISPLAY_SLEEP				0x52356f0a
+
+typedef status_t (*r5_display_sleep_hook)(bool sleep);
+
+
+// What a screen says in its EDID about HDR (r5_display_edid_hdr() in
+// R5Display.h). \a output is the number of a further output, or
+// R5_DISPLAY_MAIN_OUTPUT. The light is in cd/m2, 0 when the screen does not say
+// it, and can be wrong.
+#define R5_GET_DISPLAY_HDR				0x52356f0b
+#define R5_DISPLAY_MAIN_OUTPUT			0xffffffff
+
+typedef struct r5_display_hdr_info {
+	bool		supported;		// the PQ curve, in the colours of BT.2020
+	float		brightest;		// a small part of the screen
+	float		brightestFull;	// the whole screen, held
+	float		darkest;
+	bool		canShow;		// this driver can send HDR to it now
+} r5_display_hdr_info;
+
+typedef status_t (*r5_get_display_hdr_hook)(uint32 output,
+	r5_display_hdr_info* info);
+
+
+// A screen in HDR, and back. The picture is a buffer of app_server's
+// (R5_GPU_SCANOUT_NEW) of the size of the screen's mode: in HDR one with
+// R5_GPU_SCANOUT_RGB10, whose numbers are PQ in the colours of BT.2020, and else an
+// ordinary one or R5_DISPLAY_FLIP_OWN. From then on the flip hook takes buffers of
+// the same kind and size, and in HDR not R5_DISPLAY_FLIP_OWN. The pointer of the
+// display hardware gets the same colours. The light of the picture goes to the
+// screen. In HDR a second call changes these. After an error the screen shows what
+// it did before. A new mode of the screen is an ordinary picture again; other
+// screens and the screens off and on do not change it.
+#define R5_SET_DISPLAY_HDR				0x52356f0c
+
+typedef struct r5_display_hdr_picture {
+	bool		hdr;
+	uint64		displayOffset;
+	uint32		width;
+	uint32		height;
+	uint32		bytesPerRow;
+	// in cd/m2; 0: not known
+	float		brightest;
+	float		brightestFull;
+	float		darkest;
+	float		white;			// of the pointer
+	uint32		depth;			// out: bits for a colour on the cable, 0: unknown
+} r5_display_hdr_picture;
+
+typedef status_t (*r5_set_display_hdr_hook)(uint32 output,
+	r5_display_hdr_picture* picture);
+
+// Another light for the white of the pointer on a screen in HDR, in cd/m2.
+#define R5_SET_DISPLAY_HDR_WHITE		0x52356f0d
+
+typedef status_t (*r5_set_display_hdr_white_hook)(uint32 output, float white);
 
 
 #endif	// R5_DISPLAY_OUTPUTS_H

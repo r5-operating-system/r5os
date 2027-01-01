@@ -50,6 +50,8 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   shared_fd_unmount_test MOUNT   a file that programs share, while its file
+#                                  system is forced off (GitHub #6341; root)
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
 #                                  and an unlock in the middle (GitHub
 #                                  #3898, scripts/fcntl-lock-guest.sh)
@@ -59,6 +61,12 @@
 #   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
 #                                  the busy threads (GitHub #3706,
 #                                  scripts/sigprof-threads-guest.sh)
+#   haiku_merge_test               threads that were never resumed, event
+#                                  queues and timers that are over (GitHub
+#                                  #6329, scripts/haiku-merge-guest.sh)
+#   timer_clock_test               setting the clock while timers go off;
+#                                  needs sudo and two or more processors
+#                                  (GitHub #6351)
 #   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
 #                                  in a given locale (GitHub #3235,
 #                                  scripts/strtod-l-guest.sh)
@@ -93,6 +101,9 @@
 #   setlocale_stress               setlocale(), numbers from streams and
 #                                  strcoll() from several threads (GitHub
 #                                  #5620, scripts/setlocale-race-guest.sh)
+#   bfs_fdatasync_test             what fsync(), O_SYNC and O_DSYNC wrote is
+#                                  there after a crash (GitHub #6075; root;
+#                                  scripts/bfs-sync-write-guest.sh)
 #   unmap_read_stress              memory unmapped in one thread while
 #                                  others read a file into memory behind
 #                                  it (GitHub #5916,
@@ -101,9 +112,40 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   tls_room_test + libtlsroom_small.so + libtlsroom_big.so +
+#   libtlsroom_ie.so + libtlsroom_iebig.so + libtlsroom_base.so +
+#   libtlsroom_user.so
+#                                  every thread has room for thread-local
+#                                  data (GitHub #6615,
+#                                  scripts/tls-room-guest.sh)
+#   clone_rights_test              a clone of a read-only file mapping
+#                                  does not become writable (GitHub #6573,
+#                                  scripts/clone-rights-guest.sh)
+#   fork_area_test                 fork() copies an area after a clone that
+#                                  was refused, and a locked area (GitHub
+#                                  #6574; root;
+#                                  scripts/kernel-fork-timer-unmount-root.sh)
+#   cpu_timer_thread_exit_test     threads that exit while a CPU-time timer
+#                                  runs; two or more processors (GitHub
+#                                  #6575; the same script)
+#   forced_unmount_test            a forced unmount of a volume that a
+#                                  program or a mapped file uses (GitHub
+#                                  #6579; root; the same script)
+#   bfs_attr_mapped_test           an attribute whose data is a mapped part of
+#                                  the same file; two processors (GitHub
+#                                  #6577; scripts/bfs-attr-mapped-root.sh)
+#   stack_tile_close_test          windows that close during Stack and Tile
+#                                  (GitHub #6576;
+#                                  scripts/stack-tile-close-guest.sh)
+#   bfs_index_race_test            files closed and removed at the same time;
+#                                  a query must find only what matches
+#                                  (GitHub #6071; root;
+#                                  scripts/bfs-index-race-guest.sh)
 #   truncate_sync_test             files cut and written again while another
 #                                  thread calls sync() (GitHub #5937; root;
 #                                  scripts/truncate-sync-guest.sh)
+#   fd_position_test               threads and programs that share one
+#                                  descriptor (GitHub #6156)
 #   r5_sleep_test                  a driver for the kernel that keeps the
 #                                  computer awake when it is told to (root;
 #                                  scripts/sleep-root.sh, STAB_SLEEP)
@@ -117,9 +159,9 @@
 #
 # Usage: scripts/build-stability-tests.sh [OUT]
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-/home/nickr/r5os/stability-tests}"
+OUT="${1:-$HOME/r5os/stability-tests}"
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 LIBS="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
 
@@ -136,6 +178,21 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/libroot/tls_leak_big_lib.cpp"
 "$CXX" -O2 -Wall -o "$OUT/tls_leak_test" \
 	"$WIN/distro/tests/libroot/tls_leak_test.cpp"
+tls_room_lib() {
+	name=$1
+	shift
+	"$CXX" -O2 -Wall -shared -fPIC -o "$OUT/libtlsroom_$name.so" "$@" \
+		"$WIN/distro/tests/libroot/tls_room_lib.cpp"
+}
+tls_room_lib small -DDATA_SIZE=400
+tls_room_lib big -DDATA_SIZE=2097152
+tls_room_lib ie -DDATA_SIZE=20000 -DINITIAL_EXEC
+tls_room_lib iebig -DDATA_SIZE=2097152 -DINITIAL_EXEC
+tls_room_lib base -DDATA_SIZE=90000 -DSHARED_DATA=1
+tls_room_lib user -DDATA_SIZE=90000 -DSHARED_DATA=2 -DINITIAL_EXEC \
+	-Wl,--no-as-needed -L"$OUT" -ltlsroom_base -Wl,-rpath,'$ORIGIN'
+"$CXX" -O2 -Wall -o "$OUT/tls_room_test" \
+	"$WIN/distro/tests/libroot/tls_room_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/time_test" \
 	"$WIN/distro/tests/libroot/time_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ether_ioctl_test" \
@@ -230,12 +287,38 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
 	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/haiku_merge_test" \
+	"$WIN/distro/tests/kernel/haiku_merge_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/timer_clock_test" \
+	"$WIN/distro/tests/kernel/timer_clock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_fdatasync_test" \
+	"$WIN/distro/tests/kernel/bfs_fdatasync_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/clone_rights_test" \
+	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/fork_area_test" \
+	"$WIN/distro/tests/kernel/fork_area_test.cpp"
+"$CXX" -O2 -Wall -x c++ -o "$OUT/cpu_timer_thread_exit_test" \
+	"$WIN/distro/tests/kernel/cpu_timer_thread_exit_test.c"
+"$CXX" -O2 -Wall -o "$OUT/forced_unmount_test" \
+	"$WIN/distro/tests/kernel/forced_unmount_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_attr_mapped_test" \
+	"$WIN/distro/tests/kernel/bfs_attr_mapped_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
+	"$WIN/distro/tests/kernel/bfs_index_race_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
 	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/fd_position_test" \
+	"$WIN/distro/tests/kernel/fd_position_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/multicast_ping_test" \
 	"$WIN/distro/tests/kernel/multicast_ping_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
@@ -243,10 +326,18 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/stack_tile_close_test" \
+	-I"$HAIKU/headers/private/app" -I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/stack_tile_close_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/shared_fd_unmount_test" \
+	"$WIN/distro/tests/kernel/shared_fd_unmount_test.cpp" -lbe
 "$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
 	-I"$WIN/distro/rest/headers/os/interface" \
 	"$WIN/distro/tests/interface/touch_view_test.cpp" \
@@ -266,7 +357,7 @@ for folder in private/kernel private/kernel/arch/x86 private/libroot \
 	includes="$includes -I$HAIKU/headers/$folder"
 done
 "$CXX" -O2 -Wall -Wno-multichar -ffreestanding -fno-exceptions \
-	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone \
+	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone -mno-avx \
 	-fno-omit-frame-pointer -fPIC -D_KERNEL_MODE -DARCH_x86_64 \
 	-I"$HAIKU/build/config_headers" $includes \
 	-shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=r5_sleep_test \

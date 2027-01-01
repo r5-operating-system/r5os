@@ -3,7 +3,7 @@
 
 # Patience for R5
 
-Status: design, 15 Dec 2026, with the owner's choices. Sketch: `patience-mockup/demo.html`.
+Status: design, 15 Dec 2026, with the owner's choices. **Built** in #5605 (16 Dec 2026, `distro/apps/patience`). Sketch: `patience-mockup/demo.html`.
 
 ## What it is
 

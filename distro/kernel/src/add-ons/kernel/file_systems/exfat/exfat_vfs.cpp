@@ -67,10 +67,13 @@ fill_node(Inode* inode, exfat_node* node, exfat_node* up)
 }
 
 
-/*!	Takes over what was written to the disk. Data past the valid length on the
-	disk can still be only in the file cache, or can have been written by the
-	page writer since the last commit: the length in memory stays the larger one,
-	or the next commit would write the old one and lose that data.
+/*!	Takes over what was written to the disk. The caller has filled \a node since
+	it got AllocLock(): a copy from before that would put back an old size.
+
+	Data past the valid length on the disk can still be only in the file cache,
+	or can have been written by the page writer since the last commit: the length
+	in memory stays the larger one, or the next commit would write the old one
+	and lose that data.
 */
 static void
 adopt(Inode* inode, const exfat_node* node, Inode* holder)
@@ -101,7 +104,7 @@ static void
 note_disk(Volume* volume, status_t status)
 {
 	if (status == B_BAD_DATA || !volume->Disk()->can_write)
-		volume->MarkReadOnly();
+		volume->StopWriting();
 }
 
 
@@ -122,29 +125,74 @@ release_parent(Volume* volume, held_parent* held)
 }
 
 
+/*!	Gets the folder above \a child. A rename can give it another one at any time,
+	and the old one can be removed before it is found here.
+*/
+static status_t
+get_parent(Volume* volume, Inode* child, held_parent* parent)
+{
+	while (true) {
+		const ino_t id = child->Parent();
+		status_t status = get_vnode(volume->FSVolume(), id,
+			(void**)&parent->inode);
+		if (status == B_OK) {
+			parent->held = true;
+			return B_OK;
+		}
+		parent->inode = NULL;
+		if (child->Parent() == id)
+			return status;
+	}
+}
+
+
+/*!	Gets the folder above \a directory, where a name is made, moved or removed.
+	A program can still be in a folder that another one removed, and the one above
+	it can be gone as well.
+*/
+static status_t
+hold_folder_above(Volume* volume, Inode* directory, held_parent* above)
+{
+	memset(above, 0, sizeof(*above));
+	if (directory->ID() == 1)
+		return B_OK;
+	status_t status = get_parent(volume, directory, above);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK && directory->IsDeleted())
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+	return status;
+}
+
+
+/*!	A file that is deleted has no entry in its folder, and is written without
+	one: that folder can be gone, too.
+*/
 static status_t
 hold_parent(Volume* volume, Inode* child, held_parent* parent,
 	held_parent* grand)
 {
 	memset(parent, 0, sizeof(*parent));
 	memset(grand, 0, sizeof(*grand));
-	if (child->ID() == 1)
-		return B_OK;
-	status_t status = get_vnode(volume->FSVolume(), child->Parent(),
-		(void**)&parent->inode);
-	if (status != B_OK)
-		return status;
-	parent->held = true;
-	if (parent->inode->ID() != 1) {
-		status = get_vnode(volume->FSVolume(), parent->inode->Parent(),
-			(void**)&grand->inode);
-		if (status != B_OK) {
-			release_parent(volume, parent);
-			return status;
-		}
-		grand->held = true;
+	while (true) {
+		if (child->ID() == 1 || child->IsDeleted())
+			return B_OK;
+		status_t status = get_parent(volume, child, parent);
+		if (status != B_OK)
+			return child->IsDeleted() ? B_OK : status;
+		if (parent->inode->ID() == 1)
+			return B_OK;
+		status = get_parent(volume, parent->inode, grand);
+		if (status == B_OK)
+			return B_OK;
+		// This folder can be removed, too, when the child is not in it any more.
+		const bool moved = child->Parent() != parent->inode->ID();
+		release_parent(volume, parent);
+		if (!moved)
+			return child->IsDeleted() ? B_OK : status;
 	}
-	return B_OK;
 }
 
 
@@ -161,11 +209,14 @@ parents_current(Inode* child, const held_parent* parent,
 }
 
 
+/*!	Gets the folders again, and the locks, when parents_current() said no. Each
+	new attempt means that another rename was done, so this comes to an end.
+*/
 static status_t
 rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 	held_parent* grand, MutexLocker& allocation)
 {
-	for (int attempt = 0; attempt < 2; attempt++) {
+	while (true) {
 		status_t status = hold_parent(volume, child, parent, grand);
 		if (status != B_OK)
 			return status;
@@ -178,7 +229,6 @@ rehold_parent(Volume* volume, Inode* child, held_parent* parent,
 		release_parent(volume, grand);
 		release_parent(volume, parent);
 	}
-	return B_BUSY;
 }
 
 
@@ -206,10 +256,14 @@ exfat_lookup_id(Volume* volume, Inode* directory, const char* name, ino_t* _id)
 		}
 	}
 	exfat_node dir;
-	fill_node(directory, &dir, NULL);
 	exfat_node found;
+	// Whoever writes to a file changes its entry with AllocLock(), not with the
+	// lock of the folder. Half of that has a wrong checksum.
+	MutexLocker allocation(volume->AllocLock());
+	fill_node(directory, &dir, NULL);
 	status_t status = exfat_lookup(volume->Store(), volume->Disk(), &dir, name,
 		&found);
+	allocation.Unlock();
 	if (status != B_OK)
 		return status;
 	*_id = volume->GetIno(found.entry_cluster, found.entry_index,
@@ -241,11 +295,17 @@ publish_new(Volume* volume, Inode* directory, const exfat_node* created,
 	}
 	status_t status = publish_vnode(volume->FSVolume(), id, inode,
 		&gExfatVnodeOps, inode->Mode(), 0);
-	if (status == B_OK)
-		inode->EnsureCache();
 	if (status != B_OK) {
 		delete inode;
 		return status;
+	}
+	inode->EnsureCache();
+	if (!inode->HasCaches()) {
+		// The caller takes the entry back.
+		volume->ForgetIno(id);
+		remove_vnode(volume->FSVolume(), id);
+		put_vnode(volume->FSVolume(), id);
+		return B_NO_MEMORY;
 	}
 	if (_cookie != NULL) {
 		file_cookie* cookie = new(std::nothrow) file_cookie;
@@ -276,8 +336,9 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 	bool asDirectory, uint16 attributes, int openMode, void** _cookie,
 	ino_t* _id)
 {
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = directory->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strchr(name, '/') != NULL)
 		return B_BAD_VALUE;
 	status_t chain = directory->CheckChain();
@@ -285,14 +346,9 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 		return chain;
 
 	held_parent grand;
-	memset(&grand, 0, sizeof(grand));
-	if (directory->ID() != 1) {
-		status_t status = get_vnode(volume->FSVolume(), directory->Parent(),
-			(void**)&grand.inode);
-		if (status != B_OK)
-			return status;
-		grand.held = true;
-	}
+	status_t held = hold_folder_above(volume, directory, &grand);
+	if (held != B_OK)
+		return held;
 	exfat_node dir;
 	exfat_time time = current_time();
 	exfat_node created;
@@ -300,20 +356,17 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 	if (grand.held)
 		fill_node(grand.inode, &grand.node, NULL);
 	fill_node(directory, &dir, grand.held ? &grand.node : NULL);
-	status_t status = exfat_create(volume->Store(), volume->Disk(),
-		grand.held ? &grand.node : NULL, &dir, name, asDirectory, attributes,
-		&time, &created);
-	note_disk(volume, status);
-	if (status == B_OK) {
-		adopt(directory, &dir, grand.held ? grand.inode
-			: (directory->ID() != 1 ? volume->RootNode() : NULL));
-		if (grand.held)
-			adopt(grand.inode, &grand.node, NULL);
+	status_t status = B_ENTRY_NOT_FOUND;
+	if (!directory->IsDeleted()) {
+		status = exfat_create(volume->Store(), volume->Disk(),
+			grand.held ? &grand.node : NULL, &dir, name, asDirectory,
+			attributes, &time, &created);
+		note_disk(volume, status);
+		// Also after an error: the folder can have grown before that.
+		adopt(directory, &dir, grand.held ? grand.inode : volume->RootNode());
 	}
 	allocation.Unlock();
 	directory->ApplyCacheSize();
-	if (grand.held)
-		grand.inode->ApplyCacheSize();
 	if (status != B_OK) {
 		release_parent(volume, &grand);
 		return status;
@@ -323,9 +376,14 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 		notify_entry_created(volume->ID(), directory->ID(), name, *_id);
 	} else {
 		MutexLocker again(volume->AllocLock());
-		exfat_deactivate(volume->Store(), volume->Disk(), &dir,
-			created.entry_index, (uint32)created.secondary_count + 1);
-		if (created.first_cluster >= 2) {
+		status_t removed = exfat_deactivate(volume->Store(), volume->Disk(),
+			&dir, created.entry_index, (uint32)created.secondary_count + 1);
+		if (removed == B_NO_MEMORY && volume->Disk()->can_write) {
+			// It stays, as an empty file or folder that the next lookup finds.
+		} else if (removed != B_OK) {
+			// The entry can still be there, with these clusters.
+			volume->StopWriting();
+		} else if (created.first_cluster >= 2) {
 			exfat_free_allocation(volume->Store(), volume->Disk(),
 				created.first_cluster, created.data_length, created.flags);
 		}
@@ -375,8 +433,9 @@ exfat_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 static status_t
 unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOnly)
 {
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = directory->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
 		return B_NOT_ALLOWED;
 	status_t chain = directory->CheckChain();
@@ -384,14 +443,9 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		return chain;
 
 	held_parent grand;
-	memset(&grand, 0, sizeof(grand));
-	if (directory->ID() != 1) {
-		status_t status = get_vnode(volume->FSVolume(), directory->Parent(),
-			(void**)&grand.inode);
-		if (status != B_OK)
-			return status;
-		grand.held = true;
-	}
+	status_t held = hold_folder_above(volume, directory, &grand);
+	if (held != B_OK)
+		return held;
 	exfat_node dir;
 	exfat_node found;
 	MutexLocker allocation(volume->AllocLock());
@@ -426,6 +480,11 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		release_parent(volume, &grand);
 		return status;
 	}
+	if (inode->IsDamaged()) {
+		release_parent(volume, &grand);
+		put_vnode(volume->FSVolume(), id);
+		return B_BAD_DATA;
+	}
 	allocation.Lock();
 	if (grand.held)
 		fill_node(grand.inode, &grand.node, NULL);
@@ -436,6 +495,9 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 	if (status == B_OK) {
 		adopt(directory, &dir, grand.held ? grand.inode
 			: (directory->ID() != 1 ? volume->RootNode() : NULL));
+		// Before others can go on: a write() to the file must not look for the
+		// entry that is gone.
+		inode->SetDeleted();
 	}
 	allocation.Unlock();
 	if (status == B_OK)
@@ -446,7 +508,6 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		return status;
 	}
 	volume->ForgetIno(id);
-	inode->SetDeleted();
 	notify_entry_removed(volume->ID(), directory->ID(), name, id);
 	remove_vnode(volume->FSVolume(), id);
 	put_vnode(volume->FSVolume(), id);
@@ -489,7 +550,7 @@ exfat_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool /*reenter*/)
 		status_t freed = exfat_free_allocation(volume->Store(), volume->Disk(),
 			inode->StartCluster(), (uint64)inode->Size(), inode->StreamFlags());
 		if (freed == B_BAD_DATA)
-			volume->MarkReadOnly();
+			volume->StopWriting();
 	}
 	delete inode;
 	return B_OK;
@@ -506,6 +567,25 @@ unlock_pair(Inode* first, Inode* second, status_t status)
 }
 
 
+//!	Reads the nodes of the two folders of a rename. The caller holds AllocLock().
+static void
+fill_rename_nodes(Inode* fromDir, Inode* toDir, held_parent* fromGrand,
+	held_parent* toGrand, exfat_node* fromNode, exfat_node* toNode)
+{
+	if (fromGrand->held)
+		fill_node(fromGrand->inode, &fromGrand->node, NULL);
+	if (toGrand->held)
+		fill_node(toGrand->inode, &toGrand->node, NULL);
+	fill_node(fromDir, fromNode, fromGrand->held ? &fromGrand->node : NULL);
+	if (fromDir != toDir)
+		fill_node(toDir, toNode, toGrand->held ? &toGrand->node : NULL);
+}
+
+
+/*!	Whether \a child is \a parent or a folder above it, and cannot be moved
+	there. Only a rename changes the parent of a folder, so the answer stays right
+	as long as the caller holds RenameLock().
+*/
 static status_t
 same_tree(Volume* volume, ino_t parent, ino_t child)
 {
@@ -534,13 +614,20 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* fromDir = (Inode*)_fromDir->private_node;
 	Inode* toDir = (Inode*)_toDir->private_node;
-	if (volume->IsReadOnly())
-		return B_READ_ONLY_DEVICE;
+	status_t allowed = fromDir->CheckPermissions(W_OK);
+	if (allowed == B_OK)
+		allowed = toDir->CheckPermissions(W_OK);
+	if (allowed != B_OK)
+		return allowed;
 	if (strcmp(fromName, ".") == 0 || strcmp(fromName, "..") == 0
 		|| strcmp(toName, ".") == 0 || strcmp(toName, "..") == 0) {
 		return B_NOT_ALLOWED;
 	}
 
+	// The order is: RenameLock(), the locks of the two folders, MetaLock() of
+	// what is renamed, AllocLock(). The folders can be above each other, in any
+	// order of their numbers, and only one rename at a time locks two of them.
+	MutexLocker renaming(volume->RenameLock());
 	Inode* first = fromDir->ID() <= toDir->ID() ? fromDir : toDir;
 	Inode* second = first == fromDir ? toDir : fromDir;
 	rw_lock_write_lock(first->Lock());
@@ -557,23 +644,13 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 
 	held_parent fromGrand;
 	held_parent toGrand;
-	memset(&fromGrand, 0, sizeof(fromGrand));
 	memset(&toGrand, 0, sizeof(toGrand));
-	if (fromDir->ID() != 1) {
-		status_t held = get_vnode(volume->FSVolume(), fromDir->Parent(),
-			(void**)&fromGrand.inode);
-		if (held != B_OK)
-			return unlock_pair(first, second, held);
-		fromGrand.held = true;
-	}
-	if (toDir != fromDir && toDir->ID() != 1) {
-		status_t held = get_vnode(volume->FSVolume(), toDir->Parent(),
-			(void**)&toGrand.inode);
-		if (held != B_OK) {
-			release_parent(volume, &fromGrand);
-			return unlock_pair(first, second, held);
-		}
-		toGrand.held = true;
+	status_t held = hold_folder_above(volume, fromDir, &fromGrand);
+	if (held == B_OK && toDir != fromDir)
+		held = hold_folder_above(volume, toDir, &toGrand);
+	if (held != B_OK) {
+		release_parent(volume, &fromGrand);
+		return unlock_pair(first, second, held);
 	}
 	exfat_node fromNode;
 	exfat_node toNode;
@@ -582,31 +659,13 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 	bool replace = false;
 	ino_t sourceID = 0;
 	ino_t destID = 0;
+	Inode* live = NULL;
+	Inode* replaced = NULL;
 	MutexLocker allocation(volume->AllocLock());
-	if (fromGrand.held)
-		fill_node(fromGrand.inode, &fromGrand.node, NULL);
-	if (toGrand.held)
-		fill_node(toGrand.inode, &toGrand.node, NULL);
-	fill_node(fromDir, &fromNode, fromGrand.held ? &fromGrand.node : NULL);
-	exfat_node* dirTo = &fromNode;
-	if (fromDir != toDir) {
-		fill_node(toDir, &toNode, toGrand.held ? &toGrand.node : NULL);
-		dirTo = &toNode;
-	}
+	fill_rename_nodes(fromDir, toDir, &fromGrand, &toGrand, &fromNode, &toNode);
+	exfat_node* dirTo = fromDir != toDir ? &toNode : &fromNode;
 	status_t status = exfat_lookup(volume->Store(), volume->Disk(), &fromNode,
 		fromName, &source);
-	if (status == B_OK && source.is_dir) {
-		sourceID = volume->GetIno(source.entry_cluster, source.entry_index,
-			fromDir->ID(), fromDir->StartCluster(), (uint64)fromDir->Size(),
-			fromDir->StreamFlags(), fromDir->ID() == 1);
-		if (sourceID == 0)
-			status = B_NO_MEMORY;
-		else {
-			allocation.Unlock();
-			status = same_tree(volume, toDir->ID(), sourceID);
-			allocation.Lock();
-		}
-	}
 	if (status == B_OK) {
 		sourceID = volume->GetIno(source.entry_cluster, source.entry_index,
 			fromDir->ID(), fromDir->StartCluster(), (uint64)fromDir->Size(),
@@ -633,6 +692,39 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 			}
 		}
 	}
+	// get_vnode() can wait for another thread that needs AllocLock(). The two
+	// entries stay where they are: whoever makes, removes or moves an entry
+	// holds the lock of its folder.
+	allocation.Unlock();
+	if (status == B_OK && source.is_dir)
+		status = same_tree(volume, toDir->ID(), sourceID);
+	if (status == B_OK) {
+		status = get_vnode(volume->FSVolume(), sourceID, (void**)&live);
+		if (status != B_OK)
+			live = NULL;
+	}
+	if (status == B_OK && replace) {
+		status = get_vnode(volume->FSVolume(), destID, (void**)&replaced);
+		if (status != B_OK)
+			replaced = NULL;
+		else if (replaced->IsDamaged())
+			status = B_BAD_DATA;
+	}
+	// Whoever changes the size or the entry of a node holds MetaLock() and
+	// AllocLock(). MetaLock() is kept until the inode has its new entry: nobody
+	// works with the old entry, and no size that changed meanwhile is replaced
+	// by the one read here. A folder can only be locked when same_tree() has
+	// made sure that it is not toDir or above it.
+	if (live != NULL)
+		live->MetaLock();
+
+	// From here to the end AllocLock() is not given back: what is read now is
+	// still right when it is adopted, and nobody finds the folders, the entries
+	// and the inodes in between.
+	allocation.Lock();
+	fill_rename_nodes(fromDir, toDir, &fromGrand, &toGrand, &fromNode, &toNode);
+	if (status == B_OK && toDir->IsDeleted())
+		status = B_ENTRY_NOT_FOUND;
 	exfat_time time = current_time();
 	exfat_node moved;
 	if (status == B_OK) {
@@ -642,79 +734,44 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 				: (toGrand.held ? &toGrand.node : NULL),
 			dirTo, toName, &time, &moved);
 		note_disk(volume, status);
-	}
-	Inode* replaced = NULL;
-	if (status == B_OK && replace) {
-		/* Acquire dest vnode outside AllocLock to avoid VFS eviction deadlock.
-		   dirTo is kept stable by the write locks taken at the top of this
-		   function: all directory mutators (create, unlink, rmdir, rename)
-		   take that write lock, in-place child metadata updates never relocate
-		   entries, and get_vnode() only reads the entry set. */
-		allocation.Unlock();
-		if (get_vnode(volume->FSVolume(), destID, (void**)&replaced) != B_OK)
-			replaced = NULL;
-		allocation.Lock();
-		status = exfat_deactivate(volume->Store(), volume->Disk(), dirTo,
-			dest.entry_index, (uint32)dest.secondary_count + 1);
-		note_disk(volume, status);
-		if (status == B_OK && replaced != NULL)
-			replaced->SetDeleted();
-		else if (replaced != NULL) {
-			allocation.Unlock();
-			put_vnode(volume->FSVolume(), destID);
-			allocation.Lock();
-			replaced = NULL;
+		// Also after an error: the folder can have grown before that. Not the
+		// folders one level up. A rename does not change their size, and one of
+		// them can be toDir: the copy here still has the size from before.
+		adopt(fromDir, &fromNode, fromGrand.held ? fromGrand.inode
+			: volume->RootNode());
+		if (fromDir != toDir) {
+			adopt(toDir, dirTo, toGrand.held ? toGrand.inode
+				: volume->RootNode());
 		}
 	}
 	if (status == B_OK) {
-		adopt(fromDir, &fromNode, fromGrand.held ? fromGrand.inode
-			: (fromDir->ID() != 1 ? volume->RootNode() : NULL));
-		if (fromDir != toDir)
-			adopt(toDir, dirTo, toGrand.held ? toGrand.inode
-				: (toDir->ID() != 1 ? volume->RootNode() : NULL));
-		if (fromGrand.held)
-			adopt(fromGrand.inode, &fromGrand.node, NULL);
-		if (toGrand.held)
-			adopt(toGrand.inode, &toGrand.node, NULL);
 		volume->MoveNode(sourceID, moved.entry_cluster, moved.entry_index,
 			toDir->ID());
 		volume->SetDir(sourceID, toDir->StartCluster(), (uint64)toDir->Size(),
 			toDir->StreamFlags(), toDir->ID() == 1);
-		if (replace)
+		if (replace) {
+			replaced->SetDeleted();
 			volume->ForgetIno(destID);
-		allocation.Unlock();
-		fromDir->ApplyCacheSize();
-		if (fromDir != toDir)
-			toDir->ApplyCacheSize();
-		if (fromGrand.held)
-			fromGrand.inode->ApplyCacheSize();
-		if (toGrand.held)
-			toGrand.inode->ApplyCacheSize();
-		Inode* live = NULL;
-		if (get_vnode(volume->FSVolume(), sourceID, (void**)&live) == B_OK) {
-			live->MetaLock();
-			live->AdoptStream(moved.first_cluster, moved.data_length,
-				moved.valid_length, moved.flags, moved.attributes,
-				moved.secondary_count, moved.entry_cluster,
-				moved.entry_index, moved.name_hash, true, moved.primary);
-			live->SetParent(toDir->ID());
-			live->MetaUnlock();
-			live->ApplyCacheSize();
-			put_vnode(volume->FSVolume(), sourceID);
 		}
-	} else
-		allocation.Unlock();
-	if (status == B_OK && replace) {
-		if (replaced != NULL) {
+		live->AdoptStream(moved.first_cluster, moved.data_length,
+			moved.valid_length, moved.flags, moved.attributes,
+			moved.secondary_count, moved.entry_cluster, moved.entry_index,
+			moved.name_hash, true, moved.primary);
+		live->SetParent(toDir->ID());
+	}
+	allocation.Unlock();
+	fromDir->ApplyCacheSize();
+	if (fromDir != toDir)
+		toDir->ApplyCacheSize();
+	if (live != NULL) {
+		live->MetaUnlock();
+		put_vnode(volume->FSVolume(), sourceID);
+	}
+	if (replaced != NULL) {
+		if (status == B_OK)
 			remove_vnode(volume->FSVolume(), destID);
-			put_vnode(volume->FSVolume(), destID);
-		} else {
-			MutexLocker again(volume->AllocLock());
-			exfat_free_allocation(volume->Store(), volume->Disk(),
-				dest.first_cluster, dest.data_length, dest.flags);
-		}
-	} else if (replaced != NULL)
 		put_vnode(volume->FSVolume(), destID);
+	}
 	release_parent(volume, &fromGrand);
 	release_parent(volume, &toGrand);
 	if (status == B_OK) {
@@ -829,6 +886,8 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 	Volume* volume = inode->GetVolume();
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	if (inode->IsDamaged())
+		return B_BAD_DATA;
 	if (inode->IsDirectory())
 		return B_IS_A_DIRECTORY;
 	if (size < 0)
@@ -887,7 +946,7 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 	fill_node(inode, &node, parent.held ? &parent.node : NULL);
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)size, valid,
-		&time, writeBack);
+		&time, writeBack ? EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS : 0);
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
@@ -903,7 +962,7 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 		inode->ApplyCacheSize(oldSize);
 		inode->SetChanged();
 		if (writeBack)
-			inode->SetTimeKept(false);
+			inode->ClearKeptTimes();
 		if (size < oldSize) {
 			// The page writer can still have a page of the part that is gone.
 			// It must be done before the file can grow again, or it writes the
@@ -972,6 +1031,8 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	if (inode->IsDamaged())
+		return B_BAD_DATA;
 	status_t allowed = check_write_stat_permissions(inode->GroupID(),
 		inode->UserID(), inode->Mode(), stat_changes(inode, stat, mask), stat);
 	if (allowed != B_OK)
@@ -1015,6 +1076,9 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		if (grand.held)
 			fill_node(grand.inode, &grand.node, NULL);
 		fill_node(inode, &node, parent.held ? &parent.node : NULL);
+		// It can have been deleted meanwhile. There is no entry to change then.
+		if (inode->IsDeleted())
+			mask = 0;
 		// The read-only attribute is only the write bits of a file
 		// (Inode::Mode()). On a folder Windows uses it to mean "customised",
 		// so a chmod of a folder leaves it as it is.
@@ -1052,9 +1116,12 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		note_disk(volume, status);
 		if (status == B_OK) {
 			// A copy sets the time on the open file, after the last write. The
-			// commit at close must not replace it with the current time.
+			// commit at close must not replace it with the current time. An
+			// access time alone does not keep the modification time.
 			if ((mask & B_STAT_MODIFICATION_TIME) != 0)
-				inode->SetTimeKept(true);
+				inode->KeepTimes(EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS);
+			if ((mask & B_STAT_ACCESS_TIME) != 0)
+				inode->KeepTimes(EXFAT_TIME_ACCESS);
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
 			if (parent.held)
@@ -1108,7 +1175,7 @@ grow_file(Inode* inode, off_t oldSize, off_t size)
 			fill_node(inode, &node, parent.held ? &parent.node : NULL);
 			status = exfat_set_size(volume->Store(), volume->Disk(),
 				parent.held ? &parent.node : NULL, &node, (uint64)size,
-				inode->CommittedValid(), NULL, false);
+				inode->CommittedValid(), NULL, 0);
 			note_disk(volume, status);
 			if (status == B_OK) {
 				adopt(inode, &node, parent.held ? parent.inode
@@ -1294,7 +1361,7 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		if (pos <= valid && pos + (off_t)written > valid)
 			inode->SetValidLength((uint64)(pos + (off_t)written));
 		inode->SetDataDirty(true);
-		inode->SetTimeKept(false);
+		inode->ClearKeptTimes();
 		inode->MetaUnlock();
 		inode->SetChanged();
 	}
@@ -1666,7 +1733,8 @@ commit_entry(Inode* inode, uint64 valid)
 	exfat_time time = current_time();
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
-		valid, &time, !inode->IsTimeKept());
+		valid, &time,
+		(EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) & ~inode->KeptTimes());
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
@@ -1749,15 +1817,38 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 		}
 		return status;
 	}
-	if (status == B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The kernel calls this for every file and folder that it forgets, also when
+	// it was only read. Everything that was written before the last flush is on
+	// the disk already, and a flush of a stick can take long.
+	if (status == B_OK && !inode->NeedsCommit()
+		&& volume->Writes() == volume->FlushedWrites()) {
+		inode->WriteUnlock();
+		return behind;
+	}
+	// SPDX-SnippetEnd
+	// The data has to be on the disk before the entry that says so. That entry
+	// can be in the block cache already, from a close(). When nothing changed
+	// since the last sync, the flush at the end is enough.
+	if (status == B_OK && (inode->NeedsCommit() || volume->Disk()->dirty))
 		status = volume->FlushDrive();
 	if (status == B_OK && inode->NeedsCommit())
 		status = commit_entry(inode, valid);
 	inode->WriteUnlock();
+	// (before the last flush: what is written from here on may miss it)
+	const int64 writes = volume->Writes();
 	if (status == B_OK)
 		status = block_cache_sync(volume->BlockCache());
 	if (status == B_OK)
 		status = volume->FlushDrive();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		volume->SetFlushedWrites(writes);
+	// SPDX-SnippetEnd
 	return status != B_OK ? status : behind;
 }
 

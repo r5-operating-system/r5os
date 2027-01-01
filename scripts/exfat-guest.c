@@ -446,6 +446,121 @@ prepare(void)
 }
 
 
+static int sSwapFailed = 0;
+static volatile int sSwapDone = 0;
+
+
+static void*
+swap_write(void* data)
+{
+	int fd = *(int*)data;
+	char block[40000];
+	memset(block, 'R', sizeof(block));
+	while (!sSwapDone && !sSwapFailed) {
+		if (ftruncate(fd, 100) != 0
+			|| pwrite(fd, block, sizeof(block), 0) != (ssize_t)sizeof(block)
+			|| fsync(fd) != 0) {
+			sSwapFailed = errno != 0 ? errno : -1;
+		}
+	}
+	return NULL;
+}
+
+
+//!	Another thread writes to a file, and cuts it, while it gets other names.
+static int
+rename_race(void)
+{
+	int fd = open("swap.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return 0;
+	pthread_t thread;
+	int ok = pthread_create(&thread, NULL, swap_write, &fd) == 0;
+	const int started = ok;
+	for (int i = 0; ok && i < 500; i++) {
+		ok = rename("swap.bin", "SWAP.BIN") == 0
+			&& rename("SWAP.BIN", "swapped.bin") == 0
+			&& rename("swapped.bin", "swap.bin") == 0;
+	}
+	sSwapDone = 1;
+	if (started)
+		pthread_join(thread, NULL);
+	if (sSwapFailed != 0)
+		errno = sSwapFailed;
+	ok = ok && sSwapFailed == 0;
+	char back[40000];
+	ok = ok && pread(fd, back, sizeof(back), 0) == (ssize_t)sizeof(back);
+	for (size_t i = 0; ok && i < sizeof(back); i++)
+		ok = back[i] == 'R';
+	close(fd);
+	return ok;
+}
+
+
+//!	Files go one folder up, more than fit into one cluster there.
+static int
+move_up(void)
+{
+	const int kFiles = 1500;
+	char from[64];
+	char to[64];
+	int ok = mkdir("Up", 0755) == 0 && mkdir("Up/Down", 0755) == 0;
+	for (int i = 0; ok && i < kFiles; i++) {
+		snprintf(from, sizeof(from), "Up/Down/file%d", i);
+		int fd = open(from, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		ok = fd >= 0;
+		if (fd >= 0)
+			close(fd);
+	}
+	for (int i = 0; ok && i < kFiles; i++) {
+		snprintf(from, sizeof(from), "Up/Down/file%d", i);
+		snprintf(to, sizeof(to), "Up/file%d", i);
+		ok = rename(from, to) == 0;
+	}
+	struct stat stat;
+	for (int i = 0; ok && i < kFiles; i++) {
+		snprintf(to, sizeof(to), "Up/file%d", i);
+		ok = lstat(to, &stat) == 0;
+	}
+	return ok;
+}
+
+
+static void*
+move_back(void* data)
+{
+	(void)data;
+	for (long i = 0; i < 500; i++) {
+		if (rename("Two/y/b", "Two/x/b") != 0
+			|| rename("Two/x/b", "Two/y/b") != 0)
+			return (void*)1;
+	}
+	return NULL;
+}
+
+
+//!	Two threads move folders between the same two folders. The host gives up
+//!	when they wait for each other.
+static int
+two_renames(void)
+{
+	int ok = mkdir("Two", 0755) == 0 && mkdir("Two/x", 0755) == 0
+		&& mkdir("Two/y", 0755) == 0 && mkdir("Two/x/a", 0755) == 0
+		&& mkdir("Two/y/b", 0755) == 0;
+	pthread_t thread;
+	if (!ok || pthread_create(&thread, NULL, move_back, NULL) != 0)
+		return 0;
+	for (int i = 0; ok && i < 500; i++) {
+		ok = rename("Two/x/a", "Two/y/a") == 0
+			&& rename("Two/y/a", "Two/x/a") == 0;
+	}
+	void* failed = NULL;
+	pthread_join(thread, &failed);
+	return ok && failed == NULL && access("Two/x/a", F_OK) == 0
+		&& access("Two/y/b", F_OK) == 0;
+}
+
+
 static int
 verify(void)
 {
@@ -854,18 +969,34 @@ main(int argc, char** argv)
 	}
 
 	/* Custom has the read-only attribute, as Windows sets it on a folder it
-	   has customised; the folder stays writable. */
+	   has customised; the folder stays writable. Not only for root, who can
+	   write anywhere: a person makes the file. The host looks at the attribute
+	   afterwards (exfat_host pull). */
 	{
 		struct stat customStat;
 		ok = stat("Custom", &customStat) == 0 && S_ISDIR(customStat.st_mode)
 			&& (customStat.st_mode & S_IWUSR) != 0;
-		fd = ok ? open("Custom/inside.txt", O_CREAT | O_WRONLY | O_TRUNC,
-			0644) : -1;
-		ok = ok && fd >= 0 && write_all(fd, "in", 2) == 0;
-		if (fd >= 0)
-			close(fd);
+		pid_t person = ok ? fork() : -1;
+		if (person == 0) {
+			if (setgid(12345) != 0 || setuid(12345) != 0)
+				_exit(1);
+			fd = open("Custom/inside.txt", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+			if (fd < 0 || write_all(fd, "in", 2) != 0 || close(fd) != 0)
+				_exit(2);
+			_exit(0);
+		}
+		int personStatus = 1;
+		ok = ok && person > 0 && waitpid(person, &personStatus, 0) == person
+			&& personStatus == 0;
+		ok = ok && chmod("Custom", 0755) == 0
+			&& rename("Custom", "Customised") == 0
+			&& rename("Customised", "Custom") == 0;
 		step("ro-folder", ok);
 	}
+
+	step("rename-race", rename_race());
+	step("move-up", move_up());
+	step("two-renames", two_renames());
 
 	/* A write past the end leaves a gap that must read back as zeros. */
 	{

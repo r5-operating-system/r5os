@@ -87,6 +87,27 @@ de_vncmpf(struct vnode *vp, void *arg)
 	return (de->de_inode != *a) || (de->de_refcnt <= 0);
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: let go of a node that deget() could not finish. In FreeBSD, vput()
+ * frees it later. Here, nobody else knows it yet.
+ */
+static void
+r5_discard_new_node(struct vnode *nvp)
+{
+	struct denode *ldep = VTODE(nvp);
+
+	vgone(nvp);
+	vput(nvp);
+	rw_lock_destroy(&nvp->v_vnlock->haikuRW);
+	mutex_destroy(&nvp->v_size_lock);
+	free(ldep, M_MSDOSFSNODE);
+	free(nvp, 0);
+}
+// SPDX-SnippetEnd
+
 /*
  * If deget() succeeds it returns with the gotten denode locked().
  *
@@ -170,6 +191,14 @@ badoff:
 		return (EBADF);
 	}
 	ldep = malloc(sizeof(struct denode), M_MSDOSFSNODE, M_WAITOK | M_ZERO);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (ldep == NULL) {
+		*depp = NULL;
+		return (ENOMEM);
+	}
+	// SPDX-SnippetEnd
 
 	/*
 	 * Directory entry was not in cache, have to create a vnode and
@@ -260,10 +289,12 @@ badoff:
 			 * it would be wrong to leave it on its hash chain.
 			 * Arrange for vput() to just forget about it.
 			 */
-			ldep->de_Name[0] = SLOT_DELETED;
-			vgone(nvp);
-			vput(nvp);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_discard_new_node(nvp);
 			*depp = NULL;
+			// SPDX-SnippetEnd
 			return (error);
 		}
 		(void)DE_INTERNALIZE(ldep, direntptr);
@@ -282,6 +313,11 @@ badoff:
 		 * the denode structure.
 		 */
 		u_long size;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool damaged = false;
+		// SPDX-SnippetEnd
 
 		/*
 		 * XXX it sometimes happens that the "." entry has cluster
@@ -303,6 +339,34 @@ badoff:
 				ldep->de_FileSize = de_cn2off(pmp, size);
 				error = 0;
 			} else {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * Haiku: the FAT cannot be read, or the chain leads
+				 * out of the volume. With a size of 0 the folder would
+				 * look empty, and createde() could free its clusters
+				 * when a new file needs a place. In a damaged chain,
+				 * the clusters before the bad link are still good: the
+				 * folder gets their size, so that its files can be
+				 * copied. After a read error the folder is refused.
+				 */
+				if (error != 0) {
+					error = r5_good_chain_length(ldep, &size,
+					    &damaged);
+					if (error != 0) {
+						r5_discard_new_node(nvp);
+						*depp = NULL;
+						return (error);
+					}
+					ldep->de_FileSize = de_cn2off(pmp, size);
+				} else {
+					/* the chain has no end, it runs in a circle */
+					damaged = true;
+				}
+				if (damaged)
+					msdosfs_integrity_error(pmp);
+				// SPDX-SnippetEnd
 #ifdef MSDOSFS_DEBUG
 				printf("deget(): pcbmap returned %d\n", error);
 #endif
@@ -550,8 +614,22 @@ deextend(struct denode *dep, u_long length, struct ucred *cred)
 		if (count > pmp->pm_freeclustercount)
 			return (ENOSPC);
 		error = extendfile(dep, count, NULL, NULL, DE_CLEAR);
-		if (error != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/*
+		 * Haiku: nothing is written to a damaged volume, and when no
+		 * cluster was added there is nothing to take off again.
+		 */
+		if (error != 0) {
+			if (pmp->pm_mountp->mnt_integrity_error != 0 ||
+			    dep->de_fc[FC_LASTFC].fc_frcn == FCE_EMPTY ||
+			    dep->de_fc[FC_LASTFC].fc_frcn + 1 <=
+			    de_clcount(pmp, dep->de_FileSize))
+				return (error);
 			goto rewind;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	/*

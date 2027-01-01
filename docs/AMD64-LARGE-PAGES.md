@@ -170,7 +170,7 @@ File references are in `haiku/src/system/kernel/arch/x86/paging/64bit/X86VMTrans
 
 - Read boolean driver setting `amd64_large_pages` from the `"kernel"` driver settings file (`get_driver_boolean_parameter(handle, "amd64_large_pages", true, true)`) in `arch_vm_init_end()` and `arch_vm_init_post_modules()` (`arch_vm.cpp`).
 - **Default**: `true` (on), owner decision of 19 Nov 2026 after sticks 53 and 56 passed the self-test. `amd64_large_pages false` turns it off; then `X86VMTranslationMap64Bit` uses 4 KB PTEs exclusively, identical to the builds before #4435.
-- Limit: on the 5625U no real area used 2 MB pages yet (no `R5 VM: 2MB map` line on those sticks); aligning the GPU areas is M13 step 3 (`docs/M13-PLAN.md`).
+- Limit: on the 5625U no real area used 2 MB pages yet (no `R5 VM: 2MB map` line on those sticks); aligning the GPU areas is M13 step 3 (`docs/archive/M13-PLAN.md`).
 - Log the state at boot: `dprintf("R5 VM: amd64_large_pages %s\n", sUseLargePages ? "enabled" : "disabled");`.
 
 ### 5.2 Self-Test (4 MB Contiguous Area: Map, Protect Half, Unmap)
@@ -211,7 +211,7 @@ Controlled by boolean kernel setting `amd64_large_pages_selftest` (or run automa
 
 ### What a USB Stick Boot on the Ryzen 5 5625U Must Show
 
-Before turning `amd64_large_pages` on by default on the 5625U (`0x15e7`), a stick boot with `amd64_large_pages true` in `generated/boot-5625u-<n>/r5-syslog.txt` must show:
+This was the list before it went on by default (19 Nov 2026, section 5.1). A stick boot with `amd64_large_pages true` in `generated/boot-5625u-<n>/r5-syslog.txt` must show:
 1. `R5 VM: amd64_large_pages enabled` and `R5 VM: amd64_large_pages self-test PASS (4 MB map, 1 MB split-protect, unmap)` with zero page faults or panics.
 2. Clean `radeon_hd` init (`0x15e7`), including the 256 MB VRAM BAR / GART / doorbell / ring mappings (`map_physical_memory` and `B_CONTIGUOUS`), with the GFX9 ring writing scratch `0xDEADBEEF`, the K2 fence landing, and the desktop rendering on the GPU.
 3. Clean `app_server` and Vulkan (`VulkanTeapot` / RADV) execution and clean process exit (verifying `UnmapArea()` and `~X86VMTranslationMap64Bit()` on 2 MB device/VRAM mappings).

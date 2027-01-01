@@ -10,20 +10,24 @@
 #include "AirPlayCrypto.h"
 #include "AirPlayMessages.h"
 #include "AirPlayPlayer.h"
+#include "AirPlayRequest.h"
 #include "AirPlaySender.h"
 
 #include "AirPlayLog.h"
 
 #include <Application.h>
-#include <Deskbar.h>
-#include <Entry.h>
-#include <FindDirectory.h>
+#include <Autolock.h>
 #include <Message.h>
 #include <Locker.h>
+#include <Looper.h>
 #include <NetworkInterface.h>
 #include <NetworkRoster.h>
 #include <OS.h>
-#include <Path.h>
+#include <R5Admin.h>
+#include <String.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,10 +37,19 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 
 static const uint16 kAirPlayPort = 7000;
+// How long a sender may take to read an answer, in seconds.
+static const time_t kSendTimeout = 10;
+// How often to try for the port, once a second, after the desktop came on the
+// screen. The person who was there before may still have it.
+static const int kListenTries = 30;
+// Login tells the programs of a session whether its desktop is on the screen
+// (LoginApp::_NotifySessionVisible()).
+static const uint32 kMsgSessionVisible = 'r5sv';
 
 
 struct Session {
@@ -51,39 +64,23 @@ struct Session {
 	uint16			ctlPort;
 	thread_id		rtpThread;
 	volatile bool	running;
+	// The thread of the connection that this session belongs to, or -1
+	thread_id		owner;
+	int64			lastSound;
 };
 
 
 static Session gSession;
 static BLocker gSessionLock("airplay-session");
 static AirPlaySender gSender;
-
-
-static int
-header_value(const char* req, const char* name, char* out, size_t cap)
-{
-	const char* p = req;
-	size_t nlen = strlen(name);
-
-	out[0] = '\0';
-	while (p != NULL && *p != '\0') {
-		if (strncasecmp(p, name, nlen) == 0 && p[nlen] == ':') {
-			p += nlen + 1;
-			while (*p == ' ' || *p == '\t')
-				p++;
-			size_t n = 0;
-			while (p[n] != '\0' && p[n] != '\r' && p[n] != '\n' && n + 1 < cap)
-				n++;
-			memcpy(out, p, n);
-			out[n] = '\0';
-			return 0;
-		}
-		p = strstr(p, "\n");
-		if (p != NULL)
-			p++;
-	}
-	return -1;
-}
+// The address of the speaker that gets the sound. The sender thread writes it.
+static BLocker gSendHostLock("airplay-send-host");
+static BString gSendHost;
+static AirPlayClients gClients;
+// Whether this person's desktop is on the screen
+static int32 gVisible = 1;
+// Wakes listen_thread()
+static int gWakePipe[2] = { -1, -1 };
 
 
 static int
@@ -176,8 +173,10 @@ rtp_thread(void* data)
 		if (poll(&pfd, 1, 250) <= 0)
 			continue;
 		ssize_t n = recv(session->rtpSock, buf, sizeof(buf), 0);
-		if (n > 12)
+		if (n > 12) {
+			atomic_set64(&session->lastSound, airplay_now());
 			session->player.PushRtpPayload(buf, (int)n);
+		}
 	}
 	return 0;
 }
@@ -328,6 +327,36 @@ stop_rtp_locked()
 }
 
 
+// gSessionLock held.
+static void
+end_session_locked()
+{
+	stop_rtp_locked();
+	gSession.player.Stop();
+	if (gSession.rtpSock >= 0) {
+		close(gSession.rtpSock);
+		gSession.rtpSock = -1;
+	}
+	if (gSession.ctlSock >= 0) {
+		close(gSession.ctlSock);
+		gSession.ctlSock = -1;
+	}
+	gSession.owner = -1;
+}
+
+
+static int64_t
+last_sound(void* /*cookie*/)
+{
+	gSessionLock.Lock();
+	const int64_t last = gSession.running
+		&& gSession.owner == find_thread(NULL)
+		? atomic_get64(&gSession.lastSound) : 0;
+	gSessionLock.Unlock();
+	return last;
+}
+
+
 static void
 handle_announce(int sock, const char* cseq, const char* body, char* extra)
 {
@@ -382,11 +411,8 @@ handle_setup(int sock, const char* cseq, char* extra)
 	uint16 ctlPort;
 
 	gSessionLock.Lock();
-	stop_rtp_locked();
-	if (gSession.rtpSock >= 0)
-		close(gSession.rtpSock);
-	if (gSession.ctlSock >= 0)
-		close(gSession.ctlSock);
+	end_session_locked();
+	gSession.owner = find_thread(NULL);
 	gSession.rtpSock = bind_udp();
 	gSession.ctlSock = bind_udp();
 	gSession.rtpPort = udp_port(gSession.rtpSock);
@@ -410,7 +436,16 @@ handle_record(int sock, const char* cseq, char* extra)
 	char more[128];
 
 	gSessionLock.Lock();
+	// Not when the desktop just left the screen: SetClosed() ends this
+	// connection, but the request may have been read before that.
+	if (gClients.IsClosed()) {
+		gSessionLock.Unlock();
+		rtsp_reply(sock, 403, cseq, extra, NULL);
+		return;
+	}
 	stop_rtp_locked();
+	gSession.owner = find_thread(NULL);
+	atomic_set64(&gSession.lastSound, airplay_now());
 	status_t status = gSession.player.Configure(gSession.fmtp,
 		gSession.aesKey, gSession.aesIv, gSession.haveKey);
 	if (status != B_OK || gSession.rtpSock < 0) {
@@ -438,16 +473,7 @@ static void
 handle_teardown(int sock, const char* cseq, char* extra)
 {
 	gSessionLock.Lock();
-	stop_rtp_locked();
-	gSession.player.Stop();
-	if (gSession.rtpSock >= 0) {
-		close(gSession.rtpSock);
-		gSession.rtpSock = -1;
-	}
-	if (gSession.ctlSock >= 0) {
-		close(gSession.ctlSock);
-		gSession.ctlSock = -1;
-	}
+	end_session_locked();
 	gSessionLock.Unlock();
 	rtsp_reply(sock, 200, cseq, extra, NULL);
 }
@@ -467,45 +493,6 @@ handle_set_parameter(int sock, const char* cseq, const char* body, char* extra)
 }
 
 
-static int
-read_request(int sock, char* buf, int cap, char** bodyOut)
-{
-	int n = 0;
-	*bodyOut = NULL;
-	while (n + 1 < cap) {
-		ssize_t got = recv(sock, buf + n, 1, 0);
-		if (got <= 0)
-			return -1;
-		n += (int)got;
-		buf[n] = '\0';
-		if (n >= 4 && strcmp(buf + n - 4, "\r\n\r\n") == 0)
-			break;
-	}
-	char clen[32];
-	int content = 0;
-	if (header_value(buf, "Content-Length", clen, sizeof(clen)) == 0)
-		content = atoi(clen);
-	// A body that does not fit ends the connection: "n + content < cap"
-	// overflowed for a length near INT_MAX, and a body left unread was
-	// taken as the next request.
-	if (content < 0 || content > cap - 1 - n)
-		return -1;
-	if (content > 0) {
-		int have = 0;
-		while (have < content) {
-			ssize_t got = recv(sock, buf + n + have, content - have, 0);
-			if (got <= 0)
-				break;
-			have += (int)got;
-		}
-		n += have;
-		buf[n] = '\0';
-		*bodyOut = buf + (n - have);
-	}
-	return n;
-}
-
-
 static int32
 client_thread(void* data)
 {
@@ -520,12 +507,14 @@ client_thread(void* data)
 		bool http = false;
 		bool done = false;
 
-		if (read_request(sock, req, sizeof(req), &body) < 0)
+		if (airplay_read_request(sock, req, sizeof(req), &body, last_sound,
+				NULL) < 0) {
 			break;
+		}
 
-		header_value(req, "CSeq", cseq, sizeof(cseq));
+		airplay_header_value(req, "CSeq", cseq, sizeof(cseq));
 		extra[0] = '\0';
-		if (header_value(req, "Apple-Challenge", challenge,
+		if (airplay_header_value(req, "Apple-Challenge", challenge,
 				sizeof(challenge)) == 0)
 			apple_challenge(sock, challenge, extra, sizeof(extra));
 
@@ -568,7 +557,13 @@ client_thread(void* data)
 			break;
 	}
 
-	close(sock);
+	// The sound ends with its connection, also without a TEARDOWN.
+	gSessionLock.Lock();
+	if (gSession.owner == find_thread(NULL))
+		end_session_locked();
+	gSessionLock.Unlock();
+
+	gClients.RemoveAndClose(sock);
 	return 0;
 }
 
@@ -613,84 +608,115 @@ listen_tcp(int family, uint16 port)
 }
 
 
+static void
+accept_client(int listener)
+{
+	int client = accept(listener, NULL, NULL);
+	if (client < 0)
+		return;
+
+	struct timeval timeout;
+	timeout.tv_sec = kSendTimeout;
+	timeout.tv_usec = 0;
+	setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+	if (!gClients.Add(client)) {
+		close(client);
+		return;
+	}
+	thread_id thread = spawn_thread(client_thread, "airplay-client",
+		B_NORMAL_PRIORITY, (void*)(addr_t)client);
+	if (thread < 0 || resume_thread(thread) != B_OK)
+		gClients.RemoveAndClose(client);
+}
+
+
+/*!	Receives only while this person's desktop is on the screen. Everybody who
+	is signed in has a server of their own, and there is one port: the one on
+	the screen has it.
+*/
 static int32
 listen_thread(void*)
 {
-	int s4 = listen_tcp(AF_INET, kAirPlayPort);
-	int s6 = listen_tcp(AF_INET6, kAirPlayPort);
-	struct pollfd pfd[2];
-
-	fprintf(stderr, "airplay_server: listening on TCP %u (IPv4=%d IPv6=%d)\n",
-		kAirPlayPort, s4 >= 0, s6 >= 0);
-
-	if (s4 < 0 && s6 < 0)
-		return B_ERROR;
-
-	gSession.rtpSock = -1;
-	gSession.ctlSock = -1;
-	gSession.rtpThread = -1;
-	gSession.running = false;
+	int listeners[2] = { -1, -1 };
+	const int families[2] = { AF_INET, AF_INET6 };
+	port_id listens = -1;
+	int tries = 0;
 
 	for (;;) {
-		int n = 0;
-		if (s4 >= 0) {
-			pfd[n].fd = s4;
-			pfd[n].events = POLLIN;
-			n++;
+		const bool visible = atomic_get(&gVisible) != 0;
+		if (visible) {
+			gClients.SetClosed(false);
+			for (int i = 0; i < 2; i++) {
+				if (listeners[i] >= 0 || tries >= kListenTries)
+					continue;
+				listeners[i] = listen_tcp(families[i], kAirPlayPort);
+				if (listeners[i] >= 0) {
+					fprintf(stderr, "airplay_server: listening on TCP %u, "
+						"IPv%d\n", kAirPlayPort, i == 0 ? 4 : 6);
+				}
+			}
+			tries++;
+		} else {
+			for (int i = 0; i < 2; i++) {
+				if (listeners[i] >= 0)
+					close(listeners[i]);
+				listeners[i] = -1;
+			}
+			// Ends every connection, and with it the sound.
+			gClients.SetClosed(true);
 		}
-		if (s6 >= 0) {
-			pfd[n].fd = s6;
-			pfd[n].events = POLLIN;
-			n++;
+
+		const bool canConnect = listeners[0] >= 0 || listeners[1] >= 0;
+		if (canConnect && listens < 0)
+			listens = create_port(1, kAirPlayListenPort);
+		else if (!canConnect && listens >= 0) {
+			delete_port(listens);
+			listens = -1;
 		}
-		if (poll(pfd, n, -1) <= 0)
+
+		struct pollfd descriptors[3];
+		int count = 0;
+		descriptors[count].fd = gWakePipe[0];
+		descriptors[count++].events = POLLIN;
+		for (int i = 0; i < 2; i++) {
+			if (listeners[i] < 0)
+				continue;
+			descriptors[count].fd = listeners[i];
+			descriptors[count++].events = POLLIN;
+		}
+		const bool again = visible && tries < kListenTries
+			&& (listeners[0] < 0 || listeners[1] < 0);
+		const int ready = poll(descriptors, count, again ? 1000 : -1);
+		if (ready < 0 && errno != EINTR)
+			snooze(1000000);
+		if (ready <= 0)
 			continue;
-		for (int i = 0; i < n; i++) {
-			if ((pfd[i].revents & POLLIN) == 0)
-				continue;
-			int client = accept(pfd[i].fd, NULL, NULL);
-			if (client < 0)
-				continue;
-			thread_id t = spawn_thread(client_thread, "airplay-client",
-				B_NORMAL_PRIORITY, (void*)(addr_t)client);
-			if (t >= 0)
-				resume_thread(t);
-			else
-				close(client);
+
+		if ((descriptors[0].revents & POLLIN) != 0) {
+			char wake[16];
+			read(gWakePipe[0], wake, sizeof(wake));
+			tries = 0;
+			continue;
+		}
+		for (int i = 1; i < count; i++) {
+			if ((descriptors[i].revents & POLLIN) != 0)
+				accept_client(descriptors[i].fd);
 		}
 	}
 }
 
 
-class AirPlayApp : public BApplication {
+/*!	Sends the sound of this computer to a speaker. Not in the application's own
+	thread: that one has to answer Login at once, and a speaker that is gone can
+	take a minute.
+*/
+class SendLooper : public BLooper {
 public:
-	AirPlayApp()
+	SendLooper()
 		:
-		BApplication(kAirPlaySignature),
-		fTrayOk(false)
+		BLooper("airplay-send")
 	{
-	}
-
-	virtual void ReadyToRun()
-	{
-		r5_airplay_log("server", "ReadyToRun");
-		thread_id listen = spawn_thread(listen_thread, "airplay-listen",
-			B_NORMAL_PRIORITY, NULL);
-		if (listen >= 0)
-			resume_thread(listen);
-		SetPulseRate(1000000);
-		_TryInstallTray();
-	}
-
-	virtual bool QuitRequested()
-	{
-		SetPulseRate(0);
-		return true;
-	}
-
-	virtual void Pulse()
-	{
-		_TryInstallTray();
 	}
 
 	virtual void MessageReceived(BMessage* message)
@@ -698,19 +724,88 @@ public:
 		switch (message->what) {
 			case kMsgAirPlayPlayTo:
 			{
+				// What is sent is the sound of the whole computer: that of
+				// the person on the screen.
+				if (atomic_get(&gVisible) == 0)
+					break;
 				const char* host = NULL;
 				int32 port = 0;
 				int32 ipv4 = 0;
 				message->FindString("host", &host);
 				message->FindInt32("port", &port);
 				message->FindInt32("ipv4", &ipv4);
-				if (host != NULL && port > 0)
-					gSender.Start(host, (uint16)port, (uint32)ipv4);
+				if (host != NULL && port > 0) {
+					const status_t status = gSender.Start(host, (uint16)port,
+						(uint32)ipv4);
+					BAutolock _(gSendHostLock);
+					gSendHost = status == B_OK ? host : "";
+				}
 				break;
 			}
 			case kMsgAirPlayStopSend:
+			{
 				gSender.Stop();
+				BAutolock _(gSendHostLock);
+				gSendHost = "";
 				break;
+			}
+			default:
+				BLooper::MessageReceived(message);
+				break;
+		}
+	}
+};
+
+
+class AirPlayApp : public BApplication {
+public:
+	AirPlayApp()
+		:
+		BApplication(kAirPlaySignature),
+		fSender(new SendLooper()),
+		fAdminPort(-1)
+	{
+		fSender->Run();
+	}
+
+	virtual ~AirPlayApp()
+	{
+		if (fAdminPort >= 0)
+			r5_admin_port_stop(fAdminPort);
+	}
+
+	virtual void ReadyToRun()
+	{
+		r5_airplay_log("server", "ReadyToRun");
+		if (r5_admin_port_start("r5 airplay admin", _AdminRequest, NULL,
+				&fAdminPort) != B_OK) {
+			fAdminPort = -1;
+		}
+		thread_id listen = spawn_thread(listen_thread, "airplay-listen",
+			B_NORMAL_PRIORITY, NULL);
+		if (listen >= 0)
+			resume_thread(listen);
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		switch (message->what) {
+			case R5_ADMIN_PORT_REQUEST:
+				r5_admin_port_reply(message, fAdminPort);
+				break;
+			case kMsgAirPlayPlayTo:
+			case kMsgAirPlayStopSend:
+				fSender->PostMessage(message);
+				break;
+			case kMsgAirPlayGetStatus:
+			{
+				BMessage reply(B_REPLY);
+				BAutolock _(gSendHostLock);
+				if (gSender.IsSending() && !gSendHost.IsEmpty())
+					reply.AddString("host", gSendHost);
+				message->SendReply(&reply, (BHandler*)NULL, 0);
+				break;
+			}
 			default:
 				BApplication::MessageReceived(message);
 				break;
@@ -718,63 +813,51 @@ public:
 	}
 
 private:
-			void				_TryInstallTray()
-			{
-				if (fTrayOk)
-					return;
+	static void _AdminRequest(BMessage* request, const r5_admin_sender& sender,
+		BMessage* reply, void* /*cookie*/)
+	{
+		if (sender.uid != 0) {
+			reply->AddInt32("error", B_PERMISSION_DENIED);
+			return;
+		}
+		if (request->what != kMsgSessionVisible) {
+			reply->AddInt32("error", B_BAD_VALUE);
+			return;
+		}
 
-				BDeskbar deskbar;
-				bool running = deskbar.IsRunning();
-				bool has = running && deskbar.HasItem(kAirPlayDeskbarItem);
-				r5_airplay_log("server", "deskbar running=%d has=%d count=%ld",
-					running, has,
-					running ? (long)deskbar.CountItems() : -1L);
-				if (!running)
-					return;
-				if (has) {
-					fTrayOk = true;
-					SetPulseRate(0);
-					return;
-				}
+		const bool visible = request->GetBool("visible", true);
+		atomic_set(&gVisible, visible ? 1 : 0);
+		write(gWakePipe[1], "", 1);
+		if (!visible)
+			be_app->PostMessage(kMsgAirPlayStopSend);
+		reply->AddInt32("error", B_OK);
+	}
 
-				BPath path;
-				status_t err = find_directory(B_SYSTEM_SERVERS_DIRECTORY, &path);
-				if (err == B_OK)
-					err = path.Append("airplay_deskbar");
-				BEntry entry;
-				if (err == B_OK)
-					err = entry.SetTo(path.Path());
-				r5_airplay_log("server", "addon %s exists=%d init=%s",
-					path.Path() != NULL ? path.Path() : "(null)",
-					entry.Exists(), strerror(err));
-				if (err != B_OK)
-					return;
-
-				entry_ref ref;
-				err = entry.GetRef(&ref);
-				if (err != B_OK) {
-					r5_airplay_log("server", "GetRef %s", strerror(err));
-					return;
-				}
-
-				int32 id = -1;
-				err = deskbar.AddItem(&ref, &id);
-				r5_airplay_log("server", "AddItem -> %s (id %ld) has=%d",
-					strerror(err), (long)id,
-					deskbar.HasItem(kAirPlayDeskbarItem));
-				if (err == B_OK) {
-					fTrayOk = true;
-					SetPulseRate(0);
-				}
-			}
-
-			bool				fTrayOk;
+private:
+			SendLooper*			fSender;
+			port_id				fAdminPort;
 };
 
 
 int
 main()
 {
+	// A sender that is gone must not end the server.
+	signal(SIGPIPE, SIG_IGN);
+
+	gSession.rtpSock = -1;
+	gSession.ctlSock = -1;
+	gSession.rtpThread = -1;
+	gSession.running = false;
+	gSession.owner = -1;
+
+	if (pipe(gWakePipe) != 0) {
+		fprintf(stderr, "airplay_server: no pipe: %s\n", strerror(errno));
+		return 1;
+	}
+	fcntl(gWakePipe[0], F_SETFL, O_NONBLOCK);
+	fcntl(gWakePipe[1], F_SETFL, O_NONBLOCK);
+
 	AirPlayApp app;
 	app.Run();
 	return 0;

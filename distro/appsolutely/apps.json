@@ -4,14 +4,14 @@
 		"code": "r5",
 		"name": "R5",
 		"description": "Apps made for R5 Operating System",
-		"informationUrl": "https://r5-operating-system.github.io/",
+		"informationUrl": "https://www.r5os.org/",
 		"sourceCode": "r5_x86_64",
 		"identifier": "tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64",
 		"repoInfoUrl": "https://apps.r5os.org/appsolutely-packages/x86_64/repo.info",
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-25T23:30:00Z",
+	"timestamp": "2026-12-29T16:45:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -91,6 +91,406 @@
 			"desktop": true,
 			"prominence": 320,
 			"released": "2026-12-25"
+		},
+		{
+			"name": "a_book",
+			"title": "A-Book",
+			"summary": "A calendar that reminds you",
+			"description": "A-Book keeps your appointments. You see a whole month at once, with what is planned on each day. It can repeat an appointment every week, month or year, and remind you from some minutes to a week before.\n\nThis version is enhanced for R5 Operating System. It has the look of R5, and each appointment can have its own color.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:a_book",
+			"screenshots": [
+				"distro/appsolutely/screenshots/a_book-1.png"
+			],
+			"desktop": true,
+			"prominence": 330,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "mrpeeps",
+			"title": "Mr. Peeps",
+			"summary": "The people you know, on cards",
+			"description": "Mr. Peeps is an address book. You see a card of each person with only what is filled in, and you can put people in groups and search. From the card you write a mail or open a website, and you can save people as vCard for your phone.\n\nThis version is enhanced for R5 Operating System. It uses the same People files as the rest of the system.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:mrpeeps",
+			"screenshots": [
+				"distro/appsolutely/screenshots/mrpeeps-1.png"
+			],
+			"desktop": true,
+			"prominence": 340,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "photograbber",
+			"title": "PhotoGrabber",
+			"summary": "Get the photos off your memory card",
+			"description": "PhotoGrabber copies photos and films from a memory card to your Pictures. You see them per day, with the new ones already selected, so you do not copy a photo twice by accident.\n\nThis version is enhanced for R5 Operating System. It has the look of R5, and it can also delete the photos from the card.",
+			"categories": [
+				"graphics"
+			],
+			"icon": "archive:photograbber",
+			"screenshots": [
+				"distro/appsolutely/screenshots/photograbber-1.png"
+			],
+			"desktop": true,
+			"prominence": 350,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "pogger",
+			"title": "Pogger",
+			"summary": "Read the news of your favorite websites",
+			"description": "Pogger gets the news of websites that have an RSS or Atom feed. You add a site by its address, and then read the articles in the window or open them in your browser.\n\nThis version is enhanced for R5 Operating System. Every article is a file, so you can find it with Tracker as well.",
+			"categories": [
+				"internetandnetwork"
+			],
+			"icon": "archive:pogger",
+			"screenshots": [
+				"distro/appsolutely/screenshots/pogger-1.png"
+			],
+			"desktop": true,
+			"prominence": 360,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "takenotes",
+			"title": "TakeNotes",
+			"summary": "Sticky notes for your desktop",
+			"description": "With TakeNotes you write something down before you forget it. It is saved while you type. You can give a note a color, make lists, and leave it on the desktop.\n\nThis version is enhanced for R5 Operating System. A note can also belong to a program, and tags help you find it again.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:takenotes",
+			"screenshots": [
+				"distro/appsolutely/screenshots/takenotes-1.png"
+			],
+			"desktop": true,
+			"prominence": 370,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "lightsoff",
+			"title": "Lights Off",
+			"summary": "Turn all the lights off",
+			"description": "Lights Off is a puzzle with a field of lights. Press a light and it goes on or off, and so do the lights beside it. Turn them all off in as few moves as you can. There are 1050 puzzles in eleven packs, and random puzzles on fields from 3 by 3 to 8 by 8.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:lightsoff/src/LightsOffIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/lightsoff-1.png"
+			],
+			"desktop": true,
+			"prominence": 380,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "libresprite",
+			"title": "LibreSprite",
+			"summary": "Draw pixel art and small animations",
+			"description": "With LibreSprite you draw pixel art and make small animations. It works with layers and frames, and opens and saves PNG, GIF and Aseprite files.\n\nThis version is enhanced for R5 Operating System. You can open your drawings with it from Tracker.",
+			"categories": [
+				"graphics"
+			],
+			"icon": "archive:libresprite",
+			"screenshots": [
+				"distro/appsolutely/screenshots/libresprite-1.png"
+			],
+			"desktop": true,
+			"prominence": 390,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "redrocks",
+			"title": "Red Rocks",
+			"summary": "Play Commander Keen 1 with your own files",
+			"description": "Red Rocks plays the first Commander Keen episode for people who have the game. You need your own copy, version 1.34: choose its folder at the first start. Then you play in a window or on the full screen, with the keyboard, a game controller or a touch screen.\n\nYour files stay where they are. Red Rocks has no pictures, levels, sounds or texts of the game itself. It is a new program for R5 Operating System, and it is not made or approved by the makers or owners of Commander Keen.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:redrocks/RedRocks.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/redrocks-1.png"
+			],
+			"desktop": true,
+			"prominence": 400,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "flood",
+			"title": "Flood",
+			"summary": "Give the whole field one color",
+			"description": "Flood is a puzzle with a field of colored squares. The area in the corner is yours. Click a square, and your area takes its color, together with the squares of that color beside it. Give the whole field one color before your moves run out.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/flood/Flood.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/flood-1.png"
+			],
+			"desktop": true,
+			"prominence": 410,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "hexvexed",
+			"title": "HexVexed",
+			"summary": "Lay the tiles so that the numbers match",
+			"description": "In HexVexed you drag tiles with six numbers to a grid. Where two tiles touch, the numbers have to be the same. There are grids from 3 by 3 to 7 by 7, each with its own best times.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games. The original is by Scott McCreary and others at HaikuArchives.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/hexvexed/HexVexedIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/hexvexed-1.png"
+			],
+			"desktop": true,
+			"prominence": 420,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "nonogram",
+			"title": "Nonogram",
+			"summary": "Find the full squares with the numbers",
+			"description": "The numbers beside each row and above each column say how many full squares are in a group, in that order. Work out which squares are full, and put a cross where nothing can be. There are fields of 10 by 10, 15 by 15 and 20 by 20.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/nonogram/Nonogram.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/nonogram-1.png"
+			],
+			"desktop": true,
+			"prominence": 430,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "peggy",
+			"title": "Peggy",
+			"summary": "Find the hidden row of colors",
+			"description": "Four colors are hidden, and you have nine turns to find them. After each turn, dots show how many colors are right and how many are in the right place. A color can be there more than once.\n\nThis version is enhanced for R5 Operating System. It has the look of R5's own games. The original is by Andi Machovec.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/peggy/PeggyIcon.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/peggy-1.png"
+			],
+			"desktop": true,
+			"prominence": 440,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "rockfall",
+			"title": "Rockfall",
+			"summary": "Break the rocks before they hit your ship",
+			"description": "Turn your ship, push it forward and shoot the rocks. A large rock breaks into smaller ones, and every wave has more of them. What leaves the field on one side comes back on the other.\n\nRockfall is written for R5 Operating System, after a game by Tsotchke. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/rockfall/Rockfall.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/rockfall-1.png"
+			],
+			"desktop": true,
+			"prominence": 450,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "snake",
+			"title": "Snake",
+			"summary": "Eat the eggs, and do not bite yourself",
+			"description": "Steer the snake to the golden eggs. It grows with every egg. It may leave the field on one side and comes back on the other. There are three speeds, each with its own high scores.\n\nSnake is written for R5 Operating System, after a game by Alexey Kutepov. It has the look of R5's own games.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/snake/Snake.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/snake-1.png"
+			],
+			"desktop": true,
+			"prominence": 460,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "untangle",
+			"title": "Untangle",
+			"summary": "Move the points until no lines cross",
+			"description": "Points are connected by lines, all in a tangle. Drag the points until no line crosses another one. A line that is free turns green. There are puzzles with 8 to 25 points, and there is always a way.\n\nThe puzzles are made by code from Simon Tatham's Portable Puzzle Collection. The game has the look of R5's own games, and a puzzle that is not finished is there the next time.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/untangle/Untangle.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/untangle-1.png"
+			],
+			"desktop": true,
+			"prominence": 470,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "bebattle",
+			"title": "BeBattle",
+			"summary": "Lead your fighters over the board",
+			"description": "Robots, bulls, wizards, genies and gremlins fight for the board, blue against red. Each of them has moves of its own. A wizard throws fireballs, and a robot can send its head flying. After a big move a fighter needs a longer rest, so look at who comes next.\n\nPlay against the computer or with two, with 5, 10 or 15 fighters on each side. If you stop halfway, the game waits for you.\n\nJonathan Villemure made the first BeBattle in 1999. This is a new version for R5. If you miss the old look, choose Look of 1999 in the menu.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/bebattle/BeBattle.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/bebattle-1.png"
+			],
+			"desktop": true,
+			"prominence": 472,
+			"released": "2026-12-30"
+		},
+		{
+			"name": "abombniball",
+			"title": "Abombniball",
+			"summary": "Defuse the bombs before the floor is gone",
+			"description": "Roll the ball to the bomb that is ticking, then to the next one. Be quick, because time runs out. And think ahead: the floor falls away behind you.\n\nThere are 24 levels, with tiles that hold twice, arrows that push you and arrows that make you jump. Each level keeps its own high scores.\n\nMartin Donlon made the first Abombniball in 2001. This is a new version for R5.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/abombniball/Abombniball.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/abombniball-1.png"
+			],
+			"desktop": true,
+			"prominence": 474,
+			"released": "2026-12-30"
+		},
+		{
+			"name": "fourwins",
+			"title": "4 Wins",
+			"summary": "Be the first with four in a row",
+			"description": "Drop your discs into the board and make a row of four: across, up or diagonal. The computer tries to do the same, and on Hard it doesn't let much slip.\n\nYou can also play with two. Not sure where to go? Ask for a hint, or take your turn back.\n\nMichael Pfeiffer made a 4 Wins in 1999. This is a new version for R5.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/fourwins/FourWins.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/fourwins-1.png"
+			],
+			"desktop": true,
+			"prominence": 476,
+			"released": "2026-12-30"
+		},
+		{
+			"name": "atomictanks",
+			"title": "Atomic Tanks",
+			"summary": "Shoot the other tanks off the hills",
+			"description": "Set the angle and the power, and fire. The hills break where you hit them, and a tank with nothing under it falls.\n\nEvery hit earns you money. Between the rounds you spend it in the shop: there are 19 weapons, from a small missile to Armageddon, and shields to survive the answer.\n\nPlay with two to four tanks, against the computer or against each other. Steve Condie made the first Atomic Tanks in 2000. This is a new version for R5, and you can switch back to the original look.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/atomictanks/AtomicTanks.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/atomictanks-1.png"
+			],
+			"desktop": true,
+			"prominence": 478,
+			"released": "2026-12-31"
+		},
+		{
+			"name": "towerup",
+			"title": "TowerUp",
+			"summary": "Build a tower in the city and watch it live",
+			"description": "Start with a lobby and build up: condos, offices, shops, restaurants, hotel rooms and a cinema. Builders put up each room, and near the top a crane helps them. Then people move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nTired of a room? Remodel it in another style, or make it a luxury one. Dig deep, because the builders may find an old bank vault or a cave. And some people bring a dog or a cat.\n\nBuild in the city, by the sea, in the mountains, on an island or in the desert.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/towerup/TowerUp.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/towerup-1.png"
+			],
+			"desktop": true,
+			"prominence": 480,
+			"released": "2026-12-29"
+		},
+		{
+			"name": "clipup",
+			"title": "ClipUp",
+			"summary": "Everything you copied, in one list",
+			"description": "Press Option and Space, and there is a list of what you copied: text, links, pictures and files. Choose one, and it is pasted in the window you came from. Pin what you need often. After you log out, only the pinned ones are still there.\n\nPasswords that a password app marks as secret are not kept. This version is written for R5 Operating System. The original is by Werner Freytag.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "r5-apps:clipup/src/ClipUp.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/clipup-1.png"
+			],
+			"desktop": true,
+			"prominence": 490,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "postan",
+			"title": "Postan",
+			"summary": "Read and write on Mastodon",
+			"description": "Sign in with your Mastodon account and read what the people you follow write. Reply, like and share, and see a whole conversation next to your timeline. Write a post with pictures, and change it later if you made a mistake.\n\nYour messages, notifications and hashtags are in the list on the left. You can use more than one account.\n\nPostan is made for R5.",
+			"categories": [
+				"internetandnetwork"
+			],
+			"icon": "r5-apps:postan/src/Postan.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/postan-1.png"
+			],
+			"desktop": true,
+			"prominence": 495,
+			"released": "2026-12-29"
+		},
+		{
+			"name": "randomizer",
+			"title": "Randomizer",
+			"summary": "Make a password that nobody can guess",
+			"description": "Randomizer makes a new password when you open it. Choose how long it is and what is in it, and see how strong it is. One click copies it.\n\nThis version is written for R5 Operating System. The original is by Sergey S. Kazenyuk, Humdinger and others at HaikuArchives.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "archive:randomizer",
+			"screenshots": [
+				"distro/appsolutely/screenshots/randomizer-1.png"
+			],
+			"desktop": true,
+			"prominence": 500,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "pecobeat",
+			"title": "PecoBeat",
+			"summary": "A drum machine for your own beats",
+			"description": "Click the squares to make a beat, and hear it at once. There are 47 drums. Make a few patterns, put them in order, and you have a song. Songs from the old PecoBeat open too.\n\nThis version is written for R5 Operating System. The original is by Werner Freytag.",
+			"categories": [
+				"audio"
+			],
+			"icon": "r5-apps:pecobeat/src/PecoBeat.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/pecobeat-1.png"
+			],
+			"desktop": true,
+			"prominence": 510,
+			"released": "2026-12-26"
+		},
+		{
+			"name": "r5todo",
+			"title": "R5 ToDo",
+			"summary": "What you have to do, today first",
+			"description": "Write down what you have to do. Today comes first, and the rest waits under Coming up. Add a note, choose a day, and let R5 ToDo tell you when it is time. You can make lists of your own.",
+			"categories": [
+				"productivity"
+			],
+			"icon": "r5-apps:todo/src/ToDo.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/r5todo-1.png"
+			],
+			"desktop": true,
+			"prominence": 520,
+			"released": "2026-12-26"
 		}
 	]
 }

@@ -138,12 +138,12 @@ efi_gpt_scan_partition(int fd, partition_data* partition, void* _cookie)
 		// (compared in blocks: the product with the block size can wrap)
 		if (entry.StartBlock() > entry.EndBlock()
 			|| entry.EndBlock()
-				> (uint64)partition->size / partition->block_size) {
-		// SPDX-SnippetEnd
+				>= (uint64)partition->size / partition->block_size) {
 			TRACE(("efi_gpt: child partition exceeds existing space (ends at "
 				"block %" B_PRIu64 ")\n", entry.EndBlock()));
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		if (entry.StartBlock() * partition->block_size == 0) {
 			TRACE(("efi_gpt: child partition starts at 0 (recursive entry)\n"));

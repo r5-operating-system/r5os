@@ -15,8 +15,8 @@ class SettingsManager;
 /*!	The index of the pages (docs/design/DESKBAR-MENU.md, decision D2):
 	~/config/cache/r5-settings/pages, a flattened BMessage with the string
 	"language" (the first preferred language), the int64 "newest" (the
-	newest modification time of the add-ons/Settings folders and their
-	files, in seconds), the floats "icon side" (r5_settings_page_icon_side())
+	newest modification time of the add-ons/Settings folders, their files
+	and settings-index, in seconds), the floats "icon side" (r5_settings_page_icon_side())
 	and "icon scale" (r5_sharp_scale()) and, per page in list order, the
 	strings "id", "name", "description" and "keywords" (what the search of
 	this window compares) and the message "icon" (the page's icon, an archived

@@ -20,13 +20,19 @@ CDLA-Permissive-2.0	LICENSES/CDLA-Permissive-2.0.txt
 FTL	LICENSES/FTL.txt
 hyph-en-us	distro/spelling/data/hyphenation/licenses/hyph-en-us.lic.txt
 libyuv PATENTS	LICENSES/libyuv-PATENTS.txt
+AMD graphics driver notices	LICENSES/Linux-graphics-core-AMD.txt
+Intel graphics driver notices	LICENSES/Linux-graphics-core-Intel.txt
 LICENCE.ibt-firmware	distro/firmware/intel-bt/LICENCE.ibt-firmware
+LICENCE.iwlwifi_firmware	distro/wifi-firmware/licenses/LICENCE.iwlwifi_firmware
 LICENCE.mediatek	distro/firmware/mediatek/LICENCE.mediatek
 LICENCE.rtlwifi_firmware.txt	distro/firmware/realtek/LICENCE.rtlwifi_firmware.txt
 LICENSE.amd-ucode	distro/firmware/amd-ucode/LICENSE.amd-ucode
 LICENSE.amdgpu	distro/firmware/amdgpu/LICENSE.amdgpu
 LICENSE.cirrus	distro/firmware/cirrus/LICENSE.cirrus
+LICENSE.i915	distro/gpu-firmware/licenses/LICENSE.i915
 LICENSE.intel-ucode	distro/firmware/intel-ucode/LICENSE.intel-ucode
+LICENSE.radeon	distro/gpu-firmware/licenses/LICENSE.radeon
+LICENSE.xe	distro/gpu-firmware/licenses/LICENSE.xe
 MIT-Modern-Variant	distro/third_party/harfbuzz/COPYING
 Open Tracker License	distro/icons/TRACKER_ICON_NOTICE.txt
 OpenSSL	LICENSES/aws-lc-OpenSSL-ISC.txt

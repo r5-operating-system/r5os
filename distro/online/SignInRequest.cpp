@@ -51,8 +51,8 @@ static const char* kUnreserved
 /*!	\a length characters of RFC 7636's unreserved set, from BRandom. Bytes
 	that would make the choice uneven are skipped.
 */
-static status_t
-random_text(BString& text, int32 length)
+status_t
+BOnlineKit::Private::random_text(BString& text, int32 length)
 {
 	const size_t alphabet = strlen(kUnreserved);
 	const uint8 limit = (uint8)(256 - 256 % alphabet);
@@ -73,8 +73,8 @@ random_text(BString& text, int32 length)
 
 
 //! Base64 with the URL alphabet and no padding (RFC 4648, section 5).
-static BString
-base64url_encode(const uint8* data, size_t size)
+BString
+BOnlineKit::Private::base64url_encode(const uint8* data, size_t size)
 {
 	static const char* kAlphabet
 		= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -196,6 +196,106 @@ send_page(int connection, int code, const char* text)
 		"Content-Length: " << page.Length() << "\r\n"
 		"Cache-Control: no-store\r\nConnection: close\r\n\r\n" << page;
 	send(connection, answer.String(), answer.Length(), 0);
+}
+
+
+status_t
+BOnlineKit::Private::open_listener(int& listener, BString& redirect)
+{
+	// On a port the system picks (RFC 8252, 7.3).
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	if (listener < 0)
+		return errno;
+	sockaddr_in local;
+	memset(&local, 0, sizeof(local));
+	local.sin_family = AF_INET;
+	local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	local.sin_port = 0;
+	socklen_t localLength = sizeof(local);
+	if (bind(listener, (sockaddr*)&local, sizeof(local)) != 0
+		|| listen(listener, 4) != 0
+		|| getsockname(listener, (sockaddr*)&local, &localLength) != 0) {
+		status_t error = errno;
+		close(listener);
+		listener = -1;
+		return error;
+	}
+	redirect.Truncate(0);
+	redirect << "http://127.0.0.1:" << ntohs(local.sin_port) << "/";
+	return B_OK;
+}
+
+
+void
+BOnlineKit::Private::make_challenge(const BString& verifier,
+	BString& challenge)
+{
+	uint8 digest[SHA256_DIGEST_LENGTH];
+	SHA256((const unsigned char*)verifier.String(), verifier.Length(),
+		digest);
+	challenge = base64url_encode(digest, sizeof(digest));
+}
+
+
+void
+BOnlineKit::Private::wait_for_browser(int listener, const BString& state,
+	BString& code, BString& error)
+{
+	pollfd poller = { listener, POLLIN, 0 };
+	if (poll(&poller, 1, 500) <= 0)
+		return;
+	int connection = accept(listener, NULL, NULL);
+	if (connection < 0)
+		return;
+
+	// Read the request line and the headers, no more.
+	char buffer[kMaxRequest + 1];
+	size_t size = 0;
+	bigtime_t readEnd = system_time() + 5000000;
+	while (size < kMaxRequest && system_time() < readEnd) {
+		pollfd reader = { connection, POLLIN, 0 };
+		if (poll(&reader, 1, 500) <= 0)
+			continue;
+		ssize_t bytes = recv(connection, buffer + size,
+			kMaxRequest - size, 0);
+		if (bytes <= 0)
+			break;
+		size += bytes;
+		buffer[size] = '\0';
+		if (strstr(buffer, "\r\n\r\n") != NULL)
+			break;
+	}
+	buffer[size] = '\0';
+
+	BString request(buffer);
+	BSecureBuffer::WipeMemory(buffer, sizeof(buffer));
+	int32 lineEnd = request.FindFirst("\r\n");
+	BString line(request.String(), lineEnd > 0 ? lineEnd : 0);
+	wipe(request);
+	// "GET /?code=...&state=... HTTP/1.1"
+	int32 target = line.FindFirst("GET /?");
+	int32 version = line.FindLast(" HTTP/");
+	if (target != 0 || version < 6) {
+		send_page(connection, 404, "");
+		close(connection);
+		wipe(line);
+		return;
+	}
+	BString answerQuery(line.String() + 6, version - 6);
+	wipe(line);
+	if (query_value(answerQuery, "state") != state) {
+		// Not the answer to this request: ignore it (RFC 6749, 10.12).
+		send_page(connection, 404, "");
+		close(connection);
+		wipe(answerQuery);
+		return;
+	}
+	code = query_value(answerQuery, "code");
+	error = query_value(answerQuery, "error");
+	wipe(answerQuery);
+	// The page says only this (docs/design/MAIL.md, "Secrets").
+	send_page(connection, 200, B_TRANSLATE("You can close this tab."));
+	close(connection);
 }
 
 
@@ -351,41 +451,25 @@ BSignInRequest::_Run(BMessage& answer)
 	if (provider == NULL)
 		return B_BAD_VALUE;
 
-	// The loopback listener, on a port the system picks (RFC 8252, 7.3).
-	int listener = socket(AF_INET, SOCK_STREAM, 0);
-	if (listener < 0)
-		return errno;
-	sockaddr_in local;
-	memset(&local, 0, sizeof(local));
-	local.sin_family = AF_INET;
-	local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	local.sin_port = 0;
-	socklen_t localLength = sizeof(local);
-	if (bind(listener, (sockaddr*)&local, sizeof(local)) != 0
-		|| listen(listener, 4) != 0
-		|| getsockname(listener, (sockaddr*)&local, &localLength) != 0) {
-		status_t error = errno;
-		close(listener);
-		return error;
-	}
-	fListener = listener;
-
+	// The loopback listener.
+	int listener;
 	BString redirect;
-	redirect << "http://127.0.0.1:" << ntohs(local.sin_port) << "/";
+	status_t status = open_listener(listener, redirect);
+	if (status != B_OK)
+		return status;
+	fListener = listener;
 
 	BString verifier;
 	BString state;
-	status_t status = random_text(verifier, 64);
+	status = random_text(verifier, 64);
 	if (status == B_OK)
 		status = random_text(state, 32);
 	if (status != B_OK) {
 		close(listener);
 		return status;
 	}
-	uint8 digest[SHA256_DIGEST_LENGTH];
-	SHA256((const unsigned char*)verifier.String(), verifier.Length(),
-		digest);
-	BString challenge = base64url_encode(digest, sizeof(digest));
+	BString challenge;
+	make_challenge(verifier, challenge);
 
 	// Signing in again: the provider can preselect the address.
 	BString hint;
@@ -443,61 +527,7 @@ BSignInRequest::_Run(BMessage& answer)
 			status = B_TIMED_OUT;
 			break;
 		}
-		pollfd poller = { listener, POLLIN, 0 };
-		if (poll(&poller, 1, 500) <= 0)
-			continue;
-		int connection = accept(listener, NULL, NULL);
-		if (connection < 0)
-			continue;
-
-		// Read the request line and the headers, no more.
-		char buffer[kMaxRequest + 1];
-		size_t size = 0;
-		bigtime_t readEnd = system_time() + 5000000;
-		while (size < kMaxRequest && system_time() < readEnd) {
-			pollfd reader = { connection, POLLIN, 0 };
-			if (poll(&reader, 1, 500) <= 0)
-				continue;
-			ssize_t bytes = recv(connection, buffer + size,
-				kMaxRequest - size, 0);
-			if (bytes <= 0)
-				break;
-			size += bytes;
-			buffer[size] = '\0';
-			if (strstr(buffer, "\r\n\r\n") != NULL)
-				break;
-		}
-		buffer[size] = '\0';
-
-		BString request(buffer);
-		BSecureBuffer::WipeMemory(buffer, sizeof(buffer));
-		int32 lineEnd = request.FindFirst("\r\n");
-		BString line(request.String(), lineEnd > 0 ? lineEnd : 0);
-		wipe(request);
-		// "GET /?code=...&state=... HTTP/1.1"
-		int32 target = line.FindFirst("GET /?");
-		int32 version = line.FindLast(" HTTP/");
-		if (target != 0 || version < 6) {
-			send_page(connection, 404, "");
-			close(connection);
-			wipe(line);
-			continue;
-		}
-		BString answerQuery(line.String() + 6, version - 6);
-		wipe(line);
-		if (query_value(answerQuery, "state") != state) {
-			// Not the answer to this request: ignore it (RFC 6749, 10.12).
-			send_page(connection, 404, "");
-			close(connection);
-			wipe(answerQuery);
-			continue;
-		}
-		code = query_value(answerQuery, "code");
-		error = query_value(answerQuery, "error");
-		wipe(answerQuery);
-		// The page says only this (docs/design/MAIL.md, "Secrets").
-		send_page(connection, 200, B_TRANSLATE("You can close this tab."));
-		close(connection);
+		wait_for_browser(listener, state, code, error);
 	}
 	close(listener);
 	fListener = -1;
@@ -573,18 +603,26 @@ BSignInRequest::_Run(BMessage& answer)
 	account.fSignIn = B_ONLINE_SIGN_IN_BROWSER;
 	account.fSignedInSince = real_time_clock_usecs();
 
-	status = roster->_Store(account, add);
+	// The tokens of a new account first: a program sees the account as soon as
+	// it is in the list, and asks for its token right away (#6429).
+	if (add) {
+		account.fID = new_account_id();
+		status = account.fID.IsEmpty() ? B_ERROR : B_OK;
+	} else
+		status = roster->_Store(account, false);
 	if (status == B_OK)
 		status = store_secret(account.ID(), "refresh", refreshToken.String());
 	if (status == B_OK) {
 		status = store_access_token(account.ID(), accessToken,
 			(bigtime_t)(expiresIn * 1000000));
 	}
+	if (status == B_OK && add)
+		status = roster->_Store(account, true);
 	wipe(accessToken);
 	wipe(refreshToken);
 	if (status != B_OK) {
 		if (add)
-			roster->RemoveAccount(account.ID());
+			remove_secrets(account.ID());
 		return status;
 	}
 

@@ -314,8 +314,16 @@ Painter::Bounds() const
 	// DrawingEngine::FillRegion() wrote through a NULL row.
 	if (!fAttached)
 		return BRect();
-	return BRect(0, 0, (int32)fBuffer.width() - 1,
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	// in the coordinates that are drawn at, as the clipping (#6506)
+	BRect bounds(0, 0, (int32)fBuffer.width() - 1,
 		(int32)fBuffer.height() - 1);
+	bounds.OffsetBy(fBaseRenderer.translate_from_base_ren_x(0),
+		fBaseRenderer.translate_from_base_ren_y(0));
+	return bounds;
 	// SPDX-SnippetEnd
 }
 
@@ -654,7 +662,6 @@ Painter::StraightLine(BPoint a, BPoint b, const rgb_color& c) const
 		uint8* dst = fBuffer.row_ptr(0);
 		uint32 bpr = fBuffer.stride();
 		int32 x = (int32)a.x;
-		dst += x * 4;
 		int32 y1 = (int32)min_c(a.y, b.y);
 		int32 y2 = (int32)max_c(a.y, b.y);
 		pixel32 color;
@@ -669,7 +676,14 @@ Painter::StraightLine(BPoint a, BPoint b, const rgb_color& c) const
 				fBaseRenderer.xmax() >= x) {
 				int32 i = max_c(fBaseRenderer.ymin(), y1);
 				int32 end = min_c(fBaseRenderer.ymax(), y2);
-				uint8* handle = dst + i * bpr;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+				int bufferX = x;
+				int bufferY = i;
+				fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+				uint8* handle = dst + bufferY * bpr + bufferX * 4;
+// SPDX-SnippetEnd
 				for (; i <= end; i++) {
 					*(uint32*)handle = color.data32;
 					handle += bpr;
@@ -683,10 +697,16 @@ Painter::StraightLine(BPoint a, BPoint b, const rgb_color& c) const
 	if (a.y == b.y) {
 		// horizontal
 		int32 y = (int32)a.y;
-		if (y < 0 || y >= (int32)fBuffer.height())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+		int bufferY = y;
+		fBaseRenderer.translate_to_base_ren_y(bufferY);
+		if (bufferY < 0 || bufferY >= (int32)fBuffer.height())
 			return true;
 
-		uint8* dst = fBuffer.row_ptr(y);
+		uint8* dst = fBuffer.row_ptr(bufferY);
+// SPDX-SnippetEnd
 		int32 x1 = (int32)min_c(a.x, b.x);
 		int32 x2 = (int32)max_c(a.x, b.x);
 		pixel32 color;
@@ -701,7 +721,13 @@ Painter::StraightLine(BPoint a, BPoint b, const rgb_color& c) const
 				fBaseRenderer.ymax() >= y) {
 				int32 i = max_c(fBaseRenderer.xmin(), x1);
 				int32 end = min_c(fBaseRenderer.xmax(), x2);
-				uint32* handle = (uint32*)(dst + i * 4);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+				int bufferX = i;
+				fBaseRenderer.translate_to_base_ren_x(bufferX);
+				uint32* handle = (uint32*)(dst + bufferX * 4);
+// SPDX-SnippetEnd
 				for (; i <= end; i++) {
 					*handle++ = color.data32;
 				}
@@ -1042,6 +1068,31 @@ Painter::FillRect(const BRect& r) const
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #6416: B_OP_COPY with the colour (0, 0, 0, 0) makes a bitmap
+	// transparent (WebKit's clearRect()). The path below writes alpha 255 for
+	// every colour, so under a transform or a clipping mask that became
+	// opaque black. "Clear" writes the same black with alpha 0.
+	if (fDrawingMode == B_OP_COPY) {
+		pattern p = *fPatternHandler.GetR5Pattern();
+		const rgb_color nothing = { 0, 0, 0, 0 };
+		if ((p == B_SOLID_HIGH && fPatternHandler.HighColor() == nothing)
+			|| (p == B_SOLID_LOW && fPatternHandler.LowColor() == nothing)) {
+			Painter* self = const_cast<Painter*>(this);
+			source_alpha source = fAlphaSrcMode;
+			alpha_function function = fAlphaFncMode;
+			self->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE_CLEAR);
+			self->SetDrawingMode(B_OP_ALPHA);
+			BRect touched = FillRect(r);
+			self->SetDrawingMode(B_OP_COPY);
+			self->SetBlendingMode(source, function);
+			return touched;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	// account for stricter interpretation of coordinates in AGG
 	// the rectangle ranges from the top-left (.0, .0)
 	// to the bottom-right (.9999, .9999) corner of pixels
@@ -1132,14 +1183,19 @@ Painter::FillRect(const BRect& r, const rgb_color& c) const
 		if (x1 <= x2) {
 			int32 y1 = max_c(fBaseRenderer.ymin(), top);
 			int32 y2 = min_c(fBaseRenderer.ymax(), bottom);
-			uint8* offset = dst + x1 * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the buffer of a layer starts at an offset (#6506)
+			int bufferX = x1;
+			int bufferY = y1;
+			fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+			uint8* offset = dst + bufferY * bpr + bufferX * 4;
 			for (; y1 <= y2; y1++) {
-//					uint32* handle = (uint32*)(offset + y1 * bpr);
-//					for (int32 x = x1; x <= x2; x++) {
-//						*handle++ = color.data32;
-//					}
-				gfxset32(offset + y1 * bpr, color.data32, (x2 - x1 + 1) * 4);
+				gfxset32(offset, color.data32, (x2 - x1 + 1) * 4);
+				offset += bpr;
 			}
+// SPDX-SnippetEnd
 		}
 	} while (fBaseRenderer.next_clip_box());
 }
@@ -1184,15 +1240,18 @@ Painter::FillRectVerticalGradient(BRect r,
 		if (x1 <= x2) {
 			int32 y1 = max_c(fBaseRenderer.ymin(), top);
 			int32 y2 = min_c(fBaseRenderer.ymax(), bottom);
-			uint8* offset = dst + x1 * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			int bufferX = x1;
+			int bufferY = y1;
+			fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+			uint8* offset = dst + bufferY * bpr + bufferX * 4;
 			for (; y1 <= y2; y1++) {
-//					uint32* handle = (uint32*)(offset + y1 * bpr);
-//					for (int32 x = x1; x <= x2; x++) {
-//						*handle++ = gradientArray[y1 - top];
-//					}
-				gfxset32(offset + y1 * bpr, gradientArray[y1 - top],
-					(x2 - x1 + 1) * 4);
+				gfxset32(offset, gradientArray[y1 - top], (x2 - x1 + 1) * 4);
+				offset += bpr;
 			}
+// SPDX-SnippetEnd
 		}
 	} while (fBaseRenderer.next_clip_box());
 }
@@ -1213,7 +1272,14 @@ Painter::FillRectNoClipping(const clipping_rect& r, const rgb_color& c) const
 
 	int32 y = (int32)r.top;
 
-	uint8* dst = fBuffer.row_ptr(y) + r.left * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	int bufferX = r.left;
+	int bufferY = y;
+	fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+	uint8* dst = fBuffer.row_ptr(bufferY) + bufferX * 4;
+// SPDX-SnippetEnd
 	uint32 bpr = fBuffer.stride();
 	int32 bytes = (r.right - r.left + 1) * 4;
 
@@ -1939,8 +2005,14 @@ Painter::_InvertRect32(BRect r) const
 {
 	int32 width = r.IntegerWidth() + 1;
 	for (int32 y = (int32)r.top; y <= (int32)r.bottom; y++) {
-		uint8* dst = fBuffer.row_ptr(y);
-		dst += (int32)r.left * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+		int bufferX = (int)r.left;
+		int bufferY = y;
+		fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+		uint8* dst = fBuffer.row_ptr(bufferY) + bufferX * 4;
+// SPDX-SnippetEnd
 		for (int32 i = 0; i < width; i++) {
 			dst[0] = 255 - dst[0];
 			dst[1] = 255 - dst[1];
@@ -1975,7 +2047,14 @@ Painter::_BlendRect32(const BRect& r, const rgb_color& c) const
 			int32 y1 = max_c(fBaseRenderer.ymin(), top);
 			int32 y2 = min_c(fBaseRenderer.ymax(), bottom);
 
-			uint8* offset = dst + x1 * 4 + y1 * bpr;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			int bufferX = x1;
+			int bufferY = y1;
+			fBaseRenderer.translate_to_base_ren(bufferX, bufferY);
+			uint8* offset = dst + bufferY * bpr + bufferX * 4;
+// SPDX-SnippetEnd
 			for (; y1 <= y2; y1++) {
 				blend_line32(offset, x2 - x1 + 1, c.red, c.green, c.blue,
 					c.alpha);

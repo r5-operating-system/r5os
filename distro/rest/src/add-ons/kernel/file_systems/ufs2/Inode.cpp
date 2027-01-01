@@ -41,8 +41,17 @@ Inode::Inode(Volume* volume, ino_t id)
 
 	if (fInitStatus == B_OK) {
 		if (!IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The map comes first: the VFS keeps its own reference to a cache
+			// once it is created.
 			fMap = file_map_create(fVolume->ID(), ID(), Size());
+			if (fMap != NULL)
+				fCache = file_cache_create(fVolume->ID(), ID(), Size());
+			if (fCache == NULL)
+				fInitStatus = B_NO_MEMORY;
+			// SPDX-SnippetEnd
 		}
 	}
 }
@@ -58,8 +67,17 @@ Inode::Inode(Volume* volume, ino_t id, const ufs2_inode& item)
 	fNode(item)
 {
 	if (!IsDirectory() && !IsSymLink()) {
-		fCache = file_cache_create(fVolume->ID(), ID(), Size());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache
+		// once it is created.
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+		if (fMap != NULL)
+			fCache = file_cache_create(fVolume->ID(), ID(), Size());
+		if (fCache == NULL)
+			fInitStatus = B_NO_MEMORY;
+		// SPDX-SnippetEnd
 	}
 }
 

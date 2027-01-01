@@ -7,9 +7,10 @@
  * fail once with ENOSYS.
  *
  * Step I3a (docs/design/INTEL-GPU-PLAN.md): this file is also the common
- * part for the Intel front end (r5_translate_i915.c). A file's vendor comes
- * from GET_INFO; on an Intel file every driver-private number goes to that
- * front end, so the AMDGPU translation below never sees one.
+ * part for the Intel front ends (r5_translate_i915.c, r5_translate_xe.c). A
+ * file's vendor comes from GET_INFO; on an Intel file every driver-private
+ * number goes to its front end, so the AMDGPU translation below never sees
+ * one.
  */
 
 #include "r5_translate.h"
@@ -248,6 +249,9 @@ r5_drm_quiet(void)
  * Every call on that file fails with ENODEV, so Mesa does not use the
  * device and renders in software. */
 #define R5_VENDOR_OTHER_API 0xfffffffeu
+/* A card of Intel's driver xe: it has a front end of its own. PCI has no
+ * vendor with this number. */
+#define R5_VENDOR_INTEL_XE (R5_GPU_VENDOR_INTEL | 0x10000u)
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
 
@@ -284,6 +288,9 @@ r5_vendor_ask(int fd)
 	}
 	if (r5_api_mismatch(&info))
 		return R5_VENDOR_OTHER_API;
+	if (info.vendor == R5_GPU_VENDOR_INTEL
+		&& info.vendor_block_version >= R5_GPU_INTEL_XE_INFO_VERSION)
+		return R5_VENDOR_INTEL_XE;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -303,8 +310,11 @@ r5_fd_vendor(int fd)
 }
 
 
-/* The last sequence of each file, for the sync files below. */
+/* The last sequence of each file, for the sync files below: on ring 0, and
+ * on any other ring. The rings run next to each other, so one of the two
+ * says nothing about the other. */
 static uint64_t sFdLastSubmit[R5_VENDOR_FDS];
+static uint64_t sFdLastOther[R5_VENDOR_FDS];
 
 /* r5_device_key() of each file, asked once (review of boot i7d: every
  * sync file export, import and wait asked GET_INFO again, which sums every
@@ -319,22 +329,46 @@ r5_fd_vendor_forget(int fd)
 	if (fd >= 0 && fd < R5_VENDOR_FDS) {
 		__atomic_store_n(&sFdVendor[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdLastSubmit[fd], 0, __ATOMIC_RELEASE);
+		__atomic_store_n(&sFdLastOther[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdDeviceKey[fd], 0, __ATOMIC_RELEASE);
 	}
+}
+
+
+static void
+r5_note_last(uint64_t *last, uint64_t sequence)
+{
+	uint64_t old = __atomic_load_n(last, __ATOMIC_RELAXED);
+	while (sequence > old
+		&& !__atomic_compare_exchange_n(last, &old, sequence, 0,
+			__ATOMIC_RELEASE, __ATOMIC_RELAXED))
+		;
 }
 
 
 void
 r5_drm_note_submit(int fd, uint64_t sequence)
 {
-	uint64_t old;
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastSubmit[fd], sequence);
+}
+
+
+/* The same for a job on a ring other than ring 0. */
+static void
+r5_note_submit_other(int fd, uint64_t sequence)
+{
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastOther[fd], sequence);
+}
+
+
+static uint64_t
+r5_fd_last_other(int fd)
+{
 	if (fd < 0 || fd >= R5_VENDOR_FDS)
-		return;
-	old = __atomic_load_n(&sFdLastSubmit[fd], __ATOMIC_RELAXED);
-	while (sequence > old
-		&& !__atomic_compare_exchange_n(&sFdLastSubmit[fd], &old, sequence,
-			0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-		;
+		return 0;
+	return __atomic_load_n(&sFdLastOther[fd], __ATOMIC_ACQUIRE);
 }
 
 
@@ -378,19 +412,41 @@ r5_unknown(unsigned nr, const char *name)
 }
 
 
+/* engines may be NULL. Its size stays 0 when the driver has no table of
+ * rings, or its vendor block is not the one this library knows. */
 static int
-r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+r5_info_all(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd,
+	r5_gpu_engine_table *engines)
 {
-	unsigned char bytes[sizeof(*info) + sizeof(*amd)];
+	unsigned char bytes[sizeof(*info) + sizeof(*amd) + sizeof(*engines)];
+	size_t length = sizeof(bytes);
+	if (engines == NULL)
+		length -= sizeof(*engines);
 	memset(bytes, 0, sizeof(bytes));
 	r5_gpu_info *head = (r5_gpu_info *)bytes;
 	head->size = (uint32_t)sizeof(*head);
 	head->version = 1;
-	if (r5_call(fd, R5_GPU_GET_INFO, bytes, sizeof(bytes)) != 0)
+	if (r5_call(fd, R5_GPU_GET_INFO, bytes, length) != 0)
 		return -1;
 	memcpy(info, bytes, sizeof(*info));
 	memcpy(amd, bytes + sizeof(*info), sizeof(*amd));
+	if (engines == NULL)
+		return 0;
+	memcpy(engines, bytes + sizeof(*info) + sizeof(*amd), sizeof(*engines));
+	if (info->vendor_block_size != sizeof(*amd)
+		|| engines->size != sizeof(*engines)
+		|| engines->version != R5_GPU_ENGINE_INFO_VERSION
+		|| engines->ring_count > R5_GPU_RING_MAX
+		|| engines->format_count > R5_GPU_VIDEO_FORMAT_MAX)
+		memset(engines, 0, sizeof(*engines));
 	return 0;
+}
+
+
+static int
+r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+{
+	return r5_info_all(fd, info, amd, NULL);
 }
 
 
@@ -433,13 +489,18 @@ r5_version(void *arg, uint32_t vendor)
 	version->version_major = 3;
 	version->version_minor = 59;
 	version->version_patchlevel = 0;
-	/* Step I3a: ANV takes a file whose driver is "i915" (and "xe", which
-	 * R5 is not). 1.6.0 is what Linux's i915 answers (trace of step T). */
+	/* Step I3a: ANV takes a file whose driver is "i915" or "xe". 1.6.0 is
+	 * what Linux's i915 answers (trace of step T). */
 	if (vendor == R5_GPU_VENDOR_INTEL) {
 		name = R5_I915_DRIVER_NAME;
 		desc = R5_I915_DRIVER_DESC;
 		version->version_major = R5_I915_VERSION_MAJOR;
 		version->version_minor = R5_I915_VERSION_MINOR;
+	} else if (vendor == R5_VENDOR_INTEL_XE) {
+		name = R5_XE_DRIVER_NAME;
+		desc = R5_XE_DRIVER_DESC;
+		version->version_major = R5_XE_VERSION_MAJOR;
+		version->version_minor = R5_XE_VERSION_MINOR;
 	}
 	{
 		size_t len = version->name_len;
@@ -458,6 +519,7 @@ r5_version(void *arg, uint32_t vendor)
 
 static r5_gpu_info sStaticInfo;
 static r5_gpu_amd_info sStaticAmd;
+static r5_gpu_engine_table sStaticEngines;
 static int sStaticInfoValid = 0;
 static pthread_mutex_t sStaticInfoLock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -467,14 +529,16 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 	if (!__atomic_load_n(&sStaticInfoValid, __ATOMIC_ACQUIRE)) {
 		r5_gpu_info tmpInfo;
 		r5_gpu_amd_info tmpAmd;
+		r5_gpu_engine_table tmpEngines;
 		memset(&tmpInfo, 0, sizeof(tmpInfo));
 		memset(&tmpAmd, 0, sizeof(tmpAmd));
-		if (r5_info(fd, &tmpInfo, &tmpAmd) != 0)
+		if (r5_info_all(fd, &tmpInfo, &tmpAmd, &tmpEngines) != 0)
 			return -1;
 		pthread_mutex_lock(&sStaticInfoLock);
 		if (!sStaticInfoValid) {
 			sStaticInfo = tmpInfo;
 			sStaticAmd = tmpAmd;
+			sStaticEngines = tmpEngines;
 			__atomic_store_n(&sStaticInfoValid, 1, __ATOMIC_RELEASE);
 		}
 		pthread_mutex_unlock(&sStaticInfoLock);
@@ -485,11 +549,123 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 }
 
 
+/* Which of amdgpu's engines decodes video on this card: UVD on cards of up to
+ * Vega, VCN_DEC on VCN 1 to 3, VCN_ENC on newer ones, where one engine does
+ * both. RADV goes by the same version. The driver chose it, and its vendor
+ * block has a ring for that one only. AMDGPU_HW_IP_NUM: none. */
+static uint32_t
+r5_video_engine(const r5_gpu_amd_info *amd)
+{
+	static const uint32_t kEngines[] = {
+		AMDGPU_HW_IP_UVD, AMDGPU_HW_IP_VCN_DEC, AMDGPU_HW_IP_VCN_ENC
+	};
+	uint32_t i;
+	for (i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); i++) {
+		if (amd->hw_ip[kEngines[i]].available_rings != 0)
+			return kEngines[i];
+	}
+	return AMDGPU_HW_IP_NUM;
+}
+
+
+/* The ring that CS_SUBMIT takes for an amdgpu engine, or -1 when R5 has
+ * none for it. Graphics is always ring 0; Compute has no ring of its own
+ * (HW_IP_INFO says so). Whether the ring is usable now is the kernel's
+ * answer to the submit: a table read once can be out of date. */
+static int
+r5_ring_of(int fd, uint32_t ipType)
+{
+	r5_gpu_info info;
+	r5_gpu_amd_info amd;
+	uint32_t i;
+	if (ipType == AMDGPU_HW_IP_GFX)
+		return 0;
+	if (ipType >= AMDGPU_HW_IP_NUM || r5_info_static(fd, &info, &amd) != 0
+		|| ipType != r5_video_engine(&amd))
+		return -1;
+	for (i = 0; i < sStaticEngines.ring_count; i++) {
+		if (sStaticEngines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
+			return (int)sStaticEngines.ring[i].ring;
+	}
+	return -1;
+}
+
+
+/* The row of the ring that decodes video, when it takes jobs now. NULL: there
+ * is no such ring, or its engine is off. RADV then offers no video. */
+static const r5_gpu_ring *
+r5_video_ring(const r5_gpu_engine_table *engines)
+{
+	uint32_t i;
+	for (i = 0; i < engines->ring_count; i++) {
+		if (engines->ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC
+			&& (engines->ring[i].flags & R5_GPU_RING_USABLE) != 0)
+			return &engines->ring[i];
+	}
+	return NULL;
+}
+
+
+/* VIDEO_CAPS from the driver's table of formats. Linux has the same numbers
+ * per chip (soc15.c, codec_info_build()): the largest picture is the largest
+ * width times the largest height. */
+static void
+r5_video_caps(const r5_gpu_engine_table *engines,
+	struct drm_amdgpu_info_video_caps *caps)
+{
+	uint32_t i;
+	memset(caps, 0, sizeof(*caps));
+	if (r5_video_ring(engines) == NULL)
+		return;
+	for (i = 0; i < engines->format_count; i++) {
+		const r5_gpu_video_format *format = &engines->format[i];
+		struct drm_amdgpu_info_video_codec_info *codec;
+		if (format->engine != R5_GPU_ENGINE_VIDEO_DEC)
+			continue;
+		switch (format->codec) {
+			case R5_GPU_VIDEO_H264:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC];
+				break;
+			case R5_GPU_VIDEO_H265:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC];
+				break;
+			case R5_GPU_VIDEO_VP9:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9];
+				break;
+			case R5_GPU_VIDEO_AV1:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1];
+				break;
+			default:
+				continue;
+		}
+		codec->valid = 1;
+		codec->max_width = format->max_width;
+		codec->max_height = format->max_height;
+		codec->max_pixels_per_frame = format->max_width * format->max_height;
+		codec->max_level = format->max_level;
+	}
+}
+
+
+/* The part of the video memory that the computer sees. */
+static uint64_t
+r5_visible_vram(const r5_gpu_info *info)
+{
+	return info->visible_vram_bytes != 0
+		? info->visible_vram_bytes : info->vram_bytes;
+}
+
+
 static int
 r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
 	r5_gpu_info info;
 	r5_gpu_amd_info amd;
+	r5_gpu_engine_table engines;
 	void *out;
 	int isStatic = (query->query == AMDGPU_INFO_DEV_INFO
 		|| query->query == AMDGPU_INFO_FW_VERSION
@@ -497,8 +673,15 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		|| query->query == AMDGPU_INFO_HW_IP_INFO);
 	memset(&info, 0, sizeof(info));
 	memset(&amd, 0, sizeof(amd));
+	memset(&engines, 0, sizeof(engines));
+	/* Whether the video engine runs can change, so not from the cache. */
+	if ((query->query == AMDGPU_INFO_HW_IP_COUNT
+			|| query->query == AMDGPU_INFO_HW_IP_INFO)
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_GFX
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_COMPUTE)
+		isStatic = 0;
 	if (isStatic ? r5_info_static(fd, &info, &amd) != 0
-			: r5_info(fd, &info, &amd) != 0)
+			: r5_info_all(fd, &info, &amd, &engines) != 0)
 		return -1;
 	if (query->query == AMDGPU_INFO_SENSOR || query->query == AMDGPU_INFO_VIDEO_CAPS)
 		R5_DETAIL("query %#x type %#x",
@@ -523,36 +706,61 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t type = query->query_hw_ip.type;
 		if (type >= R5_AMDGPU_HW_IP_COUNT)
 			return r5_fail(EINVAL);
+		if (type == r5_video_engine(&amd)) {
+			/* The driver gives the version of the engine in its vendor
+			 * block, the table says whether there is a ring. */
+			const r5_gpu_ring *ring = r5_video_ring(&engines);
+			if (ring == NULL)
+				memset(&amd.hw_ip[type], 0, sizeof(amd.hw_ip[type]));
+			else {
+				amd.hw_ip[type].available_rings = 1;
+				amd.hw_ip[type].ib_start_alignment = ring->address_align;
+				amd.hw_ip[type].ib_size_alignment = ring->size_align;
+			}
+		}
 		return r5_copy_out(out, query->return_size, &amd.hw_ip[type],
 			sizeof(amd.hw_ip[type]));
 	}
 	if (query->query == AMDGPU_INFO_HW_IP_COUNT) {
 		uint32_t count = 0;
 		if (query->query_hw_ip.type == AMDGPU_HW_IP_GFX
-			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE)
+			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE
+			|| (query->query_hw_ip.type < AMDGPU_HW_IP_NUM
+				&& query->query_hw_ip.type == r5_video_engine(&amd)
+				&& r5_video_ring(&engines) != NULL))
 			count = 1;
 		return r5_copy_out(out, query->return_size, &count, sizeof(count));
 	}
 	if (query->query == AMDGPU_INFO_READ_MMR_REG) {
 		uint32_t offset = query->read_mmr_reg.dword_offset;
+		uint32_t count = query->read_mmr_reg.count;
+		uint32_t values[32];
+		uint32_t i;
 		if (offset == 0x263eu)
 			offset = 0x063eu;
-		if (offset != 0x063eu || query->read_mmr_reg.count != 1)
-			return r5_fail(EPERM);
-		r5_gpu_read_reg reg;
-		memset(&reg, 0, sizeof(reg));
-		reg.size = (uint32_t)sizeof(reg);
-		reg.version = 1;
-		reg.offset = offset;
-		if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
-			return -1;
-		return r5_copy_out(out, query->return_size, &reg.value, sizeof(reg.value));
+		/* The driver has the list of what may be read. Mesa asks for at most 32
+		 * at a time, and only on a card of before Vega for more than one. */
+		if (count == 0 || count > sizeof(values) / sizeof(values[0]))
+			return r5_fail(EINVAL);
+		for (i = 0; i < count; i++) {
+			r5_gpu_read_reg reg;
+			memset(&reg, 0, sizeof(reg));
+			reg.size = (uint32_t)sizeof(reg);
+			reg.version = 1;
+			reg.offset = offset + i;
+			reg.instance = query->read_mmr_reg.instance;
+			if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
+				return -1;
+			values[i] = reg.value;
+		}
+		return r5_copy_out(out, query->return_size, values,
+			count * (uint32_t)sizeof(values[0]));
 	}
 	if (query->query == AMDGPU_INFO_VRAM_GTT) {
 		struct drm_amdgpu_info_vram_gtt heap;
 		memset(&heap, 0, sizeof(heap));
 		heap.vram_size = info.vram_bytes;
-		heap.vram_cpu_accessible_size = info.vram_bytes;
+		heap.vram_cpu_accessible_size = r5_visible_vram(&info);
 		heap.gtt_size = info.gtt_bytes;
 		return r5_copy_out(out, query->return_size, &heap, sizeof(heap));
 	}
@@ -569,17 +777,23 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t maxibs[AMDGPU_HW_IP_NUM];
 		memset(maxibs, 0, sizeof(maxibs));
 		maxibs[AMDGPU_HW_IP_GFX] = 8;
+		uint32_t video = r5_video_engine(&amd);
+		if (video < AMDGPU_HW_IP_NUM && r5_video_ring(&engines) != NULL)
+			maxibs[video] = 8;
 		return r5_copy_out(out, query->return_size, maxibs, sizeof(maxibs));
 	}
 	if (query->query == AMDGPU_INFO_VIDEO_CAPS) {
-		/* No video block. Linux returns a zeroed codec table for a
-		 * chip without that codec, for both decode and encode. */
+		/* Linux returns zeros for a codec that the chip does not have.
+		 * R5 has no encoder, so that table is all zeros. */
 		uint32_t type = query->video_cap.type;
 		struct drm_amdgpu_info_video_caps caps;
 		if (type != AMDGPU_INFO_VIDEO_CAPS_DECODE
 			&& type != AMDGPU_INFO_VIDEO_CAPS_ENCODE)
 			return r5_fail(EINVAL);
-		memset(&caps, 0, sizeof(caps));
+		if (type == AMDGPU_INFO_VIDEO_CAPS_DECODE)
+			r5_video_caps(&engines, &caps);
+		else
+			memset(&caps, 0, sizeof(caps));
 		return r5_copy_out(out, query->return_size, &caps, sizeof(caps));
 	}
 	if (query->query == AMDGPU_INFO_MEMORY) {
@@ -592,6 +806,10 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		memory.vram.usable_heap_size = vram;
 		memory.vram.max_allocation = vram < cap ? vram : cap;
 		memory.cpu_accessible_vram = memory.vram;
+		vram = r5_visible_vram(&info);
+		memory.cpu_accessible_vram.total_heap_size = vram;
+		memory.cpu_accessible_vram.usable_heap_size = vram;
+		memory.cpu_accessible_vram.max_allocation = vram < cap ? vram : cap;
 		memory.gtt.total_heap_size = gtt;
 		memory.gtt.usable_heap_size = gtt;
 		memory.gtt.max_allocation = gtt < cap ? gtt : cap;
@@ -604,8 +822,11 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 static uint32_t
 r5_domain(uint64_t domains)
 {
-	/* GDS, GWS and OA are no memory R5 has: refused (r5_gem_create()),
-	 * not silently GTT. GFX9 RADV does not ask for them. */
+	/* GDS and GWS are no memory R5 has: refused (r5_gem_create()), not
+	 * silently GTT. RADV does not use them. It asks for OA on GFX 11, to write
+	 * down what a shader makes; only the driver with AMD's own core has it. */
+	if (domains == AMDGPU_GEM_DOMAIN_OA)
+		return R5_GPU_DOMAIN_OA;
 	if ((domains & AMDGPU_GEM_DOMAIN_VRAM) != 0)
 		return R5_GPU_DOMAIN_VRAM;
 	return R5_GPU_DOMAIN_GTT;
@@ -625,11 +846,17 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
 	memset(&bo, 0, sizeof(bo));
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
-	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS
-			| AMDGPU_GEM_DOMAIN_OA)) != 0)
+	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS)) != 0
+		|| ((gem->in.domains & AMDGPU_GEM_DOMAIN_OA) != 0
+			&& (gem->in.domains != AMDGPU_GEM_DOMAIN_OA
+				|| gem->in.bo_size > 16)))
 		return r5_fail(EINVAL);
 	bo.domain = r5_domain(gem->in.domains);
 	bo.bytes = gem->in.bo_size;
+	if (bo.domain == R5_GPU_DOMAIN_OA)
+		bo.bytes *= 4096;
+	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) != 0)
+		bo.flags |= R5_GPU_BO_CPU_ACCESS;
 	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_GTT_USWC) != 0)
 		bo.flags |= R5_GPU_BO_WC;
 	if (r5_call(fd, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != 0) {
@@ -1399,6 +1626,8 @@ r5_va_flags(uint32_t flags)
 		out |= R5_GPU_VA_EXEC;
 	if ((flags & AMDGPU_VM_PAGE_PRT) != 0)
 		out |= R5_GPU_VA_PRT;
+	if ((flags & AMDGPU_VM_MTYPE_MASK) == AMDGPU_VM_MTYPE_UC)
+		out |= R5_GPU_VA_UNCACHED;
 	if ((out & (R5_GPU_VA_READ | R5_GPU_VA_WRITE | R5_GPU_VA_EXEC)) == 0
 		&& (out & R5_GPU_VA_PRT) == 0)
 		out = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
@@ -1497,6 +1726,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	uint32_t ibCount = 0;
 	uint32_t waitCount = 0;
 	uint32_t signalCount = 0;
+	int ring = -1;
 	memset(ibs, 0, sizeof(ibs));
 	memset(waits, 0, sizeof(waits));
 	memset(signals, 0, sizeof(signals));
@@ -1510,8 +1740,11 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 				(struct drm_amdgpu_cs_chunk_ib *)(uintptr_t)chunk->chunk_data;
 			if (ib == NULL || ibCount >= 8 || (ib->ib_bytes & 3u) != 0)
 				return r5_fail(EINVAL);
-			if (ib->ip_type != AMDGPU_HW_IP_GFX)
+			/* Every IB of one job runs on one ring, as on Linux. */
+			int ibRing = r5_ring_of(fd, ib->ip_type);
+			if (ibRing < 0 || (ring >= 0 && ibRing != ring))
 				return r5_fail(EINVAL);
+			ring = ibRing;
 			if (ib->flags != 0)
 				return r5_fail(EINVAL);
 			ibs[ibCount].gpu_va = ib->va_start;
@@ -1602,7 +1835,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	call.size = (uint32_t)sizeof(call);
 	call.version = R5_GPU_SEQUENCE_VERSION;
 	call.context = cs->in.ctx_id;
-	call.ring = 0;
+	call.ring = (uint32_t)ring;
 	call.ib_count = ibCount;
 	call.wait_count = waitCount;
 	call.signal_count = signalCount;
@@ -1612,7 +1845,10 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	if (r5_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0)
 		return -1;
 	cs->out.handle = call.sequence;
-	r5_drm_note_submit(fd, call.sequence);
+	if (ring == 0)
+		r5_drm_note_submit(fd, call.sequence);
+	else
+		r5_note_submit_other(fd, call.sequence);
 	return 0;
 }
 
@@ -1858,11 +2094,12 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
 
 /* A WAIT_CS or a dependency on sequence, both one of fd's own jobs: done
  * when fd's retired jobs passed it. retired is the highest scheduler
- * number of fd's own retired jobs, and fd's queue runs in order, so this
- * holds only for fd's own numbers (K14). Another file's job can still be
- * queued below it; such a number, from a syncobj or a sync file, always
- * goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel looks
- * as well. */
+ * number below fd's oldest job that has not ended. Jobs on two rings can
+ * end out of order, and then retired stops before the one that still runs.
+ * So this holds only for fd's own numbers (K14). Another file's job can
+ * still be queued below it; such a number, from a syncobj or a sync file,
+ * always goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel
+ * looks as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {
@@ -2921,8 +3158,23 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 			deviceFd = row->device_fd;
 		pthread_mutex_unlock(&sShareLock);
 		R5_DETAIL("export sync file of fd %d", fd);
-		return r5_sync_file_new(deviceFd,
-			deviceFd >= 0 ? r5_fd_last_submit(deviceFd) : 0, &sync->fd);
+		{
+			/* A sync file has one number. With jobs on two rings, the
+			 * lower one is waited for here, as an import waits. */
+			uint64_t last = 0;
+			uint64_t other = 0;
+			if (deviceFd >= 0) {
+				last = r5_fd_last_submit(deviceFd);
+				other = r5_fd_last_other(deviceFd);
+			}
+			if (last != 0 && other != 0) {
+				uint64_t lower = last < other ? last : other;
+				if (r5_sync_file_wait(deviceFd, lower, 0) != 0)
+					return -1;
+			}
+			return r5_sync_file_new(deviceFd, last > other ? last : other,
+				&sync->fd);
+		}
 	}
 	pthread_mutex_lock(&sShareLock);
 	row = r5_share_fd_find(fd);
@@ -2969,6 +3221,10 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 		if (nr >= DRM_COMMAND_BASE && nr < DRM_COMMAND_END)
 			sIoctlName = "DRM_IOCTL_I915";
 		ret = r5_i915_ioctl(fd, request, arg, size);
+		if (ret != R5_DRM_PASS)
+			return ret;
+	} else if (r5_fd_vendor(fd) == R5_VENDOR_INTEL_XE) {
+		int ret = r5_xe_ioctl(fd, request, arg, size);
 		if (ret != R5_DRM_PASS)
 			return ret;
 	}

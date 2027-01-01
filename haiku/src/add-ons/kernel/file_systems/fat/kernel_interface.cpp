@@ -133,7 +133,7 @@ static status_t iterative_io_get_vecs_hook(void* cookie, io_request* request, of
 static status_t iterative_io_finished_hook(void* cookie, io_request* request, status_t status,
 	bool partialTransfer, size_t bytesTransferred);
 
-static status_t _dosfs_sync(mount* volume, bool data = true);
+static status_t _dosfs_sync(mount* volume);
 static status_t _dosfs_fsync(vnode* bsdNode);
 static status_t _dosfs_read_vnode(mount* bsdVolume, const ino_t id, vnode** newNode, bool createFileCache = true);
 
@@ -380,8 +380,7 @@ dosfs_identify_partition(int fd, partition_data* partition, void** _cookie)
 		return status;
 
 	// partially set up a msdosfsmount, enough to read the volume label from the root directory
-	msdosfsmount dummyVolume;
-	dummyVolume.pm_mountp = NULL;
+	msdosfsmount dummyVolume = {};
 	switch (type) {
 		case fat12:
 			dummyVolume.pm_fatmask = FAT12_MASK;
@@ -412,6 +411,7 @@ dosfs_identify_partition(int fd, partition_data* partition, void** _cookie)
 		// for FAT32, read_label depends on pm_firstcluster
 		dummyVolume.pm_firstcluster
 			= dummyVolume.pm_fatblk + dummyVolume.pm_FATs * dummyVolume.pm_FATsecs;
+		dummyVolume.pm_cnshift = ffs(dummyVolume.pm_bpcluster) - 1;
 	} else {
 		// for FAT12/16, parse_bpb doesn't initialize pm_rootdirblk
 		dummyVolume.pm_rootdirblk
@@ -629,7 +629,7 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 	}
 
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
 
 	RETURN_ERROR(status);
 }
@@ -647,14 +647,15 @@ dosfs_sync(fs_volume* volume)
 	WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
 
 	RETURN_ERROR(_dosfs_sync(bsdVolume));
+
+	// File data will already have been synchronized by the VFS.
 }
 
 
-/*! If data is true, include regular file data in the sync. Otherwise, only sync directories,
-	the FAT, and, if applicable, the fsinfo sector.
+/*! Sync directories, the FAT, and, if applicable, the fsinfo sector.
 */
 status_t
-_dosfs_sync(struct mount* bsdVolume, bool data)
+_dosfs_sync(struct mount* bsdVolume)
 {
 	status_t status = B_OK;
 	status_t returnStatus = B_OK;
@@ -669,14 +670,6 @@ _dosfs_sync(struct mount* bsdVolume, bool data)
 	if (status != B_OK) {
 		REPORT_ERROR(status);
 		returnStatus = status;
-	}
-
-	if (data == true) {
-		status = sync_all_files(bsdVolume);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			returnStatus = status;
-		}
 	}
 
 	return returnStatus;
@@ -911,7 +904,7 @@ dosfs_remove_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 			remove_from_vcache(bsdVolume, fatNode->de_inode);
 
 		if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-			_dosfs_sync(bsdVolume, false);
+			_dosfs_sync(bsdVolume);
 	}
 
 	free(fatNode);
@@ -1412,7 +1405,7 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 
 	if (status == B_OK && (bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) {
 		// sync the parent directory changes
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
 	}
 
 	RETURN_ERROR(status);
@@ -2297,9 +2290,6 @@ dosfs_open(fs_volume* volume, fs_vnode* vnode, int openMode, void** _cookie)
 	if (bsdNode->v_type == VDIR && (openMode & O_RWMASK) != O_RDONLY)
 		return B_IS_A_DIRECTORY;
 
-	if ((bsdVolume->mnt_flag & MNT_RDONLY) != 0 || (fatNode->de_Attributes & ATTR_READONLY) != 0)
-		openMode = (openMode & ~O_RWMASK) | O_RDONLY;
-
 	status_t status = _dosfs_access(bsdVolume, bsdNode, open_mode_to_access(openMode));
 	if (status != B_OK)
 		RETURN_ERROR(status);
@@ -2584,12 +2574,11 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	perms |= S_IFDIR;
 
 	// set fatParent::de_fndoffset and de_fndcnt in preparation for createde
-	vnode* existingBsdNode;
-	status = msdosfs_lookup_ino(bsdParent, &existingBsdNode, bsdName.Data(), NULL, NULL);
+	daddr_t existingCluster;
+	u_long existingOffset;
+	status = msdosfs_lookup_ino(bsdParent, NULL, bsdName.Data(), &existingCluster, &existingOffset);
 	if (status == 0) {
 		// a directory with this name already exists
-		rw_lock_write_unlock(&existingBsdNode->v_vnlock->haikuRW);
-		put_vnode(volume, (reinterpret_cast<denode*>(existingBsdNode->v_data))->de_inode);
 		return B_FILE_EXISTS;
 	}
 	if (status != EJUSTRETURN)
@@ -2783,7 +2772,7 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 	targetLocker.Unlock();
 
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
-		_dosfs_sync(bsdVolume, false);
+		_dosfs_sync(bsdVolume);
 
 	entry_cache_remove(volume->id, fatTarget->de_inode, "..");
 	entry_cache_remove(volume->id, fatParent->de_inode, name);

@@ -885,6 +885,7 @@
 // SPDX-License-Identifier: MIT
 #define file_cache_wait_for_removed_pages	\
 	fssh_file_cache_wait_for_removed_pages
+#define file_cache_write_back			fssh_file_cache_write_back
 // SPDX-SnippetEnd
 
 #define file_cache_read					fssh_file_cache_read
@@ -970,6 +971,17 @@
 #define acquire_vnode				fssh_acquire_vnode
 #define remove_vnode				fssh_remove_vnode
 #define unremove_vnode				fssh_unremove_vnode
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// (only here: the kernel has no such call)
+#ifdef __cplusplus
+extern "C"
+#endif
+fssh_status_t fssh_change_vnode_id(fssh_fs_volume* volume, fssh_vnode_id oldID,
+	fssh_vnode_id newID);
+#define change_vnode_id				fssh_change_vnode_id
+// SPDX-SnippetEnd
 #define get_vnode_removed			fssh_get_vnode_removed
 #define volume_for_vnode			fssh_volume_for_vnode
 #define check_access_permissions	fssh_check_access_permissions
@@ -1019,6 +1031,7 @@
 
 /* misc */
 #define user_memcpy			fssh_user_memcpy
+#define user_memset			fssh_user_memset
 
 /* primitive kernel debugging facilities */
 #define dprintf				fssh_dprintf

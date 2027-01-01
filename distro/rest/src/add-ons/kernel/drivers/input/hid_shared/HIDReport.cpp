@@ -27,6 +27,13 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const size_t kMaxKeptSize = 64 * 1024;
+// SPDX-SnippetEnd
+
+
 HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	:	fParser(parser),
 		fType(type),
@@ -46,6 +53,7 @@ HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	fKeptSize = 0;
 	fKeptFirst = 0;
 	fKeptCount = 0;
+	fKeepers = 0;
 	// SPDX-SnippetEnd
 #endif
 }
@@ -342,15 +350,39 @@ HIDReport::Usages()
 
 
 #ifndef USERLAND_HID
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDReport::WaitForReport(bigtime_t timeout)
+HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
+	int32 expected)
+// SPDX-SnippetEnd
 {
 	while (atomic_get(&fBusyCount) != 0)
 		snooze(1000);
 
 	ConditionVariableEntry conditionVariableEntry;
 	fConditionVariable.Add(&conditionVariableEntry);
-	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only now: a wakeup that comes after this look ends the wait below, and
+	// what was changed before it is seen here.
+	if (value != NULL && (atomic_get(value) & mask) != expected)
+		return B_CANCELED;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What is there already does not wait for the next report: with i2c_hid
+	// that comes before MaybeScheduleTransfer() returns.
+	if (_TakeReport())
+		return B_OK;
+
+	status_t result = fParser->Device()->MaybeScheduleTransfer(this, value,
+		mask, expected);
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -359,10 +391,16 @@ HIDReport::WaitForReport(bigtime_t timeout)
 	if (_TakeReport())
 		return B_OK;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result != B_OK) {
-		TRACE_ALWAYS("scheduling transfer failed\n");
+		// "busy": the device says itself why, and the reader tries again
+		if (result != B_BUSY && result != B_INTERRUPTED)
+			TRACE_ALWAYS("scheduling transfer failed\n");
 		return result;
 	}
+	// SPDX-SnippetEnd
 
 	result = conditionVariableEntry.Wait(B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT, timeout);
 	TRACE("waiting for report returned with result: %s\n", strerror(result));
@@ -396,12 +434,23 @@ HIDReport::DoneProcessing()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Only for the handler of the report, before anybody can read. A report that
+	is kept goes to one reader. When a second handler wants to read the same
+	one, nothing is kept, and both see what comes in while they wait.
+*/
 status_t
 HIDReport::KeepReports(uint32 count)
 {
 	size_t size = ReportSize();
-	if (fKept != NULL || count == 0 || size == 0)
+	if (fKeepers++ > 0) {
+		free(fKept);
+		fKept = NULL;
+		return B_BUSY;
+	}
+	if (count == 0 || size == 0)
 		return B_BAD_VALUE;
+	// (a device says itself how large its reports are)
+	count = min_c(count, max_c(kMaxKeptSize / size, (size_t)1));
 
 	uint8* kept = (uint8*)malloc(size * (count + 1));
 	if (kept == NULL)
@@ -411,6 +460,14 @@ HIDReport::KeepReports(uint32 count)
 	fKeptSize = count;
 	fKept = kept;
 	return B_OK;
+}
+
+
+/*!	Ends the waits with B_CANCELED. The last report stays as it is. */
+void
+HIDReport::WakeListeners()
+{
+	fConditionVariable.NotifyAll(B_CANCELED);
 }
 
 

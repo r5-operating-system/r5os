@@ -865,7 +865,7 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 // SPDX-SnippetEnd
 				break;
 
-			case B_BEOS_DIRECTORY:
+			case B_SYSTEM_DIRECTORY:
 				resourceId = R_BeosFolderIcon;
 				break;
 
@@ -880,13 +880,13 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				resourceId = R_FontDirIcon;
 				break;
 
-			case B_BEOS_APPS_DIRECTORY:
+			case B_SYSTEM_APPS_DIRECTORY:
 			case B_APPS_DIRECTORY:
 			case B_USER_DESKBAR_APPS_DIRECTORY:
 				resourceId = R_AppsDirIcon;
 				break;
 
-			case B_BEOS_PREFERENCES_DIRECTORY:
+			case B_SYSTEM_PREFERENCES_DIRECTORY:
 			case B_PREFERENCES_DIRECTORY:
 			case B_USER_DESKBAR_PREFERENCES_DIRECTORY:
 				resourceId = R_PrefsDirIcon;
@@ -1234,7 +1234,7 @@ IconCache::Preload(AutoLock<SimpleIconCache>* nodeCacheLocker,
 						// No node icon (yet): a thumbnail that is still being
 						// made, or none. Model sets kNode for every type the
 						// thumbnailer may picture (Model.cpp, since R5 asks it
-						// for documents too, 211ba3a1d1e), so a miss here fell
+						// for documents too, dd5efed018f), so a miss here fell
 						// through to the generic icon, and GetGenericIcon()
 						// then aliased the whole type to it for the session:
 						// every .docx, and every text/plain once one .txt had

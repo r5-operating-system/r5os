@@ -72,7 +72,16 @@ public:
 		uint32					CountUsages() { return fUsages.Count(); };
 
 #ifndef USERLAND_HID
-		status_t				WaitForReport(bigtime_t timeout);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With "value" it only waits while that has "expected" in the bits of
+		// "mask", and returns B_CANCELED otherwise. Whoever changes the value
+		// calls WakeListeners() after it.
+		status_t				WaitForReport(bigtime_t timeout,
+									int32* value = NULL, int32 mask = 0,
+									int32 expected = 0);
+		// SPDX-SnippetEnd
 		void					DoneProcessing();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -83,6 +92,7 @@ public:
 		// frame that takes several reports.
 		status_t				KeepReports(uint32 count);
 		void					ForgetReports();
+		void					WakeListeners();
 		// SPDX-SnippetEnd
 #endif
 
@@ -124,6 +134,7 @@ private:
 		uint32					fKeptSize;
 		uint32					fKeptFirst;
 		uint32					fKeptCount;
+		uint32					fKeepers;
 		// SPDX-SnippetEnd
 #endif
 };

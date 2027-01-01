@@ -42,6 +42,17 @@
 							writes a block, and then makes another file so large
 							that the log has to be written, which fails. The first
 							file has to stay.
+		r5flushfail <file> <other>
+							writes a block to the first file. Then the drive cannot
+							write its cache once: the fsync() of the other file has
+							to fail, and so has everything after it, also when the
+							drive works again.
+		r5badblock <folder>	makes files while one block of the disk cannot be
+							written, until the log is full. That has to be an
+							error, and what was made before it has to stay.
+		r5split <file> <other>
+							makes both so large that only the first change fits in
+							the log. The power goes when that part is written.
 		r5lookup <folder>	other threads look for a file, a folder and a symlink
 							that are just being made. They may not find anything
 							before it is complete, and nothing when it fails. Then
@@ -110,6 +121,10 @@ fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 // in removed-pages.cpp
 extern std::string gDiskEvents;
 extern bool gFailDisk;
+extern bool gFailFlush;
+extern fssh_off_t gBadBlock;
+extern int gFindBadBlock;
+extern int gStopAtFlush;
 extern std::function<void()> gBeforeBlockChange;
 
 // DataStream::IndirectBlocks(): the headers of ext2 do not fit in here.
@@ -800,6 +815,108 @@ command_logfail(int argc, const char* const* argv)
 }
 
 
+static fssh_status_t
+command_badblock(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const std::string folder = argv[1];
+	const int kMost = 20000;
+	fssh_status_t status = FSShell::_kern_sync();
+	gFindBadBlock = 3;
+		// one before the commit block and one after it
+	int made = 0;
+	for (; status == FSSH_B_OK && made < kMost; made++) {
+		int fd = open_file(folder + "/bad" + std::to_string(made),
+			FSSH_O_RDWR | FSSH_O_CREAT);
+		if (fd < 0)
+			break;
+		if (made % 10 == 9) {
+			// gives an error, but the log has to be written
+			FSShell::_kern_fsync(fd);
+		}
+		FSShell::_kern_close(fd);
+	}
+	if (status == FSSH_B_OK && gBadBlock < 0)
+		status = fail("no block was written");
+	if (status == FSSH_B_OK && made == kMost)
+		status = fail("the log never got full");
+	gBadBlock = -1;
+	gFindBadBlock = 0;
+	for (int i = 0; status == FSSH_B_OK && i < made; i++) {
+		int fd = open_file(folder + "/bad" + std::to_string(i), FSSH_O_RDONLY);
+		if (fd < 0)
+			status = fail("file " + std::to_string(i) + " is gone", fd);
+		else
+			FSShell::_kern_close(fd);
+	}
+	printf("%d files before the log was full\n", made);
+	return status;
+}
+
+
+static fssh_status_t
+command_flushfail(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	int fd = open_file(argv[2], FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(argv[2], fd);
+	fssh_status_t status = command_write(2, argv);
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_fsync(fd);
+	if (status == FSSH_B_OK)
+		status = write_all(fd, std::vector<char>(kBlockSize, 'W'));
+	if (status == FSSH_B_OK) {
+		gFailFlush = true;
+		if (FSShell::_kern_fsync(fd) == FSSH_B_OK)
+			status = fail("fsync() did not see the error of the drive");
+		gFailFlush = false;
+		gDiskEvents.clear();
+		if (FSShell::_kern_fsync(fd) == FSSH_B_OK)
+			status = fail("the next fsync() gave no error");
+		int other = open_file("/myfs/later", FSSH_O_RDWR | FSSH_O_CREAT);
+		if (other >= 0) {
+			FSShell::_kern_close(other);
+			status = fail("a file could be made on the stopped volume");
+		}
+		if (!gDiskEvents.empty())
+			status = fail("the stopped volume was written: " + gDiskEvents);
+	}
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static fssh_status_t
+command_split(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	int fds[2];
+	for (int i = 0; i < 2; i++) {
+		fds[i] = open_file(argv[i + 1], FSSH_O_RDWR | FSSH_O_CREAT);
+		if (fds[i] < 0)
+			return fail(argv[i + 1], fds[i]);
+	}
+	fssh_status_t status = FSShell::_kern_fsync(fds[0]);
+
+	// The first is before the commit block of that part, the second after it.
+	gStopAtFlush = 2;
+	struct fssh_stat stat;
+	memset(&stat, 0, sizeof(stat));
+	stat.fssh_st_size = 135 * 1024 * 1024;
+		// needs more than half as many indirect blocks as the log has
+	for (int i = 0; i < 2 && status == FSSH_B_OK; i++) {
+		status = FSShell::_kern_write_stat(fds[i], NULL, false, &stat,
+			sizeof(stat), FSSH_B_STAT_SIZE | FSSH_B_STAT_SIZE_INSECURE);
+	}
+	gStopAtFlush = 0;
+	return fail("the log was not written", status);
+}
+
+
 // #pragma mark - names
 
 
@@ -1428,6 +1545,67 @@ command_lookup(int argc, const char* const* argv)
 }
 
 
+/*!	Reads \a before names of a folder, one at a time. Then every second name goes
+	away and other ones come, and the listing goes on. It has to give each name
+	that stays once (#6130).
+*/
+static fssh_status_t
+list_while_changed(const std::string& folder, int before)
+{
+	static const int kCount = 40;
+	auto make = [&folder](const std::string& name) {
+		int fd = open_file(folder + "/" + name, FSSH_O_RDWR | FSSH_O_CREAT
+			| FSSH_O_EXCL);
+		return fd < 0 ? fd : FSShell::_kern_close(fd);
+	};
+	auto name_of = [](int index) {
+		return "name" + std::to_string(100 + index);
+	};
+
+	fssh_status_t status = FSShell::_kern_create_dir(-1, folder.c_str(), 0755);
+	for (int i = 0; i < kCount && status >= 0; i++)
+		status = make(name_of(i));
+	if (status < 0)
+		return fail("making " + folder, status);
+
+	int fd = FSShell::_kern_open_dir(-1, folder.c_str());
+	if (fd < 0)
+		return fail("opening " + folder, fd);
+	std::map<std::string, int> seen;
+	alignas(struct fssh_dirent) char buffer[sizeof(struct fssh_dirent)
+		+ FSSH_B_FILE_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)buffer;
+	fssh_ssize_t count = 1;
+	for (int i = 0; count > 0; i++) {
+		if (i == before) {
+			for (int j = 1; j < kCount && status >= 0; j += 2) {
+				status = FSShell::_kern_unlink(-1,
+					(folder + "/" + name_of(j)).c_str());
+				if (status >= 0 && j % 4 == 1)
+					status = make(std::string(1, char('A' + j / 4)));
+			}
+		}
+		count = FSShell::_kern_read_dir(fd, entry, sizeof(buffer), 1);
+		if (count > 0)
+			seen[entry->d_name]++;
+	}
+	FSShell::_kern_close(fd);
+	const std::string what = "listing a folder that changes after "
+		+ std::to_string(before) + " names";
+	if (status < 0)
+		return fail(what + ": the change", status);
+	if (count < 0)
+		return fail(what, count);
+	for (int i = 0; i < kCount; i += 2) {
+		if (seen[name_of(i)] != 1) {
+			return fail(what + ": " + name_of(i) + " came "
+				+ std::to_string(seen[name_of(i)]) + " times");
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
 static fssh_status_t
 command_names(int argc, const char* const* argv)
 {
@@ -1436,6 +1614,13 @@ command_names(int argc, const char* const* argv)
 	static const int kNameRounds = 400;
 	const std::string folder = argv[1];
 	alarm(kTimeout);
+
+	for (int before = 0; before <= 42; before++) {
+		fssh_status_t status = list_while_changed(folder + "/list"
+			+ std::to_string(before), before);
+		if (status != FSSH_B_OK)
+			return status;
+	}
 
 	std::atomic<int> failed(0), makers(2);
 	auto check = [&failed](const std::string& what, fssh_status_t status) {
@@ -1561,6 +1746,9 @@ static struct RegisterCommands {
 			command_far, "r5far", "a hole of 4 GB",
 			command_extend, "r5extend", "add blocks to a file",
 			command_logfail, "r5logfail", "an error while the log is written",
+			command_flushfail, "r5flushfail", "the drive cannot flush its cache",
+			command_badblock, "r5badblock", "a block that cannot be written",
+			command_split, "r5split", "stop between two parts of a change",
 			command_lookup, "r5lookup", "look for what is just being made",
 			command_number, "r5number", "use the number of a removed file",
 			command_never, "r5never", "fail with a node that was never used",

@@ -23,6 +23,7 @@ local sources =
 	DoublesApp.cpp
 	DoublesWindow.cpp
 	GameAbout.cpp
+	GameSettings.cpp
 	GlassBoardView.cpp
 	GlassQuad.cpp
 	GlassTiles.cpp

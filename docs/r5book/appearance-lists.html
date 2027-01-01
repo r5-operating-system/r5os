@@ -173,7 +173,7 @@ sources-&gt;AddUnder(inbox, account);</pre>
 
 			<div class="member"><div class="sig">BSummaryListView(const char* name, list_view_type type = B_SINGLE_SELECTION_LIST);</div></div>
 			<div class="member"><div class="sig">void SetRowLayout(summary_list_layout layout);
-summary_list_layout RowLayout() const;</div><p><code class="inline">B_SUMMARY_TWO_LINES</code> or <code class="inline">B_SUMMARY_COMPACT</code>. The names keep <code class="inline">BView::SetLayout()</code> visible.</p></div>
+summary_list_layout RowLayout() const;</div><p><code class="inline">B_SUMMARY_TWO_LINES</code>, <code class="inline">B_SUMMARY_COMPACT</code> or, since 30 Dec 2026, <code class="inline">B_SUMMARY_ONE_LINE</code>: an icon, the title and at the right the detail, for a short list of things to choose from. The names keep <code class="inline">BView::SetLayout()</code> visible.</p></div>
 			<div class="member"><div class="sig">int32 AddHoverAction(BMessage* message, const BBitmap* icon, const char* toolTip,
 	const BBitmap* alternateIcon = NULL, const char* alternateTip = NULL);
 void SetHoverActionEnabled(int32 action, bool enabled);
@@ -276,9 +276,9 @@ toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);
 				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BMenuBar</td></tr>
-				<tr><th>First users</th><td>Sendan, Writan</td></tr>
+				<tr><th>First users</th><td>Sendan, Writan, Tracker</td></tr>
 			</table>
-			<p>A menu bar for a window with glass chrome. On glass it draws only its titles and a hairline under them, so the blur runs from the tab down to the content. Without the frosted effect it is Haiku's menu bar. It follows <code class="inline">B_WINDOW_EFFECTS_CHANGED</code> when the window posts that message to it.</p>
+			<p>A menu bar for a window with glass chrome. On glass it draws only its titles and a hairline under them, so the blur runs from the tab down to the content. Without the frosted effect it is Haiku's menu bar. It follows <code class="inline">B_WINDOW_EFFECTS_CHANGED</code> when the window posts that message to it. <code class="inline">SetBorders()</code> without <code class="inline">BControlLook::B_BOTTOM_BORDER</code> leaves the hairline out, as Tracker does above its path bar.</p>
 			<div class="member"><div class="sig">BChromeMenuBar(const char* name);</div></div>
 		</section>
 

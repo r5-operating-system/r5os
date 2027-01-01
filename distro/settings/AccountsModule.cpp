@@ -127,12 +127,14 @@ struct AccountInfo {
 	uid_t		uid;
 	bool		admin;
 	bool		disabled;
+	bool		noPassword;
 
 	AccountInfo()
 		:
 		uid((uid_t)-1),
 		admin(false),
-		disabled(false)
+		disabled(false),
+		noPassword(false)
 	{
 	}
 
@@ -815,6 +817,7 @@ AccountsView::Reload(const char* select)
 		info.uid = (uid_t)reply.GetInt32("uid", i, -1);
 		info.admin = reply.GetBool("admin", i, false);
 		info.disabled = reply.GetBool("disabled", i, false);
+		info.noPassword = reply.GetBool("no password", i, false);
 
 		BBitmap* photo = NULL;
 		BMessage profileRequest(kMsgAdminGetProfile);
@@ -1013,6 +1016,9 @@ AccountsView::MessageReceived(BMessage* message)
 			Reload(message->GetString("name", NULL));
 			break;
 		case kMsgAccountPasswordChanged:
+			// it may be the first one
+			if (fHasShown)
+				Reload(fShown.name.String());
 			break;
 		case kMsgDisable:
 			_DisableOrEnable();
@@ -1271,9 +1277,14 @@ AccountsView::_Password()
 	bool self = fShown.IsSelf();
 	if (!self && !fManaging)
 		return;
+	if (fShown.noPassword && !fManaging) {
+		show_error(B_TRANSLATE("This account has no password yet. Open the "
+			"lock at the bottom first."));
+		return;
+	}
 	account_open_password_window(Window(), BMessenger(this),
 		fShown.name.String(), fShown.real.String(), fShown.admin, self,
-		fPicture->Picture());
+		fShown.noPassword, fPicture->Picture());
 }
 
 

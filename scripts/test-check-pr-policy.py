@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
-product-name, ported-from-pair, subject-length and tested-section checks of
+product-name, layer-inside, ported-from-pair, subject-length and
+tested-section checks of
 scripts/check-pr-policy.py, and of the review rules (docs/REVIEW-RULES.md).
 
 Run: python3 scripts/test-check-pr-policy.py
@@ -16,6 +17,7 @@ change on top. Only the findings of the check under test are looked at
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -138,6 +140,64 @@ class SnippetCheck(unittest.TestCase):
 	def test_upstream_merge_still_fails_an_r5_line(self):
 		self.upstream_update(["int r5_outside = 7;"])
 		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
+
+	def two_line_update(self, line):
+		# The copy has little in common with Haiku's file, so only the lines
+		# themselves can show that they are Haiku's.
+		own = [f"int r5_only_{n} = {n};" for n in range(1, 81)]
+		write(self.root, DISTRO_PATH, HEADER + BEGIN + own + END + BODY[:3])
+		commit(self.root, "a copy that is mostly R5's")
+		write(self.root, HAIKU_PATH, HEADER + BODY + ["int haiku_new = 1;"])
+		write(self.root, DISTRO_PATH,
+			HEADER + BEGIN + own + END + BODY[:3] + [line])
+		commit(self.root, "Haiku update")
+
+	def test_upstream_merge_passes_a_line_it_adds_to_haiku(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(self.snippet_failures({"upstream-merge"}), [])
+
+	def test_a_line_it_adds_to_haiku_fails_without_the_label(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(len(self.snippet_failures()), 1)
+
+	def test_upstream_merge_fails_a_line_not_added_to_haiku(self):
+		self.two_line_update("int haiku_new = 2;")
+		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
+
+	def subject_failures(self, labels=()):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("base", "HEAD", set(labels))
+		finally:
+			os.chdir(old)
+		return [finding for finding in report.findings
+			if finding.check == "subject-length" and finding.level == "FAIL"]
+
+	def haiku_commit_merged(self):
+		# Haiku's history has its files at the top and no distro/.
+		git(self.root, "branch", "-M", "trunk")
+		git(self.root, "branch", "base")
+		git(self.root, "checkout", "-q", "--orphan", "upstream")
+		git(self.root, "rm", "-rfq", ".")
+		write(self.root, "src/File.cpp", BODY)
+		commit(self.root, "kernel: " + "a long subject " * 6)
+		git(self.root, "checkout", "-q", "trunk")
+		git(self.root, "-c", "user.name=test", "-c",
+			"user.email=test@example.com", "merge", "-q", "-s", "ours",
+			"--allow-unrelated-histories", "-m", "Merge Haiku", "upstream")
+
+	def test_upstream_merge_passes_a_long_subject_of_haiku(self):
+		self.haiku_commit_merged()
+		self.assertEqual(self.subject_failures({"upstream-merge"}), [])
+		self.assertEqual(len(self.subject_failures()), 1)
+
+	def test_upstream_merge_fails_a_long_subject_of_r5(self):
+		git(self.root, "branch", "base")
+		write(self.root, "distro/new.txt", ["text"])
+		commit(self.root, "Kernel - " + "a long subject " * 6)
+		self.assertEqual(len(self.subject_failures({"upstream-merge"})), 1)
+
 
 R5_FILE = "distro/demo/src/apps/demo/Demo.cpp"
 R5_HEADER = [
@@ -487,6 +547,29 @@ class StyleChecks(RepoTest):
 	def test_crlf_in_an_lf_file_fails(self):
 		self.assertEqual(len(self.crlf_findings("")), 1)
 
+	def test_catkeys_text_may_end_in_a_space(self):
+		lines = ["1\tenglish\tx-vnd.R5-Demo\t1",
+			"Error: \tDemo\t\tError: "]
+		write(self.root, "distro/catalogs/apps/demo/en.catkeys", lines)
+		commit(self.root, "Demo - a catalog")
+		self.assertEqual(self.findings("line-endings"), [])
+
+	def test_space_at_the_end_still_fails_elsewhere(self):
+		write(self.root, "distro/catalogs/apps/demo/README.md", ["Error: "])
+		commit(self.root, "Demo - a text")
+		self.assertEqual(len(self.findings("line-endings")), 1)
+
+	def test_catkeys_rewritten_as_crlf_fails(self):
+		git(self.root, "config", "core.autocrlf", "false")
+		path = "distro/catalogs/apps/demo/en.catkeys"
+		lines = [f"Text {n}\tDemo\t\tText {n}" for n in range(40)]
+		write(self.root, path, lines)
+		commit(self.root, "Demo - a catalog")
+		write(self.root, path,
+			[line + "\r" for line in lines + ["New\tDemo\t\tNew"]])
+		commit(self.root, "Demo - one more text")
+		self.assertEqual(len(self.findings("line-endings")), 1)
+
 	def test_space_indented(self):
 		self.assertTrue(policy.space_indented("    foo();"))
 		self.assertTrue(policy.space_indented("\t  foo();"))
@@ -603,7 +686,7 @@ class CommitChecks(RepoTest):
 		self.commit_message("main side")
 		git(self.root, "checkout", "-q", "side")
 		self.commit_message("side change")
-		git(self.root, "checkout", "-q", "-")
+		git(self.root, "checkout", "-q", "trunk")
 		git(self.root, "-c", "user.name=test", "-c", "user.email=t@example.com",
 			"merge", "-q", "--no-ff", "side", "-m", "Merge " + "y" * 80)
 		self.assertEqual(self.findings("subject-length", base="HEAD~2"), [])
@@ -1105,6 +1188,99 @@ class FormatSuggestions(unittest.TestCase):
 	def test_escaping(self):
 		self.assertEqual(self.format.escape_property("a,b:c%"),
 			"a%2Cb%3Ac%25")
+
+
+class AppsRepository(unittest.TestCase):
+	"""--apps: a checkout of r5-apps, which has no distro/ and no haiku/."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, "README.md", ["apps"])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_policy(self, *args):
+		environment = dict(os.environ, PR_TITLE="Apps - a demo",
+			PR_BODY="## How this was tested\n\nHere.")
+		result = subprocess.run([sys.executable,
+			os.path.join(HERE, "check-pr-policy.py"), *args, "HEAD~1", "HEAD"],
+			cwd=self.root, env=environment, capture_output=True, text=True,
+			encoding="utf-8")
+		return result.returncode, result.stdout
+
+	def test_good_file_passes(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo = 1;"])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
+		self.assertIn("PASS haiku-style: 1 files checked", output)
+		self.assertNotIn("pebble-one-source", output)
+		# Without --apps the files of r5os are missing.
+		self.assertEqual(self.run_policy()[0], 1)
+
+	def test_style_and_name_are_checked(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo[] = {",
+			"    1", "};", 'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 1, output)
+		self.assertIn("FAIL indent-tabs demo/src/Demo.cpp:4", output)
+		self.assertIn("FAIL product-name demo/src/Demo.cpp:6", output)
+
+	def test_own_exceptions(self):
+		write(self.root, "scripts/check-product-name-allow.tsv",
+			["demo/src/Demo.cpp\tWelcome to Haiku\ta quote"])
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "",
+			'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
+
+
+class LayerInsideCheck(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		layer = "distro/graphics/linux-layer/"
+		write(self.root, layer + "include/r5_dma.h", ["int r5;"])
+		write(self.root, layer + "include/linux/pci.h", ["int name;"])
+		write(self.root, layer + "src/r5_dma.c", ['#include "r5_dma.h"'])
+		write(self.root, "distro/graphics/gpu-shell/Card.cpp",
+			['#include "r5_core.h"'])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def failures(self, includes):
+		write(self.root, "distro/apps/demo/Demo.cpp", includes)
+		commit(self.root, "a program")
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("HEAD~1", "HEAD", set())
+		finally:
+			os.chdir(old)
+		return [(finding.path, finding.line) for finding in report.findings
+			if finding.check == "layer-inside"]
+
+	def test_layer_shell_and_other_headers_pass(self):
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <linux/pci.h>", "// #include <r5_dma.h>"]), [])
+
+	def test_header_of_the_layer_or_the_core_fails(self):
+		path = "distro/apps/demo/Demo.cpp"
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <r5_dma.h>", ' # include "r5_core.h"']),
+			[(path, 2), (path, 3)])
 
 
 if __name__ == "__main__":

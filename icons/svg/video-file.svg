@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon video-file, written by scripts/export-icons.py from icons/hvif/video-file.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.173 -0.173 0 31.038 22.619)"><stop offset="0" stop-color="#7f838c"/><stop offset="1" stop-color="#444a57"/></linearGradient></defs>
+<g opacity="0.408"><path d="M6.879 40.488L9.228 38.129L19.872 33.171L59.556 53.003L57.208 55.362L46.564 60.331L6.879 40.488Z" fill="#000000"/></g>
+<path d="M4.444 12.861L8.749 8.545L51.348 29.855L51.348 58.982L47.031 63.299L4.444 41.989L4.444 12.861Z" fill="#000000"/>
+<path d="M46.564 60.331L6.879 40.488L6.879 13.873L46.564 33.715L46.564 60.331Z" fill="#333845"/>
+<path d="M46.564 60.331L48.912 57.971L48.912 31.355L46.564 33.715L46.564 60.331Z" fill="#20232b"/>
+<path d="M46.564 33.715L6.879 13.873L9.228 11.513L48.912 31.355L46.564 33.715Z" fill="url(#g4)"/>
+<path d="M6.879 13.873L46.564 33.715L46.564 40.369L6.879 20.526L6.879 13.873Z" fill="#1c2028"/>
+<path d="M45.074 39.619L41.106 37.64L43.585 32.225L46.564 33.715L45.074 39.619Z" fill="#ffffff"/>
+<path d="M37.137 35.65L33.169 33.66L35.648 28.257L39.616 30.236L37.137 35.65Z" fill="#ffffff"/>
+<path d="M29.2 31.682L25.232 29.692L27.722 24.288L31.679 26.267L29.2 31.682Z" fill="#ffffff"/>
+<path d="M21.263 27.724L17.295 25.734L19.774 20.32L23.742 22.299L21.263 27.724Z" fill="#ffffff"/>
+<path d="M13.337 23.756L9.358 21.766L11.848 16.351L15.805 18.341L13.337 23.756Z" fill="#ffffff"/>
+<path d="M4.444 4.653L8.39 0.706L49.499 7.338L49.619 16.971L45.672 20.918L4.563 14.307L4.444 4.653Z" fill="#000000"/>
+<path d="M6.879 5.664L9.228 3.315L47.183 9.317L47.183 15.971L44.824 18.319L6.879 12.318L6.879 5.664Z" fill="#545c6c"/>
+<path d="M6.879 5.664L44.824 11.665L44.824 18.319L6.879 12.318L6.879 5.664Z" fill="#1c2028"/>
+<path d="M43.4 18.091L39.605 17.493L41.976 11.22L44.824 11.665L43.4 18.091Z" fill="#ffffff"/>
+<path d="M35.811 16.895L32.016 16.297L34.397 10.024L38.181 10.622L35.811 16.895Z" fill="#ffffff"/>
+<path d="M28.222 15.699L24.438 15.09L26.808 8.817L30.603 9.415L28.222 15.699Z" fill="#ffffff"/>
+<path d="M20.644 14.492L16.838 13.894L19.209 7.61L23.003 8.219L20.644 14.492Z" fill="#ffffff"/>
+<path d="M13.044 13.296L9.249 12.698L11.63 6.414L15.414 7.012L13.044 13.296Z" fill="#ffffff"/>
+<path d="M21.807 31.975L33.267 43.707L21.807 43.957L21.807 31.975Z" fill="#ffbe28"/>
+</svg>

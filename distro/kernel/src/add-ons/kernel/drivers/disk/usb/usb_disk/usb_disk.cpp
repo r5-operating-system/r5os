@@ -140,6 +140,13 @@ disk_device_s::disk_device_s()
 	asleep = false;
 	awake.Init(this, "usb_disk awake");
 	start_buffer = NULL;
+	transfer_timeout = USB_DISK_TIMEOUT;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	interruptStatus = B_OK;
+	interruptLength = 0;
 	// SPDX-SnippetEnd
 }
 
@@ -294,7 +301,12 @@ usb_disk_transfer_data(disk_device* device, bool directionIn, const transfer_dat
 
 	mutex_unlock(&device->lock);
 	do {
-		result = acquire_sem_etc(device->notify, 1, B_RELATIVE_TIMEOUT, 10 * 1000 * 1000);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = acquire_sem_etc(device->notify, 1, B_RELATIVE_TIMEOUT,
+			device->transfer_timeout);
+		// SPDX-SnippetEnd
 		if (result == B_TIMED_OUT) {
 			// Cancel the transfer and collect the sem that should now be
 			// released through the callback on cancel. Handling of device
@@ -331,29 +343,24 @@ usb_disk_transfer_data(disk_device* device, bool directionIn, void* buffer, size
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
 static void
 usb_disk_callback_interrupt(void* cookie, int32 status, void* data, size_t dataLength)
 {
 	disk_device* device = (disk_device*)cookie;
 
-	// We release the lock even if the interrupt is invalid. This way there
-	// is at least a chance for the driver to terminate properly.
+	// Only receive_csw_interrupt() queues the status transfer, once per
+	// command: an interrupt endpoint keeps its data until the host asks for
+	// it. Queuing the next one here as well left one more transfer pending
+	// after every command, until the controller refused more (xHCI takes 8
+	// per endpoint) and a status could be collected by the wrong command.
+	device->interruptStatus = status;
+	device->interruptLength = dataLength;
 	release_sem(device->interruptLock);
-
-	if (dataLength != 2) {
-		TRACE_ALWAYS("interrupt of length %" B_PRIuSIZE "! (expected 2)\n",
-			dataLength);
-		// In this case we do not reschedule the interrupt. This means the
-		// driver will be locked. The interrupt should perhaps be scheduled
-		// when starting a transfer instead. But getting there means something
-		// is really broken, so...
-		return;
-	}
-
-	// Reschedule the interrupt for next time
-	gUSBModule->queue_interrupt(device->interrupt, device->interruptBuffer, 2,
-		usb_disk_callback_interrupt, cookie);
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -361,8 +368,17 @@ receive_csw_interrupt(disk_device* device, interrupt_status_wrapper* status)
 {
 	TRACE("Waiting for result...\n");
 
-	gUSBModule->queue_interrupt(device->interrupt,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	status_t result = gUSBModule->queue_interrupt(device->interrupt,
 		device->interruptBuffer, 2, usb_disk_callback_interrupt, device);
+	if (result != B_OK) {
+		TRACE_ALWAYS("failed to queue the status interrupt: %s\n",
+			strerror(result));
+		return result;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -370,19 +386,31 @@ receive_csw_interrupt(disk_device* device, interrupt_status_wrapper* status)
 	// With the limit of a data transfer, and unlocked like that one: a drive
 	// that does not answer can be pulled out.
 	mutex_unlock(&device->lock);
-	status_t result = acquire_sem_etc(device->interruptLock, 1,
-		B_RELATIVE_TIMEOUT, 10 * 1000 * 1000);
+	result = acquire_sem_etc(device->interruptLock, 1, B_RELATIVE_TIMEOUT,
+		USB_DISK_TIMEOUT);
 	if (result != B_OK) {
 		gUSBModule->cancel_queued_transfers(device->interrupt);
 		while (acquire_sem_etc(device->interruptLock, 1, B_RELATIVE_TIMEOUT, 0)
 				== B_OK) {
-			// each canceled transfer released it
+			// The canceled transfer released it, or one that ended just now.
 		}
 	}
 	mutex_lock(&device->lock);
 	if (result != B_OK) {
 		TRACE_ALWAYS("no status from the drive: %s\n", strerror(result));
 		return result;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	if (device->interruptStatus != B_OK)
+		return device->interruptStatus;
+	if (device->interruptLength != 2) {
+		TRACE_ALWAYS("interrupt of length %" B_PRIuSIZE "! (expected 2)\n",
+			device->interruptLength);
+		return B_IO_ERROR;
 	}
 	// SPDX-SnippetEnd
 
@@ -468,21 +496,17 @@ usb_disk_operation_interrupt(device_lun* lun, uint8* operation,
 		interrupt_status_wrapper status;
 		result = receive_csw_interrupt(device, &status);
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
 		// SPDX-License-Identifier: MIT
-		if (result == B_TIMED_OUT) {
-			// a drive that was silent for ten seconds is not asked again
-			usb_disk_reset_recovery(device, _action);
-			return result;
+		if (result == B_DEV_STALLED) {
+			// The interrupt pipe stalled: clear that pipe and go on to
+			// REQUEST SENSE, which decides the result. The status bytes are
+			// not used.
+			TRACE("stall on the status interrupt\n");
+			usb_disk_clear_halt(device->interrupt);
+			result = B_OK;
 		}
 		// SPDX-SnippetEnd
-		if (result != B_OK) {
-			// in case of a stall or error clear the stall and try again
-			TRACE("Error receiving interrupt: %s. Retrying...\n",
-				strerror(result));
-			usb_disk_clear_halt(device->bulk_in);
-			result = receive_csw_interrupt(device, &status);
-		}
 
 		if (result != B_OK) {
 			TRACE_ALWAYS("receiving the command status interrupt failed\n");
@@ -570,7 +594,18 @@ usb_disk_operation_bulk(device_lun* lun, uint8* operation, size_t operationLengt
 	}
 
 	usb_massbulk_command_status_wrapper status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->transfer_timeout = usb_disk_answer_timeout(lun->flush,
+		operation[0] == SCSI_SYNCHRONIZE_CACHE_10);
+	// SPDX-SnippetEnd
 	result = receive_csw_bulk(device, &status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->transfer_timeout = USB_DISK_TIMEOUT;
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		// in case of a stall or error clear the stall and try again
 		usb_disk_clear_halt(device->bulk_in);
@@ -819,18 +854,37 @@ usb_disk_request_sense(device_lun* lun, err_act* _action)
 		scsi_get_sense_key_info(parameter.sense_key, &label, &action, &status);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parameter.sense_key == SCSI_SENSE_KEY_UNIT_ATTENTION) {
+		usb_disk_note_reset(lun->flush, lun->should_sync,
+			parameter.additional_sense_code,
+			parameter.additional_sense_code_qualifier);
+		lun->unit_attention = status != B_DEV_MEDIA_CHANGED
+			&& status != B_DEV_NO_MEDIA;
+	}
+	if (status == B_DEV_MEDIA_CHANGED) {
+		// what was lost was on the old one
+		lun->flush.lost = false;
+		lun->should_sync = false;
+	}
+
 	if (status == B_DEV_MEDIA_CHANGED) {
 		lun->media_changed = true;
 		lun->media_present = true;
 	} else if (parameter.sense_key == SCSI_SENSE_KEY_UNIT_ATTENTION
 		&& status != B_DEV_NO_MEDIA) {
 		lun->media_present = true;
+	} else if (usb_disk_becoming_ready(status, action == err_act_many_retries)) {
+		// the medium is still there
 	} else if (status == B_DEV_NOT_READY || status == B_DEV_NO_MEDIA) {
 		lun->media_present = false;
 		usb_disk_reset_capacity(lun);
 	} else if (status == B_READ_ONLY_DEVICE) {
 		lun->write_protected = true;
 	}
+	// SPDX-SnippetEnd
 
 	if (_action != NULL)
 		*_action = action;
@@ -1053,9 +1107,17 @@ usb_disk_update_capacity_16(device_lun* lun)
 
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
-		lun->media_present = false;
-		lun->media_changed = false;
-		usb_disk_reset_capacity(lun);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
+			// (otherwise the next one who wants to know asks again, and until
+			// then the medium keeps its size: a mounted volume may still write)
+			lun->media_present = false;
+			lun->media_changed = false;
+			usb_disk_reset_capacity(lun);
+		}
+		// SPDX-SnippetEnd
 		return result;
 	}
 
@@ -1151,9 +1213,17 @@ usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
-		lun->media_present = false;
-		lun->media_changed = false;
-		usb_disk_reset_capacity(lun);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!usb_disk_becoming_ready(result, action == err_act_many_retries)) {
+			// (otherwise the next one who wants to know asks again, and until
+			// then the medium keeps its size: a mounted volume may still write)
+			lun->media_present = false;
+			lun->media_changed = false;
+			usb_disk_reset_capacity(lun);
+		}
+		// SPDX-SnippetEnd
 		return result;
 	}
 
@@ -1245,8 +1315,14 @@ usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 }
 
 
-status_t
-usb_disk_synchronize(device_lun* lun, bool force)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sends SYNCHRONIZE CACHE. For those who do not pass an error on:
+	usb_disk_synchronize() then still reports it.
+*/
+static status_t
+usb_disk_flush(device_lun* lun, bool force)
 {
 	if (lun->device->is_ufi) {
 		// UFI use interrupt because it runs all commands immediately, and
@@ -1255,11 +1331,8 @@ usb_disk_synchronize(device_lun* lun, bool force)
 		return B_UNSUPPORTED;
 	}
 
-	if (lun->device->sync_support == 0) {
-		// this device reported an illegal request when syncing or repeatedly
-		// returned an other error, it apparently does not support syncing...
+	if (lun->flush.support == 0)
 		return B_UNSUPPORTED;
-	}
 
 	if (!lun->should_sync && !force)
 		return B_OK;
@@ -1267,28 +1340,46 @@ usb_disk_synchronize(device_lun* lun, bool force)
 	if (!lun->media_present)
 		return B_DEV_NO_MEDIA;
 
-	uint8 commandBlock[12];
-	memset(commandBlock, 0, sizeof(commandBlock));
+	status_t status = usb_disk_empty_cache(lun->flush, lun->should_sync,
+		[lun](usb_disk_flush_again& again) -> status_t {
+			if (lun->device->removed)
+				return B_DEV_NOT_READY;
 
-	commandBlock[0] = SCSI_SYNCHRONIZE_CACHE_10;
-	commandBlock[1] = lun->logical_unit_number << 5;
+			uint8 commandBlock[12];
+			memset(commandBlock, 0, sizeof(commandBlock));
+			commandBlock[0] = SCSI_SYNCHRONIZE_CACHE_10;
+			commandBlock[1] = lun->logical_unit_number << 5;
 
-	status_t result = usb_disk_operation(lun, commandBlock, 10, NULL, NULL, false);
-
-	if (result == B_OK) {
-		lun->device->sync_support = SYNC_SUPPORT_RELOAD;
-		lun->should_sync = false;
-
-		return B_OK;
+			err_act action = err_act_ok;
+			lun->unit_attention = false;
+			status_t result = usb_disk_operation(lun, commandBlock, 10, NULL,
+				NULL, false, &action);
+			if (action == err_act_many_retries)
+				again = USB_DISK_FLUSH_WAIT;
+			else if (action == err_act_retry || lun->unit_attention)
+				again = USB_DISK_FLUSH_AGAIN;
+			return result;
+		},
+		[lun]() {
+			// (unlocked, so that it can be taken away)
+			mutex_unlock(&lun->device->lock);
+			snooze(100000);
+			mutex_lock(&lun->device->lock);
+		});
+	if (status != B_OK && lun->flush.worked) {
+		TRACE_ALWAYS("%s did not write its cache: %s\n", lun->name,
+			strerror(status));
 	}
-
-	if (result == B_DEV_INVALID_IOCTL)
-		lun->device->sync_support = 0;
-	else
-		lun->device->sync_support--;
-
-	return result;
+	return status;
 }
+
+
+status_t
+usb_disk_synchronize(device_lun* lun, bool force)
+{
+	return usb_disk_report_lost(lun->flush, usb_disk_flush(lun, force));
+}
+// SPDX-SnippetEnd
 
 
 //
@@ -1322,7 +1413,6 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 	device->open_count = 0;
 	device->interface = 0xff;
 	device->current_tag = 0;
-	device->sync_support = SYNC_SUPPORT_RELOAD;
 	device->tur_supported = true;
 	device->is_atapi = false;
 	device->is_ufi = false;
@@ -1449,6 +1539,12 @@ usb_disk_attach(device_node* node, usb_device newDevice, void** cookie)
 		lun->media_present = true;
 		lun->media_changed = true;
 		lun->io_scheduler = NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		lun->flush = usb_disk_flush_state();
+		lun->unit_attention = false;
+		// SPDX-SnippetEnd
 
 		memset(lun->vendor_name, 0, sizeof(lun->vendor_name));
 		memset(lun->product_name, 0, sizeof(lun->product_name));
@@ -1749,8 +1845,12 @@ usb_disk_close(void* cookie)
 	// SPDX-SnippetEnd
 	MutexLocker deviceLocker(device->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!device->removed)
-		usb_disk_synchronize(lun, false);
+		usb_disk_keep_lost(lun->flush, usb_disk_flush(lun, false));
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -2209,6 +2309,8 @@ usb_disk_io(void* cookie, io_request* request)
 		status = B_BUSY;
 	}
 	if (status != B_OK) {
+		// (finishing it can run callbacks)
+		deviceLocker.Unlock();
 		request->SetStatusAndNotify(status);
 		return status;
 	}
@@ -2228,7 +2330,7 @@ usb_disk_supports_device(device_node* parent)
 	const char* bus;
 
 	// make sure parent is really the usb bus manager
-	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 	if (strcmp(bus, "usb") != 0)
 		return 0.0;
@@ -2428,18 +2530,16 @@ usb_disk_prepare_sleep(device_lun* lun)
 	if (!lun->had_media)
 		return B_OK;
 
-	const uint8 syncSupport = lun->device->sync_support;
-	status_t status = B_ERROR;
-	for (int32 tries = 0; tries < 3 && status != B_OK; tries++) {
-		status = usb_disk_synchronize(lun, false);
-		if (status == B_UNSUPPORTED || status == B_DEV_INVALID_IOCTL) {
-			// it has no cache
-			status = B_OK;
-		}
+	const uint8 syncSupport = lun->flush.support;
+	status_t status = usb_disk_flush(lun, false);
+	if (status == B_UNSUPPORTED || status == B_DEV_INVALID_IOCTL) {
+		// it has no cache
+		status = B_OK;
 	}
 	if (status != B_OK) {
 		// The next attempt must not take these errors for a missing cache.
-		lun->device->sync_support = syncSupport;
+		lun->flush.support = syncSupport;
+		usb_disk_keep_lost(lun->flush, status);
 		TRACE_ALWAYS("%s did not empty its cache, not sleeping: %s\n",
 			lun->name, strerror(status));
 		return status;

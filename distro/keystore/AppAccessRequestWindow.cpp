@@ -42,6 +42,14 @@ AppAccessRequestWindow::AppAccessRequestWindow(const char* keyringName,
 	fDoneSem(-1),
 	fResult(kMessageDisallow)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The program that asks waits for the answer. A click on it must not hide
+	// this question, or it seems to hang (#6429).
+	SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+	// SPDX-SnippetEnd
+
 	fDoneSem = create_sem(0, "application keyring access dialog");
 	if (fDoneSem < 0)
 		return;

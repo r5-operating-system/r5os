@@ -266,7 +266,7 @@ is_shortname_legal(const u_char* name)
 	UTF-8 translation.
 	@pre The following members of volume are initialized:  pm_rootdirsize, pm_BlkPerSec,
 	pm_BytesPerSec, pm_bpcluster, pm_rootdirblk, pm_bnshift, pm_flags.  For a FAT32 volume,
-	pm_firstcluster must also be initialized.
+	pm_firstcluster and pm_cnshift must also be initialized.
 	@post If volume is an old DOS 3.3 era FAT volume, which will not have a label, then label is
 	set to an empty string and the function returns B_OK. For other volumes, the root
 	directory label is returned in label, if found; if not, the BPB label is returned.
@@ -298,13 +298,8 @@ read_label(msdosfsmount* volume, int fd, const uint8* buffer, char* label)
 		rootDirBytes = (volume->pm_rootdirsize / volume->pm_BlkPerSec) * volume->pm_BytesPerSec;
 
 	uint8* rootDirBuffer = static_cast<uint8*>(calloc(rootDirBytes, sizeof(char)));
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 64bf7ced00.
 	if (rootDirBuffer == NULL)
-		return B_NO_MEMORY;
-	// SPDX-SnippetEnd
+		RETURN_ERROR(B_NO_MEMORY);
 	daddr_t rootDirBlock = volume->pm_rootdirblk;
 	if (fat32 == true)
 		rootDirBlock = cntobn(volume, rootDirBlock);
@@ -1127,7 +1122,13 @@ walk_private(mount* bsdVolume, vnode* bsdDir, const char* name, ino_t* _id, vnod
 	denode* fatResult = reinterpret_cast<denode*>((*bsdResult)->v_data);
 
 	// dosfs_read_vnode does not set this because it does not know the parent inode
-	(*bsdResult)->v_parent = fatDir->de_inode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "." and ".." do not lead to a node inside this folder.
+	if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0)
+		(*bsdResult)->v_parent = fatDir->de_inode;
+	// SPDX-SnippetEnd
 
 	*_id = fatResult->de_inode;
 
@@ -1186,12 +1187,21 @@ assign_inode_and_get(mount* bsdVolume, daddr_t cluster, u_long offset, vnode** b
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	ino_t ino = DETOI(fatVolume, cluster, offset);
 	status_t status = assign_inode(bsdVolume, &ino);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// not B_ENTRY_NOT_FOUND: the file is there, we have no memory for it
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	fs_volume* fsVolume = bsdVolume->mnt_fsvolume;
 	status = get_vnode(fsVolume, ino, reinterpret_cast<void**>(bsdNode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1347,7 +1357,12 @@ slist_insert_buf(vnode* deviceNode, size_t size)
 	if (newBuf == NULL)
 		return B_NO_MEMORY;
 	if (size != 0) {
-		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, sizeof(char)));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// twice the size, as in allocate_data()
+		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, 2));
+		// SPDX-SnippetEnd
 		if (newBuf->b_data == NULL) {
 			free(newBuf);
 			return B_NO_MEMORY;
@@ -1414,8 +1429,22 @@ sync_clusters(vnode* bsdNode)
 		status = block_cache_sync_etc(bsdVolume->mnt_cache, cachedBlock, numBlocks);
 	} else {
 		status_t fatStatus = B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 count = 0;
+		// SPDX-SnippetEnd
 		while ((IS_DATA_CLUSTER(cluster)) && status == B_OK && fatStatus == B_OK) {
-			off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, cluster));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a damaged chain can run in a circle; all of it is written by then
+			if (count++ > MAX_DIRECTORY_CLUSTERS) {
+				msdosfs_integrity_error(fatVolume);
+				break;
+			}
+			// SPDX-SnippetEnd
+			off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, (off_t)cluster));
 				// changed from de_cn2bn
 			status = block_cache_sync_etc(bsdVolume->mnt_cache, cachedBlock,
 				SECTORS_PER_CLUSTER(fatVolume));
@@ -1453,8 +1482,22 @@ discard_clusters(vnode* bsdNode, off_t newLength)
 		status = B_FROM_POSIX_ERROR(fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 count = 0;
+	// SPDX-SnippetEnd
 	while ((IS_DATA_CLUSTER(cluster)) && status == B_OK) {
-		off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, cluster));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// a damaged chain can run in a circle; all of it is discarded by then
+		if (count++ > MAX_DIRECTORY_CLUSTERS) {
+			msdosfs_integrity_error(fatVolume);
+			break;
+		}
+		// SPDX-SnippetEnd
+		off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, cntobn(fatVolume, (off_t)cluster));
 		block_cache_discard(bsdVolume->mnt_cache, cachedBlock, SECTORS_PER_CLUSTER(fatVolume));
 		status = B_FROM_POSIX_ERROR(fatentry(FAT_GET, fatVolume, cluster, &cluster, 0));
 	}
@@ -1510,8 +1553,14 @@ mode_bits(const vnode* bsdNode, mode_t* mode)
 
 	*mode = S_IRUSR | S_IRGRP | S_IROTH;
 
-	if ((fatNode->de_Attributes & ATTR_READONLY) == 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Windows sets this bit on a folder with its own icon or view. It does not mean that nothing
+	// can be made in it, so it counts for files only, as in the exFAT driver.
+	if (bsdNode->v_type == VDIR || (fatNode->de_Attributes & ATTR_READONLY) == 0)
 		*mode |= S_IWUSR;
+	// SPDX-SnippetEnd
 
 	// In FAT, there is no place to store an executable flag on disk. FreeBSD makes all FAT files
 	// executable, but Tracker will complain if, for example, a text file is executable.

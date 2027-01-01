@@ -47,7 +47,8 @@ enum {
 AppsolutelyApp::AppsolutelyApp()
 	:
 	BApplication(kSignature),
-	fWindow(NULL)
+	fWindow(NULL),
+	fRefs(B_REFS_RECEIVED)
 {
 	srand(static_cast<unsigned int>(time(NULL)));
 	AppUtils::SetReportTarget(BMessenger(this));
@@ -84,6 +85,24 @@ AppsolutelyApp::ReadyToRun()
 	fWindow->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 		// smaller on a small or a scaled screen
 	fWindow->Show();
+	if (fRefs.HasRef("refs"))
+		fWindow->PostMessage(&fRefs);
+}
+
+
+/*!	Package files (.hpkg) from Tracker. They come before ReadyToRun() when
+	they started the store.
+*/
+void
+AppsolutelyApp::RefsReceived(BMessage* message)
+{
+	if (fWindow == NULL) {
+		entry_ref ref;
+		for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+			fRefs.AddRef("refs", &ref);
+		return;
+	}
+	fWindow->PostMessage(message);
 }
 
 

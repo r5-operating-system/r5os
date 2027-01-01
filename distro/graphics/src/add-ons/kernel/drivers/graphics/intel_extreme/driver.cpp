@@ -18,11 +18,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include "intel_gpu.h"
-#include "r5_gpu_backend.h"
-#include "r5_gpu_checks.h"
-
-#include <driver_settings.h>
+#include <intel_maker_screen.h>
 // SPDX-SnippetEnd
 
 #include <AGP.h>
@@ -175,7 +171,7 @@ const struct supported_device {
 	{0x5917, INTEL_MODEL_KBYM, "Kabylake Mobile GT2"},
 	{0x591b, INTEL_MODEL_KBYM, "Kabylake Halo GT2"},
 	{0x591d, INTEL_MODEL_KBY,  "Kabylake WKS GT2"},
-	{0x5926, INTEL_MODEL_KBY,  "Kabylake ULT GT3"},
+	{0x5926, INTEL_MODEL_KBYM,  "Kabylake ULT GT3"},
 	{0x5927, INTEL_MODEL_KBY,  "Kabylake ULT GT3"},
 
 	{0x3185, INTEL_MODEL_KBYM, "GeminiLake GT1"},	// Same device id for desktop and mobile.
@@ -236,28 +232,20 @@ const struct supported_device {
 int32 api_version = B_CUR_DRIVER_API_VERSION;
 
 char* gDeviceNames[MAX_CARDS + 1];
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// I2b: the R5 GPU interface of the first device, /dev/gpu/intel_extreme/0
-// (docs/design/INTEL-GPU-PLAN.md, intel_gpu_r5.cpp)
-extern "C" void r5_gpu_init();
-extern "C" void r5_gpu_uninit();
-extern device_hooks gR5GpuHooks;
-// GPU sensors design: the read-only sensor node next to the render node.
-extern device_hooks gR5GpuSensorHooks;
-extern "C" void r5_gpu_set_sensors(int on);
-static const char* const kR5SensorName = "sensors/gpu/intel_extreme/0";
-static bool sR5SensorNode = false;
-static const char* sR5Published[MAX_CARDS + 3];
-static char* sR5GpuName = NULL;
-bool gIntelGpuNode = false;
-// SPDX-SnippetEnd
 
 intel_info* gDeviceInfo[MAX_CARDS];
 pci_module_info* gPCI;
 agp_gart_module_info* gGART;
 mutex gLock;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static mutex sDriverLock = MUTEX_INITIALIZER("intel extreme driver");
+static int32 sDriverUsers = 0;
+
+static status_t find_cards();
+static void forget_cards();
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -382,12 +370,6 @@ extern "C" const char**
 publish_devices(void)
 {
 	CALLED();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (sR5Published[0] != NULL)
-		return sR5Published;
-// SPDX-SnippetEnd
 	return (const char**)gDeviceNames;
 }
 
@@ -409,6 +391,15 @@ init_hardware(void)
 	status = get_next_intel_extreme(&cookie, info, type);
 
 	put_module(B_PCI_MODULE_NAME);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && intel_card_is_for_screen_driver()) {
+		dprintf(DEVICE_NAME ": the card is for Intel's own driver, "
+			INTEL_SCREEN_DRIVER "\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	return status;
 }
 
@@ -418,19 +409,53 @@ init_driver(void)
 {
 	CALLED();
 
-	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&gPCI);
-	if (status != B_OK) {
-		ERROR("pci module unavailable\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = intel_driver_get();
+	if (status != B_OK)
 		return status;
+// SPDX-SnippetEnd
+
+	return B_OK;
+}
+
+
+extern "C" void
+uninit_driver(void)
+{
+	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	intel_driver_put();
+// SPDX-SnippetEnd
+}
+
+
+extern "C" device_hooks*
+find_device(const char* name)
+{
+	CALLED();
+
+	int index;
+	for (index = 0; gDeviceNames[index] != NULL; index++) {
+		if (!strcmp(name, gDeviceNames[index]))
+			return &gDeviceHooks;
 	}
 
-	status = get_module(B_AGP_GART_MODULE_NAME, (module_info**)&gGART);
-	if (status != B_OK) {
-		ERROR("AGP GART module unavailable\n");
-		put_module(B_PCI_MODULE_NAME);
-		return status;
-	}
+	return NULL;
+}
 
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2006-2009, Haiku, Inc.
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+find_cards()
+{
 	mutex_init(&gLock, "intel extreme ksync");
 
 	// find the PCH device (if any)
@@ -446,7 +471,7 @@ init_driver(void)
 			break;
 
 		uint32 type;
-		status = get_next_intel_extreme(&cookie, *info, type);
+		status_t status = get_next_intel_extreme(&cookie, *info, type);
 		if (status < B_OK) {
 			free(info);
 			break;
@@ -456,16 +481,19 @@ init_driver(void)
 
 		char name[64];
 		sprintf(name, "graphics/intel_extreme_%02x%02x%02x",
-			 info->bus, info->device,
-			 info->function);
+			info->bus, info->device,
+			info->function);
 
 		gDeviceNames[found] = strdup(name);
-		if (gDeviceNames[found] == NULL)
+		if (gDeviceNames[found] == NULL) {
+			free(info);
 			break;
+		}
 
 		gDeviceInfo[found] = (intel_info*)malloc(sizeof(intel_info));
 		if (gDeviceInfo[found] == NULL) {
 			free(gDeviceNames[found]);
+			free(info);
 			break;
 		}
 
@@ -473,11 +501,16 @@ init_driver(void)
 
 		memset((void*)gDeviceInfo[found], 0, sizeof(intel_info));
 		gDeviceInfo[found]->init_status = B_NO_INIT;
+		gDeviceInfo[found]->vblank_sem = B_ERROR;
+		gDeviceInfo[found]->shared_area = -1;
+		mutex_init(&gDeviceInfo[found]->memory_lock, "intel extreme memory");
+		B_INITIALIZE_SPINLOCK(&gDeviceInfo[found]->master_lock);
 		gDeviceInfo[found]->id = found;
 		gDeviceInfo[found]->pci = info;
 		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
 		gDeviceInfo[found]->device_identifier = kSupportedDevices[type].name;
-		gDeviceInfo[found]->device_type = kSupportedDevices[type].type;
+		gDeviceInfo[found]->device_type = intel_device_model(info->device_id,
+			kSupportedDevices[type].type);
 		gDeviceInfo[found]->pch_info = pchInfo;
 
 		dprintf(DEVICE_NAME ": (%" B_PRId32 ") %s, revision = 0x%x\n", found,
@@ -488,63 +521,8 @@ init_driver(void)
 
 	gDeviceNames[found] = NULL;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// No render node unless the first device is in the GPU table and
-	// intel_kernel and gpu_render are on; "gpu false" is the opt-out, as on
-	// radeon_hd. Both follow the device's row (r5_gpu_checks.h): on by
-	// default only for a release-supported row, and no Intel row is one
-	// yet, so both stay opt-in.
-	if (found > 0) {
-		const intel_gpu_device* device
-			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
-		void* settings = load_driver_settings("intel_extreme");
-		int optOut = settings != NULL
-			&& !get_driver_boolean_parameter(settings, "gpu", true, true);
-		bool kernel = intel_gpu_switch(settings,
-			gDeviceInfo[0]->pci->device_id, "intel_kernel") != 0;
-		bool sensors = settings == NULL
-			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
-				true);
-		if (device != NULL) {
-			r5_gpu_set_level(device->r5_level, optOut);
-			int render = r5_gpu_switch_named(settings, "gpu_render");
-			if (kernel && render && !optOut) {
-				sR5GpuName = strdup("gpu/intel_extreme/0");
-				if (sR5GpuName != NULL) {
-					r5_gpu_init();
-					int32 n = 0;
-					for (; gDeviceNames[n] != NULL; n++)
-						sR5Published[n] = gDeviceNames[n];
-					sR5Published[n] = sR5GpuName;
-					sR5Published[n + 1] = NULL;
-					gIntelGpuNode = true;
-					// The core counts the busy time only when it runs,
-					// so the sensor node comes with the render node.
-					r5_gpu_set_sensors(sensors ? 1 : 0);
-					if (sensors) {
-						sR5Published[n + 1] = kR5SensorName;
-						sR5Published[n + 2] = NULL;
-						sR5SensorNode = true;
-					}
-				}
-			}
-		}
-		if (settings != NULL)
-			unload_driver_settings(settings);
-		if (kernel && !gIntelGpuNode) {
-			dprintf("intel_kernel: no render node (%s)\n", device == NULL
-				? "device not in the GPU table" : optOut ? "gpu false"
-				: "gpu_render is not true");
-		}
-	}
-// SPDX-SnippetEnd
-
 	if (found == 0) {
 		mutex_destroy(&gLock);
-		put_module(B_AGP_GART_MODULE_NAME);
-		put_module(B_PCI_MODULE_NAME);
 		return ENODEV;
 	}
 
@@ -552,56 +530,66 @@ init_driver(void)
 }
 
 
-extern "C" void
-uninit_driver(void)
+static void
+forget_cards()
 {
-	CALLED();
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (gIntelGpuNode)
-		r5_gpu_uninit();
-	gIntelGpuNode = false;
-	sR5SensorNode = false;
-	free(sR5GpuName);
-	sR5GpuName = NULL;
-	sR5Published[0] = NULL;
-// SPDX-SnippetEnd
-
 	mutex_destroy(&gLock);
 
 	// free device related structures
 	char* name;
 	for (int32 index = 0; (name = gDeviceNames[index]) != NULL; index++) {
+		mutex_destroy(&gDeviceInfo[index]->memory_lock);
+		free(gDeviceInfo[index]->pci);
 		free(gDeviceInfo[index]);
 		free(name);
 	}
+}
+
+
+/*!	The kernel may load this file for the module of intel_share.cpp before it
+	asks for the driver, or the other way round. get_module() stays outside
+	the lock: the kernel holds the lock of the modules when it gets here for
+	the module.
+*/
+status_t
+intel_driver_get()
+{
+	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&gPCI);
+	if (status != B_OK) {
+		ERROR("pci module unavailable\n");
+		return status;
+	}
+	status = get_module(B_AGP_GART_MODULE_NAME, (module_info**)&gGART);
+	if (status != B_OK) {
+		ERROR("AGP GART module unavailable\n");
+		put_module(B_PCI_MODULE_NAME);
+		return status;
+	}
+
+	mutex_lock(&sDriverLock);
+	if (sDriverUsers == 0)
+		status = find_cards();
+	if (status == B_OK)
+		sDriverUsers++;
+	mutex_unlock(&sDriverLock);
+
+	if (status != B_OK) {
+		put_module(B_AGP_GART_MODULE_NAME);
+		put_module(B_PCI_MODULE_NAME);
+	}
+	return status;
+}
+
+
+void
+intel_driver_put()
+{
+	mutex_lock(&sDriverLock);
+	if (--sDriverUsers == 0)
+		forget_cards();
+	mutex_unlock(&sDriverLock);
 
 	put_module(B_AGP_GART_MODULE_NAME);
 	put_module(B_PCI_MODULE_NAME);
 }
-
-
-extern "C" device_hooks*
-find_device(const char* name)
-{
-	CALLED();
-
-	int index;
-	for (index = 0; gDeviceNames[index] != NULL; index++) {
-		if (!strcmp(name, gDeviceNames[index]))
-			return &gDeviceHooks;
-	}
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
-		return &gR5GpuHooks;
-	if (sR5SensorNode && !strcmp(name, kR5SensorName))
-		return &gR5GpuSensorHooks;
 // SPDX-SnippetEnd
-
-	return NULL;
-}

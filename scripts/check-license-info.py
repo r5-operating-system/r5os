@@ -62,13 +62,20 @@ FIXED_FIRST = ["R5 Operating System", "R5 artwork", "Haiku"]
 SECTIONS = {
     "SDL3 and sdl2-compat": ["SDL3 and sdl2-compat"],
     "libarchive (Archive Kit)": ["libarchive"],
+    "FFmpeg (Media Kit)": ["FFmpeg"],
     "vkQuake2": ["vkQuake2"],
     "Servo (libr5servo.so)": ["Servo", "Servo bundled C libraries",
                               "FreeType (bundled in Servo)"],
     "wpa_supplicant": ["wpa_supplicant"],
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Web font fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Text console fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "Picture and text request fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
+    "WebPositive fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Input events for busy programs, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
@@ -107,13 +114,22 @@ SECTIONS = {
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
     "Memory given back, from air/OS": ["air/OS", "Haiku"],
     "Robustness from air/OS": ["air/OS", "Haiku"],
+    "NFS server errors, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Drawing in layers, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Damaged data and failed disk requests, from RenkuOS": ["RenkuOS",
+        "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
+    "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
+    "BFS indices when a file is removed, from air/OS": ["air/OS", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
+    "Synchronous writes, from air/OS": ["air/OS", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],
     "Teapot control points": ["Teapot control points"],
     "Jolt Physics (WavePebble 3D)": ["Jolt Physics"],
     "AirPlay receiver": ["AirPlay"],
+    "Play on a TV (cast_server)": ["Play on a TV"],
     "SMB client library": ["SMB client library"],
     "SMB file system": ["air/OS", "SMB client library"],
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
@@ -135,6 +151,8 @@ SECTIONS = {
     "GNU coreutils": ["GNU coreutils"],
     "ntfsresize (installer)": ["NTFS"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
+    "Intel's graphics driver from Linux (intel_gpu, intel_gpu_screen)": ["Intel graphics driver"],
+    "AMD's driver from Linux (amd_gpu)": ["AMD graphics driver"],
     "Writan and the Document Kit": ["HarfBuzz", "ICU", "pugixml", "miniz",
                                     "WordCraft", "craft-libs",
                                     "Noto Sans Arabic, Hebrew and Math"],
@@ -152,9 +170,13 @@ SECTIONS = {
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],
+    "FreeBSD amdsmu": ["AMD power controller tables"],
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],
+    "Firmware for Intel Wi-Fi cards (package)": ["Intel Wi-Fi firmware"],
+    "Firmware for graphics cards (packages)": [
+        "AMD graphics card firmware", "Intel graphics card firmware"],
     "AMD GFX9 clear-state table": ["AMD graphics clear-state table"],
     "Monocypher": ["Monocypher"],
     "libharu (Save as PDF)": ["libharu"],
@@ -166,32 +188,25 @@ SECTIONS = {
 
 # Sections that do not ship on the image, with the reason.
 EXCLUDED = {
+    "Interface skill from air/OS":
+        "instructions for coding agents in the repository, not in the image",
     "Contributor Covenant": "CODE_OF_CONDUCT.md of the repository; not on "
         "the image.",
     "Mesa packet definitions": "sid.h is read on the build host by "
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
+    "XZ Embedded (R5 Setup for Windows)": "compiled only into R5Setup.exe, "
+        "the Windows program; not on the image.",
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
-    "PhotoGrabber": "not on the image; the photograbber package names its licence.",
-    "A-Book": "not on the image; the a_book package names its licence.",
-    "Mr. Peeps": "not on the image; the mrpeeps package names its licence.",
-    "Pogger": "not on the image; the pogger package names its licences and "
-        "carries the one of pugixml.",
-    "LibreSprite": "not on the image; the libresprite package names its "
-        "licence, and Haiku has the text.",
-    "TakeNotes": "not on the image; the takenotes package names its "
-        "licence, and Haiku has the text.",
-    "FilWip": "not on the image, and its licence does not allow that; the "
-        "filwip package carries the licence itself.",
-    "Lights Off": "not on the image; the lightsoff package carries its "
-        "licence itself.",
-    "BeMines": "not on the image; the bemines package carries the licences "
-        "of BeMines and of its sounds itself.",
-    "BeShare": "not on the image; the beshare package carries the licences "
-        "of BeShare, MUSCLE and zlib itself.",
+    "List of registers from AMD's umr": "nothing builds it into an image yet",
+    "Repairs for Intel's Arc A cards from Linux's i915": "part of the driver "
+        "intel_xe, which nothing builds into an image yet",
+    "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
+        "builds distro/third_party/linux-layer into the image yet; when a "
+        "driver does, it needs an entry on the page.",
 }
 
 

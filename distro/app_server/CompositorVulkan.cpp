@@ -141,6 +141,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 			vk->timestampPeriod = properties.limits.timestampPeriod;
 			strlcpy(vk->deviceName, properties.deviceName,
 				sizeof(vk->deviceName));
+			vk->vendorID = properties.vendorID;
+			vk->deviceID = properties.deviceID;
 			break;
 		}
 	}
@@ -694,7 +696,10 @@ Compositor::_InitImages(const char** _reason)
 		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1,
 		&toRead);
 	compositor_level_images_to_general(vk, &vk->blankStorage, 1);
-	vk->vkEndCommandBuffer(vk->commands);
+	if (vk->vkEndCommandBuffer(vk->commands) != VK_SUCCESS) {
+		*_reason = "blank image";
+		return false;
+	}
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	submit.commandBufferCount = 1;

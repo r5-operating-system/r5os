@@ -34,6 +34,7 @@
 #include <util/list.h>
 #include <util/DoublyLinkedList.h>
 #include <util/MultiHashTable.h>
+#include <util/Vector.h>
 
 #include <netinet6/in6.h>
 #include <netinet/ip6.h>
@@ -212,10 +213,11 @@ struct ipv6_protocol : net_protocol {
 	{
 	}
 
-	~ipv6_protocol()
-	{
-		delete raw;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	~ipv6_protocol();
+	// SPDX-SnippetEnd
 
 	RawSocket	*raw;
 	uint8		service_type;
@@ -266,6 +268,11 @@ static mutex sMulticastGroupsLock;
 
 typedef MultiHashTable<MulticastStateHash> MulticastState;
 static MulticastState* sMulticastState;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
 
 static net_protocol_module_info* sReceivingProtocol[256];
 static mutex sReceivingProtocolLock;
@@ -833,8 +840,6 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 	if (module->deliver_data == NULL)
 		return false;
 
-	MutexLocker _(sMulticastGroupsLock);
-
 	sockaddr_in6* multicastAddr = (sockaddr_in6*)buffer->destination;
 
 	// SPDX-SnippetBegin
@@ -844,6 +849,11 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 	if (buffer->interface_address != NULL)
 		index = buffer->interface_address->interface->device->index;
 	// SPDX-SnippetEnd
+
+	net_socket* socketToRelease = NULL;
+	Vector<net_socket*> socketsToRelease;
+
+	MutexLocker locker(sMulticastGroupsLock);
 
 	MulticastState::ValueIterator it = sMulticastState->Lookup(std::make_pair(
 		&multicastAddr->sin6_addr, index));
@@ -863,11 +873,19 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 
 		if (state->FilterAccepts(buffer)) {
 			net_protocol* protocol = ipProtocol;
-			if (protocol->module != module) {
+			net_socket* socket = ipProtocol->socket;
+
+			// make sure the socket isn't being destroyed
+			if (!sSocketModule->acquire_socket(socket)) {
+				protocol = NULL;
+				socket = NULL;
+			}
+
+			if (protocol != NULL && protocol->module != module) {
 				// as multicast filters are installed with an IPv6 protocol
 				// reference, we need to go and find the appropriate instance
 				// related to the 'receiving protocol' with module 'module'.
-				protocol = ipProtocol->socket->first_protocol;
+				protocol = socket->first_protocol;
 
 				while (protocol != NULL && protocol->module != module)
 					protocol = protocol->next;
@@ -877,8 +895,23 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 				module->deliver_data(protocol, buffer);
 				count++;
 			}
+
+			if (socket != NULL) {
+				if (socketToRelease == NULL)
+					socketToRelease = socket;
+				else
+					socketsToRelease.Add(socket);
+			}
 		}
 	}
+
+	// We must release sockets without the multicast lock held.
+	locker.Unlock();
+
+	if (socketToRelease != NULL)
+		sSocketModule->release_socket(socketToRelease);
+	for (int32 i = 0; i < socketsToRelease.Count(); i++)
+		sSocketModule->release_socket(socketsToRelease[i]);
 
 	return count > 0;
 }
@@ -925,7 +958,11 @@ fill_sockaddr_in6(sockaddr_in6* target, const in6_addr &address)
 status_t
 IPv6Multicast::JoinGroup(IPv6GroupInterface* state)
 {
-	MutexLocker _(sMulticastGroupsLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ASSERT_LOCKED_MUTEX(&sMulticastGroupsLock);
+	// SPDX-SnippetEnd
 
 	sockaddr_in6 groupAddr;
 	status_t status = sDatalinkModule->join_multicast(state->Interface(),
@@ -941,7 +978,11 @@ IPv6Multicast::JoinGroup(IPv6GroupInterface* state)
 status_t
 IPv6Multicast::LeaveGroup(IPv6GroupInterface* state)
 {
-	MutexLocker _(sMulticastGroupsLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ASSERT_LOCKED_MUTEX(&sMulticastGroupsLock);
+	// SPDX-SnippetEnd
 
 	sMulticastState->Remove(state);
 
@@ -992,6 +1033,15 @@ ipv6_delta_membership(ipv6_protocol* protocol, int option,
 	net_interface* interface, const in6_addr* groupAddr,
 	const in6_addr* sourceAddr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The groups of a socket, and of NDP, which has one protocol for all
+	// interfaces, change under this lock. The interface was looked up without
+	// it: that takes the lock of the interface list.
+	MutexLocker _(sMulticastGroupsLock);
+
+	// SPDX-SnippetEnd
 	IPv6MulticastFilter &filter = protocol->multicast_filter;
 	IPv6GroupInterface* state = NULL;
 	status_t status = B_OK;
@@ -1030,9 +1080,40 @@ ipv6_delta_membership(ipv6_protocol* protocol, int option,
 	if (interface == NULL)
 		return B_DEVICE_NOT_FOUND;
 
-	return ipv6_delta_membership(protocol, option, interface,
+	status_t status = ipv6_delta_membership(protocol, option, interface,
 		groupAddr, sourceAddr);
+	sDatalinkModule->put_interface(interface);
+	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Leaves all groups that were joined on \a interface, which is being
+	removed: a group has a pointer to its interface, but no reference. See
+	net_interface_listener.
+*/
+static void
+ipv6_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker _(sMulticastGroupsLock);
+
+	MulticastState::Iterator iterator = sMulticastState->GetIterator();
+	while (iterator.HasNext()) {
+		IPv6GroupInterface* state = iterator.Next();
+		if (state->Interface() != interface)
+			continue;
+
+		state->Drop();
+		state->Parent()->ReturnState(state);
+
+		// the table may have been resized
+		iterator = sMulticastState->GetIterator();
+	}
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1102,6 +1183,19 @@ ipv6_uninit_protocol(net_protocol* _protocol)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+ipv6_protocol::~ipv6_protocol()
+{
+	delete raw;
+
+	MutexLocker _(sMulticastGroupsLock);
+	multicast_filter.ClearStates();
+}
+// SPDX-SnippetEnd
+
+
 /*!	Since open() is only called on the top level protocol, when we get here
 	it means we are on a SOCK_RAW socket.
 */
@@ -1148,18 +1242,24 @@ ipv6_close(net_protocol* _protocol)
 
 	TRACE_SK(protocol, "Close()");
 
+	raw->Socket()->error = ESHUTDOWN;
+
 	MutexLocker locker(sRawSocketsLock);
 	sRawSockets.Remove(raw);
-	delete raw;
-	protocol->raw = NULL;
 
+	raw->WakeAll();
 	return B_OK;
 }
 
 
 void
-ipv6_free(net_protocol* protocol)
+ipv6_free(net_protocol* _protocol)
 {
+	ipv6_protocol* protocol = (ipv6_protocol*)_protocol;
+	RawSocket* raw = protocol->raw;
+
+	protocol->raw = NULL;
+	delete raw;
 }
 
 
@@ -1414,7 +1514,7 @@ ipv6_bind(net_protocol* protocol, const sockaddr* _address)
 		return B_OK;
 	}
 
-	return B_ERROR;
+	return EADDRNOTAVAIL;
 		// address is unknown on this host
 }
 
@@ -2189,6 +2289,13 @@ init_ipv6()
 	if (status != B_OK)
 		goto err3;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInterfaceListener.interface_removed = ipv6_interface_removed;
+	gStackModule->add_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	TRACE("init_ipv6: OK");
 	return B_OK;
 
@@ -2209,6 +2316,12 @@ err1:
 status_t
 uninit_ipv6()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	gStackModule->remove_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	mutex_lock(&sReceivingProtocolLock);
 
 	// put all the domain receiving protocols we gathered so far

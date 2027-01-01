@@ -12,7 +12,7 @@ import pathlib
 import re
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 MARK = "r5Microcode"
 OLD_MARK = "r5AmdUcode"
 

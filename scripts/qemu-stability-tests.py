@@ -20,6 +20,9 @@ Optional, for another round of tests with the same harness:
   STAB_FILES  the programs to plant from TESTS, space-separated
   STAB_ROOT   a script run as root by a launch job once the volumes are
               mounted (for calls that need root)
+  STAB_SESSION   seconds from boot until the session is there, default 400;
+                 then the kernel debugger says what the start waits for, in
+                 OUT/kdl-no-session.log
   STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
@@ -37,6 +40,13 @@ Optional, for another round of tests with the same harness:
               IMAGE as the BFS partition. Needs sgdisk and mtools (mformat,
               mmd, mcopy) in WSL.
   STAB_SMP    the number of processors instead of 4
+  STAB_DEVICES  more QEMU devices, separated by ";", e.g.
+              "edu,dma_mask=0xffffffff"
+  STAB_KERNEL  the lines of the kernel settings file, separated by ";",
+              e.g. "iommu true", instead of the ones of the image
+  STAB_DRIVERS  old-style drivers to plant from TESTS, separated by spaces.
+              Each publishes itself in /dev/misc and loads when that folder
+              is looked at.
   STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
               and USB disks, e1000e and virtio network cards, HD Audio, xHCI
@@ -64,6 +74,10 @@ Optional, for another round of tests with the same harness:
               the guest says "sleep then wake" the host wakes the next sleep,
               and "press power" presses the power button. Any other sleep is
               a failure.
+              "devices": the same machine, with a second AHCI disk, and with
+              the NVMe disk, the USB controller and the e1000e each behind a
+              port of PCI Express; scripts/test-sleep-devices.sh sets the
+              rest.
   STAB_SLEEP_SETTINGS  with STAB_SLEEP: more lines for the settings of the
               sleep, separated by ";", e.g. "acpi_nvs true". With "s0ix
               test" the computer uses S0ix instead of S3 for the whole test.
@@ -85,11 +99,12 @@ import sys
 import time
 import wave
 import r5_try_image
+from r5_kdl import kdl_dump
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BFS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
-       "release/tools/bfs_shell/bfs_shell")
+BFS = (os.path.expanduser("~/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
+       "release/tools/bfs_shell/bfs_shell"))
 W, H = 1280, 800
 
 
@@ -354,8 +369,9 @@ def is_suspended(qmp):
 
 
 # What the firmware has to hear at each sleep in S0ix and at the wake after it:
-# the letters of scripts/sleep-host/lps0.asl.
-LPS0_ENTER = "dDHFf"
+# the letters of scripts/sleep-host/lps0.asl. The "b" is the question which
+# devices have to sleep.
+LPS0_ENTER = "bdDHFf"
 LPS0_LEAVE = "gGIEe"
 
 
@@ -441,7 +457,9 @@ def main():
             "STAB_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
             .replace(";", "\n") + "\n")
     sleep_auto = os.environ.get("STAB_SLEEP") == "auto"
-    sleep_test = os.environ.get("STAB_SLEEP") == "1" or sleep_auto
+    sleep_devices = os.environ.get("STAB_SLEEP") == "devices"
+    sleep_test = (os.environ.get("STAB_SLEEP") == "1" or sleep_auto
+                  or sleep_devices)
     sleep_lines = [line.split() for line in
                    os.environ.get("STAB_SLEEP_SETTINGS", "").split(";")]
     if sleep_test:
@@ -496,6 +514,21 @@ def main():
         noise = "myfs/home/users/user/noise.wav"
         commands += ["rm " + noise, "cp :%s/noise.wav %s" % (stage, noise),
                      "chmod 644 " + noise]
+    if os.environ.get("STAB_KERNEL"):
+        with open(os.path.join(stage, "kernel"), "w", newline="\n") as handle:
+            handle.write(os.environ["STAB_KERNEL"].replace(";", "\n") + "\n")
+        kernel = "myfs/system/settings/kernel/drivers/kernel"
+        commands += ["rm " + kernel, "cp :%s/kernel %s" % (stage, kernel)]
+    drivers = os.environ.get("STAB_DRIVERS", "").split()
+    folder = "myfs/system/non-packaged"
+    for name in ("", "/add-ons", "/kernel", "/drivers", "/dev", "/misc"):
+        folder += name
+        if drivers:
+            commands.append("mkdir " + folder)
+    for name in drivers:
+        commands += ["rm %s/%s" % (folder, name),
+                     "cp :%s/%s %s/%s" % (tests, name, folder, name),
+                     "chmod 755 %s/%s" % (folder, name)]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -544,7 +577,8 @@ def main():
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text or (files and files[-1] not in bfs(
-            image, ["ls myfs/home/users/user/stabtests"])):
+            image, ["ls myfs/home/users/user/stabtests"])) or (
+            drivers and drivers[-1] not in bfs(image, ["ls " + folder])):
         print(text)
         print("FAIL bfs_shell did not plant the tests")
         return 1
@@ -609,6 +643,24 @@ def main():
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
+    for device in filter(None, os.environ.get("STAB_DEVICES", "").split(";")):
+        # an IOMMU has to come before the devices behind it
+        devices = ["-device", device] + devices
+    if sleep_devices:
+        ports = []
+        for number, start in enumerate(("nvme,", "qemu-xhci,", "e1000e,"), 1):
+            index = next(i for i, text in enumerate(devices)
+                         if text.startswith(start))
+            devices[index] += ",bus=port%d" % number
+            ports += ["-device", "pcie-root-port,id=port%d,chassis=%d"
+                      % (number, number)]
+        devices = ports + devices
+        ahci = os.path.join(out, "ahci.img")
+        with open(ahci, "wb") as handle:
+            handle.write(b"R5-AHCI-DISK")  # sleep-devices-root.sh looks for it
+            handle.truncate(64 * 1024 * 1024)
+        drives += ["-drive", "file=%s,format=raw,if=none,id=ahci-disk" % ahci,
+                   "-device", "ide-hd,bus=ide.2,drive=ahci-disk"]
     s0ix = sleep_test and ["s0ix", "test"] in sleep_lines
     lps0_calls = os.path.join(out, "lps0.txt")
     if s0ix:
@@ -658,8 +710,12 @@ def main():
             missing = {"stab: sleep auto %s ok" % part for part in (
                 ("timer", "sound", "button")
                 if ["automatic", "true"] in sleep_lines else ("off", "hold"))}
+        elif sleep_devices:
+            missing = {"stab: sleep devices %s ok" % part
+                       for part in ("rounds", "stopped")}
         elif not sleep_test:
             missing = set()
+        session_limit = int(os.environ.get("STAB_SESSION", "400"))
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
@@ -737,9 +793,13 @@ def main():
                 if time.time() >= next_enter and not is_suspended(qmp):
                     qmp.key("ret")
                     next_enter = time.time() + 15
-                if time.time() - boot > 400:
+                if time.time() - boot > session_limit:
                     qmp.shot(os.path.join(out, "no-session.ppm"))
-                    print("FAIL no session after 400 s")
+                    print("FAIL no session after %d s" % session_limit)
+                    # what the programs of a start wait for (issue 5986)
+                    print(kdl_dump(qmp.call, serial, out, "no-session", (
+                        "app_server", "launch_daemon", "registrar", "Login",
+                        "FirstBootPrompt")))
                     return 1
             try:
                 with open(serial, errors="replace") as handle:
@@ -807,6 +867,8 @@ def main():
             if sleep_auto:
                 failures += check_lps0(lps0_calls, 2 if ["automatic", "true"]
                                        in sleep_lines else 0, "")
+            elif sleep_devices:
+                failures += check_lps0(lps0_calls, 6, "")
             else:
                 failures += check_lps0(lps0_calls, 10, LPS0_ENTER)
         if failures:

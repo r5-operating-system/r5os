@@ -352,8 +352,13 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 				TRACE("Enlarge() move root to block %" B_PRIu64 "\n",
 					newBlock);
 				numBlocks++;
-				stream = (ext2_extent_stream *)cached.SetToWritable(
-					transaction, newBlock);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Cleared: what is behind the entries goes to the disk as well.
+				stream = (ext2_extent_stream*)cached.SetToWritable(
+					transaction, newBlock, true);
+				// SPDX-SnippetEnd
 				if (stream == NULL)
 					return B_IO_ERROR;
 				ASSERT(fStream->extent_header.IsValid());
@@ -422,8 +427,13 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 				depth = stream->extent_header.Depth() - 1;
 				TRACE("Enlarge() init index block %" B_PRIu64 " at depth %d\n",
 					newBlock, depth);
-				stream = (ext2_extent_stream *)cached.SetToWritable(
-					transaction, newBlock);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Cleared: what is behind the entries goes to the disk as well.
+				stream = (ext2_extent_stream*)cached.SetToWritable(
+					transaction, newBlock, true);
+				// SPDX-SnippetEnd
 				if (stream == NULL)
 					return B_IO_ERROR;
 				stream->extent_header.magic = EXT2_EXTENT_MAGIC;
@@ -466,8 +476,13 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 
 				TRACE("Enlarge() init entry block %" B_PRIu64
 					" at depth %d\n", newBlock, depth);
-				stream = (ext2_extent_stream *)cached.SetToWritable(
-					transaction, newBlock);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Cleared: what is behind the entries goes to the disk as well.
+				stream = (ext2_extent_stream*)cached.SetToWritable(
+					transaction, newBlock, true);
+				// SPDX-SnippetEnd
 				if (stream == NULL)
 					return B_IO_ERROR;
 				stream->extent_header.magic = EXT2_EXTENT_MAGIC;
@@ -664,7 +679,7 @@ ExtentStream::_GetChild(CachedBlock& cached, const ext2_extent_stream* parent,
 	const uint16 depth = parent->extent_header.Depth();
 	const fsblock_t block = parent->extent_index[index].PhysicalBlock();
 	ext2_extent_stream* child = NULL;
-	if (block < fVolume->NumBlocks()) {
+	if (block < fVolume->NumBlocks() && !fVolume->IsSystemBlock(block)) {
 		child = (ext2_extent_stream*)cached.SetTo(block);
 		if (child == NULL)
 			return B_IO_ERROR;

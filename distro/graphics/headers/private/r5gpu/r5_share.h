@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "r5_gpu.h"
+
 /* Starting values (decision 15b). The stick measures the real ones. */
 #define R5_SHARE_EXPORTS_PER_FILE 32u
 #define R5_SHARE_LIFE_US 5000000ll
@@ -183,14 +185,33 @@ r5_share_slot_check(uint32_t live, uint32_t handles, int callerIsAppServer)
 }
 
 
+/* Whether args, the args of a team_info, name app_server. Roster resolves
+ * /system to /boot/system. Only half of the check: see below. */
+static inline int
+r5_share_app_server_path(const char* args)
+{
+	static const char* const kPaths[] = {
+		"/system/servers/app_server",
+		"/boot/system/servers/app_server"
+	};
+	for (uint32_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); i++) {
+		size_t length = strlen(kPaths[i]);
+		if (strncmp(args, kPaths[i], length) == 0
+			&& (args[length] == '\0' || args[length] == ' '))
+			return 1;
+	}
+	return 0;
+}
+
+
 /* Only app_server may import, and take the scanout. The path in the team
  * info is argv[0], which any program chooses with execv, so it is only
  * the second check: the calling team must also run with effective uid 0.
  * (Found in M11 step 3b; R5_GPU_SCANOUT_BO had the same hole since M8.) */
 static inline int
-r5_share_compositor_caller(uint32_t effectiveUid, int pathIsAppServer)
+r5_share_compositor_caller(uint32_t effectiveUid, const char* args)
 {
-	return effectiveUid == 0 && pathIsAppServer;
+	return effectiveUid == 0 && r5_share_app_server_path(args);
 }
 
 
@@ -285,15 +306,11 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 }
 
 
-/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The counts
- * above are AMD's: RADV keeps few kernel buffers, because it places most
- * of its small objects inside larger ones. ANV makes one kernel buffer
- * for most objects, as on Linux, where i915 has no buffer count per file
- * (handles are an idr) and no size cap below the memory region. The
- * vendor driver gives its own limits (r5_gpu_backend_ops.buffer_limits);
- * a driver that gives none keeps AMD's. The app_server reserve stays.
- * max_bo_bytes is the largest buffer the kernel makes; the share cap for
- * app_server's imports stays R5_SHARE_MAX_IMAGE_BYTES. */
+/* #6444: memory is the limit of a program, not a number of buffers. The
+ * numbers of R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO above are what a card
+ * starts with, and what stays when the size of the memory is unknown.
+ * r5_share_limits_for() gives the real ones. The share cap for app_server's
+ * imports stays R5_SHARE_MAX_IMAGE_BYTES. */
 typedef struct {
 	uint32_t	max_bo;			/* slots in the system */
 	uint32_t	max_file_bo;	/* handles of one open file */
@@ -302,9 +319,17 @@ typedef struct {
 	uint64_t	max_bo_bytes;	/* the largest buffer */
 } r5_share_limits;
 
-/* The largest table any vendor may ask for: kernel memory for each slot
- * is about 400 bytes, so this bounds it at about 6.5 MB. */
-#define R5_SHARE_MAX_BO_LIMIT 16384u
+/* What a buffer costs the kernel, whatever its size: its slot, its areas and
+ * its page tables. The same as in the shell of a maker's driver (kBufferCost,
+ * gpu-shell/Shell.h), with the same reasons. */
+#define R5_SHARE_BUFFER_COST 8192ull
+
+/* The part of the memory for GPU buffers that is only for app_server; with
+ * less than 4 GB in the computer a quarter of all (kDesktopPart, the same). */
+#define R5_SHARE_DESKTOP_PART (1024ull * 1024ull * 1024ull)
+
+/* The most slots, on a computer with 256 GB or more. */
+#define R5_SHARE_MAX_BO_LIMIT 1048576u
 
 
 static inline void
@@ -318,7 +343,45 @@ r5_share_limits_default(r5_share_limits* limits)
 }
 
 
-/* 1 when a vendor's limits can be used: the reserve below the slots, a
+/* The memory of the computer that all GPU buffers together may lock: half, as
+ * Linux keeps TTM (v6.18 ttm_device.c, ttm_global_init(), num_pages /= 2). */
+static inline uint64_t
+r5_share_memory_limit(uint64_t memory)
+{
+	return memory / 2;
+}
+
+
+/* The last part of r5_share_memory_limit(), only for app_server: then the
+ * program that asks for too much is refused, and not the desktop. */
+static inline uint64_t
+r5_share_desktop_part(uint64_t memory)
+{
+	return memory / 4 < R5_SHARE_DESKTOP_PART
+		? memory / 4 : R5_SHARE_DESKTOP_PART;
+}
+
+
+/* The limits of a computer with this much memory. All buffers may cost the
+ * kernel 1/32 of it, and a quarter of the slots is only for app_server. */
+static inline void
+r5_share_limits_for(r5_share_limits* limits, uint64_t memory)
+{
+	uint64_t slots = memory / 32 / R5_SHARE_BUFFER_COST;
+	r5_share_limits_default(limits);
+	if (slots > R5_SHARE_MAX_BO_LIMIT)
+		slots = R5_SHARE_MAX_BO_LIMIT;
+	if (slots > R5_SHARE_MAX_BO) {
+		limits->max_bo = (uint32_t)slots;
+		limits->reserve = limits->max_bo / 4;
+		limits->max_file_bo = limits->max_bo - limits->reserve;
+	}
+	if (r5_share_memory_limit(memory) > limits->max_bo_bytes)
+		limits->max_bo_bytes = r5_share_memory_limit(memory);
+}
+
+
+/* 1 when limits can be used: the reserve below the slots, a
  * file below the slots minus the reserve, and a buffer of at least one
  * page and at least the share cap (so every image app_server imports can
  * be made). Otherwise the kernel keeps the defaults. */
@@ -338,7 +401,7 @@ r5_share_limits_ok(const r5_share_limits* limits)
 }
 
 
-/* r5_share_slot_check with a vendor's limits. */
+/* r5_share_slot_check with other limits. */
 static inline int
 r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
 	uint32_t handles, int callerIsAppServer)
@@ -353,7 +416,7 @@ r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
 }
 
 
-/* r5_share_limit_of with a vendor's limits. */
+/* r5_share_limit_of with other limits. */
 static inline uint32_t
 r5_share_limit_of_in(const r5_share_limits* limits, int reason)
 {
@@ -364,5 +427,46 @@ r5_share_limit_of_in(const r5_share_limits* limits, int reason)
 	return limits->max_bo;
 }
 
+
+#ifdef __cplusplus
+
+/* What a present mark says now. */
+enum r5_mark_state {
+	R5_MARK_GONE,		/* it cannot be read: the image went */
+	R5_MARK_NONE,		/* nothing was ever marked on it */
+	R5_MARK_WAITING,	/* a job on the image still runs */
+	R5_MARK_PASSED		/* every job on it is done */
+};
+
+
+/* Whether the image behind a present mark is done. The program can present
+ * the image again during a wait. So the mark is read again after each wait,
+ * until it gives a number that was waited for: then none is left.
+ * read(uint64_t*) is 0 when it gave a number; wait(uint64_t) is true when
+ * that job is done. *_sequence is the last number read. */
+template<typename Read, typename Wait>
+static inline r5_mark_state
+r5_mark_wait(Read read, Wait wait, uint64_t* _sequence)
+{
+	uint64_t done[R5_GPU_RING_MAX];
+	*_sequence = 0;
+	for (uint32_t count = 0; count <= R5_GPU_RING_MAX; count++) {
+		if (read(_sequence) != 0)
+			return R5_MARK_GONE;
+		if (*_sequence == 0)
+			return R5_MARK_NONE;
+		for (uint32_t i = 0; i < count; i++) {
+			if (done[i] == *_sequence)
+				return R5_MARK_PASSED;
+		}
+		if (count == R5_GPU_RING_MAX || !wait(*_sequence))
+			break;
+		done[count] = *_sequence;
+	}
+	return R5_MARK_WAITING;
+}
+
+
+#endif
 
 #endif

@@ -31,22 +31,23 @@
 # Both carry Godot's LICENSE.txt and COPYRIGHT.txt. Not in the image (owner,
 # 15 Dec 2026): published with scripts/publish-package.sh <file> app.
 #
-# GODOT_SRC     R5's Godot build directory (default /home/nickr/r5os/godot-build)
+# GODOT_SRC     R5's Godot build directory (default ~/r5os/godot-build)
 # GODOT_R5_DIR  the godot-r5 checkout the binaries were built from, when it
 #               is not the pinned commit in $GODOT_SRC/godot-r5
-# HAIKU         the Haiku tree whose tools are used (default /home/nickr/r5os/haiku)
+# HAIKU         the Haiku tree whose tools are used (default ~/r5os/haiku)
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
-HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+GODOT_SRC="${GODOT_SRC:-$HOME/r5os/godot-build}"
+HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/godot/godot-r5.ref"
 
 # The package revisions: raise one when the same Godot version is packed
 # again with a change. godot_templates 4.8-1 was the templates of
-# r5-4.8-keep-on 2dacb22 (#5591); 4.8-2 is the release build at this pin.
-EDITOR_REVISION=2
+# r5-4.8-keep-on 2dacb22 (#5591); 4.8-2 is the release build at this pin; godot
+# 4.8-3 is that build with the icon of project.godot.
+EDITOR_REVISION=3
 TEMPLATES_REVISION=2
 
 OUT="$GODOT_SRC/out"

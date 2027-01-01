@@ -12,42 +12,27 @@
 
 #include "SeekSlider.h"
 
-#include <stdio.h>
-#include <string.h>
 
-#include <ControlLook.h>
-#include <Region.h>
-#include <Shape.h>
-
-
-static const rgb_color kThumbRed = (rgb_color){ 255, 52, 52, 255 };
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 SeekSlider::SeekSlider(const char* name, BMessage* message, BMessage* hoverMessage,
 		int32 minValue, int32 maxValue)
 	:
-	BSlider(name, NULL, NULL, minValue, maxValue, B_HORIZONTAL,
-		B_TRIANGLE_THUMB),
+	BAppearanceKit::BThinSlider(name, NULL, minValue, maxValue),
 	fHoverMessage(hoverMessage),
 	fTracking(false),
-	fLastTrackTime(0),
-	fDisabledString(""),
-	fScale(0.0f)
+	fLastTrackTime(0)
 {
-	BFont font(be_plain_font);
-	font.SetSize(font.Size() * 0.75f);
-	SetFont(&font);
-	SetSymbolScale(1.0);
-	rgb_color fillColor = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT);
-	UseFillColor(true, &fillColor);
 	SetModificationMessage(message);
 }
 
 
 SeekSlider::~SeekSlider()
 {
+	delete fHoverMessage;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -58,81 +43,37 @@ SeekSlider::Invoke(BMessage* message)
 }
 
 
-BRect
-SeekSlider::ThumbFrame() const
-{
-	BRect frame = BSlider::ThumbFrame();
-
-	float center = (frame.left + frame.right) / 2.0f;
-	float height = ceilf(frame.Height() * fScale);
-	float width = ceilf(frame.Width() * fScale);
-
-	frame.left = floorf(center - width / 2) + 1;
-	frame.right = frame.left + width;
-	frame.bottom = frame.top + height;
-
-	return frame;
-}
-
-
-void
-SeekSlider::DrawBar()
-{
-	BSlider::DrawBar();
-	if (IsEnabled())
-		return;
-
-	BRect r(BarFrame());
-	font_height fh;
-	GetFontHeight(&fh);
-	float width = ceilf(StringWidth(fDisabledString.String()));
-	BPoint textPos;
-	textPos.x = r.left + (r.Width() - width) / 2.0;
-	textPos.y = (r.top + r.bottom - ceilf(fh.ascent + fh.descent)) / 2.0
-		+ ceilf(fh.ascent);
-
-	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT));
-	SetDrawingMode(B_OP_OVER);
-	DrawString(fDisabledString.String(), textPos);
-}
-
-
-void
-SeekSlider::DrawThumb()
-{
-	if (!IsEnabled())
-		return;
-
-	BRect frame = ThumbFrame();
-	be_control_look->DrawSliderTriangle(this, frame, frame, kThumbRed, 0,
-		B_HORIZONTAL);
-}
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseDown(BPoint where)
 {
 	if (IsEnabled())
 		fTracking = true;
-	BSlider::MouseDown(where);
+	BThinSlider::MouseDown(where);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseUp(BPoint where)
 {
 	fTracking = false;
-	BSlider::MouseUp(where);
+	BThinSlider::MouseUp(where);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SeekSlider::MouseMoved(BPoint point, uint32 transit, const BMessage* dragMessage)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// No time tooltip while files are dragged over the window: it is about
 	// the file playing now, not the ones being dropped
 	// (Haiku ticket 20309, R5 #3945).
@@ -142,51 +83,9 @@ SeekSlider::MouseMoved(BPoint point, uint32 transit, const BMessage* dragMessage
 		fHoverMessage->SetInt32("value", ValueForPoint(point));
 		BControl::Invoke(fHoverMessage);
 	}
-	// SPDX-SnippetEnd
-	BSlider::MouseMoved(point, transit, dragMessage);
+	BThinSlider::MouseMoved(point, transit, dragMessage);
 }
-
-
-void
-SeekSlider::GetPreferredSize(float* _width, float* _height)
-{
-	BSlider::GetPreferredSize(_width, _height);
-	if (_width != NULL) {
-		float minWidth = 15.0 + StringWidth(fDisabledString.String()) + 15.0;
-		*_width = max_c(*_width, minWidth);
-	}
-	if (_height != NULL) {
-		BRect unscaledThumbFrame = BSlider::ThumbFrame();
-		BRect scaledThumbFrame = ThumbFrame();
-		*_height += scaledThumbFrame.Height() - unscaledThumbFrame.Height();
-	}
-}
-
-
-BSize
-SeekSlider::MinSize()
-{
-	BSize size = BSlider::MinSize();
-
-	BRect unscaledThumbFrame = BSlider::ThumbFrame();
-	BRect scaledThumbFrame = ThumbFrame();
-	size.height += scaledThumbFrame.Height() - unscaledThumbFrame.Height();
-
-	return size;
-}
-
-
-BSize
-SeekSlider::MaxSize()
-{
-	BSize size = BSlider::MaxSize();
-
-	BRect unscaledThumbFrame = BSlider::ThumbFrame();
-	BRect scaledThumbFrame = ThumbFrame();
-	size.height += scaledThumbFrame.Height() - unscaledThumbFrame.Height();
-
-	return size;
-}
+// SPDX-SnippetEnd
 
 
 bool
@@ -196,33 +95,3 @@ SeekSlider::IsTracking() const
 		return true;
 	return system_time() - fLastTrackTime < 250000;
 }
-
-
-void
-SeekSlider::SetDisabledString(const char* string)
-{
-	if (string == NULL)
-		string = "";
-
-	if (fDisabledString == string)
-		return;
-
-	fDisabledString = string;
-
-	if (!IsEnabled())
-		Invalidate();
-}
-
-
-void
-SeekSlider::SetSymbolScale(float scale)
-{
-	if (scale == fScale)
-		return;
-
-	fScale = scale;
-	SetBarThickness(fScale * 15.0);
-	InvalidateLayout();
-}
-
-

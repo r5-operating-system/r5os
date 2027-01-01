@@ -206,6 +206,17 @@ set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
 	}
 	desktop->UnlockAllWindows();
 }
+
+
+/*!	The interface of the screen with this id, or that of the main screen when there
+	is none. Called with the desktop's ScreenLocker() held.
+*/
+static HWInterface*
+screen_interface(Desktop* desktop, int32 id)
+{
+	Screen* screen = desktop->VirtualScreen().ScreenByExactID(id);
+	return screen != NULL ? screen->HWInterface() : desktop->HWInterface();
+}
 // SPDX-SnippetEnd
 
 
@@ -559,6 +570,23 @@ ServerApp::Workspaces() const
 // SPDX-License-Identifier: MIT
 static const int32 kR5MaxShotScreens = 16;
 
+// The most strings one request can hold: a message has at most 64 KiB
+// (link_message.h), and each string takes at least its length.
+static const int32 kMaxStringCount = 64 * 1024 / (int32)sizeof(int32);
+
+static const int32 kMaxGlyphShapes = 64 * 1024;
+
+
+/*!	Whether a program's pointer has a size that fits the 32 bit sizes of
+	ServerBitmap, with 8 bytes per pixel.
+*/
+static bool
+valid_cursor_size(const BRect& frame)
+{
+	return frame.left <= frame.right && frame.top <= frame.bottom
+		&& frame.right - frame.left < 8192 && frame.bottom - frame.top < 8192;
+}
+
 
 /*!	Pixels of the screens (\a real, in desktop coordinates) as width by height
 	at \a to in \a bitmap. The caller has exclusive access.
@@ -742,10 +770,16 @@ ServerPicture*
 ServerApp::CreatePicture(const ServerPicture* original)
 {
 	BReference<ServerPicture> picture;
-	if (original != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	if (original != NULL) {
 		picture.SetTo(new(std::nothrow) ServerPicture(*original), true);
-	else
+		if (picture != NULL && !picture->NestCopies(*original, this))
+			return NULL;
+	} else
 		picture.SetTo(new(std::nothrow) ServerPicture(), true);
+// SPDX-SnippetEnd
 
 	if (picture != NULL && !picture->SetOwner(this))
 		return NULL;
@@ -1224,20 +1258,32 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: Create Picture\n", Signature()));
 			status_t status = B_NO_MEMORY;
 
-			BReference<ServerPicture> picture(CreatePicture());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			BReference<ServerPicture> picture(CreatePicture(), true);
 			if (picture != NULL) {
+				bool nested = true;
 				int32 subPicturesCount = 0;
 				link.Read<int32>(&subPicturesCount);
 				for (int32 i = 0; i < subPicturesCount; i++) {
 					int32 token = -1;
-					link.Read<int32>(&token);
+					if (link.Read<int32>(&token) != B_OK)
+						break;
 
 					BAutolock _(fMapLocker);
-					if (ServerPicture* subPicture = _FindPicture(token))
-						picture->NestPicture(subPicture);
+					if (ServerPicture* subPicture = _FindPicture(token)) {
+						if (picture->NestPicture(subPicture) < 0)
+							nested = false;
+					}
 				}
 				status = picture->ImportData(link);
+				if (status == B_OK && !nested)
+					status = B_ERROR;
+				if (status != B_OK)
+					picture->SetOwner(NULL);
 			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<int32>(picture->Token());
@@ -1550,8 +1596,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				if (!byteArray.IsValid()) {
 					status = B_NO_MEMORY;
 				} else if (link.Read(byteArray, size) == B_OK) {
-					cursor = fDesktop->GetCursorManager().CreateCursor(
-						fClientTeam, cursorRect, colorspace, 0, hotspot);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (valid_cursor_size(cursorRect)) {
+						cursor = fDesktop->GetCursorManager().CreateCursor(
+							fClientTeam, cursorRect, colorspace, 0, hotspot);
+					}
+					if (cursor != NULL && cursor->Bits() == NULL) {
+						// an unknown color space, or no memory
+						fDesktop->GetCursorManager().RemoveCursor(cursor);
+						cursor = NULL;
+					}
+// SPDX-SnippetEnd
 					if (cursor == NULL)
 						status = B_NO_MEMORY;
 					else
@@ -1779,6 +1836,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: Set menu info\n", Signature()));
 			menu_info info;
 			if (link.Read<menu_info>(&info) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				info.f_family[sizeof(info.f_family) - 1] = '\0';
+				info.f_style[sizeof(info.f_style) - 1] = '\0';
+// SPDX-SnippetEnd
 				LockedDesktopSettings settings(fDesktop);
 				settings.SetMenuInfo(info);
 					// TODO: SetMenuInfo() should do some validity check, so
@@ -2000,12 +2063,20 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint16 familyID, styleID;
 			char* fontPath;
 			uint16 index, instance;
-			link.ReadString(&fontPath);
-			link.Read<uint16>(&index);
-			link.Read<uint16>(&instance);
-
-			status_t status = fAppFontManager->AddUserFontFromFile(fontPath, index, instance,
-				familyID, styleID);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status = link.ReadString(&fontPath);
+			if (status == B_OK) {
+				link.Read<uint16>(&index);
+				status = link.Read<uint16>(&instance);
+				if (status == B_OK) {
+					status = fAppFontManager->AddUserFontFromFile(fontPath,
+						index, instance, familyID, styleID);
+				}
+				free(fontPath);
+			}
+// SPDX-SnippetEnd
 
 			if (status != B_OK) {
 				fLink.StartMessage(status);
@@ -2565,6 +2636,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				size = 0.0f;
 			}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (numStrings > kMaxStringCount) {
+				numStrings = 0;
+				size = 0.0f;
+			}
+// SPDX-SnippetEnd
+
 			BStackOrHeapArray<float, 64> widthArray(numStrings);
 			BStackOrHeapArray<size_t, 64> lengthArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
@@ -2901,6 +2981,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fLink.Flush();
 				break;
 			}
+			// A shape is made for each character, also past the end of the text.
+			if (numChars > kMaxGlyphShapes) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
 			// one more byte to terminate the characters, so that reading
 			// them stops in the array
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
@@ -2913,7 +2999,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -2930,15 +3024,23 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = font.GetGlyphShapes(charArray, numChars, shapes);
 				if (status == B_OK) {
 					fLink.StartMessage(B_OK);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// every shape is deleted, also after one did not fit
 					for (int32 i = 0; i < numChars; i++) {
-						fLink.AttachShape(*shapes[i]);
+						if (status == B_OK)
+							status = fLink.AttachShape(*shapes[i]);
 						delete shapes[i];
 					}
+					// SPDX-SnippetEnd
 				}
 			}
 
-			if (status != B_OK)
+			if (status != B_OK) {
+				fLink.CancelMessage();
 				fLink.StartMessage(status);
+			}
 
 			fLink.Flush();
 			break;
@@ -2984,7 +3086,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			bool useFallbacks;
@@ -3049,7 +3159,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -3141,7 +3259,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				delete[] offsets;
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -3238,7 +3365,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			// figure out escapements
@@ -3339,7 +3474,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			// figure out escapements
@@ -3412,8 +3555,17 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<uint32>(&flags);
 			link.Read<font_metric_mode>(&mode);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
 			int32 numStrings;
-			link.Read<int32>(&numStrings);
+			if (link.Read<int32>(&numStrings) != B_OK || numStrings < 0
+				|| numStrings > kMaxStringCount) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 
 			BStackOrHeapArray<escapement_delta, 64> deltaArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
@@ -3426,17 +3578,29 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			for (int32 i = 0; i < numStrings; i++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			status_t status = B_OK;
+			int32 stringsRead = 0;
+			while (stringsRead < numStrings) {
 				// This version of ReadString allocates the strings, we free
-				// them below
-				link.ReadString(&stringArray[i], &lengthArray[i]);
+				// them below. It leaves the string alone when it fails.
+				status = link.ReadString(&stringArray[stringsRead],
+					&lengthArray[stringsRead]);
+				if (status != B_OK)
+					break;
+				stringsRead++;
 			}
-			for (int32 i = 0; i < numStrings; i++)
-				link.Read<escapement_delta>(&deltaArray[i]);
+			for (int32 i = 0; status == B_OK && i < numStrings; i++)
+				status = link.Read<escapement_delta>(&deltaArray[i]);
 
 			ServerFont font;
-			status_t status = font.SetFamilyAndStyle(familyID, styleID,
-				fAppFontManager);
+			if (status == B_OK) {
+				status = font.SetFamilyAndStyle(familyID, styleID,
+					fAppFontManager);
+			}
+// SPDX-SnippetEnd
 
 			if (status == B_OK) {
 				font.SetSize(ptsize);
@@ -3454,8 +3618,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				}
 			}
 
-			for (int32 i = 0; i < numStrings; i++)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			for (int32 i = 0; i < stringsRead; i++)
 				free(stringArray[i]);
+// SPDX-SnippetEnd
 
 			if (status != B_OK)
 				fLink.StartMessage(status);
@@ -3692,8 +3860,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&target);
 			link.Read<display_mode>(&low);
 			link.Read<display_mode>(&high);
-			status_t status = fDesktop->HWInterface()->ProposeMode(&target,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->ProposeMode(&target, &low,
+					&high);
+			}
+// SPDX-SnippetEnd
 
 			// ProposeMode() returns B_BAD_VALUE to hint that the candidate is
 			// not within the given limits (but is supported)
@@ -3719,12 +3895,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (VirtualScreen::R5ClientScreenID(), its own inverse).
 			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
 // SPDX-SnippetEnd
-			// TODO: use this screen id
 
 			display_mode* modeList;
 			uint32 count;
-			status_t status = fDesktop->HWInterface()->GetModeList(&modeList,
-				&count);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetModeList(&modeList,
+					&count);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(count);
@@ -3962,8 +4145,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&mode);
 
 			uint32 low, high;
-			status_t status = fDesktop->HWInterface()->GetPixelClockLimits(&mode,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetPixelClockLimits(&mode,
+					&low, &high);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(low);
@@ -4660,6 +4851,55 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		// Settings > Display (docs/design/HDR.md)
+		case AS_R5_GET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			Desktop::screen_hdr hdr;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK)
+				status = fDesktop->R5GetHDR(id, hdr);
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<bool>(hdr.supported);
+				fLink.Attach<bool>(hdr.canSwitch);
+				fLink.Attach<bool>(hdr.on);
+				fLink.Attach<int32>(hdr.white);
+				fLink.Attach<int32>(hdr.chosenWhite);
+				fLink.Attach<int32>(hdr.mostWhite);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			bool on = false;
+			link.Read<int32>(&id);
+			status_t status = link.Read<bool>(&on);
+			if (status == B_OK)
+				status = fDesktop->R5SetHDR(id, on);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_WHITE:
+		{
+			int32 id = -1;
+			int32 white = 0;
+			bool store = false;
+			link.Read<int32>(&id);
+			link.Read<int32>(&white);
+			status_t status = link.Read<bool>(&store);
+			if (status == B_OK)
+				status = fDesktop->R5SetWhite(id, white, store);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		case AS_R5_SET_SHARP_BITMAP:
 		{
 			int32 token = -1;
@@ -4843,19 +5083,26 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		}
 
 		case AS_R5_SET_WINDOW_CORNER_RADIUS:
+		case AS_R5_SET_WINDOW_CORNER_RADII:
 		{
-			// The round outline of one of this team's own windows. The
-			// window keeps its frame; its corners leave its regions.
+			// The round outline of one of this team's own windows: one
+			// radius for its four corners, or four. The window keeps its
+			// frame; its corners leave its regions.
 			int32 token = -1;
-			float radius = 0.0f;
-			link.Read<int32>(&token);
-			status_t status = link.Read<float>(&radius);
-			if (status == B_OK && !(radius >= 0.0f))
-				status = B_BAD_VALUE;
-			// compared as the window keeps it (review: a radius above the
-			// largest rebuilt the clipping at every call)
-			if (radius > R5_WINDOW_CORNER_MAX_RADIUS)
-				radius = R5_WINDOW_CORNER_MAX_RADIUS;
+			float radii[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			status_t status = link.Read<int32>(&token);
+			for (int32 kind = 0; kind < 4 && status == B_OK; kind++) {
+				if (kind > 0 && code == AS_R5_SET_WINDOW_CORNER_RADIUS)
+					radii[kind] = radii[0];
+				else
+					status = link.Read<float>(&radii[kind]);
+				if (status == B_OK && !(radii[kind] >= 0.0f))
+					status = B_BAD_VALUE;
+				// compared as the window keeps it (review: a radius above
+				// the largest rebuilt the clipping at every call)
+				if (radii[kind] > R5_WINDOW_CORNER_MAX_RADIUS)
+					radii[kind] = R5_WINDOW_CORNER_MAX_RADIUS;
+			}
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
@@ -4871,7 +5118,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				}
 				if (found == NULL)
 					status = B_BAD_VALUE;
-				else if (found->CornerRadius() != radius) {
+				else if (memcmp(found->CornerRadii(), radii, sizeof(radii))
+						!= 0) {
 					BRegion dirty;
 					found->GetFullRegion(&dirty);
 					// the corners of the old outline come back into the
@@ -4879,7 +5127,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					// Window::ResizeBy(), step 1.5; Deskbar styles)
 					BRegion corners;
 					found->GetOutlineCorners(&corners);
-					found->SetCornerRadius(radius);
+					found->SetCornerRadii(radii);
 					BRegion after;
 					found->GetFullRegion(&after);
 					dirty.Include(&after);
@@ -5012,6 +5260,112 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			fLink.StartMessage(B_OK);
 			fLink.Attach<bool>(compositor != NULL && compositor->IsActive());
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_GPU_RENDERS_DESKTOP:
+		{
+			// False on Lavapipe too, where the effects show but the processor
+			// does the work.
+			Compositor* compositor = fDesktop->GetCompositor();
+			fLink.StartMessage(B_OK);
+			fLink.Attach<bool>(compositor != NULL
+				&& compositor->OnGraphicsCard());
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_SET_WINDOW_TAB_BUTTON:
+		{
+			// The tab of one of this team's own windows is a button of the
+			// program (libr5ui, set_window_tab_button()); 0: an ordinary
+			// tab again.
+			int32 token = -1;
+			uint32 what = 0;
+			link.Read<int32>(&token);
+			status_t status = link.Read<uint32>(&what);
+			if (status == B_OK && !fDesktop->LockAllWindows())
+				status = B_ERROR;
+			if (status == B_OK) {
+				Window* found = NULL;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						found = window;
+						break;
+					}
+				}
+				if (found == NULL)
+					status = B_BAD_VALUE;
+				else if ((found->TabButton() != 0) == (what != 0))
+					found->SetTabButton(what);
+				else {
+					// what it covered before and what it covers now
+					BRegion dirty;
+					found->GetFullRegion(&dirty);
+					found->SetTabButton(what);
+					BRegion after;
+					found->GetFullRegion(&after);
+					dirty.Include(&after);
+					fDesktop->RebuildAndRedrawAfterWindowChange(found, dirty);
+					found->ProcessDirtyRegion(after);
+					// out of its stack and tile group
+					if (what != 0)
+						fDesktop->NotifyWindowLookChanged(found, found->Look());
+					// its shadow goes or comes back
+					Compositor* compositor = fDesktop->GetCompositor();
+					if (compositor != NULL && compositor->IsActive()) {
+						BRegion full;
+						found->GetFullRegion(&full);
+						BRect reach = full.Frame();
+						// the largest step's shadow reaches less than this
+						reach.InsetBy(-64, -64);
+						compositor->ClippingChanged();
+						compositor->DamageLogical(BRegion(reach));
+					}
+				}
+				fDesktop->UnlockAllWindows();
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_GET_WINDOW_FRAME_RADII:
+		{
+			// The corners of the frame round one of this team's own windows
+			// (libr5ui, get_window_frame_radii())
+			int32 token = -1;
+			float radii[4];
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK && !fDesktop->LockSingleWindow())
+				status = B_ERROR;
+			if (status == B_OK) {
+				status = B_BAD_VALUE;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						window->GetFrameRadii(radii);
+						status = B_OK;
+						break;
+					}
+				}
+				fDesktop->UnlockSingleWindow();
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				for (int32 kind = 0; kind < 4; kind++)
+					fLink.Attach<float>(radii[kind]);
+			}
 			fLink.Flush();
 			break;
 		}

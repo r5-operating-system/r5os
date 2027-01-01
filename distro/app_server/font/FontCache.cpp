@@ -106,6 +106,25 @@ FontCache::Recycle(FontCacheEntry* entry)
 }
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+// RemoveEntriesFor
+void
+FontCache::RemoveEntriesFor(const FontStyle* style)
+{
+	// The caller may hold the lock of a font manager. That is fine, since no
+	// font manager is ever locked while our lock is held.
+	AutoWriteLocker locker(this);
+
+	FontMap::Iterator iterator = fFontCacheEntries.GetIterator();
+	while (iterator.HasNext()) {
+		if (iterator.Next().value->StyleUniqueID() == style->UniqueID())
+			fFontCacheEntries.Remove(iterator);
+	}
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static const int32 kMaxEntryCount = 128;

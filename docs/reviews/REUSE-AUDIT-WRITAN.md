@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Reuse Audit — Writan, the Document Kit, and the Spelling Kit
 
-Audit of `distro/apps/writan/` (excluding `test/`), `distro/translators/r5document/` (`DocumentText`, `EmbeddedPicture`, `Measure`, `ZipName`, `ZipRead`, `DocumentConfigView`), `distro/doc/` (where relevant to XML/UTF-8/page defaults), and `distro/spelling/` (`SpellChecker`, `AffixDictionary`, `HyphenPatterns`, `R5Spelling.h`) against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5archive.so`, `libr5admin.so`), shipped R5 code, and the Haiku tree (`/home/nickr/r5os/haiku`). All line numbers reflect `origin/main` (`2a50722011e7`) as of 7 Dec 2026.
+Audit of `distro/apps/writan/` (excluding `test/`), `distro/translators/r5document/` (`DocumentText`, `EmbeddedPicture`, `Measure`, `ZipName`, `ZipRead`, `DocumentConfigView`), `distro/doc/` (where relevant to XML/UTF-8/page defaults), and `distro/spelling/` (`SpellChecker`, `AffixDictionary`, `HyphenPatterns`, `R5Spelling.h`) against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5archive.so`, `libr5admin.so`), shipped R5 code, and the Haiku tree (`~/r5os/haiku`). All line numbers reflect `origin/main` (`78adf9c1d4e8`) as of 7 Dec 2026.
 
 **Out of scope (per brief):**
 - Hostile-input tests (`distro/apps/writan/test/`).
@@ -121,7 +121,7 @@ Audit of `distro/apps/writan/` (excluding `test/`), `distro/translators/r5docume
 | R5 code (file:line, what it does) | what already exists (file:line or header) | verdict |
 |---|---|---|
 | `distro/spelling/AffixDictionary.cpp:172-283` (`Decode()`, `Encode()`, `ToLower()`, `ToUpper()`) — hand-rolled UTF-8 codec and manual case tables covering only Basic Latin, Latin-1, Latin Extended-A, and Greek | Haiku `headers/os/locale/UnicodeChar.h:346-354` (`BUnicodeChar::ToLower()`, `ToUpper()`, `FromUTF8()`, `ToUTF8()`, already used in `SpellChecker.cpp:250`) and ICU (`u_tolower`/`u_toupper`, `U8_NEXT`/`U8_APPEND`) | **partly** — `AffixDictionary.cpp` avoids `BUnicodeChar` so host unit tests compile without the Be API, but ICU is available on both host and Haiku and handles full Unicode casing instead of a partial Latin/Greek table. |
-| `distro/spelling/SpellChecker.cpp`, `AffixDictionary.cpp`, `HyphenPatterns.cpp`, `R5Spelling.h` — MIT Hunspell-format dictionary reader and Liang TeX hyphenator | Nothing in Haiku (`/home/nickr/r5os/haiku/headers/os/`) or HaikuPorts (`build/jam/repositories/HaikuPorts/x86_64`) | **keep** — neither Haiku nor the R5 image ships a spelling or hyphenation library, and Hunspell itself is MPL/GPL/LGPL (`docs/design/WRITAN.md:104`). |
+| `distro/spelling/SpellChecker.cpp`, `AffixDictionary.cpp`, `HyphenPatterns.cpp`, `R5Spelling.h` — MIT Hunspell-format dictionary reader and Liang TeX hyphenator | Nothing in Haiku (`~/r5os/haiku/headers/os/`) or HaikuPorts (`build/jam/repositories/HaikuPorts/x86_64`) | **keep** — neither Haiku nor the R5 image ships a spelling or hyphenation library, and Hunspell itself is MPL/GPL/LGPL (`docs/design/WRITAN.md:104`). |
 
 ---
 

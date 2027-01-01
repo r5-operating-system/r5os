@@ -41,6 +41,9 @@ REQUIRED = (
     "headers/private/graphics/intel_extreme/intel_extreme.h",
     "src/add-ons/accelerants/common/decode_edid.c",
     "src/add-ons/accelerants/common/create_display_modes.cpp",
+    "src/add-ons/accelerants/common/r5_mode_list.h",
+    "src/add-ons/accelerants/common/r5_screens.cpp",
+    "src/add-ons/accelerants/common/r5_screens.h",
     "src/add-ons/kernel/busses/agp_gart/intel_gart.cpp",
     "src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp",
 )

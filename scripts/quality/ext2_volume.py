@@ -14,6 +14,7 @@ from __future__ import annotations
 import concurrent.futures
 import errno
 import functools
+import multiprocessing
 import os
 import pathlib
 import re
@@ -22,7 +23,10 @@ import shutil
 import struct
 import subprocess
 
-TIMEOUT = 30
+from shell_pipe import shell_pipe
+
+# (debugfs reads files of gigabytes; 30 seconds was too short on a busy machine)
+TIMEOUT = 120
 TOOLS = ["mke2fs", "e2fsck", "debugfs"]
 SHELL = pathlib.Path(__file__).resolve().parent / "ext2_shell"
 
@@ -52,6 +56,11 @@ LARGE_VOLUMES = {
     "ext4-groups": ["-t", "ext4", "-b", "1024", "-O",
         "^orphan_file,^resize_inode,sparse_super2"],
 }
+# A large folder with these names. The hash of a name with an accent depends on
+# whether characters are signed, as on x86, or not, as on ARM.
+for flag in ("signed", "unsigned"):
+    LARGE_VOLUMES[f"ext4-{flag}"] = VOLUMES["ext4-small-blocks"]
+ACCENTS = [f"{i:03d}" + "\u00e9" * 100 for i in range(80)]
 # What the disk held before, and the options that make mke2fs leave it there. It
 # still writes the inodes: those that it leaves out are cleared by Linux later.
 DISK_HELD = b"Z"
@@ -75,6 +84,8 @@ WRAPPED_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h
     kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
     util/kernel_cpp.h""".split()
 
+# What a file is not made of.
+SYSTEM_PLACES = ("bitmap", "inode-bitmap", "inode-table", "journal", "copy")
 BIG = [f"a_rather_long_file_name_{i:04d}" for i in range(400)]
 # Three of these fill a block of 1 KB.
 WIDE = [f"{i:04d}" + "w" * 246 for i in range(366)]
@@ -331,6 +342,12 @@ CASES = {
             for name, content in zip(SAME_HASH, "012fg")}
         | {f"tight/{name}": "" for name in TINY},
         ["n0", "n4"]),
+    "accents": ([(f"rename accents/{name} accents/n{name}", 0)
+            for name in ACCENTS[:40]]
+        + [(f"unlink accents/{name}", 0) for name in ACCENTS[40:60]]
+        + [(f"create /myfs/accents/m{name}", 0) for name in ACCENTS[:20]],
+        {f"accents/n{name}": "" for name in ACCENTS[:40]},
+        [f"accents/{name}" for name in ACCENTS[:60]]),
     "index-full": ([(f"rename bigempty/{BIG[i]} wide/{i:0250d}",
             (0, errno.ENOSPC)) for i in range(40)]
         + [("mkdir /myfs/n", 0)],
@@ -624,10 +641,48 @@ CASES = {
     **{f"free-{fault}": ([("truncate /myfs/f 0", ANY_ERROR)],
         {},
         []) for fault in ("low", "far", "uninit")},
+    # Blocks where the file system keeps its own things. Nothing may go there,
+    # and they may not become free: e2fsck looks at that.
+    **{f"system-{place}": ([("write /myfs/f 0 1024", ANY_ERROR),
+            ("truncate /myfs/f 0", ANY_ERROR),
+            ("create /myfs/n", 0)],
+        {"n": ""},
+        []) for place in SYSTEM_PLACES},
+    "system-indirect": ([("write /myfs/f 81920 1024", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": "", "f": "f"},
+        []),
+    "system-indirect-read": ([("cp /myfs/hole-mid :@case@/copy", ANY_ERROR)],
+        {"hole-mid": None},
+        []),
+    # The only block that is free, says the bitmap, is one of the inode table.
+    "system-free": ([("create /myfs/n", 0),
+        ("write /myfs/n 0 1024", ANY_ERROR),
+        ("mkdir /myfs/d", ANY_ERROR)],
+        {"n": "", "f": "f"},
+        ["d"]),
+    # Every folder has a block, and this one says that it has none.
+    "folder-no-size": ([("create /myfs/empty/n", ANY_ERROR),
+        ("mkdir /myfs/empty/d", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": ""},
+        []),
     # The driver does not trust the group, and so writes nothing at all.
     "group-checksum": ([("create /myfs/new", errno.EROFS)],
         {},
         ["new"]),
+    # Linux stopped with changes in its log. The first thing we do after that has
+    # to see them, and not what the volume looked like before.
+    **{name: ([("create /myfs/new", 0), ("mkdir /myfs/newer", 0),
+            ("mkdir /myfs/later/in", 0)],
+        {"new": "", "newer": None, "later/in": None, "later/file": "after",
+            "g": "g"},
+        ["f"]) for name in ("log", "log-counts", "log-large-file", "log-half",
+            "log-checksum-2")},
+    # An older R5 did not update the checksum of the log's super block.
+    "log-old": ([("create /myfs/new", 0)],
+        {"new": "", "f": "f"},
+        ["later"]),
     # A hole of 2^32 blocks.
     "hole-most": ([("zeros /myfs/huge 0 65536", 0)],
         {},
@@ -635,7 +690,15 @@ CASES = {
 }
 # The files of last-block that are written as whole pages.
 PAGED = ("first", "later")
-ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
+WITH_LOG = [volume for volume in VOLUMES if volume != "ext2"]
+ONLY_ON = {"accents": ["ext4-signed", "ext4-unsigned"],
+    "system-journal": ["ext3", *EXTENTS],
+    "system-copy": ["ext4-backups"],
+    "folder-no-size": ["ext4", "ext4-long"],
+    "system-indirect": ["ext2", "ext3"],
+    "system-indirect-read": ["ext2", "ext3"],
+    "system-free": ["ext2", "ext3"],
+    "create-never-used": ["ext4", "ext4-small-blocks",
         "ext4-2k-blocks", "ext4-32-bit"],
     "link-too-long": [volume for volume, options in VOLUMES.items()
         if "1024" in options],
@@ -658,6 +721,9 @@ ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
     "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
     "free-uninit": ["ext4-backups"],
     "group-checksum": ["ext4-small-blocks", "ext4-32-bit"],
+    "log": WITH_LOG, "log-counts": WITH_LOG, "log-large-file": WITH_LOG,
+    "log-half": WITH_LOG, "log-old": ["ext4", "ext4-small-blocks"],
+    "log-checksum-2": ["ext4", "ext4-small-blocks"],
     "hole-most": ["ext4-no-checksums", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
@@ -670,6 +736,7 @@ DAMAGE = {
     "link-limit": ["set_inode_field p2 links_count 65000"],
     "link-many": ["set_inode_field p1 links_count 1"],
     "link-too-high": ["set_inode_field empty links_count 5"],
+    "folder-no-size": ["set_inode_field empty size 0"],
     "times": [f"set_inode_field {folder} {field} 20200101"
         for folder in ("/", "p1", "p2", "full", "a")
         for field in ("mtime", "ctime")],
@@ -681,6 +748,7 @@ REPAIR = {
     "link-limit": ["set_inode_field p2 links_count 3"],
     "link-many": ["set_inode_field p1 links_count 2"],
     "hole-most": ["rm huge"],
+    "folder-no-size": ["set_inode_field empty size 4096"],
 }
 
 
@@ -700,6 +768,7 @@ def debugfs(image: pathlib.Path, requests: list[str], write: bool = False,
 
 
 @functools.cache
+@functools.lru_cache(None)
 def crc32c_table() -> list[int]:
     table = []
     for value in range(256):
@@ -1066,6 +1135,76 @@ def spoil_group(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+# A block that starts like a block of the log is changed there.
+LIKE_LOG = b"\xc0\x3b\x39\x98" + b"data" * 20
+
+
+def log_blocks(image: pathlib.Path) -> list[int]:
+    """The first blocks of the log, as positions in the volume."""
+    size = Node(image, "g").block_size
+    output = debugfs(image, [f"bmap <8> {i}" for i in range(200)])
+    return [int(number) * size
+        for number in re.findall(r"^(\d+)$", output, re.MULTILINE)]
+
+
+def start_old_log(image: pathlib.Path) -> tuple[dict, list]:
+    with open(image, "r+b") as file:
+        file.seek(log_blocks(image)[0] + 28)
+        file.write(struct.pack(">I", 1))
+    return {}, []
+
+
+def fill_log(image: pathlib.Path, version: int = 3, requests: tuple = (),
+        half: bool = False) -> tuple[dict, list]:
+    """Makes changes, but only in the log."""
+    after = image.with_name("after.img")
+    shutil.copyfile(image, after)
+    data = image.with_name("data")
+    data.write_text("after")
+    like_log = image.with_name("like-log")
+    like_log.write_bytes(LIKE_LOG)
+    debugfs(after, ["mkdir later", f"write {data} later/file",
+        f"write {like_log} later/like-log", "rm f", *requests], write=True)
+
+    node = Node(image, "g")
+    size = node.block_size
+    old, new = image.read_bytes(), after.read_bytes()
+    blocks = [i for i in range(len(old) // size)
+        if old[i * size:(i + 1) * size] != new[i * size:(i + 1) * size]]
+    data.write_bytes(b"".join(new[i * size:(i + 1) * size] for i in blocks))
+    # The block of g was something else before, and says so in the log.
+    used = re.search(r"\(0\):(\d+)", node.stat)[1]
+    other = image.with_name("other")
+    other.write_bytes(b"?" * size)
+    checksum = f" -c -v {version}" if node.checksums else ""
+    debugfs(image, [f"journal_open{checksum}",
+        f"journal_write -b {used} {other}", f"journal_write -r {used}",
+        f"journal_write -b {','.join(map(str, blocks))} {data}",
+        "journal_close"], write=True)
+    if half:
+        # One more transaction, without the block that ends it.
+        debugfs(image, [f"journal_open{checksum}",
+            f"journal_write -b {used} {other}", "journal_close"], write=True)
+        last = None
+        with open(image, "r+b") as file:
+            for position in log_blocks(image):
+                file.seek(position)
+                # the type of block that ends a transaction
+                if file.read(8) == LIKE_LOG[:4] + bytes([0, 0, 0, 2]):
+                    last = position
+            file.seek(last)
+            file.write(bytes(size))
+    for path in (after, data, like_log, other):
+        path.unlink()
+    return {}, []
+
+
+def check_log(files: pathlib.Path) -> list[str]:
+    path = files / "later/like-log"
+    return [] if path.exists() and path.read_bytes() == LIKE_LOG \
+        else ["like-log has other content"]
+
+
 def damage_folder(image: pathlib.Path) -> tuple[dict, list]:
     node = Node(image, "few")
     old = node.stream()
@@ -1292,6 +1431,84 @@ def move_first_block(image: pathlib.Path, fault: str) -> tuple[dict, list]:
     return {}, []
 
 
+def point_to_system(image: pathlib.Path, place: str) -> tuple[dict, list]:
+    """A block of f, which has only one, is one of the file system itself."""
+    node = Node(image, "f")
+    old = node.stream()
+    new = list(old)
+    stats = debugfs(image, ["stats"])
+    if place == "journal":
+        number = int(debugfs(image, ["bmap <8> 5"]).split()[-1])
+    elif place == "copy":
+        number = node.first_block + node.per_group
+    else:
+        name = {"inode-bitmap": "inode bitmap", "inode-table": "inode table"} \
+            .get(place, "block bitmap")
+        number = int(re.search(rf"Group +0:.*?{name} at (\d+)", stats,
+            re.S)[1])
+        if place == "inode-table":
+            # not the first one: it has the root folder
+            number += 2
+    if place == "indirect":
+        # The file is too short to have this one yet.
+        assert not node.flags & 0x80000 and old[12] == 0
+        new[12] = number
+    else:
+        new[5 if node.flags & 0x80000 else 0] = number
+    node.set_stream(new)
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
+def point_indirect_to_system(image: pathlib.Path) -> tuple[dict, list]:
+    """The block with more numbers of hole-mid is one of the inode table."""
+    add_sparse(image)
+    node = Node(image, "hole-mid")
+    old = node.stream()
+    assert old[12] != 0
+    table = int(re.search(r"Group +0:.*?inode table at (\d+)",
+        debugfs(image, ["stats"]), re.S)[1])
+    node.set_stream([*old[:12], table + 2, *old[13:]])
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
+def free_only_system(image: pathlib.Path) -> tuple[dict, list]:
+    """Only for volumes with groups of 32 bytes and without checksums."""
+    node = Node(image, "f")
+    groups = (node.block_count - node.first_block + node.per_group - 1) \
+        // node.per_group
+    # (place, what is there now, what goes there)
+    changes = [(1024 + 12, 4, 1)]
+    for group in range(groups):
+        place = (node.first_block + 1) * node.block_size + group * 32
+        with open(image, "rb") as file:
+            file.seek(place)
+            bitmap, _, table = struct.unpack("<3I", file.read(12))
+        bits = bytearray(b"\xff" * node.block_size)
+        if group == 0:
+            bit = table + 2 - node.first_block
+            bits[bit // 8] &= ~(1 << bit % 8)
+        changes += [(place + 12, 2, 1 if group == 0 else 0),
+            (bitmap * node.block_size, node.block_size,
+                int.from_bytes(bits, "little"))]
+    old = []
+    with open(image, "r+b") as file:
+        for place, length, value in changes:
+            file.seek(place)
+            old.append((place, file.read(length)))
+            file.seek(place)
+            file.write(value.to_bytes(length, "little"))
+
+    def undo() -> None:
+        with open(image, "r+b") as file:
+            for place, data in old:
+                file.seek(place)
+                file.write(data)
+    UNDO[image] = undo
+    return {}, []
+
+
 def add_most(image: pathlib.Path) -> tuple[dict, list]:
     add_huge(image)
     debugfs(image, [f"set_inode_field huge size {1 << 42}"], write=True)
@@ -1310,6 +1527,16 @@ def add_long_links(image: pathlib.Path) -> tuple[dict, list]:
 
 PREPARE = {
     "group-checksum": spoil_group,
+    "log": fill_log,
+    # Linux does not keep these up to date while the volume is mounted.
+    "log-counts": functools.partial(fill_log, requests=(
+        "set_super_value free_blocks_count 5",
+        "set_super_value free_inodes_count 7")),
+    "log-large-file": functools.partial(fill_log, requests=(
+        "feature -large_file", "feature large_file")),
+    "log-half": functools.partial(fill_log, half=True),
+    "log-old": start_old_log,
+    "log-checksum-2": functools.partial(fill_log, version=2),
     "link-long": add_long_links,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
@@ -1345,6 +1572,10 @@ PREPARE = {
     "block-outside": functools.partial(move_first_block, fault="outside"),
     **{f"free-{fault}": functools.partial(move_first_block, fault=fault)
         for fault in ("low", "far", "uninit")},
+    **{f"system-{place}": functools.partial(point_to_system, place=place)
+        for place in (*SYSTEM_PLACES, "indirect")},
+    "system-indirect-read": point_indirect_to_system,
+    "system-free": free_only_system,
     "hollow": lambda image: hollow_out(image, None),
     **{f"hollow-{fault}": functools.partial(hollow_out, fault=fault)
         for fault in ("zero-length", "too-long", "no-name", "hole")},
@@ -1421,6 +1652,11 @@ def make_volume(work: pathlib.Path, volume: str) -> None:
         "-E", options, "-d", str(work / "base"), str(image),
         SIZES.get(volume, "24M")], check=True, capture_output=True,
         timeout=TIMEOUT)
+    if volume in ("ext4-signed", "ext4-unsigned"):
+        debugfs(image, ["mkdir accents",
+            f"set_super_value flags {1 if volume == 'ext4-signed' else 2}"]
+            + [f"write /dev/null accents/{name}" for name in ACCENTS],
+            write=True)
     # -D makes the indexes: mke2fs does not. It exits 1: it changed something.
     process = subprocess.run(["e2fsck", "-fyD", str(image)],
         capture_output=True, timeout=TIMEOUT)
@@ -1440,8 +1676,8 @@ def session(binary: pathlib.Path, image: pathlib.Path, log_path: pathlib.Path,
     """As fssh_session() in host-tests.py, but the status has to be exact."""
     problems = []
     seen = set()
-    command_read, command_write = os.pipe()
-    reply_read, reply_write = os.pipe()
+    command_read, command_write = shell_pipe()
+    reply_read, reply_write = shell_pipe()
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
             f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",
@@ -1554,6 +1790,8 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
 
     subprocess.run(["debugfs", "-R", f"rdump / {files}", str(image)],
         capture_output=True, timeout=TIMEOUT)
+    if name.startswith("log") and name != "log-old":
+        problems += check_log(files)
     # (the files of these cases have a damaged map)
     if not name.startswith(("hollow", "extents-")):
         problems += check_last_blocks(image, files,
@@ -1573,6 +1811,11 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
     return problems
 
 
+def run_one(binary: pathlib.Path, work: pathlib.Path, env: dict,
+        case: tuple[str, str]) -> list[str]:
+    return run_case(binary, work, env, *case)
+
+
 def run(binary: pathlib.Path, work: pathlib.Path, env: dict,
         workers: int) -> tuple[int, list[str]]:
     """Returns (cases run, problems)."""
@@ -1582,14 +1825,16 @@ def run(binary: pathlib.Path, work: pathlib.Path, env: dict,
     make_files(work / "base")
     (work / "large").write_text(LARGE)
     (work / "long").write_text(LONG)
-    workers = min(workers, 8)
-    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(workers, 8)) as pool:
         list(pool.map(lambda volume: make_volume(work, volume),
             VOLUMES | LARGE_VOLUMES))
-        cases = [(volume, name) for name in CASES
-            for volume in ONLY_ON.get(name, VOLUMES)]
-        results = pool.map(lambda case: run_case(binary, work, env, *case),
-            cases)
+    cases = [(volume, name) for name in CASES
+        for volume in ONLY_ON.get(name, VOLUMES)]
+    crc32c_table()
+    # Processes: threads wait for each other in the checksums made here.
+    with concurrent.futures.ProcessPoolExecutor(workers,
+            multiprocessing.get_context("fork")) as pool:
+        results = pool.map(functools.partial(run_one, binary, work, env), cases)
         problems = [f"{name} on {volume}: " + "; ".join(found)
             for (volume, name), found in zip(cases, results) if found]
     return len(cases), problems

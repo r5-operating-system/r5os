@@ -13,31 +13,15 @@
 #include <Autolock.h>
 #include <NetworkAddress.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "HostPort.h"
+// SPDX-SnippetEnd
+
 
 const bigtime_t BNetworkAddressResolver::kCacheEntryLifetime = 60 * 1000000LL;
 	// after this much the cache entry gets discarded as too old
-
-
-static bool
-strip_port(BString& host, BString& port)
-{
-	int32 first = host.FindFirst(':');
-	int32 separator = host.FindLast(':');
-	if (separator != first
-			&& (separator == 0 || host.ByteAt(separator - 1) != ']')) {
-		return false;
-	}
-
-	if (separator != -1) {
-		// looks like there is a port
-		host.CopyInto(port, separator + 1, -1);
-		host.Truncate(separator);
-
-		return true;
-	}
-
-	return false;
-}
 
 
 // #pragma mark -
@@ -156,8 +140,12 @@ BNetworkAddressResolver::SetTo(int family, const char* host,
 	BString hostString(host);
 
 	BString portString;
-	if (!strip_port(hostString, portString) && service != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!split_host_and_port(hostString, portString) && service != NULL)
 		portString = service;
+	// SPDX-SnippetEnd
 
 	// Resolve address
 
@@ -329,7 +317,7 @@ BNetworkAddressResolver::Resolve(int family, const char* address,
 				break;
 			}
 			// This entry is now the MRU, move to end of list.
-			sCacheMap.MoveItem(i, sCacheMap.CountItems());
+			sCacheMap.MoveItem(i, sCacheMap.CountItems() - 1);
 			return entry->fResolver;
 		}
 	}

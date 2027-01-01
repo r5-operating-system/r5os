@@ -13,6 +13,12 @@
 struct lowntfs_context {
 	void* haiku_fs_volume;
 	void* current_close_state_vnode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	u64 busy_vnode;
+		// the vnode that made an operation fail with B_BUSY, or 0
+	// SPDX-SnippetEnd
 
 	ntfs_volume* vol;
 	char* abs_mnt_point;
@@ -25,7 +31,21 @@ struct lowntfs_context {
 };
 
 int* ntfs_haiku_get_close_state(struct lowntfs_context *ctx, u64 ino);
-void ntfs_haiku_put_close_state(struct lowntfs_context *ctx, u64 ino, u64 ghost);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+// SPDX-License-Identifier: MIT
+void ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
+	u64 parent, u64 ghost);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BOOL ntfs_haiku_is_used(struct lowntfs_context* ctx);
+	/* the file of ntfs_haiku_get_close_state() */
+void ntfs_haiku_forget_name(struct lowntfs_context* ctx, u64 parent,
+	const char* name);
+	/* the VFS must not remember which file had this name */
+// SPDX-SnippetEnd
 
 enum {
 	CLOSE_GHOST = 1,

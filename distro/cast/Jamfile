@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# cast_server: plays a file on a TV (docs/design/CHROMECAST.md). libr5media.so
+# starts it, as the person who is signed in. scripts/apply-cast.py copies this
+# folder to src/servers/cast.
+SubDir HAIKU_TOP src servers cast ;
+
+# media: R5CastProtocol.h. shared: BJson. interface: R5Pebble.h.
+UsePrivateHeaders interface media shared ;
+
+AddResources cast_server : CastServer.rdef ;
+
+Application cast_server :
+	CastServer.cpp
+	CastSession.cpp
+	CastFileServer.cpp
+	CastMessage.cpp
+	: be translation network bnetapi shared libr5media.so libr5admin.so
+		libr5icons.so libr5power.so libr5security.so localestub
+		[ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;
+
+DoCatalogs cast_server :
+	x-vnd.R5OS-cast
+	:
+	CastServer.cpp
+	;

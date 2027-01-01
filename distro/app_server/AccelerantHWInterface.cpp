@@ -20,6 +20,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "GPUCopy.h"
+#include "HDRScreen.h"
+#include "compose_period.h"
+#include <r5_monitor_key.h>
 #include <OS.h>
 #include <r5_display_outputs.h>
 // SPDX-SnippetEnd
@@ -299,17 +302,17 @@ AccelerantHWInterface::_OpenGraphicsDevice(int deviceNumber)
 	if (!use_fail_safe_video_mode()) {
 		char path[PATH_MAX];
 		if (_RecursiveScan("/dev/graphics/", deviceNumber, count, path))
-			device = open(path, B_READ_WRITE);
+			device = open(path, B_READ_WRITE | O_CLOEXEC);
 	}
 
 	// Open VESA or Framebuffer driver if we were not able to get a better one.
 	if (device == -1 && count < deviceNumber) {
-		device = open("/dev/graphics/vesa", B_READ_WRITE);
+		device = open("/dev/graphics/vesa", B_READ_WRITE | O_CLOEXEC);
 		if (device > 0) {
 			// store the device, so that we can access the planar blitter
 			fVGADevice = device;
 		} else {
-			device = open("/dev/graphics/framebuffer", B_READ_WRITE);
+			device = open("/dev/graphics/framebuffer", B_READ_WRITE | O_CLOEXEC);
 		}
 
 		if (device < 0)
@@ -477,6 +480,11 @@ AccelerantHWInterface::_UpdateHooksAfterModeChange()
 status_t
 AccelerantHWInterface::Shutdown()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	HDRScreen::Stop(this);
+// SPDX-SnippetEnd
 	if (fAccelerantHook != NULL) {
 		uninit_accelerant uninitAccelerant
 			= (uninit_accelerant)fAccelerantHook(B_UNINIT_ACCELERANT, NULL);
@@ -643,6 +651,8 @@ AccelerantHWInterface::SetMode(const display_mode& mode)
 	// the scanout the GPU copy held is given back, so no GPU copy writes
 	// the old pages.
 	_DrainCompose();
+	// a new mode begins with an ordinary picture
+	HDRScreen::Stop(this);
 	GPUCopy::FrameBufferGone();
 // SPDX-SnippetEnd
 	status_t status = B_ERROR;
@@ -1020,6 +1030,55 @@ AccelerantHWInterface::R5BuiltIn() const
 		= (r5_display_main_built_in_hook)R5AccelerantHook(
 			R5_DISPLAY_MAIN_BUILT_IN);
 	return hook != NULL ? hook() : -1;
+}
+
+
+status_t
+AccelerantHWInterface::R5GetHDR(r5_display_hdr_info* info) const
+{
+	r5_get_display_hdr_hook hook
+		= (r5_get_display_hdr_hook)R5AccelerantHook(R5_GET_DISPLAY_HDR);
+	return hook != NULL ? hook(R5_DISPLAY_MAIN_OUTPUT, info) : B_NOT_SUPPORTED;
+}
+
+
+//!	The same key as r5_screen_key() makes for this screen.
+void
+AccelerantHWInterface::R5MonitorKey(char* key, size_t size) const
+{
+	if (size == 0)
+		return;
+	key[0] = '\0';
+	monitor_info info;
+	if (const_cast<AccelerantHWInterface*>(this)->GetMonitorInfo(&info) == B_OK)
+		r5_monitor_key(&info, key, size);
+}
+
+
+status_t
+AccelerantHWInterface::R5StartHDR(float white, port_id desktop)
+{
+	if (!fFrontBuffer.IsSet() || (fDisplayMode.space != B_RGB32
+			&& fDisplayMode.space != B_RGBA32))
+		return B_NOT_SUPPORTED;
+	HDRScreen::Setup setup = {};
+	setup.output = R5_DISPLAY_MAIN_OUTPUT;
+	setup.width = fFrontBuffer->Width();
+	setup.height = fFrontBuffer->Height();
+	setup.bytesPerRow = fFrontBuffer->BytesPerRow();
+	setup.period = compose_period(fDisplayMode.timing.pixel_clock,
+		fDisplayMode.timing.h_total, fDisplayMode.timing.v_total);
+	setup.ordinary = R5_DISPLAY_FLIP_OWN;
+	setup.setHDR = (r5_set_display_hdr_hook)R5AccelerantHook(R5_SET_DISPLAY_HDR);
+	setup.setWhite = (r5_set_display_hdr_white_hook)R5AccelerantHook(
+		R5_SET_DISPLAY_HDR_WHITE);
+	setup.flip = (r5_display_flip_hook)R5AccelerantHook(R5_DISPLAY_FLIP);
+	setup.flipPending = (r5_display_flip_pending_hook)R5AccelerantHook(
+		R5_DISPLAY_FLIP_PENDING);
+	if (!GPUCopy::ExportFront(setup.width, setup.height, setup.bytesPerRow,
+			setup.source))
+		return B_ERROR;
+	return HDRScreen::Start(this, setup, white, desktop);
 }
 // SPDX-SnippetEnd
 
@@ -1742,18 +1801,23 @@ AccelerantHWInterface::_CopyBackToFront(/*const*/ BRegion& region)
 		// GPU performance round 1, A3: the compositor's Vulkan copy put
 		// this frame on every screen (gpu_multi_scanout); the cursor is
 		// drawn by HWInterface::CopyBackToFront() after this.
-		if (GPUCopy::FrontCurrent())
+		if (GPUCopy::FrontCurrent()) {
+			_R5TellHDR(region);
 			return;
+		}
 		_DrainCompose();
 		HWInterface::_CopyBackToFront(region);
 		return;
 	}
-	if (GPUCopy::FrontCurrent())
+	if (GPUCopy::FrontCurrent()) {
+		_R5TellHDR(region);
 		return;
+	}
 	_DrainCompose();
 	clipping_rect bounds;
 	if (GPUCopy::Copy(region, fBackBuffer.Get(), fFrontBuffer.Get(),
 			&bounds)) {
+		_R5TellHDR(bounds.left, bounds.top, bounds.right, bounds.bottom);
 		if (bounds.left <= bounds.right && bounds.top <= bounds.bottom)
 			_DrawCursor(IntRect(bounds.left, bounds.top, bounds.right,
 				bounds.bottom));

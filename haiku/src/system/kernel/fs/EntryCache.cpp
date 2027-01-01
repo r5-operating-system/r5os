@@ -107,12 +107,13 @@ EntryCache::Init()
 
 
 status_t
-EntryCache::Add(ino_t dirID, const char* name, ino_t nodeID, bool missing)
+EntryCache::Add(ino_t dirID, const char* name, ino_t nodeID)
 {
 	EntryCacheKey key(dirID, name);
 
 	const size_t nameLen = strlen(name);
-	EntryCacheEntry* entry = (EntryCacheEntry*)malloc(sizeof(EntryCacheEntry) + nameLen);
+	EntryCacheEntry* entry = (EntryCacheEntry*)
+		malloc(offsetof(EntryCacheEntry, name) + nameLen + 1);
 
 	if (entry == NULL)
 		return B_NO_MEMORY;
@@ -120,7 +121,6 @@ EntryCache::Add(ino_t dirID, const char* name, ino_t nodeID, bool missing)
 	entry->node_id = nodeID;
 	entry->dir_id = dirID;
 	entry->hash = key.hash;
-	entry->missing = missing;
 	entry->index = kEntryNotInArray;
 	entry->generation = -1;
 	memcpy(entry->name, name, nameLen + 1);
@@ -137,8 +137,8 @@ EntryCache::Add(ino_t dirID, const char* name, ino_t nodeID, bool missing)
 		free(entry);
 		entry = existingEntry;
 
-		entry->node_id = nodeID;
-		entry->missing = missing;
+		// We only hold a read-lock here, so use an atomic set.
+		atomic_set64(&entry->node_id, nodeID);
 	}
 
 	readLocker.Detach();
@@ -177,8 +177,7 @@ EntryCache::Remove(ino_t dirID, const char* name)
 
 
 bool
-EntryCache::Lookup(ino_t dirID, const char* name, ino_t& _nodeID,
-	bool& _missing)
+EntryCache::Lookup(ino_t dirID, const char* name, ino_t& _nodeID)
 {
 	EntryCacheKey key(dirID, name);
 
@@ -188,8 +187,7 @@ EntryCache::Lookup(ino_t dirID, const char* name, ino_t& _nodeID,
 	if (entry == NULL)
 		return false;
 
-	_nodeID = entry->node_id;
-	_missing = entry->missing;
+	_nodeID = atomic_get64(&entry->node_id);
 
 	readLocker.Detach();
 	return _AddEntryToCurrentGeneration(entry, true);

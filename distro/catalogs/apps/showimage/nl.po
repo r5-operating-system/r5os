@@ -1,0 +1,290 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-ShowImage\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "System name"
+msgid "ShowImage"
+msgstr "ShowImage"
+
+msgctxt "Menus"
+msgid "Page setup…"
+msgstr "Paginaconfiguratie..."
+
+msgctxt "Menus"
+msgid "Previous file"
+msgstr "Vorige bestand"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "The file can't be sent to %device%"
+msgstr "Het bestand kan niet naar %device% worden gestuurd"
+
+msgctxt "Menus"
+msgid "View"
+msgstr "Beeld"
+
+msgctxt "Menus"
+msgid "Leave full screen"
+msgstr "Volledig scherm verlaten"
+
+msgctxt "Menus"
+msgid "Show caption in full screen mode"
+msgstr "Toon opschrift in volledig-scherm-modus"
+
+msgctxt "Menus"
+msgid "Flip left to right"
+msgstr "Omklappen van links naar rechts"
+
+msgctxt "Menus"
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+msgctxt "Menus"
+msgid "Copy"
+msgstr "Kopiëren"
+
+msgctxt "PrintOptionsWindow"
+msgid "Height: "
+msgstr "Hoogte:"
+
+msgctxt "Menus"
+msgid "Next file"
+msgstr "Volgend bestand"
+
+msgctxt "Menus"
+msgid "Slide show"
+msgstr "Diashow"
+
+msgctxt "Menus"
+msgid "Original size"
+msgstr "Oorspronkelijke maat"
+
+msgctxt "ClosePrompt"
+msgid "The document '%filename%' has been changed. Do you want to close the document?"
+msgstr ""
+
+msgctxt "PrintOptionsWindow"
+msgid "Width:"
+msgstr "Breedte:"
+
+msgctxt "PrintOptionsWindow"
+msgid "Resize to (in 1/72 inches):"
+msgstr "Omvormen naar (in eenheden van 1/72 inch):"
+
+msgctxt "PrintOptionsWindow"
+msgid "Zoom factor in %:"
+msgstr "Zoomfactor in %:"
+
+msgctxt "Menus"
+msgid "Zoom out"
+msgstr "Uitzoomen"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "This file can't be played on another device."
+msgstr "Dit bestand kan niet op een ander apparaat worden afgespeeld."
+
+msgctxt "Alerts"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "Menus"
+msgid "File"
+msgstr "Bestand"
+
+msgctxt "ClosePrompt"
+msgid "Close"
+msgstr "Sluit"
+
+msgctxt "Menus"
+msgid "Image"
+msgstr "Afbeelding"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "Play on"
+msgstr "Afspelen op"
+
+msgctxt "Menus"
+msgid "Flip top to bottom"
+msgstr "Omklappen van boven naar beneden"
+
+#, fuzzy
+msgctxt "Menus"
+msgid "Play on…"
+msgstr "Afspelen op…"
+
+msgctxt "Menus"
+msgid "Zoom in"
+msgstr "Inzoomen"
+
+msgctxt "Menus"
+msgid "Last page"
+msgstr "Laatste pagina"
+
+msgctxt "ClosePrompt"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "Menus"
+msgid "Attributes"
+msgstr ""
+
+msgctxt "Menus"
+msgid "Show boundaries marks"
+msgstr ""
+
+#, fuzzy
+msgctxt "Play on"
+msgid "%device% can't be reached"
+msgstr "%device% is niet bereikbaar"
+
+msgctxt "Menus"
+msgid "High-quality zooming"
+msgstr "Inzoomen met hoge kwaliteit"
+
+msgctxt "Menus"
+msgid "Close"
+msgstr "Sluiten"
+
+msgctxt "Menus"
+msgid "Selection mode"
+msgstr "Selectie-modus"
+
+msgctxt "Menus"
+msgid "Reset rating"
+msgstr ""
+
+msgctxt "PrintOptionsWindow"
+msgid "DPI:"
+msgstr "DPI:"
+
+msgctxt "PrintOptionsWindow"
+msgid "Fit image to page"
+msgstr "Afbeelding inpassen tot pagina"
+
+msgctxt "Menus"
+msgid "Show tool bar"
+msgstr "Werkbalk tonen"
+
+msgctxt "Menus"
+msgid "First page"
+msgstr "Eerste pagina"
+
+msgctxt "SaveToFile"
+msgid "OK"
+msgstr "Oké"
+
+msgctxt "Menus"
+msgid "Print…"
+msgstr "Afdrukken..."
+
+msgctxt "SaveToFile"
+msgid "The file '%s' could not be written."
+msgstr "Bestand '%s' kon niet geschreven worden."
+
+msgctxt "Menus"
+msgid "Quit"
+msgstr "Afsluiten"
+
+msgctxt "Menus"
+msgid "Get info"
+msgstr ""
+
+msgctxt "Menus"
+msgid "Rating"
+msgstr "Waardering"
+
+msgctxt "ClosePrompt"
+msgid "Close document"
+msgstr "Sluit document"
+
+msgctxt "Menus"
+msgid "Stretch to window"
+msgstr "Uitrekken tot venster"
+
+msgctxt "PrintOptionsWindow"
+msgid "Job setup"
+msgstr "Taakconfiguratie"
+
+msgctxt "Menus"
+msgid "Clear selection"
+msgstr "Selectie wissen"
+
+msgctxt "Menus"
+msgid "Rotate clockwise"
+msgstr "Roteer rechtsom"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Menus"
+msgid "Open with…"
+msgstr ""
+
+msgctxt "Menus"
+msgid "Rotate counterclockwise"
+msgstr "Roteer linksom"
+
+msgctxt "ClosePrompt"
+msgid "The document '%filename%' (page %number%) has been changed. Do you want to close the document?"
+msgstr ""
+
+msgctxt "Menus"
+msgid "Previous page"
+msgstr "Vorige pagina"
+
+msgctxt "Menus"
+msgid "Fit to window"
+msgstr "Tot venster passend maken"
+
+msgctxt "Menus"
+msgid "Go to page"
+msgstr "Ga naar pagina"
+
+msgctxt "Menus"
+msgid "Browse"
+msgstr "Doorzoeken"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "%device% can't show this picture"
+msgstr "%device% kan deze afbeelding niet tonen"
+
+msgctxt "Menus"
+msgid "Edit"
+msgstr "Aanpassen"
+
+msgctxt "Menus"
+msgid "Move to Trash"
+msgstr "Naar Prullenbak verplaatsen"
+
+msgctxt "Menus"
+msgid "Use as background…"
+msgstr "Gebruik als achtergrond…"
+
+msgctxt "Menus"
+msgid "Open…"
+msgstr "Openen..."
+
+msgctxt "Menus"
+msgid "Save as…"
+msgstr "Opslaan als..."
+
+msgctxt "Menus"
+msgid "Next page"
+msgstr "Volgende pagina"
+
+msgctxt "PrintOptionsWindow"
+msgid "Print options"
+msgstr "Afdrukopties"
+
+msgctxt "Menus"
+msgid "Slide delay"
+msgstr "Dia-vertraging"
+
+msgctxt "Menus"
+msgid "Select all"
+msgstr "Alles selecteren"

@@ -33,7 +33,7 @@ Doel per niveau: **installeren → speakers → MIDI → USB-audio → HID → U
   Pioneer/NI-achtig dat geen standaard MIDI is, tegen hidapi/libusb. Werkt het niet: afschrijven tot er een native HID-pad is. Geen collectie mappings gokken.
 
 - [ ] **6. UAC2 + meer dan 2 kanalen** ([#61](https://github.com/r5-operating-system/r5os/issues/61))  
-  Kernel: `usb_audio` + xHCI isochroon. Stock weigert UAC2. Community-fork (`rations/haiku-kernel-usb`) is **niet** R5 tot die in onze tree zit, op onze hrev bouwt, en op echte hardware is gezien. Pas daarna cue + master in Mixxx.
+  Kernel: `usb_audio` + xHCI isochroon. Haiku weigert UAC2; R5's `usb_audio` spreekt het wel (`docs/USB-AUDIO.md`). Open: zien op echte hardware met een DJ-controller. Pas daarna cue + master in Mixxx.
 
 - [ ] **7. Latency / vinyl** ([#62](https://github.com/r5-operating-system/r5os/issues/62))  
   PortAudio abort/complete is deels stub. Timecode en `<10 ms` pas ná stap 6 en een gemeten callback. JACK2 in HaikuPorts staat uit (`ARCHITECTURES=!all`); Mixxx gebruikt het in dit recipe niet.

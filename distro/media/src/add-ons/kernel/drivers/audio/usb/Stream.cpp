@@ -1269,11 +1269,17 @@ Stream::GetBuffers(multi_buffer_list* List)
 			TRACE(DTA, "%d:%d: base:%#010x; stride:%#010x\n", buffer, channel,
 				descs[channel].base, descs[channel].stride);
 		}
-		if (!IS_USER_ADDRESS(Buffers[buffer])
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The copy does not start where the program's buffer does.
+		if (!is_user_address_range(Buffers[buffer],
+					(startChannel + format->fNumChannels) * sizeof(descs[0]))
 				|| user_memcpy(Buffers[buffer] + startChannel, descs,
 					sizeof(descs)) < B_OK) {
 			return B_BAD_ADDRESS;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (fIsInput) {

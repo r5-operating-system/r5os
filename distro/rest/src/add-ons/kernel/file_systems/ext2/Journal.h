@@ -32,9 +32,14 @@
 #define JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3		0x10
 
 #define JOURNAL_KNOWN_READ_ONLY_COMPATIBLE_FEATURES	0
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define JOURNAL_KNOWN_INCOMPATIBLE_FEATURES			\
 	(JOURNAL_FEATURE_INCOMPATIBLE_REVOKE | JOURNAL_FEATURE_INCOMPATIBLE_64BIT \
+		| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V2 \
 		| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3)
+// SPDX-SnippetEnd
 
 #define JOURNAL_CHECKSUM_TYPE_CRC32					0x1
 #define JOURNAL_CHECKSUM_TYPE_MD5					0x2
@@ -211,11 +216,36 @@ struct JournalSuperBlock {
 		{ log_start = B_HOST_TO_BENDIAN_INT32(logStart); }
 	void			SetFirstCommitID(uint32 firstCommitID)
 		{ first_commit_id = B_HOST_TO_BENDIAN_INT32(firstCommitID); }
-	void			SetChecksum(uint32 checksum)
-		{ log_start = B_HOST_TO_BENDIAN_INT32(checksum); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void			ClearTagFeatures()
+		{
+			incompatible_features &= ~B_HOST_TO_BENDIAN_INT32(
+				JOURNAL_FEATURE_INCOMPATIBLE_64BIT
+					| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V2
+					| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3);
+			compatible_features &= ~B_HOST_TO_BENDIAN_INT32(
+				JOURNAL_FEATURE_COMPATIBLE_CHECKSUM);
+			checksum_type = 0;
+			checksum = 0;
+		}
+	// SPDX-SnippetEnd
 
 
 } _PACKED;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// a tag of any of the sizes
+struct LogTag {
+	uint64			block;
+	uint32			flags;
+	uint32			checksum;
+};
+// SPDX-SnippetEnd
+
 
 class LogEntry;
 class Transaction;
@@ -233,6 +263,11 @@ public:
 	virtual	status_t			Recover();
 	virtual	status_t			StartLog();
 			status_t			RestartLog();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			StartLogFlusher();
+			// SPDX-SnippetEnd
 
 	virtual	status_t			Lock(Transaction* owner,
 									bool separateSubTransactions);
@@ -282,6 +317,12 @@ protected:
 			uint32				fVersion;
 			
 			bool				fIsStarted;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void*				fBlockContents;
+				// of the block that goes to the log next
+// SPDX-SnippetEnd
 			uint32				fLogStart;
 			uint32				fLogEnd;
 			uint32				fFreeBlocks;
@@ -300,6 +341,16 @@ protected:
 			bool				fChecksumV3Enabled;
 			bool				fFeature64bits;
 			uint32				fChecksumSeed;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			sem_id				fLogFlusherSem;
+			thread_id			fLogFlusher;
+			int32				fIdleFlushRequested;
+			int32				fEntriesFinished;
+			uint32				fFlushedLogStart;
+				// the log start that is on the disk for sure
+			// SPDX-SnippetEnd
 
 private:
 			status_t			_CheckFeatures(JournalSuperBlock* superblock);
@@ -307,8 +358,21 @@ private:
 			uint32				_Checksum(JournalSuperBlock* superblock);
 			bool				_Checksum(uint8 *block, bool set = false);
 
-			uint32				_CountTags(JournalHeader *descriptorBlock);
-			size_t				_TagSize();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_NextTag(const JournalHeader* descriptorBlock,
+									size_t& offset, LogTag& tag) const;
+			uint32				_CountTags(
+									const JournalHeader* descriptorBlock) const;
+			size_t				_TagSize() const;
+			bool				_CheckTag(const LogTag& tag, const uint8* data,
+									uint32 commitID) const;
+			status_t			_ScanRevokeBlock(const JournalHeader* header,
+									uint32 commitID);
+			bool				_CheckCommit(const JournalHeader* header) const;
+			status_t			_ReplayBlock(const LogTag& tag, uint8* data);
+			// SPDX-SnippetEnd
 			status_t			_RecoverPassScan(uint32& lastCommitID);
 			status_t			_RecoverPassRevoke(uint32 lastCommitID);
 			status_t			_RecoverPassReplay(uint32 lastCommitID);
@@ -317,7 +381,17 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			status_t			_MarkLogClean();
+			status_t			_MoveLogStart(bool markClean);
+			status_t			_MakeSpaceInLog(size_t length);
+			status_t			_FlushDriveCache();
+			status_t			_EndTransaction(bool detached,
+									LogEntry* logEntry);
+			uint32				_FreeLogBlocks(uint32 logStart) const;
+			uint32				_TagsPerDescriptor() const;
+			size_t				_LogEntryLength(size_t size) const;
+			void				_StopLogFlusher();
+			void				_LetGoOfCache();
+	static	status_t			_LogFlusher(void* _journal);
 			// SPDX-SnippetEnd
 
 	inline	uint32				_WrapAroundLog(uint32 block);

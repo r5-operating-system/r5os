@@ -117,6 +117,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			void		WaitForRemovedPages();
 			void		RestoreCacheSize(off_t size);
+			uint64		AttributesBlock() const;
 			status_t	FreeAttributesBlock(Transaction& transaction);
 			// SPDX-SnippetEnd
 
@@ -241,7 +242,13 @@ private:
 			void*		fMap;
 			bool		fUnlinked;
 			bool		fHasExtraAttributes;
-			ext2_inode	fNode;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The structure is packed, and DataStream has pointers to the
+			// block numbers in it.
+			ext2_inode	fNode __attribute__((aligned(8)));
+			// SPDX-SnippetEnd
 			uint32		fNodeSize;
 				// Inodes have a variable size, but the important
 				// information is always the same size (except in ext4)

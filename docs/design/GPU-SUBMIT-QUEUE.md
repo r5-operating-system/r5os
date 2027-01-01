@@ -37,6 +37,7 @@ Every caller is in this repository and is changed in the same pull request.
 
 ### The queue
 
+- *Since 27 Dec 2026 a file has a queue per ring (`docs/GPU-ARCHITECTURE.md`, "More than one ring"). The text below is about one ring, and holds for each of them.*
 - **One queue per file**, first in, first out, like a `drm_sched` entity. A file's jobs reach the ring in the order of their numbers. Jobs of different files do not wait for each other, except through sync objects, as in Vulkan.
 - **CS_SUBMIT** does what it does today up to the ring write: copy in, check the IBs are mapped, check the sync objects are live, take a free job slot. Then it hands out the number, stores the signal points (a binary signal stores the scheduler number, as it stores the ring number today), marks the slots PENDING, and queues the job. It holds a reference on the buffer ranges of the IBs, as a parked buffer does, so an unmap after the return cannot pull an IB away. Then it returns.
 - **Fast path:** when the file's queue was empty, the job's waits are already met and the ring has room, the calling thread writes the ring at once, as today. A program that never fills the ring sees the same latency as now.

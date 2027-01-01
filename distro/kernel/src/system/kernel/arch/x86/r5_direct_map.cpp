@@ -33,6 +33,8 @@
 #include <arch/cpu.h>
 #include <arch/vm.h>
 #include <arch/x86/arch_kernel.h>
+#include <heap.h>
+#include <r5_oom.h>
 #include <smp.h>
 #include <thread.h>
 #include <util/AutoLock.h>
@@ -60,6 +62,9 @@ enum {
 	kSlotLive = 1,
 	kSlotTomb = 2
 };
+
+// The table of pages is not made smaller than this (96 KiB).
+static const uint32 kSmallestShrunkTable = 4096;
 
 struct r5_direct_job {
 	phys_addr_t*		pages;
@@ -161,16 +166,29 @@ r5_ref_unaccount(uint32 pages, uint32 tables)
 }
 
 
+//!	\a pages is what the table has to hold. The caller holds sDirectLock.
+static bool
+r5_refs_too_large(uint64 pages)
+{
+	return sRefSlots > kSmallestShrunkTable && pages * 8 < sRefSlots;
+}
+
+
 /*!	The hash has to hold every live page plus every page a prepare has
  *	reserved but not inserted yet. malloc runs without sDirectLock: the
  *	caller of apply() already holds the address-space write lock, and the
  *	kernel heap takes that same lock when it grows.
+ *	The table has two to four slots of 24 bytes for each page when it grows:
+ *	12 MiB for 1 GiB of write-combined memory. Once less than one slot in
+ *	eight is needed, the next prepare makes it smaller, with four to eight
+ *	slots for each page. So it can hold twice as many again before it grows.
  */
 static status_t
-r5_ensure_refs()
+r5_ensure_refs(uint32 heapFlags)
 {
 	for (;;) {
 		uint32 need = 16;
+		bool enough = false;
 		{
 			MutexLocker locker(sDirectLock);
 			uint64 sum = (uint64)sRefLive + (uint64)sRefReserved;
@@ -180,9 +198,13 @@ r5_ensure_refs()
 			if (twice > need)
 				need = twice;
 			bool needRehash = sRefSlots > 0 && sRefTombs > (sRefSlots / 4);
-			if (sRefSlots >= need && !needRehash)
+			bool tooLarge = r5_refs_too_large(sum);
+			enough = sRefSlots >= need;
+			if (enough && !needRehash && !tooLarge)
 				return B_OK;
-			if (needRehash && sRefSlots > need)
+			if (tooLarge)
+				need = max_c((uint32)(sum * 4), kSmallestShrunkTable);
+			else if (needRehash && sRefSlots > need)
 				need = sRefSlots;
 		}
 
@@ -193,9 +215,11 @@ r5_ensure_refs()
 			slots <<= 1;
 		}
 
-		r5_ref* grown = (r5_ref*)malloc(sizeof(r5_ref) * slots);
-		if (grown == NULL)
-			return B_NO_MEMORY;
+		r5_ref* grown = (r5_ref*)malloc_etc(sizeof(r5_ref) * slots, heapFlags);
+		if (grown == NULL) {
+			// The table that is there has room for every page.
+			return enough ? B_OK : B_NO_MEMORY;
+		}
 		memset(grown, 0, sizeof(r5_ref) * slots);
 
 		r5_ref* retired = NULL;
@@ -212,7 +236,8 @@ r5_ensure_refs()
 				if (needNow < 16)
 					needNow = 16;
 				bool needRehash = sRefSlots > 0 && sRefTombs > (sRefSlots / 4);
-				if (sRefSlots >= needNow && !needRehash) {
+				if (sRefSlots >= needNow && !needRehash
+					&& !r5_refs_too_large(sum)) {
 					retired = grown;
 					done = true;
 				} else if (slots < needNow) {
@@ -245,7 +270,7 @@ r5_ensure_refs()
 
 
 static status_t
-r5_ensure_owned()
+r5_ensure_owned(uint32 heapFlags)
 {
 	for (;;) {
 		uint32 need = 0;
@@ -260,7 +285,8 @@ r5_ensure_owned()
 		}
 
 		r5_owned_table* grown
-			= (r5_owned_table*)malloc(sizeof(r5_owned_table) * need);
+			= (r5_owned_table*)malloc_etc(sizeof(r5_owned_table) * need,
+				heapFlags);
 		if (grown == NULL)
 			return B_NO_MEMORY;
 
@@ -781,9 +807,14 @@ r5_direct_promote_batch(X86VMTranslationMap64Bit* kernelMap)
 }
 
 
-extern "C" status_t
-arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
+/*!	With \a mayWait false it does not wait for the heap, and the wait for the
+	tables ends with B_INTERRUPTED when the thread is being killed. For a caller
+	that holds locks: without memory it lets go of them and tries again.
+*/
+static status_t
+r5_direct_prepare(size_t bytes, uint32 tables, bool mayWait, void** cookie)
 {
+	const uint32 heapFlags = mayWait ? 0 : HEAP_DONT_WAIT_FOR_MEMORY;
 	if (cookie == NULL)
 		return B_BAD_VALUE;
 	*cookie = NULL;
@@ -801,12 +832,13 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 	// `tables` is the number of 2 MiB direct-map regions the pages fall in.
 	// One split consumes one page-table page. Reserving one page per buffer
 	// page holds back as much RAM as the buffer.
-	void* memory = malloc(sizeof(r5_direct_job));
+	void* memory = malloc_etc(sizeof(r5_direct_job), heapFlags);
 	if (memory == NULL)
 		return B_NO_MEMORY;
 	r5_direct_job* job = new(memory) r5_direct_job();
-	job->pages = (phys_addr_t*)malloc(sizeof(phys_addr_t) * pages);
-	job->created = (uint8*)malloc(pages);
+	job->pages = (phys_addr_t*)malloc_etc(sizeof(phys_addr_t) * pages,
+		heapFlags);
+	job->created = (uint8*)malloc_etc(pages, heapFlags);
 	if (job->pages == NULL || job->created == NULL) {
 		free(job->pages);
 		free(job->created);
@@ -819,7 +851,15 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 	job->tables = tables;
 	job->filled = false;
 	job->reservation.count = 0;
-	vm_page_reserve_pages(&job->reservation, tables, VM_PRIORITY_SYSTEM);
+	if (mayWait)
+		vm_page_reserve_pages(&job->reservation, tables, VM_PRIORITY_SYSTEM);
+	else if (r5_vm_page_reserve_pages_killable(&job->reservation, tables,
+			VM_PRIORITY_USER) != B_OK) {
+		free(job->pages);
+		free(job->created);
+		r5_direct_job_free(job);
+		return B_INTERRUPTED;
+	}
 	job->reserved = true;
 
 	status_t status = B_OK;
@@ -830,9 +870,9 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 		accounted = status == B_OK;
 	}
 	if (status == B_OK)
-		status = r5_ensure_refs();
+		status = r5_ensure_refs(heapFlags);
 	if (status == B_OK)
-		status = r5_ensure_owned();
+		status = r5_ensure_owned(heapFlags);
 	if (status != B_OK) {
 		if (accounted) {
 			MutexLocker locker(sDirectLock);
@@ -848,6 +888,13 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 
 	*cookie = job;
 	return B_OK;
+}
+
+
+extern "C" status_t
+arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
+{
+	return r5_direct_prepare(bytes, tables, true, cookie);
 }
 
 
@@ -941,19 +988,10 @@ arch_vm_direct_map_drain(void)
 }
 
 
-extern "C" status_t
-arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie)
+static status_t
+r5_direct_apply(r5_direct_job* job, uint32 type, uint32 oldType)
 {
-	r5_direct_job* job = (r5_direct_job*)cookie;
-	if (job == NULL || area == NULL)
-		return B_OK;
-
 	status_t status = B_OK;
-	if (!job->filled) {
-		status = arch_vm_direct_map_note(area, cookie);
-		if (status != B_OK)
-			return status;
-	}
 	uint32 count = job->count;
 
 	bool adding = type != 0 && type != B_WRITE_BACK_MEMORY;
@@ -1027,6 +1065,121 @@ arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie
 }
 
 
+extern "C" status_t
+arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie)
+{
+	r5_direct_job* job = (r5_direct_job*)cookie;
+	if (job == NULL || area == NULL)
+		return B_OK;
+
+	if (!job->filled) {
+		status_t status = arch_vm_direct_map_note(area, cookie);
+		if (status != B_OK)
+			return status;
+	}
+	return r5_direct_apply(job, type, oldType);
+}
+
+
+/*!	Takes one user of its type from each page. Needs no memory. Nothing maps the
+	pages with that type any more, and every CPU has drained its
+	write-combining buffers.
+*/
+static void
+r5_direct_release_pages(const phys_addr_t* pages, uint32 count)
+{
+	static int32 sReleaseFail = 0;
+
+	MutexLocker locker(sDirectLock);
+	X86VMTranslationMap64Bit* kernelMap
+		= static_cast<X86VMTranslationMap64Bit*>(
+			VMAddressSpace::Kernel()->TranslationMap());
+	int32 shootdowns = sShootdowns;
+	bool changed = false;
+	kernelMap->Lock();
+	{
+		ThreadCPUPinner pinner(thread_get_current_thread());
+		for (uint32 i = 0; i < count; i++) {
+			bool created = false;
+			status_t status = r5_direct_drop(kernelMap, pages[i],
+				&created, &changed);
+			if (status != B_OK && atomic_add(&sReleaseFail, 1) < 4) {
+				dprintf("R5 VM: wc direct map release failed %#"
+					B_PRIxPHYSADDR " status 0x%" B_PRIx32 "\n",
+					pages[i], (uint32)status);
+			}
+		}
+		memory_write_barrier();
+	}
+	kernelMap->Unlock();
+	// Step 4 of a release: one shootdown for the write-back stores.
+	if (changed)
+		r5_direct_shootdown();
+	// Step 5: promote, one shootdown, then free.
+	r5_direct_promote_batch(kernelMap);
+	r5_direct_trace("release", count, shootdowns);
+}
+
+
+/*!	For pages that are in no area. With a type that is not write-back each page
+	gets one more user of that type; with write-back, or 0, one user goes. The
+	last one gives the page its usual type back. Before the first user comes and
+	after the last one went, nothing else may map the page. A page that has
+	another special type already is refused with B_BUSY, and then nothing
+	changed. Pages that are no RAM are left out. Taking a user away cannot fail.
+	Drivers call this with their locks held, so adding one does not wait for the
+	heap (B_NO_MEMORY), and ends when the thread is being killed (B_INTERRUPTED).
+*/
+extern "C" status_t
+arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
+	uint32 type)
+{
+	if (type == 0 || type == B_WRITE_BACK_MEMORY) {
+		arch_vm_direct_map_drain();
+		r5_direct_release_pages(pages, count);
+		return B_OK;
+	}
+	if (!arch_vm_page_memory_type_supported(type))
+		return B_NOT_SUPPORTED;
+
+	// The 2 MiB regions, or more of them when the pages are out of order.
+	const phys_addr_t kRegionSize = 2 * 1024 * 1024;
+	uint32 ram = 0;
+	uint32 tables = 0;
+	phys_addr_t lastRegion = ~(phys_addr_t)0;
+	for (uint32 i = 0; i < count; i++) {
+		if (!r5_direct_ram(pages[i]))
+			continue;
+		ram++;
+		if (pages[i] / kRegionSize != lastRegion) {
+			lastRegion = pages[i] / kRegionSize;
+			tables++;
+		}
+	}
+	if (ram == 0)
+		return B_OK;
+
+	void* cookie;
+	status_t status = r5_direct_prepare((size_t)ram * B_PAGE_SIZE, tables,
+		false, &cookie);
+	if (status != B_OK)
+		return status;
+
+	r5_direct_job* job = (r5_direct_job*)cookie;
+	for (uint32 i = 0; i < count; i++) {
+		if (r5_direct_ram(pages[i]))
+			job->pages[job->count++] = pages[i];
+	}
+	job->filled = true;
+
+	status = r5_direct_apply(job, type, B_WRITE_BACK_MEMORY);
+	if (status == B_OK)
+		arch_vm_direct_map_flush(cookie);
+	arch_vm_direct_map_finish(cookie);
+	return status;
+}
+
+
 extern "C" void
 arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 {
@@ -1045,7 +1198,6 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 
 	VMTranslationMap* map = area->address_space->TranslationMap();
 	addr_t end = base + size;
-	static int32 sReleaseFail = 0;
 	// Static 1024-page (4 MiB) scratch buffer avoids heap allocation while the
 	// address-space lock is held and collapses a 4 MiB WC release from 96
 	// global SMP IPIs (32-page batches) down to 1 unmap + 1 drain + 1 shootdown.
@@ -1083,35 +1235,7 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 		// twice.
 		map->UnmapPages(area, firstVa, (lastVa + B_PAGE_SIZE) - firstVa, true);
 		arch_vm_direct_map_drain();
-
-		MutexLocker locker(sDirectLock);
-		X86VMTranslationMap64Bit* kernelMap
-			= static_cast<X86VMTranslationMap64Bit*>(
-				VMAddressSpace::Kernel()->TranslationMap());
-		int32 shootdowns = sShootdowns;
-		bool changed = false;
-		kernelMap->Lock();
-		{
-			ThreadCPUPinner pinner(thread_get_current_thread());
-			for (uint32 i = 0; i < count; i++) {
-				bool created = false;
-				status_t status = r5_direct_drop(kernelMap, sReleaseBatch[i],
-					&created, &changed);
-				if (status != B_OK && atomic_add(&sReleaseFail, 1) < 4) {
-					dprintf("R5 VM: wc direct map release failed %#"
-						B_PRIxPHYSADDR " status 0x%" B_PRIx32 "\n",
-						sReleaseBatch[i], (uint32)status);
-				}
-			}
-			memory_write_barrier();
-		}
-		kernelMap->Unlock();
-		// Step 4 of a release: one shootdown for the write-back stores.
-		if (changed)
-			r5_direct_shootdown();
-		// Step 5: promote, one shootdown, then free.
-		r5_direct_promote_batch(kernelMap);
-		r5_direct_trace("release", count, shootdowns);
+		r5_direct_release_pages(sReleaseBatch, count);
 	}
 }
 
@@ -1564,6 +1688,14 @@ r5_wc_readers_stop(thread_id* threads, uint32 count)
 }
 
 
+static uint32
+r5_wc_table_slots()
+{
+	MutexLocker locker(sDirectLock);
+	return sRefSlots;
+}
+
+
 extern "C" status_t
 r5_wc_direct_map_selftest(int rounds)
 {
@@ -1600,8 +1732,13 @@ r5_wc_direct_map_selftest(int rounds)
 	}
 	if (status == B_OK)
 		status = r5_wc_big();
+	const uint32 bigTable = r5_wc_table_slots();
 	if (status == B_OK)
 		status = r5_wc_clone();
+	// The clone test is small. Its prepare made the table smaller, unless
+	// drivers have many of these pages at the moment.
+	dprintf("R5 VM: wc direct map table %" B_PRIu32 " slots after 64 MiB, %"
+		B_PRIu32 " later\n", bigTable, r5_wc_table_slots());
 
 	r5_wc_readers_stop(readers, readerCount);
 	int32 most = 0;

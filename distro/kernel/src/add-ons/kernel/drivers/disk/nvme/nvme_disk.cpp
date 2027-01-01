@@ -17,7 +17,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ACPI.h>
+#include <r5_sleep.h>
 #include <r5_sleep_gate.h>
+#include "r5_nvme_sleep.h"
 // SPDX-SnippetEnd
 #include <smp.h>
 #include <thread.h>
@@ -1068,7 +1071,7 @@ do_nvme_io_request(nvme_disk_driver_info* info, nvme_io_request* request)
 }
 
 
-static status_t
+static void
 nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 {
 	CALLED();
@@ -1080,7 +1083,7 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 	status_t status = acquire_sem(handle->info->dma_buffers_sem);
 	if (status != B_OK) {
 		request->SetStatusAndNotify(status);
-		return status;
+		return;
 	}
 
 	const size_t block_size = handle->info->block_size;
@@ -1144,11 +1147,8 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 		}
 
 		request->OperationFinished(&operation);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
-		// SPDX-License-Identifier: MIT
-		request->SetUnfinished();
-		// SPDX-SnippetEnd
+		if (request->Status() >= B_OK)
+			request->SetUnfinished();
 
 		handle->info->dma_resource.RecycleBuffer(operation.Buffer());
 
@@ -1161,32 +1161,23 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 	release_sem(handle->info->dma_buffers_sem);
 
 	// Notify() also takes care of UnlockMemory().
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
-	// SPDX-License-Identifier: MIT
 	if (request->Status() >= B_OK)
 		request->SetStatusAndNotify(status);
 	else
 		request->NotifyFinished();
-	// SPDX-SnippetEnd
-	return status;
 }
 
 
-static status_t
+static void
 do_io(nvme_disk_handle* handle, io_request* request)
 {
 	CALLED();
 
 	const off_t ns_end = (handle->info->capacity * handle->info->block_size);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
-	// SPDX-License-Identifier: MIT
 	if ((request->Offset() + (off_t)request->Length()) > ns_end) {
 		request->SetStatusAndNotify(ERANGE);
-		return ERANGE;
+		return;
 	}
-	// SPDX-SnippetEnd
 
 	nvme_io_request nvme_request;
 	memset(&nvme_request, 0, sizeof(nvme_io_request));
@@ -1202,12 +1193,8 @@ do_io(nvme_disk_handle* handle, io_request* request)
 		status = buffer->LockMemory(request->TeamID(), request->IsWrite());
 		if (status != B_OK) {
 			TRACE_ERROR("failed to lock memory: %s\n", strerror(status));
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
-			// SPDX-License-Identifier: MIT
 			request->SetStatusAndNotify(status);
-			// SPDX-SnippetEnd
-			return status;
+			return;
 		}
 		// SetStatusAndNotify() takes care of unlocking memory if necessary.
 
@@ -1221,7 +1208,7 @@ do_io(nvme_disk_handle* handle, io_request* request)
 		if (vtophys == NULL) {
 			TRACE_ERROR("failed to allocate memory for iovecs\n");
 			request->SetStatusAndNotify(B_NO_MEMORY);
-			return B_NO_MEMORY;
+			return;
 		}
 
 		for (size_t i = 0; i < buffer->VecCount(); i++) {
@@ -1243,7 +1230,7 @@ do_io(nvme_disk_handle* handle, io_request* request)
 			if (status != B_OK) {
 				TRACE_ERROR("I/O get_memory_map failed: %s\n", strerror(status));
 				request->SetStatusAndNotify(status);
-				return status;
+				return;
 			}
 
 			nvme_request.iovec_count += entries;
@@ -1296,7 +1283,8 @@ do_io(nvme_disk_handle* handle, io_request* request)
 
 	if (bounceAll) {
 		// Let the bounced I/O routine take care of everything from here.
-		return nvme_disk_bounced_io(handle, request);
+		nvme_disk_bounced_io(handle, request);
+		return;
 	}
 
 	// No bouncing was required.
@@ -1308,7 +1296,7 @@ do_io(nvme_disk_handle* handle, io_request* request)
 	if (status != B_OK) {
 		TRACE_ERROR("I/O failed early: %s\n", strerror(status));
 		request->SetStatusAndNotify(status);
-		return status;
+		return;
 	}
 
 	// SPDX-SnippetBegin
@@ -1330,7 +1318,7 @@ do_io(nvme_disk_handle* handle, io_request* request)
 		if (status != B_OK) {
 			TRACE_ERROR("I/O vecs not mapped: %s\n", strerror(status));
 			request->SetStatusAndNotify(status);
-			return status;
+			return;
 		}
 		nvme_request.iovecs = deviceVecs;
 	}
@@ -1381,7 +1369,6 @@ do_io(nvme_disk_handle* handle, io_request* request)
 	request->SetTransferredBytes(status != B_OK,
 		(nvme_request.lba_start * block_size) - rounded_pos);
 	request->SetStatusAndNotify(status);
-	return status;
 }
 
 
@@ -1413,13 +1400,7 @@ nvme_disk_io(void* cookie, io_request* request)
 
 	while (!owner.requests_queue.IsEmpty()) {
 		request = owner.requests_queue.RemoveHead();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
-		// SPDX-License-Identifier: MIT
-		// do_io() has always notified the request when it returns, so the
-		// request may be deleted already.
 		do_io(handle, request);
-		// SPDX-SnippetEnd
 	}
 
 	requestOwnersLocker.Lock();
@@ -1445,9 +1426,17 @@ nvme_disk_read(void* cookie, off_t pos, void* buffer, size_t* length)
 	if (status != B_OK)
 		return status;
 
-	status = nvme_disk_io(handle, &request);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// nvme_disk_io() always returns B_OK; the request has the result (#6342).
+	nvme_disk_io(handle, &request);
+	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
+	if (*length > 0)
+		return B_OK;
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1468,21 +1457,29 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 	if (status != B_OK)
 		return status;
 
-	status = nvme_disk_io(handle, &request);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// nvme_disk_io() always returns B_OK; the request has the result (#6342).
+	nvme_disk_io(handle, &request);
+	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
+	if (*length > 0)
+		return B_OK;
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Not through the gate: the suspend hook calls this when it has closed that.
+// SPDX-SnippetEnd
 static status_t
 nvme_disk_flush(nvme_disk_driver_info* info)
 {
 	CALLED();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	R5SleepGateLocker sleepLocker(info->sleep_gate);
-	// SPDX-SnippetEnd
 	status_t status = EINPROGRESS;
 
 	qpair_info* qpinfo = get_qpair(info);
@@ -1498,6 +1495,19 @@ nvme_disk_flush(nvme_disk_driver_info* info)
 	// SPDX-SnippetEnd
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nvme_disk_gated_flush(nvme_disk_driver_info* info)
+{
+	R5SleepGateLocker sleepLocker(info->sleep_gate);
+	return nvme_disk_flush(info);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1664,7 +1674,11 @@ nvme_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 
 		case B_FLUSH_DRIVE_CACHE:
-			return nvme_disk_flush(info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return nvme_disk_gated_flush(info);
+			// SPDX-SnippetEnd
 
 		case B_TRIM_DEVICE:
 			ASSERT(IS_KERNEL_ADDRESS(buffer));
@@ -1795,6 +1809,73 @@ nvme_disk_resume(void* _cookie)
 }
 
 
+/*!	Whether the firmware wants the disk shut down in S0ix, because it takes the
+	power away. Without that it saves power best by itself, in D0.
+*/
+static bool
+nvme_disk_loses_power(nvme_disk_driver_info* info)
+{
+	acpi_module_info* acpi = r5_sleep_acpi();
+	if (acpi == NULL)
+		return true;
+	const uint32 flags = acpi->get_pci_power_flags(info->info.bus,
+		info->info.device, info->info.function, R5_ACPI_PCI_STORAGE_D3);
+	return (flags & R5_ACPI_PCI_STORAGE_D3) != 0;
+}
+
+
+/*!	Puts the controller into its deepest power state, and keeps the function in
+	D0. The gate is closed. False when it has to be shut down instead.
+*/
+static bool
+nvme_disk_rest(nvme_disk_driver_info* info)
+{
+	const uint8 deepest = info->ctrlr->cdata.npss;
+	if (deepest == 0 || deepest > 31
+		|| nvme_ctrlr_set_feature(info->ctrlr, false,
+			NVME_FEAT_POWER_MANAGEMENT, deepest, 0, 0, 0, 0, NULL, 0, NULL)
+				!= 0) {
+		return false;
+	}
+	TRACE_ALWAYS("rests in power state %u\n", deepest);
+	const r5_sleep_pci_device device = { info->info.bus, info->info.device,
+		info->info.function };
+	r5_sleep_keep_power(&device);
+	return true;
+}
+
+
+// for r5_nvme_put_to_sleep()
+struct nvme_sleeping_disk {
+	nvme_disk_driver_info* info;
+
+	void CloseGate()
+	{
+		info->sleep_gate.Close();
+	}
+
+	bool Flush()
+	{
+		const status_t status = nvme_disk_flush(info);
+		if (status != B_OK) {
+			TRACE_ERROR("the cache is not written: %s, shutting down\n",
+				strerror(status));
+		}
+		return status == B_OK;
+	}
+
+	bool Rest()
+	{
+		return nvme_disk_rest(info);
+	}
+
+	bool Shutdown()
+	{
+		return nvme_ctrlr_suspend(info->ctrlr) == 0;
+	}
+};
+
+
 /*!	Before the computer sleeps. Waits for the commands that run; await_status()
 	gives each of them at most 20 seconds. New ones wait at the gate until
 	nvme_disk_resume(). The interrupt handler only reads the queues in memory,
@@ -1807,10 +1888,10 @@ nvme_disk_suspend(void* _cookie, int32 /*state*/)
 	if (info->ctrlr == NULL)
 		return B_OK;
 
-	info->sleep_gate.Close();
-
-	// The shutdown also writes the controller's cache.
-	if (nvme_ctrlr_suspend(info->ctrlr) != 0) {
+	const bool losesPower = !r5_sleep_powers_down()
+		|| nvme_disk_loses_power(info);
+	nvme_sleeping_disk disk = { info };
+	if (!r5_nvme_put_to_sleep(disk, losesPower)) {
 		TRACE_ERROR("the controller does not shut down, not sleeping\n");
 		nvme_disk_resume(info);
 		return B_TIMED_OUT;

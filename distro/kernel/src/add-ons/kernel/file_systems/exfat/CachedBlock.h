@@ -11,6 +11,20 @@
 #include "Volume.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The block cache passes on the error of the disk driver, and each driver has
+	its own. Only the lack of memory says nothing about the disk.
+*/
+static inline status_t
+exfat_block_status(status_t status)
+{
+	return status == B_OK || status == B_NO_MEMORY ? status : B_IO_ERROR;
+}
+// SPDX-SnippetEnd
+
+
 class CachedBlock {
 public:
 							CachedBlock(Volume* volume);
@@ -23,6 +37,12 @@ public:
 			const uint8*	SetTo(off_t block);
 
 			const uint8*	Block() const { return fBlock; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			//! Why SetTo() returned NULL.
+			status_t		Status() const { return fStatus; }
+			// SPDX-SnippetEnd
 			off_t			BlockNumber() const { return fBlockNumber; }
 
 private:
@@ -34,6 +54,11 @@ protected:
 			Volume*			fVolume;
 			off_t			fBlockNumber;
 			uint8*			fBlock;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		fStatus = B_NO_INIT;
+			// SPDX-SnippetEnd
 };
 
 
@@ -90,7 +115,16 @@ CachedBlock::SetTo(off_t block)
 {
 	Unset();
 	fBlockNumber = block;
-	return fBlock = (uint8 *)block_cache_get(fVolume->BlockCache(), block);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const void* data = NULL;
+	fVolume->Cached().Add(block);
+	fStatus = exfat_block_status(block_cache_get_etc(fVolume->BlockCache(),
+		block, &data));
+	fBlock = fStatus == B_OK ? (uint8*)data : NULL;
+	return fBlock;
+	// SPDX-SnippetEnd
 }
 
 #endif	// CACHED_BLOCK_H

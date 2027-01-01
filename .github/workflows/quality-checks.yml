@@ -48,8 +48,12 @@ jobs:
             haiku/headers
             haiku/src/tools/fs_shell
             haiku/src/tools/bfs_shell
+            haiku/src/add-ons/kernel/bus_managers/ata
+            haiku/src/add-ons/kernel/busses/scsi/ahci
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/fat
+            haiku/src/add-ons/kernel/file_systems/ntfs
+            haiku/src/add-ons/kernel/file_systems/ramfs
             haiku/src/add-ons/kernel/file_systems/shared
             haiku/src/system/kernel/fs
             haiku/src/system/kernel/cache
@@ -88,3 +92,46 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/quality/static-check.py "$BASE_SHA" "$HEAD_SHA"
+
+  # A job of its own: the tests take about four minutes, and the job above
+  # already uses more than half of its time (#6535).
+  ext2:
+    name: ext2 tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            distro
+            windows
+            haiku/headers
+            haiku/src/tools/fs_shell
+            haiku/src/tools/bfs_shell
+            haiku/src/add-ons/kernel/bus_managers/ata
+            haiku/src/add-ons/kernel/busses/scsi/ahci
+            haiku/src/add-ons/kernel/file_systems/bfs
+            haiku/src/add-ons/kernel/file_systems/ext2
+            haiku/src/add-ons/kernel/file_systems/fat
+            haiku/src/add-ons/kernel/file_systems/ntfs
+            haiku/src/add-ons/kernel/file_systems/ramfs
+            haiku/src/add-ons/kernel/file_systems/shared
+            haiku/src/system/kernel/fs
+            haiku/src/system/kernel/cache
+            haiku/src/build/libroot
+            haiku/src/servers/launch
+            haiku/src/add-ons/kernel/drivers/input/hid_shared
+
+      - name: Install the tools that make and check ext2 volumes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends e2fsprogs
+
+      - name: ext2 tests with AddressSanitizer and UBSan
+        run: python3 scripts/quality/host-tests.py --only ext2

@@ -16,8 +16,15 @@ class ActivityView;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+class BButton;
+class BCardLayout;
 class BGridLayout;
 class BMenuBar;
+class OverviewView;
+namespace BAppearanceKit {
+	class BChromeView;
+	class BSegmentedControl;
+}
 // SPDX-SnippetEnd
 
 
@@ -33,6 +40,7 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	virtual void		Show();
+	virtual void		Minimize(bool minimize);
 // SPDX-SnippetEnd
 
 			int32		ActivityViewCount() const;
@@ -60,6 +68,9 @@ private:
 			void		_PlaceCards();
 			int32		_Rows(int32 cards) const;
 			void		_AddFirstViews();
+			// The pages Graphs and Overview.
+			void		_ShowPage(int32 page);
+			void		_UpdateOverview(bool minimized);
 // SPDX-SnippetEnd
 
 	BMenuItem*			fAlwaysOnTop;
@@ -70,6 +81,12 @@ private:
 	BGridLayout*		fLayout;
 	BMenuBar*			fMenuBar;
 	BView*				fTop;
+	BAppearanceKit::BChromeView* fPageBar;
+	BAppearanceKit::BSegmentedControl* fPageControl;
+	BButton*			fCopyButton;
+	BView*				fPages;
+	BCardLayout*		fPageLayout;
+	OverviewView*		fOverview;
 // SPDX-SnippetEnd
 #endif
 	BMessenger			fSettingsWindow;

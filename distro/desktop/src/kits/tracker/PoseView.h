@@ -62,6 +62,11 @@ All rights reserved.
 #include <Directory.h>
 #include <FilePanel.h>
 #include <HashSet.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+// SPDX-SnippetEnd
 #include <MessageRunner.h>
 #include <String.h>
 #include <ScrollBar.h>
@@ -138,6 +143,13 @@ public:
 	// directory and this is a desktop pose view.
 	virtual bool Represents(const node_ref*) const;
 	virtual bool Represents(const entry_ref*) const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+
+	// The folder that is shown, for a thread without the lock of the window.
+	void GetTarget(node_ref* _node, entry_ref* _entry) const;
+	// SPDX-SnippetEnd
 
 	BContainerWindow* ContainerWindow() const;
 	const char* ViewStateAttributeName() const;
@@ -195,6 +207,11 @@ public:
 	virtual void Pulse();
 	virtual void ScrollTo(BPoint);
 	virtual void WindowActivated(bool active);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void FrameResized(float width, float height);
+// SPDX-SnippetEnd
 
 	// misc. mode setters
 	void SetMultipleSelection(bool);
@@ -285,14 +302,24 @@ public:
 	void ScrollView(int32 type);
 
 	// column handling
-	void ColumnRedraw(BRect updateRect);
 	bool AddColumn(BColumn*, const BColumn* after = NULL);
 	bool RemoveColumn(BColumn* column, bool runAlert);
 	void MoveColumnTo(BColumn* src, BColumn* dest);
 	bool ResizeColumnToWidest(BColumn* column);
-	BPoint ResizeColumn(BColumn*, float, float* lastLineDrawPos = NULL,
-		void (*drawLineFunc)(BPoseView*, BPoint, BPoint) = 0,
-		void (*undrawLineFunc)(BPoseView*, BPoint, BPoint) = 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! A width the person sets: a column that followed the window stops.
+	void ResizeColumn(BColumn*, float newSize);
+	//! The line down the list while a column is resized.
+	void SetColumnLine(float x);
+	void ClearColumnLine();
+	//! What the content needs, with the Name column at its least width.
+	BRect NaturalExtent() const;
+	BSize ScrollBarSizes() const;
+		// the width of the vertical bar and the height of the horizontal
+	void ControlLookChanged();
+// SPDX-SnippetEnd
 		// returns the bottom right of the last pose drawn or
 		// the bottom right of bounds
 
@@ -314,6 +341,17 @@ public:
 		// return pose at location h, v (search list starting from
 		// bottom so drawing and hit detection reflect the same pose
 		// ordering)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* FindPoseInRow(BPoint where, int32* index, bool wholeRow) const;
+		// for a click: in list mode the empty part of a row counts too, the
+		// whole row or only from the name up to and including the size. A
+		// drop asks FindPose(), so files can still be dropped in the folder
+		// itself when the list is full.
+	BPose* FindPoseToDrag(BPoint where, int32* index) const;
+		// what a press at this place drags; NULL where it starts a rectangle
+// SPDX-SnippetEnd
 	BPose* FindPose(const Model*, int32* index = NULL) const;
 	BPose* FindPose(const node_ref*, int32* index = NULL) const;
 	BPose* FindPose(const entry_ref*, int32* index = NULL) const;
@@ -805,6 +843,13 @@ private:
 	void _ArrangeSoon();
 	void _ArrangeNow();
 	void _MeasureListRow();
+	void _ListRowHeightChanged();
+	void _PlaceColumns();
+	void _FitNameColumn(float width);
+	void _UpdateScrollBars();
+	float _HiddenScrollBarWidth() const;
+	int32 fToday;
+		// WidgetAttributeText::Today() when the dates were drawn
 	void _PlainFontChanged(float before);
 	bool _LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines);
 	void _SyncLabelOverlays(const BPose* only = NULL);
@@ -874,6 +919,9 @@ private:
 // SPDX-License-Identifier: MIT
 	std::map<node_ref, bigtime_t> fAwaitingPoseInfo;
 		// see _AwaitPoseInfo()
+	mutable BLocker fModelLock;
+		// Held to replace or rename fModel, and to read it without the lock of
+		// the window. Nothing else is locked inside it.
 // SPDX-SnippetEnd
 	BStringList fMimeTypesInSelectionCache;
 		// used for mime string based icon highliting during a drag
@@ -884,6 +932,12 @@ private:
 	BCountView* fCountView;
 	float fListElemHeight;
 	float fListOffset;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float fColumnLine;
+		// where a column that is resized ends, -1 when none is
+// SPDX-SnippetEnd
 	float fIconPoseHeight;
 	BPose* fDropTarget;
 	BPose* fAlreadySelectedDropTarget;
@@ -937,7 +991,6 @@ private:
 	bigtime_t fLastDeskbarFrameCheckTime;
 	BRect fDeskbarFrame;
 
-	static OffscreenBitmap* sOffscreen;
 
 	BTextWidget* fTextWidgetToCheck;
 	BTextWidget* fActiveTextWidget;
@@ -968,6 +1021,9 @@ private:
 	bool fPreviewPress;
 		// the mouse went down on the preview button: a click previews,
 		// a drag drags the icon (owner, 6 Dec 2026)
+	bool fExtendOnMouseUp;
+		// Shift or Command and a press in the empty part of a row: a click
+		// selects at the mouse up, a drag starts a rectangle
 // SPDX-SnippetEnd
 
 	typedef BView _inherited;
@@ -1291,13 +1347,6 @@ inline int32
 BPoseView::CountColumns() const
 {
 	return fColumnList->CountItems();
-}
-
-
-inline float
-BPoseView::StartOffset() const
-{
-	return fListOffset + ListIconSize() + kMiniIconSeparator + 1;
 }
 
 

@@ -43,6 +43,9 @@ static const uint8 kContactWidth = 4;
 // Reports that are kept while nobody waits for one: a frame of five fingers
 // takes up to five, one about every 8 ms.
 static const uint32 kKeptReports = 16;
+
+// How many changes in the number of fingers go to the syslog.
+static const int32 kMaxLoggedFingers = 60;
 // SPDX-SnippetEnd
 
 
@@ -64,6 +67,13 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 	fFrameExpected(0),
 	fFrameButtons(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLoggedFingers = 0;
+	fLastTold = 0;
+	fLastTouching = 0;
+	// SPDX-SnippetEnd
 	memset(fContacts, 0, sizeof(fContacts));
 	memset(fButtons, 0, sizeof(fButtons));
 
@@ -124,15 +134,6 @@ TouchpadProtocolHandler::TouchpadProtocolHandler(HIDReport& report,
 			fButtons[fButtonCount++] = item;
 		}
 	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The pad shares its input with its mouse mode: without this a report
-	// that comes in while nobody waits is lost, such as the last one, which
-	// says the fingers were lifted.
-	report.KeepReports(kKeptReports);
-	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -207,6 +208,15 @@ TouchpadProtocolHandler::AddHandlers(HIDDevice& device,
 			delete handler;
 			continue;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The pad shares its input with its mouse mode: without this a report
+		// that comes in while nobody waits is lost, such as the last one, which
+		// says the fingers were lifted.
+		report->KeepReports(kKeptReports);
+		// SPDX-SnippetEnd
 
 		handler->SetNextHandler(handlerList);
 		handlerList = handler;
@@ -333,7 +343,12 @@ status_t
 TouchpadProtocolHandler::_ReadReport(touchpad_movement* movement,
 	bigtime_t timeout, uint32* cookie)
 {
-	status_t result = fReport.WaitForReport(timeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t result = fReport.WaitForReport(timeout, (int32*)cookie,
+		PROTOCOL_HANDLER_COOKIE_FLAG_CLOSED, 0);
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		if (fReport.Device()->IsRemoved())
 			return B_DEV_NOT_READY;
@@ -379,6 +394,22 @@ TouchpadProtocolHandler::_ReadReport(touchpad_movement* movement,
 		if (button->Extract() == B_OK && button->Valid())
 			buttons |= (button->Data() & 1) << (button->UsageID() - 1);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Several fingers that do nothing: the syslog tells whether the touchpad
+	// reported them, and whether it trusted them to be fingers.
+	if ((reported != fLastTold || touching != fLastTouching)
+		&& (reported > 1 || touching > 1 || fLastTold > 1)
+		&& fLoggedFingers < kMaxLoggedFingers) {
+		fLoggedFingers++;
+		TRACE_ALWAYS("touchpad: %" B_PRIu32 " contacts told, %" B_PRIu32
+			" used\n", reported, touching);
+	}
+	fLastTold = reported;
+	fLastTouching = touching;
+	// SPDX-SnippetEnd
 
 	fReport.DoneProcessing();
 

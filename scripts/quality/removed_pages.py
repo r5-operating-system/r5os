@@ -10,6 +10,7 @@ The same goes for fsync() and sync(), which write the pages themselves.
 """
 from __future__ import annotations
 
+import functools
 import pathlib
 import shutil
 import subprocess
@@ -23,11 +24,13 @@ FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
 
 # The calls of fs_shell that go through removed-pages.cpp.
 WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
+    file_cache_write_back
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions
     read_pos write_pos readv_pos writev_pos block_cache_get_writable
     block_cache_get_empty block_cache_discard cache_end_transaction
+    cache_remove_transaction_listener
     cache_start_sub_transaction cache_next_block_in_transaction
     block_cache_get_writable_etc new_vnode publish_vnode
     put_vnode file_cache_create entry_cache_add ioctl""".split()
@@ -46,7 +49,7 @@ FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
 KERNEL_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
     debug.h file_cache.h fs_cache.h fs_info.h fs_interface.h fs_volume.h
     io_requests.h kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
-    util/kernel_cpp.h StorageDefs.h vfs.h""".split()
+    util/kernel_cpp.h StorageDefs.h vfs.h vm/VMCache.h""".split()
 
 # (how the file is cut, its size after that): removed-pages.cpp
 CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
@@ -68,6 +71,8 @@ SYNC = [("fsync", 0), ("sync", 0)]
 GAP = [("gap", 5000), ("gapcut", 5000)]
 # Writes and zeros that fail or stop early.
 APPEND = [(how, 10) for how in ("append", "half", "zeros", "zeroswrite")]
+# Several threads that write at the end.
+BOTH = ("both", 10)
 DISK = {"fat": [("disk", 0), ("disksize", 0), ("diskgrow", 10)],
     "ext2": [("diskkept", 0), ("disksizekept", 0), ("diskgrow", 10)]}
 
@@ -245,8 +250,12 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
         wraps += ",--wrap=ntfs_fuse_getstat"
     if name == "ext2":
         wraps += "".join(f",--wrap={call}" for call in ext2_sync.WRAPPED_CALLS)
+        # The shell has no threads, and the log of ext2 has one.
+        wraps += ",--wrap=fssh_spawn_kernel_thread,--wrap=fssh_resume_thread" \
+            ",--wrap=fssh_wait_for_thread"
     if name == "bfs":
-        wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb"
+        wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb" \
+            ",--wrap=fssh_rw_lock_write_unlock,--wrap=malloc"
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)
@@ -277,86 +286,84 @@ def make_volume(host, name: str, binary: pathlib.Path, work: pathlib.Path,
     return None
 
 
-def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
-        result) -> None:
-    for name in ("bfs", "fat", "ext2", "ntfs"):
-        folder = ROOT / "haiku" / FILE_SYSTEMS / name
-        if not folder.is_dir():
-            print(f"== {name}, removed pages: {folder.relative_to(ROOT)} is "
-                "not in this tree, skipped")
-            continue
-        if name == "ext2" and (shutil.which("mkfs.ext4") is None
-                or shutil.which("e2fsck") is None
-                or shutil.which("debugfs") is None):
-            print("== ext2, removed pages: no e2fsprogs, skipped")
-            continue
-        binary = build_shell(host, build, name, cc, cxx, workers, result)
-        if binary is None:
-            continue
-        work = build / f"cut-{name}" / "run"
-        work.mkdir()
-        env = host.sanitizer_env(build)
-        if name != "bfs":
-            # This is about the order of things. Old leaks and undefined
-            # behaviour in these two are not looked for here.
-            env["ASAN_OPTIONS"] = "detect_leaks=0:" \
-                "detect_stack_use_after_return=1"
-        error = make_volume(host, name, binary, work, env)
-        if error is not None:
-            print(error)
-            result.fail(f"{name}, removed pages: no volume", "see above")
-            continue
+def parts(host, build: pathlib.Path, cc: str, cxx: str, workers: int) -> list:
+    return [(f"{name}, removed pages", functools.partial(run, host, build, name,
+            cc, cxx, workers))
+        for name in ("ntfs", "ext2", "bfs", "fat")]
 
-        # ext2 and NTFS leave a file as long as it was made when a write fails.
-        cases = [("-", *cut) for cut in [*CUTS, TIMES, DENIED, *SYNC]]
-        if name == "ntfs":
-            # Its create() never cuts a file.
-            cases.remove(("-", "create", 0))
-        if name != "fat":
-            cases.append(("-", *LINK))
-        if name in ("bfs", "fat"):
-            cases += [("-", *undo) for undo in UNDO]
-        if name != "ntfs":
-            # NTFS keeps how far a file is written, and writes no zeros here.
-            cases += [("-", *gap) for gap in GAP]
-            cases += [("-", *append) for append in APPEND]
-        cases += [("-", *disk) for disk in DISK.get(name, [])]
-        if name == "bfs":
-            cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
-                *UNDO, *FIRST_ATTRIBUTE]]
-            cases += ABORTED
-        for number, (attribute, how, size) in enumerate(cases):
-            what = "attribute" if attribute != "-" else "file"
-            label = f"{name}, removed pages: {what}, {how}, {size} bytes left"
-            print(f"== {label}")
-            checks = [("checkfs", False)] if name == "bfs" else []
-            problems, output = host.fssh_session(binary, work, env,
-                f"{number}-{what}-{how}-{size}", [
-                    (f"r5cut /myfs/f{number} {attribute} {how} {size}", False),
-                    ("sync", False), *checks, ("quit", False)])
-            said = [line.removeprefix("r5cut: ")
-                for line in output.splitlines() if line.startswith("r5cut: ")]
-            if checks and not problems:
-                problems = host.checkfs_damage(output, 1)
-                if how == "error" or (attribute, how, size) in ABORTED:
-                    # checkfs takes this from the number of used blocks, which
-                    # BFS does not take back after an aborted transaction
-                    # (#5983)
-                    problems = [p for p in problems
-                        if "could be freed" not in p]
-                said += problems
-            if problems or said:
-                if not said:
-                    print(output.rstrip())
-                result.fail(f"{label}: " + "; ".join(said or problems[:4]),
-                    "after a file got shorter, wait for its old pages without "
-                    "a lock that writing a page needs, and let nobody make it "
-                    "longer before that (docs/KERNEL.md, \"Writes that "
-                    "fail\"); the logs are in "
-                    f"generated/quality/cut-{name}/run")
-            else:
-                result.passed.append(label)
-        if name == "ext2":
-            ext2_sync.run(host, binary, work, env, result)
-        elif name == "ntfs":
-            ntfs_links.run(host, binary, work, env, result)
+
+def run(host, build: pathlib.Path, name: str, cc: str, cxx: str, workers: int,
+        work: pathlib.Path, env: dict, result) -> None:
+    folder = ROOT / "haiku" / FILE_SYSTEMS / name
+    if not folder.is_dir():
+        print(f"== {name}, removed pages: {folder.relative_to(ROOT)} is "
+            "not in this tree, skipped")
+        return
+    if name == "ext2" and (shutil.which("mkfs.ext4") is None
+            or shutil.which("e2fsck") is None
+            or shutil.which("debugfs") is None):
+        print("== ext2, removed pages: no e2fsprogs, skipped")
+        return
+    binary = build_shell(host, build, name, cc, cxx, workers, result)
+    if binary is None:
+        return
+    if name != "bfs":
+        # This is about the order of things. Old leaks and undefined
+        # behaviour in these two are not looked for here.
+        env["ASAN_OPTIONS"] = "detect_leaks=0:" \
+            "detect_stack_use_after_return=1"
+    error = make_volume(host, name, binary, work, env)
+    if error is not None:
+        print(error)
+        result.fail(f"{name}, removed pages: no volume", "see above")
+        return
+
+    # ext2 and NTFS leave a file as long as it was made when a write fails.
+    cases = [("-", *cut) for cut in [*CUTS, TIMES, DENIED, *SYNC]]
+    if name == "ntfs":
+        # Its create() never cuts a file.
+        cases.remove(("-", "create", 0))
+    if name != "fat":
+        cases.append(("-", *LINK))
+    if name in ("bfs", "fat"):
+        cases += [("-", *undo) for undo in UNDO]
+    if name != "ntfs":
+        # NTFS keeps how far a file is written, and writes no zeros here.
+        cases += [("-", *gap) for gap in GAP]
+        cases += [("-", *append) for append in APPEND]
+    cases.append(("-", *BOTH))
+    cases += [("-", *disk) for disk in DISK.get(name, [])]
+    if name == "bfs":
+        cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
+            *UNDO, *FIRST_ATTRIBUTE]]
+        cases += ABORTED
+    for number, (attribute, how, size) in enumerate(cases):
+        what = "attribute" if attribute != "-" else "file"
+        label = f"{name}, removed pages: {what}, {how}, {size} bytes left"
+        print(f"== {label}")
+        checks = [("checkfs", False)] if name == "bfs" else []
+        problems, output = host.fssh_session(binary, work, env,
+            f"{number}-{what}-{how}-{size}", [
+                (f"r5cut /myfs/f{number} {attribute} {how} {size}", False),
+                ("sync", False), *checks, ("quit", False)])
+        said = [line.removeprefix("r5cut: ")
+            for line in output.splitlines() if line.startswith("r5cut: ")]
+        if checks and not problems:
+            problems = host.checkfs_damage(output, 1)
+            said += problems
+        if problems or said:
+            if not said:
+                print(output.rstrip())
+            result.fail(f"{label}: " + "; ".join(said or problems[:4]),
+                "a write at the end takes its place with the lock that keeps "
+                "the size (Inode::WriteAt() of BFS)" if how == "both" else
+                "after a file got shorter, wait for its old pages without "
+                "a lock that writing a page needs, and let nobody make it "
+                "longer before that (docs/KERNEL.md, \"Writes that "
+                "fail\")")
+        else:
+            result.passed.append(label)
+    if name == "ext2":
+        ext2_sync.run(host, binary, work, env, result)
+    elif name == "ntfs":
+        ntfs_links.run(host, binary, work, env, result)

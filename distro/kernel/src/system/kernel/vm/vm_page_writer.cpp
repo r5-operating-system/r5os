@@ -240,12 +240,20 @@ public:
 	//! False when the cache removed the page while it was being written.
 	bool IsInCache() const { return fPage->busy_io; }
 	vm_page* Page() const { return fPage; }
+
+	//! After Done(), when no cache is locked anymore.
+	void ReleaseMovedCaches();
 	// SPDX-SnippetEnd
 
 private:
 	vm_page*			fPage;
 	struct VMCache*		fCache;
 	bool				fIsActive;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	VMMovedPage*		fMovedEntries;
+	// SPDX-SnippetEnd
 };
 
 
@@ -253,6 +261,11 @@ PageWriteWrapper::PageWriteWrapper()
 	:
 	fIsActive(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fMovedEntries = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -341,6 +354,20 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 {
 	if (!fIsActive)
 		panic("completing page write wrapper that is not active");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// cut_area() can have moved the page to another cache meanwhile. Who waits
+	// for it does so there, and there it was removed.
+	VMCache* transferCache = fCache;
+	if (fCache->type == CACHE_TYPE_RAM) {
+		VMCache* movedCache = vm_cache_lock_moved_page(fPage, fCache,
+			fMovedEntries);
+		if (movedCache != NULL)
+			fCache = movedCache;
+	}
+	// SPDX-SnippetEnd
 
 	DEBUG_PAGE_ACCESS_START(fPage);
 
@@ -437,8 +464,26 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 		fCache->NotifyPageEvents(fPage, PAGE_EVENT_NOT_BUSY);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCache != transferCache)
+		fCache->Unlock();
+	// SPDX-SnippetEnd
 	fIsActive = false;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+PageWriteWrapper::ReleaseMovedCaches()
+{
+	vm_cache_release_moved_page(fMovedEntries);
+	fMovedEntries = NULL;
+}
+// SPDX-SnippetEnd
 
 
 /*!	The page's cache must be locked.
@@ -740,6 +785,10 @@ PageWriterRun::Finish(PageWriteResult& result)
 	// wait until all pages have been written
 	fWaitEntry.Wait();
 
+	// A woken waiter can run before NotifyAll() has finished with the
+	// condition variable. We may reuse or delete this run immediately.
+	fAllFinishedCondition.WaitForNotifications();
+
 	// The page writer's runs have pages of many files of one disk. When that
 	// fails each write after a long time, the first two are enough: fsync(),
 	// sync() and an unmount wait for the pages of this run.
@@ -763,6 +812,9 @@ PageWriterRun::Finish(PageWriteResult& result)
 	}
 
 	ASSERT(wrapperIndex == fWrapperCount);
+
+	for (uint32 i = 0; i < fWrapperCount; i++)
+		fWrappers[i].ReleaseMovedCaches();
 
 	for (uint32 i = 0; fHoldsReferences && i < fTransferCount; i++) {
 		PageWriteTransfer& transfer = fTransfers[i];
@@ -993,6 +1045,12 @@ ModifiedPageQueue::_PageWriter()
 			// (But first see how the last run ended: programs may wait for it,
 			// and it may have written something.)
 			finishPendingRun();
+			// SPDX-SnippetEnd
+			if (!IsOverQuota())
+				sUnderQuotaCondition.NotifyAll();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (pagesSinceLastSuccessfulWrite > 0)
 				snooze(500000);
 			// SPDX-SnippetEnd
@@ -1076,6 +1134,12 @@ ModifiedPageQueue::_PageWriter()
 			if (page->busy || page->State() != PAGE_STATE_MODIFIED)
 				continue;
 
+			ModifiedPageQueue* pageQueue = cache->ModifiedQueue();
+			if (pageQueue == NULL)
+				pageQueue = vm_page_default_modified_queue();
+			if (pageQueue != this)
+				continue;
+
 			DEBUG_PAGE_ACCESS_START(page);
 
 			// Don't write back wired (locked) pages.
@@ -1106,10 +1170,12 @@ ModifiedPageQueue::_PageWriter()
 
 			// We need our own reference to the store, as it might currently be
 			// destroyed.
-			if (cache->AcquireUnreferencedStoreRef() != B_OK) {
+			status_t status = cache->AcquireUnreferencedStoreRef();
+			if (status != B_OK) {
 				DEBUG_PAGE_ACCESS_END(page);
 				cacheLocker.Unlock();
-				thread_yield();
+				if (status == B_BUSY)
+					thread_yield();
 				continue;
 			}
 
@@ -1737,8 +1803,8 @@ ModifiedPageQueue::IsOverQuota(page_num_t additionalPages)
 	const page_num_t failedPages = FailedPages();
 	const page_num_t writablePages
 		= fCount > failedPages ? fCount - failedPages : 0;
-	bigtime_t estimatedWriteDuration
-		= writablePages * fLastAveragePageWriteDuration;
+	const bigtime_t estimatedWriteDuration = PageWriteQuota::GlobalShare(
+		writablePages, fLastAveragePageWriteDuration, fIsDiskImage);
 	// SPDX-SnippetEnd
 	if ((int64)fCount != fLastReportedModifiedCount
 			|| estimatedWriteDuration != fLastReportedEstimatedWriteDuration) {

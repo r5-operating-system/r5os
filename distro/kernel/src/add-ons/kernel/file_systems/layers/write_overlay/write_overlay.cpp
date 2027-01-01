@@ -178,12 +178,14 @@ public:
 		void				SetModified();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		status_t			Unlink();
 		void				SetDataModified();
 		void				CreateCache();
 
 		void				SetParentDir(OverlayInode *parentDir);
+		void				SetFoundIn(OverlayInode* directory);
 		status_t			CheckMoveTo(OverlayInode* directory);
 
 		bool				IsDirectory();
@@ -510,9 +512,6 @@ OverlayInode::SetDataModified()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 void
 OverlayInode::CreateCache()
 {
@@ -534,7 +533,30 @@ OverlayInode::SetParentDir(OverlayInode *parentDir)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A file that was opened by its number does not know its folder, and
+	attribute_overlay asks it for "..". The lookup that found the file tells it.
+	A folder that is known stays: a rename has its own call for that.
+*/
+void
+OverlayInode::SetFoundIn(OverlayInode* directory)
+{
+	RecursiveLocker locker(fLock);
+	if (fParentID != -1)
+		return;
+	fParentID = directory->InodeNumber();
+	if (fHasDirents && fDirentCount >= 2)
+		fDirents[1]->inode_number = fParentID;
+}
+// SPDX-SnippetEnd
+
+
 // The volume entry lock keeps the parent chain stable during a rename.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 OverlayInode::CheckMoveTo(OverlayInode* directory)
 {
@@ -593,6 +615,7 @@ OverlayInode::IsNonEmptyDirectory()
 status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 OverlayInode::Lookup(const char* name, ino_t* inodeNumber, OverlayInode** _node)
 {
@@ -605,7 +628,16 @@ OverlayInode::Lookup(const char* name, ino_t* inodeNumber, OverlayInode** _node)
 			*inodeNumber = fDirents[i]->inode_number;
 			locker.Unlock();
 
-			return get_vnode(Volume(), *inodeNumber, (void **)_node);
+			OverlayInode* node;
+			const status_t status = get_vnode(Volume(), *inodeNumber,
+				(void **)&node);
+			if (status != B_OK)
+				return status;
+			if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0)
+				node->SetFoundIn(this);
+			if (_node != NULL)
+				*_node = node;
+			return B_OK;
 		}
 	}
 
@@ -1198,13 +1230,18 @@ OverlayInode::WriteData(void* _cookie, off_t position, const void* buffer,
 	size_t length)
 {
 	open_cookie* cookie = (open_cookie*)_cookie;
-	if (cookie != NULL && (cookie->open_mode & O_APPEND) != 0) {
+	const bool append = cookie != NULL && (cookie->open_mode & O_APPEND) != 0;
+	if (append) {
 		// where Write() appends, unless another append comes first
 		position = _Size();
 	}
 
 	_SyncCache(position, length, true);
 	status_t result = Write(_cookie, position, buffer, length, NULL);
+	if (append) {
+		// The data can be further on, behind that of another append.
+		length = max_c((off_t)length, _Size() - position);
+	}
 	_SyncCache(position, length, false);
 	return result;
 }
@@ -1234,7 +1271,11 @@ OverlayInode::SetFlags(void *_cookie, int flags)
 {
 	// we can only handle O_APPEND, O_NONBLOCK is ignored.
 	open_cookie *cookie = (open_cookie *)_cookie;
-	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & ~O_APPEND);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & O_APPEND);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2057,12 +2098,8 @@ OverlayInode::_CreateCommon(const char *name, int type, int perms,
 
 	node->Lock();
 	node->SetDataModified();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (!attribute)
 		node->CreateCache();
-	// SPDX-SnippetEnd
 	node->Unlock();
 
 	if (newInodeNumber != NULL)

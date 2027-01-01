@@ -25,6 +25,7 @@ in front (owner, 23 Dec 2026, docs/design/ICON-PERSPECTIVE.md, section 34):
 	dns_resolver_server a signpost
 	nfs4_idmapper_server a name card
 	airplay_server      the AirPlay sign of the Deskbar on a purple board
+	cast_server         a television
 	input_agent         two keys
 	osd_server          a volume level
 	r5_thumbnailer      four small pictures
@@ -296,6 +297,17 @@ def airplay_server() -> bytes:
 		(1.084, -5.37, -4.65))
 
 
+def cast_server() -> bytes:
+	width, dark = 31, (52, 58, 72)
+	front = _front(width)
+	parts = [([(6, 0), (11, 0), (11, 4), (6, 4)], dark), ([(20, 0), (25, 0), (25, 4), (20, 4)], dark),
+		([(0, 3), (width, 3), (width, 23), (0, 23)], dark)]
+	picture = [front(x, h) for x, h in ((2.2, 5.2), (width - 2.2, 5.2), (width - 2.2, 20.8),
+		(2.2, 20.8))]
+	return with_server(_with(solids((47, 60), width, 3, parts),
+		[(picture, linear(picture, (120, 200, 255), (40, 110, 225)))]), (1.048, -4.13, -4.48))
+
+
 def _key(fl, u, v, colour):
 	"""A key cap: the top is smaller than the foot."""
 	size, height, inset = 17, 7, 2.6
@@ -400,6 +412,7 @@ ICONS = (
 	(nfs4_idmapper_server, ADD_ONS + "file_systems/nfs4/idmapper/nfs4_idmapper_server.rdef",
 		False, "a name card"),
 	(airplay_server, "distro/airplay/AirPlayServer.rdef", False, "the AirPlay sign"),
+	(cast_server, "distro/cast/CastServer.rdef", False, "a television"),
 	(input_agent, REST + "input/InputAgent.rdef", False, "two keys"),
 	(osd_server, REST + "osd/osd_server.rdef", False, "a volume level"),
 	(r5_thumbnailer, "distro/icons/thumbnailer/Thumbnailer.rdef", False, "four small pictures"),

@@ -1,27 +1,10 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5-DeviceManager\n"
-"Language: de\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:44+0000\n"
-"Last-Translator: Component discovery add-on <noreply-addon-"
-"discovery@weblate.org>\n"
-"Language-Team: German <https://hosted.weblate.org/projects/r5/"
-"appsdevicemanager/de/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5-DeviceManager\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:44+0000\nLast-Translator: Component discovery add-on <noreply-addon-discovery@weblate.org>\nLanguage-Team: German <https://hosted.weblate.org/projects/r5/appsdevicemanager/de/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Device Manager"
 msgstr "Geräte-Manager"
-
-#, fuzzy
-msgctxt "PropertiesWindow"
-msgid "%lld bytes"
-msgstr "%lld Byte"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -74,11 +57,6 @@ msgid "Computer"
 msgstr "Computer"
 
 #, fuzzy
-msgctxt "AboutWindow"
-msgid "About Device Manager"
-msgstr "Über Geräte-Manager"
-
-#, fuzzy
 msgctxt "DeviceModel"
 msgid "Human interface devices"
 msgstr "Eingabegeräte (HID)"
@@ -89,13 +67,14 @@ msgid "Turn on driver"
 msgstr "Treiber einschalten"
 
 #, fuzzy
+msgctxt "TurnedOffWindow"
+msgid "%package% (your packages)"
+msgstr "(Ihre Pakete)"
+
+#, fuzzy
 msgctxt "MainWindow"
 msgid "The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers."
-msgstr ""
-"Der Treiber ist ausgeschaltet. Er wird nach einem Neustart beendet.\n"
-"\n"
-"Das Gerät erscheint dann möglicherweise nicht mehr in der Liste. Um den "
-"Treiber wieder einzuschalten, wählen Sie Aktion ▸ Ausgeschaltete Treiber."
+msgstr "Der Treiber ist ausgeschaltet. Er wird nach einem Neustart beendet.\n\nDas Gerät erscheint dann möglicherweise nicht mehr in der Liste. Um den Treiber wieder einzuschalten, wählen Sie Aktion ▸ Ausgeschaltete Treiber."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -111,6 +90,11 @@ msgstr "Treiber ausschalten"
 msgctxt "Report"
 msgid "Properties"
 msgstr "Eigenschaften"
+
+#, fuzzy
+msgctxt "MainWindow"
+msgid "Turned-off drivers"
+msgstr "Ausgeschaltete Treiber…"
 
 #, fuzzy
 msgctxt "DriverControl"
@@ -198,12 +182,9 @@ msgid "Properties"
 msgstr "Eigenschaften"
 
 #, fuzzy
-#| msgid "No driver is installed for this device. If you turned its driver off, Action â¸ Turned-off drivers turns it on again."
 msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
-msgstr ""
-"Für dieses Gerät ist kein Treiber installiert. Wenn Sie seinen Treiber "
-"ausgeschaltet haben, schaltet Aktion ▸ Ausgeschaltete Treiber ihn wieder ein."
+msgstr "Für dieses Gerät ist kein Treiber installiert. Wenn Sie seinen Treiber ausgeschaltet haben, schaltet Aktion ▸ Ausgeschaltete Treiber ihn wieder ein."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -216,14 +197,13 @@ msgid "The driver is turned on. It loads after a restart."
 msgstr "Der Treiber ist eingeschaltet. Er wird nach einem Neustart geladen."
 
 #, fuzzy
-msgctxt "AboutWindow"
-msgid "Manager"
-msgstr "Manager"
-
-#, fuzzy
 msgctxt "MainWindow"
 msgid "Device tree.txt"
 msgstr "Gerätebaum.txt"
+
+msgctxt "PropertiesWindow"
+msgid "Close"
+msgstr ""
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -245,15 +225,14 @@ msgctxt "PropertiesWindow"
 msgid "Driver"
 msgstr "Treiber"
 
+msgctxt "MainWindow"
+msgid "The devices could not be read."
+msgstr ""
+
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Sign in must be running to change a driver."
 msgstr "Die Anmeldung muss laufen, um einen Treiber zu ändern."
-
-#, fuzzy
-msgctxt "AboutWindow"
-msgid "Version %s • Part of R5 Operating System"
-msgstr "Version %s • Teil von R5 Operating System"
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -271,34 +250,14 @@ msgid "About Device Manager…"
 msgstr "Über Geräte-Manager…"
 
 #, fuzzy
-msgctxt "TurnedOffWindow"
-msgid "(your packages)"
-msgstr "(Ihre Pakete)"
-
-#, fuzzy
-msgctxt "MainWindow"
-msgid "Turned-off drivers…"
-msgstr "Ausgeschaltete Treiber…"
-
-#, fuzzy
 msgctxt "Report"
 msgid "Computer"
 msgstr "Computer"
 
 #, fuzzy
-msgctxt "AboutWindow"
-msgid "© 2026 R5OS Contributors"
-msgstr "© 2026 R5OS Contributors"
-
-#, fuzzy
 msgctxt "MainWindow"
 msgid "Devices by connection"
 msgstr "Geräte nach Verbindung"
-
-#, fuzzy
-msgctxt "PropertiesWindow"
-msgid "%.1f MiB"
-msgstr "%.1f MiB"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -368,9 +327,7 @@ msgstr "Die Änderung wurde nicht gespeichert."
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The system does not report which driver serves this device. It may still work."
-msgstr ""
-"Das System meldet nicht, welcher Treiber dieses Gerät bedient. Es "
-"funktioniert möglicherweise trotzdem."
+msgstr "Das System meldet nicht, welcher Treiber dieses Gerät bedient. Es funktioniert möglicherweise trotzdem."
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -378,9 +335,9 @@ msgid "USB bus"
 msgstr "USB-Bus"
 
 #, fuzzy
-msgctxt "PropertiesWindow"
-msgid "%.1f KiB"
-msgstr "%.1f KiB"
+msgctxt "AboutWindow"
+msgid "© 2026 R5 Operating System Contributors"
+msgstr "© 2026 R5OS Contributors"
 
 #, fuzzy
 msgctxt "Report"
@@ -430,9 +387,7 @@ msgstr "Anordnung: alle Details"
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Turning off this driver turns off all devices that use it. The change takes effect after a restart."
-msgstr ""
-"Das Ausschalten dieses Treibers schaltet alle Geräte aus, die ihn verwenden. "
-"Die Änderung wird nach einem Neustart wirksam."
+msgstr "Das Ausschalten dieses Treibers schaltet alle Geräte aus, die ihn verwenden. Die Änderung wird nach einem Neustart wirksam."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -472,9 +427,7 @@ msgstr "Details"
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The driver for this device is turned off. It stops after a restart."
-msgstr ""
-"Der Treiber für dieses Gerät ist ausgeschaltet. Er wird nach einem Neustart "
-"beendet."
+msgstr "Der Treiber für dieses Gerät ist ausgeschaltet. Er wird nach einem Neustart beendet."
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -490,6 +443,11 @@ msgstr "Ausschalten"
 msgctxt "AboutWindow"
 msgid "MIT. Other systems may use and change it."
 msgstr "MIT. Andere Systeme dürfen es verwenden und ändern."
+
+#, fuzzy
+msgctxt "AboutWindow"
+msgid "Device Manager"
+msgstr "Über Geräte-Manager"
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -537,11 +495,6 @@ msgid "Recent system log lines about this device:"
 msgstr "Neueste Systemprotokollzeilen zu diesem Gerät:"
 
 #, fuzzy
-msgctxt "AboutWindow"
-msgid "Device"
-msgstr "Gerät"
-
-#, fuzzy
 msgctxt "System name"
 msgid "Device Manager"
 msgstr "Geräte-Manager"
@@ -571,6 +524,12 @@ msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr "Nach geänderter Hardware suchen"
 
+#. For example: Intel driver (i915)
+#, fuzzy
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr "%maker%-Treiber (%driver%)"
+
 #, fuzzy
 msgctxt "MainWindow"
 msgid "View"
@@ -597,6 +556,11 @@ msgid "[!] no driver, [off] driver turned off"
 msgstr "[!] kein Treiber, [off] Treiber ausgeschaltet"
 
 #, fuzzy
+msgctxt "DeviceModel"
+msgid "PCI bus %bus%, device %device%, function %function%"
+msgstr "PCI-Bus %s, Gerät %s, Funktion %s"
+
+#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Device type:"
 msgstr "Gerätetyp:"
@@ -617,11 +581,6 @@ msgid "Processors"
 msgstr "Prozessoren"
 
 #, fuzzy
-msgctxt "DeviceModel"
-msgid "PCI bus %s, device %s, function %s"
-msgstr "PCI-Bus %s, Gerät %s, Funktion %s"
-
-#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Turn off driver"
 msgstr "Treiber ausschalten"
@@ -635,6 +594,11 @@ msgstr "Treiberdetails…"
 msgctxt "AboutWindow"
 msgid "Hardware names"
 msgstr "Hardwarenamen"
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "Provider:"
+msgstr "Anbieter:"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -670,3 +634,7 @@ msgstr "Datum"
 msgctxt "AboutWindow"
 msgid "License"
 msgstr "Lizenz"
+
+msgctxt "PropertiesWindow"
+msgid "Loading…"
+msgstr ""

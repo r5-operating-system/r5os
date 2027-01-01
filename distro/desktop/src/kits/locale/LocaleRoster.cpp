@@ -33,6 +33,11 @@
 #include <Language.h>
 #include <Locale.h>
 #include <LocaleRosterData.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MimeType.h>
+// SPDX-SnippetEnd
 #include <MutableLocaleRoster.h>
 #include <Node.h>
 #include <Roster.h>
@@ -519,13 +524,27 @@ BLocaleRoster::GetLocalizedFileName(BString& localizedFileName,
 		return status;
 
 	// Try to get entry_ref for signature from above
-	BRoster roster;
 	entry_ref catalogRef;
 	// The signature is missing application/
 	signature.Prepend("application/");
-	status = roster.FindApp(signature, &catalogRef);
-	if (status != B_OK)
-		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// BRoster::FindApp() has the registrar write the application's MIME type
+	// again on every call, 13 ms for each name of a menu. The application
+	// hint that it starts from is enough here; without a valid one FindApp()
+	// searches, and sets it.
+	BMimeType type(signature);
+	BEntry entry;
+	if (type.GetAppHint(&catalogRef) != B_OK
+		|| entry.SetTo(&catalogRef, true) != B_OK || !entry.IsFile()
+		|| entry.GetRef(&catalogRef) != B_OK) {
+		BRoster roster;
+		status = roster.FindApp(signature, &catalogRef);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	BCatalog catalog(catalogRef);
 	const char* temp = catalog.GetString(string, context);

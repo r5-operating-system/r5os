@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # The R5 update site on GitHub Pages (docs/design/INSTALL-UPDATE.md):
-# https://r5-operating-system.github.io/r5os/. Built from the last three
+# https://r5-operating-system.github.io/r5os/updates/. Built from the last three
 # published releases by scripts/update-site.py, which checks every list
 # against the R5 release key and every package against the signed list.
 # Nothing of it is committed to git.
@@ -11,7 +11,8 @@
 # (Settings, Pages). A repository has one Pages site, deployed as a whole:
 # the R5 package repository (docs/design/INSTALL-UPDATE.md, step 1) must be
 # added to this workflow and scripts/update-site.py (repo, repo.info,
-# repo.sha256 at the root next to channel.json), not deployed by a second
+# repo.sha256 at the root, without a channel.json there: Alpha 1 would take
+# it, see scripts/update-site.py), not deployed by a second
 # workflow, which would replace this site.
 
 name: update channel

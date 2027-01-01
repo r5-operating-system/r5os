@@ -1,3 +1,69 @@
+R5 2026.1-alpha1 Build 10138 - USB sticks open right away
+
+Plug in a USB stick and it opens, without a question first. Settings now grows along with large text, so the names in the list fit.
+
+R5 2026.1-alpha1 Build 10137 - One question for your passwords
+
+When an app wants to use your saved passwords, R5 now asks once instead of twice. And Find tells you when it could not search a whole disk.
+
+R5 2026.1-alpha1 Build 10136 - Open a package file
+
+Did you download a package for R5? Double-click it, and Appsolutely shows what it is and installs it for you.
+
+The text editor Pe works again. If you have an Epson printer, you can set the brightness, contrast and color of a print. Find can look for files you changed a few minutes ago.
+
+R5 2026.1-alpha1 Build 10135 - A new MediaPlayer
+
+MediaPlayer has a new look. It shows the cover of your music, and in full screen the controls disappear when you stop moving the mouse.
+
+Search in the Deskbar menu shows results from the first letter. If you use two screens, you can choose a resolution for each one.
+
+R5 2026.1-alpha1 Build 10134 - Atomic Tanks, and AMD's own driver
+
+Atomic Tanks is now available in Appsolutely. Aim, fire, and buy something bigger for the next round. It first came out for BeOS in 2000 and has been remade for R5.
+
+On some computers with AMD graphics, R5 now uses AMD's own driver. The graphics card renders your desktop and plays your films.
+
+R5 2026.1-alpha1 Build 10133 - Click anywhere in the row
+
+In Tracker you had to click exactly on a file's name to select it. Now you can click anywhere in the row. Activity Monitor shows what your graphics card is doing, and you can open network folders that need a password.
+
+R5 2026.1-alpha1 Build 10132 - Three old games are back
+
+BeBattle, Abombniball and 4 Wins are now available in Appsolutely. They first came out between 1999 and 2001 and have been remade for R5. In BeBattle and Abombniball, you can switch back to the original look.
+
+R5 2026.1-alpha1 Build 10131 - Intel's own graphics driver
+
+Some laptops with Intel graphics now use Intel's own driver. The GPU renders the desktop and decodes video, which takes load off the processor.
+
+R5 2026.1-alpha1 Build 10130 - See your graphics card
+
+The Display page in Settings now shows which graphics card you have, which driver it uses, and whether hardware acceleration is on.
+
+R5 2026.1-alpha1 Build 10129 - Postan for Mastodon, and a TowerUp update
+
+Postan, an app for Mastodon, is now available in Appsolutely. Use it to read your timeline, reply to people and post pictures. TowerUp has been updated: you can remodel rooms, tenants can have pets, and there are things to find underground.
+
+R5 2026.1-alpha1 Build 10128 - WebPositive keeps your logins
+
+WebPositive forgot saved logins and sometimes lost your history. Now both are still there the next time you open it. There is a button to reload a page, and websites with their own fonts or shadows look right.
+
+R5 2026.1-alpha1 Build 10127 - Tidier folders
+
+Your folders look calmer. The rows have more room, a selected file gets a soft blue band, and dates are short, like "Today, 9:12 AM". You can see what kind of file something is too. Want more files in view? Choose a smaller row height on the Tracker page in Settings.
+
+R5 2026.1-alpha1 Build 10126 - Save on a USB stick
+
+Writan couldn't save a document on most USB sticks, because they're made for Windows too. Now it can.
+
+R5 2026.1-alpha1 Build 10125 - Scroll with two fingers
+
+On some laptops the touchpad ignored two fingers, and tapping did nothing, until you changed something on the Touchpad page in Settings. Now you can scroll and tap from the start.
+
+R5 2026.1-alpha1 Build 10124 - Build a tower
+
+TowerUp is in Appsolutely, a game about a tower and everyone in it. Put up homes, offices, shops and a cinema, and watch the builders and the crane at work. Then people move in, and they'd like the elevator to hurry up.
+
 R5 2026.1-alpha1 Build 10123 - Make a game on R5
 
 Appsolutely now has apps from R5 itself. The first one is Godot, so you can make your own games. If your computer has a touch screen, Settings has a page for it, where you can try out tapping, scrolling and zooming.
@@ -188,7 +254,7 @@ Web pages, cookies and secure connections are checked more carefully now, and so
 
 On IPv6, R5 first checks that no other device on your network is already using an address before it takes it. And it ignores router announcements that don't come from your own network.
 
-Games and programs made with SDL 2 or SDL 3 can now draw with Vulkan in an R5 window.
+Games and programs made with SDL 2 or SDL 3 can now render with Vulkan in an R5 window.
 
 
 R5 2026.1-dev Build 10088 - Review documents together in Quill
@@ -353,23 +419,23 @@ The Deskbar got a makeover as well. It can float on your desktop as a rounded ba
 R5 2026.1-dev Build 10067 - Power in Settings
 Settings has a Power page under System. It shows your battery: how full it is, how long it lasts and how healthy it is. Choose how fast the processor may run, separately on battery and plugged in: Power saver, Balanced or Performance. Balanced is the new standard. Set when the screen turns off after you stop using the computer, what closing the lid does, and what the power button does; by default it now asks before it shuts down. A slider sets the brightness of the screen, where the screen allows it. Only an administrator changes these settings, and they count for everyone on the computer; anyone can change the brightness. Sleep is not there yet, so its choices are gray for now. PowerStatus and CPU Info show the same information, and CPU Info also shows the profile in use. On a computer with a battery, the battery is in the Deskbar from the first sign-in.
 
-R5 2026.1-dev Build 10066 - Windows are drawn on the graphics chip
-Windows are now drawn on the graphics chip when the computer has one R5 supports. On any other computer, and in a virtual machine, the same drawing runs on the processor and uses more of it. Safe mode in the boot menu keeps the classic drawing.
+R5 2026.1-dev Build 10066 - Windows are rendered by the GPU
+Windows are now rendered by the GPU if R5 supports it. On other computers, and in a virtual machine, they are rendered in software, which uses more processor time. Safe mode in the boot menu keeps the classic desktop.
 
 R5 2026.1-dev Build 10065 - Game controllers in Settings
 Settings has a Game controllers page under Devices. Every controller you plug in with USB or pair over Bluetooth shows as a card at the bottom, and the page shows a picture of your own model, such as a PlayStation, Xbox or Nintendo controller or an 8BitDo M30. Buttons, sticks and triggers light up on the picture as you use them. Set up buttons fixes a controller whose buttons are mixed up. On a DualSense or DualShock 4 you can try the rumble, see the controller tilt and turn, and on a DualSense feel the trigger effects. A controller's battery shows in the Bluetooth menu of the Deskbar. With no controller connected, the page shows a gray example and a shortcut to Bluetooth.
 
 R5 2026.1-dev Build 10064 - The desktop on the graphics chip, now on by default
-The desktop is now put together on the graphics chip by default, with soft shadows, frosted glass and the animations. On the Ryzen 5 5625U the chip does the work; on other computers, and in a virtual machine, the same desktop is drawn in software, which uses more processor time. To get the classic desktop back, choose Safe mode in the boot menu.
+The desktop is now put together on the graphics chip by default, with soft shadows, frosted glass and the animations. On the Ryzen 5 5625U the chip does the work; on other computers, and in a virtual machine, the same desktop is rendered in software, which uses more processor time. To get the classic desktop back, choose Safe mode in the boot menu.
 
 R5 2026.1-dev Build 10063 - A preview of the desktop on the graphics chip
-R5 can now put the desktop together on the graphics chip, as a preview that is off by default. Every window then gets its own picture, and the chip combines them, so windows can have a soft shadow, and tabs and menus can let the desktop show through as frosted glass. Settings, Appearance, Look and feel has a Window effects box: Shadow, Frosted glass and Animations each turn on or off, and a slider chooses Quiet, Balanced or Glassy; less effect uses less processor time. Windows fade in and out. Vulkan programs go to the screen without an extra copy on the Ryzen 5 5625U. Full-screen games and programs that draw straight to the screen keep working, and if the graphics chip fails, the desktop carries on the classic way. On a computer without a supported chip, the same desktop is drawn in software. A program that unloads a library and then starts a new thread no longer crashes, and a full-screen program that is stopped gives the screen back.
+R5 can now put the desktop together on the graphics chip, as a preview that is off by default. Every window then gets its own picture, and the chip combines them, so windows can have a soft shadow, and tabs and menus can let the desktop show through as frosted glass. Settings, Appearance, Look and feel has a Window effects box: Shadow, Frosted glass and Animations each turn on or off, and a slider chooses Quiet, Balanced or Glassy; less effect uses less processor time. Windows fade in and out. Vulkan programs go to the screen without an extra copy on the Ryzen 5 5625U. Full-screen games and programs that render straight to the screen keep working, and if the graphics chip fails, the desktop carries on the classic way. On a computer without a supported chip, the same desktop is rendered in software. A program that unloads a library and then starts a new thread no longer crashes, and a full-screen program that is stopped gives the screen back.
 
 R5 2026.1-dev Build 10062 - Network settings in Settings
 Settings has two new pages under Network. Connections shows your network connections and, for each one, its status, IPv4 and IPv6 setup and DNS servers; you can switch a connection on or off, set an address by hand, and choose your own DNS servers. Discovery shows your computer's name on the local network, lets you rename it, choose whether other devices may find it, and turn file transfer (FTP), remote login (SSH) and Telnet on or off; it also lists printers, AirPlay speakers and other computers it finds. R5 now starts announcing its name on a connection as soon as that connection is up, and announces a new name right away. The separate Network program is still installed.
 
-R5 2026.1-dev Build 10061 - The graphics chip draws your programs
-On laptops with an AMD Ryzen 5 5625U, R5 now uses the graphics chip by default for Vulkan and OpenGL programs, such as the teapot demos: they draw several times faster than before. R5 first checks at start that the chip and its firmware are in order; otherwise everything draws in software as before. If the chip stops responding, R5 restarts it on its own and programs can carry on; if it happens again, R5 switches to software drawing until the next restart. Programs no longer crash on a settings file that was cut short when the computer was switched off with the power button.
+R5 2026.1-dev Build 10061 - GPU rendering for your programs
+On laptops with an AMD Ryzen 5 5625U, R5 now uses the graphics chip by default for Vulkan and OpenGL programs, such as the teapot demos: they render several times faster than before. R5 first checks at start that the chip and its firmware are in order; otherwise everything is rendered in software as before. If the chip stops responding, R5 restarts it on its own and programs can carry on; if it happens again, R5 switches to software rendering until the next restart. Programs no longer crash on a settings file that was cut short when the computer was switched off with the power button.
 
 R5 2026.1-dev Build 10060 - Wi-Fi in Settings
 Settings has a Wi-Fi page under Network: turn Wi-Fi on or off, see the networks around you, join one with its password, and forget a network you no longer use. On a computer with Wi-Fi, the network icon in the Deskbar shows the Wi-Fi arcs, and its menu has Wi-Fi settings. Laptops with a MediaTek MT7921 or MT7922 Wi-Fi card, such as many AMD Ryzen laptops, get a driver for it and for its Bluetooth. The separate WiFi program is also installed.
@@ -390,7 +456,7 @@ R5 2026.1-dev Build 10055 - See what your MIDI controller sends
 MIDI keyboards and controllers send their notes and knobs to programs again. MIDI Monitor, in the Applications menu, shows every message a MIDI device sends, one line each: the time, the device, the channel, what the message means and its bytes. You can show one device, pause the list, and hide the clock.
 
 R5 2026.1-dev Build 10054 - Vulkan in a window
-Vulkan programs can draw in an ordinary window. On AMD Ryzen laptops this uses the GPU, as an experimental option, with software as the fallback.
+Vulkan programs can render in an ordinary window. On AMD Ryzen laptops this uses the GPU, as an experimental option, with software as the fallback.
 
 R5 2026.1-dev Build 10053 - Your screen at a glance
 Display shows your screen and your workspaces at a glance. Resolution still waits for Apply, and asks you to keep the picture. The workspace columns and rows change right away.
@@ -408,7 +474,7 @@ R5 2026.1-dev Build 10049 - Visual Identity
 The Deskbar button is the R5 mark. The boot screen shows that mark beside R5 Operating System. About R5 opens with the same heading, the version and the build, then the processors, memory, kernel, and time running, then What's new, Credits, and Licenses. The boot disk icon carries the same mark.
 
 R5 2026.1-dev Build 10048 - Vulkan teapot
-Demos includes VulkanTeapot. It draws a teapot with Vulkan. On a machine without a supported graphics chip it uses the software driver. The window title shows the device.
+Demos includes VulkanTeapot. It renders a teapot with Vulkan. On a machine without a supported graphics chip it uses the software driver. The window title shows the device.
 
 R5 2026.1-dev Build 10047 - Virtual surround
 Audio settings can play multi-channel sound in headphones as a simple spatial mix. Virtual surround is Off or On. Restart media services to apply it.
@@ -526,7 +592,7 @@ Tracker keeps a long name inside the copy window, and that window grows with the
 The leaf menu says Shut down, with the same words as the question. An empty Recent menu stays on the screen. Escape closes an open menu. A vertical Deskbar does not shrink below one icon row.
 
 R5 2026.1-dev Build 10018 - OpenGL
-OpenGL drawing uses Mesa 25. A demo such as GLTeapot still draws on the processor, not on the graphics chip. The older Mesa 22 package is no longer on this disk.
+OpenGL now uses Mesa 25. A demo such as GLTeapot is still rendered by the processor, not by the graphics chip. The older Mesa 22 package is no longer on this disk.
 
 R5 2026.1-dev Build 10017 - License links
 The Licenses tab uses the same green headings as What's new. It links to the license pages, and lists the same components as Credits, including their license text.

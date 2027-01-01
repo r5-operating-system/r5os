@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# Host test of the transfer lists of the UHCI driver (issue #5885):
+# Host test of the transfer lists of the UHCI driver (issues #5885 and #6167):
 # scripts/usb-host/uhci_test.cpp. It reads two unchanged Haiku headers from
 # the Haiku tree and changes nothing there. A few seconds.
 #

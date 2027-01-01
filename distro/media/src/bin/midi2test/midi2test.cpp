@@ -239,6 +239,32 @@ test_helpers()
 
 
 static void
+test_input()
+{
+	// A note, the first part of a SysEx, and the rest of it.
+	const uint8 bytes[] = { 0x90, 60, 64, 0xf0, 1, 2, 3, 0xf7 };
+	const uint32 expected[] = { 0x40903c00, 0x80000000, 0x30030102, 0x03000000 };
+	midi2_input input;
+	midi2_input_init(&input);
+	uint32 got[8];
+	size_t total = 0;
+	for (size_t at = 0; at < sizeof(bytes) && total < 4;) {
+		const size_t end = at < 5 ? 5 : sizeof(bytes);
+		size_t used = 0;
+		size_t count = 0;
+		if (midi2_input_add(&input, bytes + at, end - at, &used, got + total,
+				&count) != B_OK) {
+			break;
+		}
+		at += used;
+		total += count;
+	}
+	expect(total == 4 && memcmp(got, expected, sizeof(expected)) == 0,
+		"MIDI 1.0 bytes become packets");
+}
+
+
+static void
 test_property()
 {
 	const char* header = "{\"resource\":\"DeviceInfo\"}";
@@ -1149,6 +1175,7 @@ int
 main()
 {
 	test_helpers();
+	test_input();
 	test_property();
 	test_more();
 	test_spray();

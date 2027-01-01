@@ -25,12 +25,12 @@ msgctxt "DeviceModel"
 msgid "Cameras"
 msgstr ""
 
-msgctxt "MainWindow"
-msgid "Turn on driver"
-msgstr ""
-
 msgctxt "PropertiesWindow"
 msgid "Not available"
+msgstr ""
+
+msgctxt "MainWindow"
+msgid "Turn on driver"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -53,6 +53,10 @@ msgctxt "PropertiesWindow"
 msgid "Turn on driver"
 msgstr ""
 
+msgctxt "TurnedOffWindow"
+msgid "%package% (your packages)"
+msgstr ""
+
 msgctxt "MainWindow"
 msgid "The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers."
 msgstr ""
@@ -67,6 +71,10 @@ msgstr ""
 
 msgctxt "Report"
 msgid "Properties"
+msgstr ""
+
+msgctxt "MainWindow"
+msgid "Turned-off drivers"
 msgstr ""
 
 msgctxt "DriverControl"
@@ -141,16 +149,20 @@ msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
 msgstr ""
 
-msgctxt "MainWindow"
-msgid "The driver is turned on. It loads after a restart."
-msgstr ""
-
 msgctxt "PropertiesWindow"
 msgid "Unknown"
 msgstr ""
 
 msgctxt "MainWindow"
+msgid "The driver is turned on. It loads after a restart."
+msgstr ""
+
+msgctxt "MainWindow"
 msgid "Device tree.txt"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "Close"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -170,6 +182,10 @@ msgid "Driver"
 msgstr ""
 
 msgctxt "MainWindow"
+msgid "The devices could not be read."
+msgstr ""
+
+msgctxt "MainWindow"
 msgid "Sign in must be running to change a driver."
 msgstr ""
 
@@ -185,20 +201,8 @@ msgctxt "MainWindow"
 msgid "About Device Manager…"
 msgstr ""
 
-msgctxt "TurnedOffWindow"
-msgid "(your packages)"
-msgstr ""
-
-msgctxt "MainWindow"
-msgid "Turned-off drivers…"
-msgstr ""
-
 msgctxt "Report"
 msgid "Computer"
-msgstr ""
-
-msgctxt "AboutWindow"
-msgid "© 2026 R5OS Contributors"
 msgstr ""
 
 msgctxt "MainWindow"
@@ -263,6 +267,10 @@ msgstr ""
 
 msgctxt "DeviceModel"
 msgid "USB bus"
+msgstr ""
+
+msgctxt "AboutWindow"
+msgid "© 2026 R5 Operating System Contributors"
 msgstr ""
 
 msgctxt "Report"
@@ -410,19 +418,24 @@ msgid "Hidden device"
 msgstr ""
 
 msgctxt "MainWindow"
-msgid "View"
-msgstr ""
-
-msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr ""
 
-msgctxt "PropertiesWindow"
-msgid "File size:"
+#. For example: Intel driver (i915)
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr ""
+
+msgctxt "MainWindow"
+msgid "View"
 msgstr ""
 
 msgctxt "PropertiesWindow"
 msgid "This device is no longer connected."
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "File size:"
 msgstr ""
 
 msgctxt "MainWindow"
@@ -431,6 +444,10 @@ msgstr ""
 
 msgctxt "Report"
 msgid "[!] no driver, [off] driver turned off"
+msgstr ""
+
+msgctxt "DeviceModel"
+msgid "PCI bus %bus%, device %device%, function %function%"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -449,10 +466,6 @@ msgctxt "DeviceModel"
 msgid "Processors"
 msgstr ""
 
-msgctxt "DeviceModel"
-msgid "PCI bus %s, device %s, function %s"
-msgstr ""
-
 msgctxt "PropertiesWindow"
 msgid "Turn off driver"
 msgstr ""
@@ -463,6 +476,10 @@ msgstr ""
 
 msgctxt "AboutWindow"
 msgid "Hardware names"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "Provider:"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -491,4 +508,8 @@ msgstr ""
 
 msgctxt "AboutWindow"
 msgid "License"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "Loading…"
 msgstr ""

@@ -46,6 +46,9 @@ struct StoreApp {
 			bool				desktop;
 				// an app a person starts, not a library or a tool
 			bool				installed;
+			bool				canOpen;
+				// the installed package has a program in Deskbar's menu,
+				// what Open starts
 			BPackageKit::BPackageVersion
 								installedVersion;
 			off_t				installedSize;
@@ -63,6 +66,9 @@ struct StoreApp {
 				// empty when that is not known
 			BString				installedSourceId;
 				// its identifier, the same as the depot's
+			BString				filePath;
+				// a package file the person opened (StoreCatalog::AddFile()),
+				// not a package of a source
 };
 
 
@@ -71,6 +77,16 @@ struct StoreApp {
 */
 class StoreCatalog {
 public:
+	// what an app's install, update or removal does (BusyText())
+	enum busy_state {
+		BUSY_WAITING		= 0,
+		BUSY_INSTALLING		= 1,
+		BUSY_UPDATING		= 2,
+		BUSY_REMOVING		= 3,
+
+		BUSY_STATE_COUNT	= 4
+	};
+
 								StoreCatalog();
 
 			void				Rebuild(Model& model);
@@ -78,6 +94,11 @@ public:
 	const	std::vector<StoreApp>&
 								Apps() const;
 	const	StoreApp*			Find(const BString& name) const;
+
+			// A package file the person opened (#5933). Its name here is the
+			// path, which Find() takes; no package has a "/" in its name. It
+			// is in none of the lists.
+			status_t			AddFile(const BString& path);
 
 			int32				CountUpdates() const;
 			int32				CountAlsoFromR5() const;
@@ -135,6 +156,9 @@ public:
 			// buttons are gray then. Empty clears it. Window thread only.
 			void				SetBusy(const BString& name, const BString& label);
 			BString				BusyLabel(const BString& name) const;
+			// The label of each state; the lists keep room for the widest
+			// (AppListView::ReserveActions()).
+	static	const char*			BusyText(busy_state state);
 
 			// What an app requires (InstallPlanner), kept by name; a new
 			// plan takes the place of the old one. Window thread only.
@@ -159,8 +183,13 @@ public:
 			void				ForgetMissingPictures();
 
 private:
+			void				_UpdateFiles();
+
+private:
 			std::vector<StoreApp>
 								fApps;
+			std::map<BString, StoreApp>
+								fFiles;
 			std::map<BString, size_t>
 								fIndex;
 			int32				fUpdates;

@@ -457,9 +457,23 @@ enum {
 	AS_R5_SHARE_ASYNC,
 	AS_R5_SHARE_PRESENT_ASYNC,
 	AS_R5_SHARE_STATUS,
-// SPDX-SnippetEnd
+
+	// The corners of a window one by one (libr5ui): a program's own
+	// (set_window_corner_radii()), and those of the frame that the decorator
+	// draws round it (get_window_frame_radii()).
+	AS_R5_SET_WINDOW_CORNER_RADII,
+	AS_R5_GET_WINDOW_FRAME_RADII,
+
+	// The tab of a program's own window is a button of the program (libr5ui,
+	// set_window_tab_button()).
+	AS_R5_SET_WINDOW_TAB_BUTTON,
+
+	// Whether a graphics card renders the desktop now (libr5power,
+	// r5_is_gpu_accelerated()).
+	AS_R5_GPU_RENDERS_DESKTOP,
 
 	AS_LAST_CODE
+// SPDX-SnippetEnd
 };
 
 // bitmap allocation flags

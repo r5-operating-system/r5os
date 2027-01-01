@@ -2,15 +2,15 @@
 
 Readable list for users and release builds. The rules are `docs/LICENSING.md`. This is not a complete bill of materials for the Haiku tree or for every package inside an R5 image. Components that have not been inspected are unresolved, not MIT.
 
+The apps by other makers and the small games that people install from Appsolutely are not on the image. Their notices are in `THIRD_PARTY_NOTICES.md` of https://github.com/r5-operating-system/r5-apps.
+
 ## Haiku
 
 R5 is an independent system based on Haiku. Haiku’s own copyright notices and licenses stay on Haiku’s files. Much of Haiku is MIT; the tree is not all MIT. This repository does not relicense it.
 
-The preferences wrench on Settings page icons and home cards is Haiku’s unmodified `data/artwork/icons/Overlay_prefs`, copied to `distro/settings/overlay-prefs.hvif`. `data/artwork/ReadMe` releases the icons under the MIT license. About R5 does not use that wrench.
-
 The seven boot-progress icons are unmodified Haiku drawings, MIT, copyright Haiku, Inc. and its contributors: Kernel, Harddisk_Development, Devices, Harddisk, Virtual_Memory, Config_Folder, and Window. The SVGs and the list are in `distro/artwork/boot_splash/icons-src/`. `SOURCES.md` names each file. The 308×80 strip is built from renders of those SVGs.
 
-The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`), and since 9 Dec 2026 the mail folder, queries folder and Trash (`R_MailDirIcon`, `R_QueryDirIcon`, `R_TrashIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. Since 10 Dec 2026 the icons of the standard folders (`distro/icons/user_folder_icons.inc`) are Tracker's folder from `R_HomeDirIcon` with an unmodified Haiku icon as a badge (Haiku's PDF document icon without its flag, and the `File_Image_3` and `File_Audio` artwork in `distro/icons/haiku-file-icons/`); both notices apply. The Shared folder (23 Dec 2026) is that folder with two people drawn by R5, and Videos has a clapperboard drawn by R5. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Those pictures do not get the preferences wrench. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
+The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`), and since 9 Dec 2026 the mail folder, queries folder and Trash (`R_MailDirIcon`, `R_QueryDirIcon`, `R_TrashIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. Since 10 Dec 2026 the icons of the standard folders (`distro/icons/user_folder_icons.inc`) are Tracker's folder from `R_HomeDirIcon` with an unmodified Haiku icon as a badge (Haiku's PDF document icon without its flag, and the `File_Image_3` and `File_Audio` artwork in `distro/icons/haiku-file-icons/`); both notices apply. The Shared folder (23 Dec 2026) is that folder with two people drawn by R5, and Videos has a clapperboard drawn by R5. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
 
 Sendan (`distro/apps/sendan`) carries two pieces of Haiku Mail, both under the Open Tracker License, copyright Be Incorporated: the toolbar pictures of `src/apps/mail/pictures.rdef`, unmodified, in `MailIcons.rdef` (notice `distro/apps/sendan/MAIL_ICON_NOTICE.txt`), and the HTML-to-text filter of `src/apps/mail/Content.cpp` in `HtmlToText.cpp`, with its license header kept and R5's changes as MIT snippets. The rest of Sendan is MIT.
 
@@ -44,11 +44,25 @@ Location: the build recipe `distro/libarchive/build-libarchive.sh` (MIT, R5 Oper
 
 The `libarchive` package carries libarchive's `COPYING` and lz4's `lib/LICENSE` in `/boot/system/data/licenses` (`libarchive`, `lz4`), and in `/boot/system/documentation/packages/libarchive/` a `NOTICES.txt` with every copyright and licence comment of the compiled source files, unmodified, and a `SOURCE.txt` with the source URLs and hashes. The HaikuPorts packages carry their own licence files. No crypto library, iconv, libxml2, expat, libb2 or lzo2 is linked. The rar readers are libarchive's own code; no unRAR code is in libarchive or anywhere in R5. All parts are permissive; no source offer is required.
 
+### FFmpeg (Media Kit)
+
+Location: the build recipe `distro/ffmpeg` (`build-ffmpeg.sh`, `pins.sh`, `notices.py`, MIT, R5 Operating System Contributors) with one patch, `distro/ffmpeg/patches/r5-symbol-versions.patch`, that gives the symbol versions names of their own. The release archive is not stored in git; the recipe fetches it by sha256. The six libraries `libavcodec_r5.so.62`, `libavfilter_r5.so.11`, `libavformat_r5.so.62`, `libavutil_r5.so.60`, `libswresample_r5.so.6` and `libswscale_r5.so.9` are in the package `haiku_datatranslators`, in `/boot/system/lib`, on the regular image. The minimum image has no media plugins and no FFmpeg. The full report is `docs/FFMPEG-LICENSE-REPORT.md`.
+
+| Piece | Project | License |
+|---|---|---|
+| The six libraries | [FFmpeg](https://ffmpeg.org) 8.1.4. Copyright 2000-2026 Fabrice Bellard and the FFmpeg developers. Built without `--enable-gpl`, `--enable-version3` and `--enable-nonfree`; the recipe stops when a file under the GPL is compiled in. Text: `LICENSES/LGPL-2.1.txt` | LGPL-2.1-or-later |
+| `jfdctfst.c`, `jfdctint_template.c`, `jrevdct.c` | Thomas G. Lane, 1991-1996. This software is based in part on the work of the Independent JPEG Group | IJG |
+| Parts of the sources with a notice of their own, such as `x86inc.asm` (x264 project), `ilbcdec.c` (the WebRTC project), `speexdec.c` and `af_arnndn.c` (Xiph.Org Foundation and others), `oggdec.c` (Michael Ahlberg, Måns Rullgård), `avsscanf.c` (Rich Felker) and `adler32.c` (Mark Adler) | The holders that each file names | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Zlib |
+
+The libraries are linked with bzip2, dav1d, game_music_emu, libiconv, liblzma, libopenmpt, libtheora, libxml2, OpenSSL and zlib. Those are separate files from HaikuPorts packages, which carry their own licences.
+
+`haiku_datatranslators` has in `/boot/system/documentation/packages/r5_ffmpeg/` the LGPL text (`COPYING.LGPLv2.1`), FFmpeg's `LICENSE.md` and `CREDITS`, a `NOTICES.txt` with every notice of the compiled source files that have a licence of their own, unmodified, and a `SOURCE.txt` with the source, its hash and the `configure` line. The source itself (archive, patch and recipe) is `r5_ffmpeg-8.1.4-1-source.tar.xz` on the release page of the build input `r5_ffmpeg`.
+
 ### vkQuake2
 
 Location: the fork [r5-operating-system/vkQuake2](https://github.com/r5-operating-system/vkQuake2) (branch `r5`, forked from `https://github.com/kondrak/vkQuake2`, containing the engine fixes, the MIT R5 platform layer in `r5/`, and `r5/Makefile`), pinned by commit hash in `distro/vkquake2/vkquake2.ref`. This repository holds only the R5 packaging recipe (`distro/vkquake2/build-vkquake2.sh`), the R5-only First-Start window (`distro/vkquake2/r5_first_start.cpp`, `r5_first_start.h`), and the application resource/icon (`distro/vkquake2/vkQuake2.rdef`). The full engine source is not stored in the R5 repository; the license text is `LICENSES/GPL-2.0-or-later.txt` and `vkquake2-1.5.10-1-x86_64.hpkg` is installed in `/boot/system/apps/vkQuake2/` with its Deskbar entry in `Applications`.
 
-vkQuake2 1.5.10 (fork commit `dfdba02b19bc8748951e1e76b945603d63835736` based on upstream `6763f207229f97cffabb6fc2da72017a794b139b`), based on id Software Quake II v3.21 with KolorSoft 1.1 software renderer (`ref_soft`): GNU General Public License v2.0 or later (`GPL-2.0-or-later`). Copyright (C) 1997-2001 Id Software, Inc.; Copyright (C) 2018-2026 Krzysztof Kondrak and contributors. Bundled Vulkan Memory Allocator (`ref_vk/vk_mem_alloc.h`): MIT, Copyright (c) 2017-2026 Advanced Micro Devices, Inc. New R5 files in the fork (`r5/`) and in this repository (`distro/vkquake2/`) are MIT, Copyright 2026 R5OS Contributors; the combined binary is distributed under `GPL-2.0-or-later`. Source offer: the complete corresponding source at the pinned commit in `https://github.com/r5-operating-system/vkQuake2` together with R5's First-Start window and reproducible cross-build script (`distro/vkquake2/build-vkquake2.sh`). No proprietary Quake II game data (`pak0.pak`) is shipped in either repository or the OS image; on first start the user may download the official unmodified Quake II demo (verified by SHA-256) or select their own `baseq2` folder.
+vkQuake2 1.5.10 (fork commit `54f6e4916e717b31c9a4bc8b9ddef7eff9acabec` based on upstream `6763f207229f97cffabb6fc2da72017a794b139b`), based on id Software Quake II v3.21 with KolorSoft 1.1 software renderer (`ref_soft`): GNU General Public License v2.0 or later (`GPL-2.0-or-later`). Copyright (C) 1997-2001 Id Software, Inc.; Copyright (C) 2018-2026 Krzysztof Kondrak and contributors. Bundled Vulkan Memory Allocator (`ref_vk/vk_mem_alloc.h`): MIT, Copyright (c) 2017-2026 Advanced Micro Devices, Inc. New R5 files in the fork (`r5/`) and in this repository (`distro/vkquake2/`) are MIT, Copyright 2026 R5OS Contributors; the combined binary is distributed under `GPL-2.0-or-later`. Source offer: the complete corresponding source at the pinned commit in `https://github.com/r5-operating-system/vkQuake2` together with R5's First-Start window and reproducible cross-build script (`distro/vkquake2/build-vkquake2.sh`). No proprietary Quake II game data (`pak0.pak`) is shipped in either repository or the OS image; on first start the user may download the official unmodified Quake II demo (verified by SHA-256) or select their own `baseq2` folder.
 
 Application icon (`distro/vkquake2/vkQuake2.rdef`, `vector_icon` resource): copied unchanged from HaikuPorts (`https://github.com/haikuports/haikuports`, `games-fps/yamagi-quake2/additional-files/yamagi_quake2.rdef.in`, commit `eae0ce36232fda2ed8c8656bec6930a21006e89e`). Author: Sergei Reznikov (2018). License: MIT (HaikuPorts repository license). Note: the icon depicts the Quake II logo silhouette, which is a trademark of id Software / ZeniMax Media.
 
@@ -58,7 +72,7 @@ Location: the fork [r5-operating-system/godot-r5](https://github.com/r5-operatin
 
 Godot Engine 4.8: MIT. Copyright (c) 2014-present Godot Engine contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur. The third-party code in Godot is listed file by file in Godot's `COPYRIGHT.txt`: Expat (MIT), Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, OFL-1.1 (fonts), CC0-1.0, CC-BY-4.0, BSL-1.0, FTL, HarfBuzz, IJG, Unicode, Unlicense, MIT-0, X11, WOL and glslang's licence, and MPL-2.0 for the unmodified CA certificate bundle (`thirdparty/certs/ca-bundle.crt`). None is GPL. Both packages carry Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/<package>/`. Source offer: the fork at the pinned commit.
 
-Program icon (`distro/godot/Godot.rdef`, `vector_icon` resource): Godot's logo, `misc/logo/icon.svg` of the fork, turned into Haiku's vector format by `scripts/generate-godot-icon.py`. Changed for R5: the logo stands in perspective as a board, with sides, a gradient in the blue, a black line and a shadow. Copyright 2017 Andrea Calabró, CC-BY-4.0 (Godot's `COPYRIGHT.txt`, "Files: misc/logo/*"; text in `LICENSES/CC-BY-4.0.txt`).
+Program icon (`distro/godot/Godot.rdef`, `vector_icon` resource), and on Haiku's empty sheet the icon of a project file (`distro/godot/x-godot-project.rdef`): Godot's logo, `misc/logo/icon.svg` of the fork, turned into Haiku's vector format by `scripts/generate-godot-icon.py`. Changed for R5: the logo stands in perspective as a board, with sides, a gradient in the blue, a black line and a shadow. Copyright 2017 Andrea Calabró, CC-BY-4.0 (Godot's `COPYRIGHT.txt`, "Files: misc/logo/*"; text in `LICENSES/CC-BY-4.0.txt`).
 
 ### Servo (libr5servo.so)
 
@@ -90,15 +104,63 @@ The files stay Haiku's, MIT, copyright the authors named in each file. The added
 
 ### Desktop font and text fixes from RenkuOS
 
-Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`, `DesktopSettings.h`), `distro/app_server/font/FontCacheEntry.cpp`, and `distro/desktop/src/kits/interface` (`Window.cpp`, `TextView.cpp`, `textview_support/UndoBuffer.cpp`).
+Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`, `DesktopSettings.h`), `distro/app_server/font/FontCacheEntry.cpp`, and `distro/desktop/src/kits/interface` (`Window.cpp`, `TextView.cpp`, `textview_support/UndoBuffer.cpp`), and `distro/desktop/src/kits/locale` (`LocaleRosterData.cpp`, `DefaultCatalog.cpp`).
 
-The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`). Those lines are in SPDX snippets with that copyright, MIT.
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`), and `8ed3ee1e94`, copyright 2026 Ian Dumych. Those lines are in SPDX snippets with that copyright, MIT.
+
+### Web font fixes from RenkuOS
+
+Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontCache.h`, `font/FontCacheEntry.cpp`, `font/FontCacheEntry.h`, `font/FontStyle.cpp`, `font/FontStyle.h`) and `distro/rest/src/servers/app/font` (`AppFontManager.cpp`, `FontManager.cpp`, `FontManager.h`, `GlobalFontManager.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
+
+### Text console fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/debug/frame_buffer_console.cpp`, `distro/kernel/src/add-ons/kernel/drivers/common/console.cpp`, `distro/kernel/src/add-ons/kernel/drivers/graphics/virtio/virtio_gpu.cpp`, and `radeon_hd.cpp` and `intel_extreme.cpp` in `distro/graphics/src/add-ons/kernel/drivers/graphics`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `cbd4374608` (#2503), copyright 2026 DruSatori, marked in SPDX snippets.
+
+### Picture and text request fixes from RenkuOS
+
+Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`, `CursorManager.cpp`, `CursorManager.h`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `89d3310e68` (#2433) and `ad6dd7ac1a` (#2462), copyright 2026 DruSatori, marked in SPDX snippets.
 
 ### ActivityMonitor temperatures from RenkuOS
 
 Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
+
+### WebPositive fixes from RenkuOS
+
+Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `BrowserWindow.h`, `BrowserApp.cpp`, `BrowsingHistory.cpp`, `BrowsingHistory.h`, `URLInputGroup.cpp`, `CredentialsStorage.cpp`, `DownloadWindow.h`, `SettingsKeys.h`, `SettingsWindow.cpp`, `SettingsWindow.h`, `WebPositive.rdef`, `support/SettingsFile.cpp`, `support/SettingsFile.h`), `distro/user-paths/apps/webpositive` (`DownloadWindow.cpp`, `SettingsKeys.cpp`) and `distro/rest/src/kits/support/Url.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e`, `1bdef1c106`, `b51073eaf0` and `16a76a6612` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
+
+### Input events for busy programs, from RenkuOS
+
+Location: `distro/desktop/src/servers/app` (`EventDispatcher.cpp`, `EventStream.cpp`, `EventStream.h`, `WaitingEvents.h`) and `distro/rest/src/servers/app/drawing/interface/remote` (`RemoteEventStream.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file; `WaitingEvents.h` is R5's, MIT. Ported from RenkuOS (RenkuOS/Source, MIT) commit `63cfc1278e` (#2456), copyright 2026 DruSatori, marked in SPDX snippets.
+
+### Registrar fix from RenkuOS
+
+Location: `distro/desktop/src/servers/registrar` (`TRoster.cpp`, `TRoster.h`) and `distro/desktop/src/tests/servers/registrar` (`is_app_registered_test.cpp`, `Jamfile`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `602a10be67`, copyright 2026 Ian Dumych. The test is new in that commit and keeps its header, MIT. The other lines are in SPDX snippets with that copyright, MIT.
+
+### Drawing in layers, from RenkuOS
+
+Location: `distro/app_server/drawing/Painter/Painter.cpp` and `distro/app_server/drawing/Painter/bitmap_painter` (`DrawBitmapBilinear.h`, `DrawBitmapNearestNeighbor.h`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `0c74d90b31` (#2453), copyright 2026 DruSatori, marked in SPDX snippets.
+
+### Damaged data and failed disk requests, from RenkuOS
+
+Location: `distro/desktop/src/kits/support/ByteOrder.cpp`; `distro/rest/src/kits/app/MessageAdapter.cpp`; `distro/kernel/src/system/kernel/device_manager/` (`IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`); `scripts/message-host/message_adapter_test.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets. Copyright 2026 Ian Dumych (`2026 idumych`): `1ec0488e86` (`swap_data()` swaps whole values only) and `fab766631d` (a damaged message in an old format is left empty). Copyright 2026 Alan Shearer: `d421481141` of the draft pull request #2178, which was closed and not merged there (a disk request that cannot be carried out fails); `IORequest::Abort()` is R5's. The test has the cases of the tests in the first two.
 
 ### USB, input and Bluetooth fixes from air/OS
 
@@ -132,14 +194,38 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 - USB: `5a1e9550bd`, `28f3ef5220`, `c789852c7e`, `9374737478`, `6ffd082b8e`, `f777809185`, `543afa4435`, `d99d9b790c`, `5b4534820b`, `ca8c222049`, `cf1e6e4667`, and `2fc51456e3` for `xhci_isochronous.h` only (copyright 2026 Michael Spanier, MIT, its own header kept).
 - Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`, `5a348a5291` (UDF block-size fallback).
+- NTFS (`distro/rest/src/add-ons/kernel/file_systems/ntfs`: `kernel_interface.cpp`, `lowntfs.c`, `lowntfs.h`, `ntfs.h`): pull requests that were still open when taken, #2383 `b5f76c6eb2` and #2403 `a218651788` and `7c9f9124b6`, copyright 2026 Alan Shearer. The lines in `lowntfs.c` are GPL-2.0-or-later, like that file.
+- FAT without free memory (`distro/kernel/src/add-ons/kernel/file_systems/fat`: `kernel_interface.cpp`, `support.cpp`, `vcache.cpp`, `msdosfs_denode.c`): pull request #2563, `5ea520f18a`, `3e7f371f11`, `b9d8729db2` and `d6e85f5cd2`, copyright 2026 Alan Shearer. `vcache.cpp` keeps its header, Be Sample Code License.
+- FAT on a damaged volume: `0771f9c27d` (copyright 2026 David Doane, signed off by the author).
 - Intel display (`distro/graphics/src/add-ons/accelerants/intel_extreme`): `d0235114cc` (copyright 2026 Michael Spanier and Ian) and `ab50d5051b` (copyright 2026 Andrea Bernardi); with Haiku `32e15a42c8` (MIT).
 - Monitor data (`distro/graphics/src/add-ons/accelerants/common/create_display_modes.cpp`): `9c5ea08390` (copyright 2026 Akakor).
+- Disk images (`distro/kernel/src/system/kernel/disk_device_manager`: `KFileDiskDevice.cpp`, `KDiskDeviceManager.cpp`, `ddm_userland_interface.cpp`, and their two headers): pull request #2351, still open when taken, `ea3046699b`, copyright 2026 Alan Shearer.
 - Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
 - Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
+- DHCP without a lease keeps asking (`distro/rest/src/servers/net/DHCPTiming.h`): `32bf4413c8`, copyright 2026 Alan Shearer.
+- Connections that are off, and Wi-Fi networks listed with a connection (`distro/rest/src/servers/net/NetServer.cpp`): `1cbe079fb6`, and pull request #2568, still open when taken, `c6326d2700`, copyright 2026 Alan Shearer.
+- USB floppy drives (`usb_disk.cpp`, `usb_disk.h`): pull request #1171, `b5109479ef` (merged as `a9dd97a717`), copyright 2026 David Beckman.
 - Idle, I2C and scheduler (`cpu.cpp`, `cpu.h`, `x86_cstates.cpp`, `acpi_cpuidle.cpp`, `scheduler.cpp`, `locks/lock.cpp`, `thread.cpp`, `thread_types.h`, `busses/i2c/pch`, and an R5 copy of `drivers/nvmm/nvmm_haiku.cpp` in `distro/rest`): single commits `a432cb2650`, `3fc13fe606`, `72cee9ae21`, `0aed7ba4c7`, `97066a1940`, `3b17b584a2`, `75322b3ca0`, `3478475dfe` by Akakor (GitHub `12akakor`). The stuck-bus recovery in `pch_i2c_transfer.cpp` follows the idea of `b7f0b646e1` by Alan Shearer, written for R5's own transfer code (R5 snippet).
+- Certificates for an IP address (`distro/rest/src/kits/network/libnetapi/SecureSocket.cpp`): pull request #2388, still open when taken, `b9c63c4b5f`, copyright 2026 Ian Dumych.
 - x86_64 debug exception IST stack (`headers/private/kernel/arch/x86/arch_cpu.h`, `arch_cpu.cpp`, `64/descriptors.cpp`, `64/interrupts.S`): commit `ff544186d2` (GHSA-vvvj-mwr9-grf5), copyright 2026 David Beckman, MIT.
+- x86_64 interrupts in the kernel save only x87 and SSE (`64/interrupts.S`, `distro/jam/ArchitectureRules`): Haiku `517805b82c`, copyright 2026 Augustin Cavalier, MIT.
+- Memory areas, threads and unmount (`vm/vm.cpp`, `thread.cpp`, `fs/vfs.cpp` in `distro/kernel/src/system/kernel`): `8c1244ad32` (GHSA-67w2-vmv7-vg87), `ceb830815b` (GHSA-4h2r-4v3c-mrq6) and `26c8a3a42d` with its test `cpu_timer_thread_exit_test.c`, copyright 2026 Kevin Adams; and pull request #2570, still open when taken, `9334e9766d`, copyright 2026 pm-rxtech.
+- The block cache frees the old copy of a block when a sub transaction is aborted (`cache/block_cache.cpp`, and the copy in `src/tools/fs_shell`): Haiku `188dac8a88`, copyright 2026 Augustin Cavalier, MIT.
+- BFS reads and writes pages in the same thread when the caller has the file locked for writing (`bfs/kernel_interface.cpp`): Haiku `9d5d73b3f0`, copyright 2026 Augustin Cavalier, MIT.
+- Stack and Tile forgets the active window of a group when it leaves, and lets go of all windows the same way (`stackandtile/SATGroup.cpp`, `StackAndTile.cpp`): Haiku `2733eb2f35`, copyright 2026 Augustin Cavalier, MIT.
 
-Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
+Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier, Akakor, Kevin Adams and pm-rxtech. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
+
+### NFS server errors, from RenkuOS
+
+Location: `distro/rest/src/add-ons/kernel/file_systems/nfs4/NFS4Object.cpp` and `NFS4Inode.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. An error a server reports no longer stops the kernel, and a recalled delegation gets one retry, ported from RenkuOS (RenkuOS/Source, MIT) commits `dddc0d8918` and `6d88a5fbb4`, copyright 2026 Janos Szenfner. The snippets are MIT. `scripts/apply-rest-native.py` copies the files.
+### Package updates that fail, from RenkuOS
+
+Location: `distro/rest/src/servers/package/` (`CommitTransactionHandler.cpp`, `CommitTransactionHandler.h`, `FSTransaction.cpp`, `FSTransaction.h`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. A package that cannot be moved back after a failed change stays in the old state directory, ported from RenkuOS (RenkuOS/Source, MIT) commit `3d56d16814`, copyright 2026 Ian Dumych. The snippets are MIT. `scripts/apply-rest-native.py` copies the files.
 
 ### exFAT driver
 
@@ -147,7 +233,7 @@ Location: `distro/kernel/src/add-ons/kernel/file_systems/exfat`.
 
 The Haiku files keep their MIT headers; R5's own files (`exfat_update.cpp`, `exfat_vfs.cpp`, `exfat_transfer.cpp` and others) are MIT, copyright R5 Operating System Contributors. Two parts come from others:
 
-- From RenkuOS (RenkuOS/Source, MIT), pull request 1309, copyright 2026 Akakor (GitHub `12akakor`): the block bounds check in `exfat_store_read()` and `exfat_store_write()` (`Volume.cpp`, commit `a6f0f36ea2`). The checks of the on-disk metadata (boot sector, geometry, FAT and directory entries) in `DirectoryIterator.cpp`, `DirectoryIterator.h` and `Volume.cpp` follow RenkuOS commit `35f5845182`, copyright 2026 Janos Szenfner. Those lines are in SPDX snippets with that copyright, MIT.
+- From RenkuOS (RenkuOS/Source, MIT), pull request 1309, copyright 2026 Akakor (GitHub `12akakor`): the block bounds check in `exfat_store_read()` and `exfat_store_write()` (`Volume.cpp`, commit `a6f0f36ea2`); the count of the writes, so that `exfat_fsync()` only flushes the drive when something was written (`Volume.cpp`, `Volume.h`, `exfat_transfer.cpp`, `exfat_vfs.cpp`, commit `cc068c0dc2`); and the error for a folder that was removed (`hold_folder_above()` in `exfat_vfs.cpp`, commit `943051ba6b`). The checks of the on-disk metadata (boot sector, geometry, FAT and directory entries) in `DirectoryIterator.cpp`, `DirectoryIterator.h` and `Volume.cpp` follow RenkuOS commit `35f5845182`, copyright 2026 Janos Szenfner. Those lines are in SPDX snippets with that copyright, MIT.
 - `civil_from_days()` in `exfat_update.cpp` is Howard Hinnant's date algorithm from "chrono-Compatible Low-Level Date Algorithms" (https://howardhinnant.github.io/date_algorithms.html), which he donated to the public domain. It is marked in an SPDX snippet.
 
 ### NVMM fixes from RenkuOS
@@ -252,6 +338,10 @@ RenkuOS, copyright David Beckman:
 - `599f04372363519958501400c5649624f1df15bc` survives a UHCI halt instead of panicking. `bb6e0a2b4d807d031835e876c80384f65a00f82b` reschedules UHCI isochronous transfers. `bba308447a8da5fedb587d2df3d03d3fff5434dd` restarts the finisher at the stream's first frame after idle.
 - `d38c595a49ecfd4a6b0482ee8e9c40d9ee4eee32` uses the OHCI length per packet and reports the start frame. `6011739554cbf747d50f0a9aa9db5a2740d97f00` frees an OHCI descriptor at the size it was allocated. `5ed8a3e4c59b9060ef4ad416dbc22849156f7189` unlinks an OHCI isochronous transfer before walking its descriptors.
 
+RenkuOS, copyright 2026 DruSatori:
+
+- `79c7f0dfd906181bf9aae9c651e160b0101a70ff` cancels a transfer that was queued on xHCI while a cancel had the endpoint unlocked. R5 also does this when the endpoint could not be stopped.
+
 RenkuOS, copyright atomozero:
 
 - `e28b91f5e8663bbf56ae6c35759ee8e46b777fca` keeps the data toggle of an EHCI transfer that failed. A stall still resets it.
@@ -318,11 +408,43 @@ Location: `distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/int
 
 The files are Haiku's Intel display driver. Copyright the Haiku authors named in the files. License: MIT. The blocks marked with Kevin Adams (RenkuOS) are the `intel_extreme` part of RenkuOS `dd4c1fd9c7` ("check user pointers and stop trusting shared graphics areas", co-authored by wainohito): a program cannot free the driver's own ring, cursor and overlay memory, and the vblank semaphore is not read back from the shared area. Copyright 2026 Kevin Adams. The snippets are MIT, like the files. The Haiku headers stay. `scripts/apply-intel-extreme.py` copies these files.
 
-`intel_gpu_null_state.h` in the same folder is Linux's `drivers/gpu/drm/i915/gt/gen9_renderstate.c` (Linux 6.18) taken whole: the null render state batch of graphics version 9, generated by intel-gpu-tools. Copyright © 2014 Intel Corporation. License: MIT (its SPDX line). R5 renamed the arrays and wrote `u32` as `uint32`; the notice stays in the file. It is compiled into the `intel_extreme` driver. No other file of the Linux tree is copied; the other `intel_gpu_*` files are R5's own (MIT), with register values and sequences read from i915. Intel does not endorse R5.
-
 `distro/graphics/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp` is Haiku's Intel GART module. Copyright the Haiku authors named in the file. License: MIT. The R5 blocks (Gen 8 and later GTT entries) are MIT. The Haiku header stays.
 
 `distro/graphics/src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp` is Haiku's GART bus manager. Copyright the Haiku authors named in the file. License: MIT. The R5 block (`user_memset()` for the aperture) is MIT. The Haiku header stays.
+### Intel's graphics driver from Linux (intel_gpu, intel_gpu_screen)
+
+Location: built from Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz (sha256 `8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e`), fetched unmodified by `scripts/apply-gpu-maker.py` when the image is built. The 905 files are listed in `docs/design/gpu-linux-core/i915-7.3.11-screen.tsv`. With R5's own layer and shell they are the kernel driver `/system/add-ons/kernel/drivers/bin/intel_gpu_screen`, which has the card with its screens. 545 of them, listed in `i915-7.3.11.tsv`, are also in `intel_gpu`, which renders beside `intel_extreme`. Both are in the regular and the minimum image, for the cards that are on in `r5_gpu_maker.h`.
+
+| Piece | Copyright | License |
+|---|---|---|
+| The core: Intel's `i915` with its screen code, 294 files (158 without it) | Intel Corporation, and the others that the files name | MIT |
+| Shared files of Linux's DRM and TTM, 64 files (25) | Intel, Red Hat, VMware, Advanced Micro Devices, VA Linux Systems, Precision Insight, Tungsten Graphics, Code Aurora Forum, Valve, Canonical, Collabora, Keith Packard, Dave Airlie, David Herrmann, Daniel Vetter and others | MIT, or a permissive text in the file; ten of these and thirteen headers offer the GPL or a free licence, and R5 takes the free one |
+| Headers of Linux, compile time, 547 files (362) | The same | The same |
+| `distro/third_party/linux-layer`: `lx/` and most of the locks, timers, devices and PCI | 2026 air/OS (airos-works/linux-drm, commit `c3868fd`) | MIT |
+| `distro/third_party/linux-layer`: fences, sharing of buffers, scatter lists | Beckhoff Automation GmbH & Co. KG, Matt Macy and the FreeBSD authors that the files name (freebsd/drm-kmod `649a5d179fe9`, freebsd/freebsd-src `a6b40d746b4b`) | BSD-2-Clause |
+
+No file under only the GPL, and none without a licence text, is read or copied. The build checks that for every file that the compiler opened (`scripts/linux-core.py deps`), and stops when one is not free. Every notice of copyright and every licence text: `LICENSES/Linux-graphics-core-Intel.txt`, written from the files by `scripts/linux-core.py notices`; the build stops when it does not match them. A release ships it with this list. No source offer is required. Intel does not endorse R5.
+
+### Repairs for Intel's Arc A cards from Linux's i915
+
+Location: `distro/graphics/linux-layer/xe/r5_xe_wa.c`, `r5_xe_lrc.c` and `r5_xe_gt.c`.
+
+R5's own files. The blocks in SPDX snippets are the register numbers and commands of five repairs from Linux 7.3.11, `drivers/gpu/drm/i915/gt/` (`intel_workarounds.c`, `intel_lrc.c`, `intel_reset.c`, `intel_engine_cs.c`, `intel_engine_regs.h`, `intel_gt_regs.h`). Copyright 2014-2022 Intel Corporation. License: MIT. The snippets are MIT, like the files. They are part of the driver `intel_xe`, which is not in an image.
+
+### AMD's driver from Linux (amd_gpu)
+
+Location: built from Linux 7.3.11, the same archive as for `intel_gpu`, fetched unmodified by `scripts/apply-gpu-maker.py` when the image is built. The 2,877 files are listed in `docs/design/gpu-linux-core/amdgpu-7.3.11.tsv`. With R5's own layer and shell they are one kernel driver, `/system/add-ons/kernel/drivers/bin/amd_gpu`, in the regular and the minimum image. It renders and has the screens on the cards that are on in `r5_gpu_maker.h`.
+
+| Piece | Copyright | License |
+|---|---|---|
+| The core: AMD's `amdgpu` with its screen code, 958 files | Advanced Micro Devices, and the others that the files name (ATI Technologies, Jerome Glisse, Raptor Engineering, Mauro Rossi, Dave Airlie and others) | MIT; six files offer the GPL or MIT, and R5 takes MIT |
+| Shared files of Linux's DRM and TTM, 67 files | Intel, Red Hat, VMware, Advanced Micro Devices, VA Linux Systems, Precision Insight, Tungsten Graphics, Valve, Google, Samsung, The Linux Foundation, NVIDIA, Keith Packard, Dave Airlie, David Herrmann and others | MIT, or a permissive text in the file; where a file offers the GPL or a free licence, R5 takes the free one |
+| Headers of Linux, compile time, 1,852 files | The same | The same |
+| `distro/third_party/linux-layer` | As for `intel_gpu` | MIT and BSD-2-Clause |
+| `distro/third_party/umr/dcn_4_1_0.reg`, a list of registers | 2017 Advanced Micro Devices, Inc. (umr, commit `5ff3c0504af2`) | MIT |
+
+The checks are those of `intel_gpu`: no file under only the GPL and none without a licence text is read or copied, and the build stops when one is not free. Every notice of copyright and every licence text: `LICENSES/Linux-graphics-core-AMD.txt`, written from the files by `scripts/linux-core.py notices`; the build stops when it does not match them. A release ships it with this list. No source offer is required. The firmware has its own entry. AMD does not endorse R5.
+
 ### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
 
 Location: `distro/rest/src/add-ons/kernel/drivers/misc/virtio_console/` (`virtio_console.cpp`, `Jamfile`), `distro/rest/headers/private/drivers/virtio_console_driver.h`, `distro/rest/headers/private/virtio/virtio.h`, `distro/rest/src/add-ons/kernel/drivers/misc/Jamfile`, `distro/kernel/src/system/kernel/device_manager/device_manager.cpp`, `distro/desktop/build/jam/packages/Haiku`; `distro/rest/src/add-ons/kernel/network/stack/stack.cpp` and `.../datalink_protocols/loopback_frame/loopback_frame.cpp`; `distro/rest/headers/private/drivers/smbios.h` and `distro/rest/src/add-ons/kernel/generic/smbios/smbios.cpp`; `distro/rest/src/add-ons/kernel/network/protocols/unix/unix.cpp`.
@@ -337,15 +459,18 @@ The file is Haiku's BFS volume. Copyright the Haiku authors named in the file. L
 
 ### Storage fixes from air/OS
 
-Location: `distro/kernel/src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/bfs/` (`Inode.cpp`, `Inode.h`, `Journal.cpp`, `Journal.h`, `Volume.cpp`, `kernel_interface.cpp`); `distro/kernel/src/system/kernel/cache/block_cache.cpp`; `distro/kernel/src/tools/fs_shell/block_cache.cpp` and `distro/kernel/headers/private/fs_shell/fssh_api_wrapper.h`; `distro/kernel/src/add-ons/kernel/file_systems/fat/` (`support.cpp`, `kernel_interface.cpp`, `bsd/fs/msdosfs/msdosfs_fat.c`, `msdosfs_lookup.c`); `distro/kernel/src/add-ons/kernel/partitioning_systems/gpt/` (`Header.cpp`, `Header.h`, `gpt.cpp`); `distro/kernel/src/system/kernel/fs/vfs.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `util/TwoKeyAVLTree.h`, `volume/Volume.cpp`) and `ramfs/LastModifiedIndex.cpp`; `distro/kernel/src/system/kernel/device_manager/IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`, `dma_resources.cpp`, `dma_resources.h`; `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`; `distro/smb/src/add-ons/kernel/file_systems/smbfs/smbfs.cpp`.
+Location: `distro/kernel/src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/bfs/` (`Inode.cpp`, `Inode.h`, `Journal.cpp`, `Journal.h`, `Volume.cpp`, `kernel_interface.cpp`); `distro/kernel/src/system/kernel/cache/block_cache.cpp`; `distro/kernel/src/tools/fs_shell/block_cache.cpp` and `distro/kernel/headers/private/fs_shell/fssh_api_wrapper.h`; `distro/kernel/src/add-ons/kernel/file_systems/fat/` (`support.cpp`, `kernel_interface.cpp`, `bsd/fs/msdosfs/msdosfs_fat.c`, `msdosfs_lookup.c`); `distro/kernel/src/add-ons/kernel/partitioning_systems/gpt/` (`Header.cpp`, `Header.h`, `gpt.cpp`); `distro/kernel/src/system/kernel/fs/vfs.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `util/TwoKeyAVLTree.h`, `volume/Volume.cpp`) and `ramfs/LastModifiedIndex.cpp`; `distro/kernel/src/system/kernel/device_manager/IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`, `dma_resources.cpp`, `dma_resources.h`; `distro/kernel/src/add-ons/kernel/busses/scsi/ahci/ahci_port.cpp`; `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`; `distro/smb/src/add-ons/kernel/file_systems/smbfs/smbfs.cpp`; `distro/kernel/src/system/kernel/disk_device_manager/KPartition.cpp`.
 
 The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdosfs files (BSD-4-Clause, their own headers), and air/OS's SMB file system (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
 
 - write_overlay: `3a70ae73`, `7370643c`, `578e05e4`, `4a2d4590`, `6e0ef5aa`, `d8b2337d`, `99239866`, `69d33fc6`, `392c68fa`, `8ffd3262`, `961d4002`, `972498ff`, `87332384`. The file is air/OS's as of `87332384`; its added lines were put in Haiku's pointer style for R5's style check.
 - BFS, journal, block cache, FAT, GPT, vfs: `993fd54`, `82f2306`, `a9d9b25` (not its ISO9660 part: R5 has those checks from RenkuOS `c9d97b1520`), `aa04414`, `27e3f6a`, `cff4bc8`, `c594dc6`, `909f62e`, `1ec2a36`, `36b09c0`, `eff77cb`.
 - packagefs and ramfs queries: `2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`.
+- BFS attributes written in pieces: `73e2afb`. R5 has a test of its own for it.
 - I/O scheduler: `75517b5`, `419f9a7`, `a81afd5`.
+- disk images: `1d1d536`.
 - USB disk: `35b3615`, `dc5e9be`, `9b16cc6`.
+- SATA (AHCI): `10e693c`, and the check of a read or write against its buffer from `9287b70`, by way of RenkuOS `511e7b2` (copyright 2026 Alan Shearer, MIT).
 - SMB symbolic links: `b167698`.
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
@@ -354,7 +479,7 @@ The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the 
 
 Location, under `distro/kernel/`: `headers/os/drivers/ACPI.h`; `headers/private/kernel/` (`arch/x86/descriptors.h`, `arch/x86/ioapic.h`, `cpu.h`, `real_time_clock.h`, `thread_types.h`); `src/system/boot/platform/efi/arch/x86/arch_smp.cpp`; `src/system/kernel/` (`arch/x86/r5_suspend.cpp`, `arch/x86/r5_s2idle.cpp`, `arch/x86/64/r5_suspend_asm.S`, `arch/x86/64/descriptors.cpp`, `arch/x86/arch_cpu.cpp`, `arch/x86/ioapic.cpp`, `cpu.cpp`, `signal.cpp`, `device_manager/device_manager.cpp`); `src/add-ons/kernel/bus_managers/` (`acpi`, `pci`, `ps2`, `usb/usb_private.h`); `src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`; `src/add-ons/kernel/drivers/disk/nvme` (`nvme_disk.cpp`, `libnvme/nvme.h`, `libnvme/nvme_ctrlr.c`); `src/libs/compat/freebsd_network/driver.c`. Under `distro/rest/`: `src/add-ons/kernel/bus_managers/pci/pci.h` and `src/system/kernel/real_time_clock.cpp`.
 
-`r5_suspend.cpp` and `r5_suspend_asm.S` are based on air/OS's (airos-works/haiku) `arch_suspend.cpp` and `suspend.S` by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays, and R5's changes are copyright 2026 R5 Operating System Contributors, MIT. `r5_s2idle.cpp` is based on `arch_s2idle.cpp` of air/OS by jmgasper as of `3330e324`, with the same header and license; only the calls of the LPS0 device, the interrupt of ACPI and the order of a sleep come from there. The other files are Haiku's (MIT, and NewOS where the file says so) and libnvme (BSD-3-Clause, its own headers). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `3ccc672604`, `44ed654981`, `240e1f126b`, `b26f8fe7c7`, `ce52f4a607`, `2539f12eb4`, `25abe7f153`, `1db94b093f`, `02237ee0`, `ddcb1d7b`, `204bdc38`, `a18b7823`, `c25db3b`. The snippets are MIT. Where air/OS changed a file more than once, R5 read it as of `c728a7e888`. The order of a sleep (`r5_sleep.cpp`), the virtio parts, the AHCI part, the QEMU graphics part and the programs' part are R5's own, MIT. `scripts/apply-kernel-bugs.py` and `apply-rest-native.py` copy the files.
+`r5_suspend.cpp` and `r5_suspend_asm.S` are based on air/OS's (airos-works/haiku) `arch_suspend.cpp` and `suspend.S` by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays, and R5's changes are copyright 2026 R5 Operating System Contributors, MIT. `r5_s2idle.cpp` is based on `arch_s2idle.cpp` of air/OS by jmgasper as of `3330e324`, with the same header and license; only the calls of the LPS0 device, the interrupt of ACPI and the order of a sleep come from there. The parts of that file about AMD's power controller are not used: they refer to Linux (GPL) as their source. What R5 has for it comes from FreeBSD ("FreeBSD amdsmu"). The other files are Haiku's (MIT, and NewOS where the file says so) and libnvme (BSD-3-Clause, its own headers). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `3ccc672604`, `44ed654981`, `240e1f126b`, `b26f8fe7c7`, `ce52f4a607`, `2539f12eb4`, `25abe7f153`, `1db94b093f`, `02237ee0`, `ddcb1d7b`, `204bdc38`, `a18b7823`, `c25db3b`. The snippets are MIT. Where air/OS changed a file more than once, R5 read it as of `c728a7e888`. The order of a sleep (`r5_sleep.cpp`), the virtio parts, the AHCI part, the QEMU graphics part and the programs' part are R5's own, MIT. `scripts/apply-kernel-bugs.py` and `apply-rest-native.py` copy the files.
 
 ### Page writer runs and cached read copy, from air/OS
 
@@ -387,13 +512,14 @@ Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/
 The files are Haiku's. Copyright the Haiku authors named in the files. License: MIT, and NewOS for the scheduler. The blocks are haiku-pi `5180e96119` (star row 23): a profiling timer is cancelled when its thread exits or is switched away, and it is unlinked before it is armed again. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku headers stay.
 ### Kernel and VM fixes from air/OS
 
-Location: `distro/kernel/src/system/kernel/` (`signal.cpp`, `thread.cpp`, `team.cpp`, `port.cpp`, `sem.cpp`, `locks/lock.cpp`, `events/event_queue.cpp`, `events/wait_for_objects.cpp`, `fs/fifo.cpp`, `device_manager/legacy_drivers.cpp`, `scheduler/scheduler.cpp`, `scheduler/scheduler_thread.h`, `scheduler/power_saving.cpp`, `vm/vm.cpp`, `vm/VMCache.cpp`, `vm/VMAnonymousCache.cpp`, `vm/VMArea.cpp`, `arch/x86/64/thread.cpp`, `arch/x86/64/stubs.S`, `arch/x86/arch_cpu.cpp`, `arch/x86/arch_int.cpp`, `arch/x86/ioapic.cpp`, `arch/x86/arch_user_debugger.cpp`, `arch/arm64/arch_int.cpp`, `arch/arm64/arch_thread.cpp`, `arch/riscv64/arch_thread.cpp`); `distro/kernel/headers/private/kernel/` (`thread_types.h`, `vm/VMCache.h`, `vm/VMArea.h`, `arch/x86/arch_thread.h`, `arch/arm64/arm_registers.h`); `distro/kernel/src/system/boot/platform/efi/arch/x86/arch_smp.cpp`, `smp_trampoline.S` and `x86_64/long_smp_trampoline.S`; `distro/rest/src/system/kernel/fs/socket.cpp`.
+Location: `distro/kernel/src/system/kernel/` (`signal.cpp`, `thread.cpp`, `team.cpp`, `port.cpp`, `sem.cpp`, `locks/lock.cpp`, `condition_variable.cpp`, `low_resource_manager.cpp`, `events/event_queue.cpp`, `events/wait_for_objects.cpp`, `fs/fifo.cpp`, `device_manager/legacy_drivers.cpp`, `scheduler/scheduler.cpp`, `scheduler/scheduler_thread.h`, `scheduler/power_saving.cpp`, `vm/vm.cpp`, `vm/vm_page_writer.cpp`, `vm/VMCache.cpp`, `vm/VMAnonymousCache.cpp`, `vm/VMArea.cpp`, `arch/x86/64/thread.cpp`, `arch/x86/64/stubs.S`, `arch/x86/arch_cpu.cpp`, `arch/x86/arch_int.cpp`, `arch/x86/ioapic.cpp`, `arch/x86/arch_user_debugger.cpp`, `arch/arm64/arch_int.cpp`, `arch/arm64/arch_thread.cpp`, `arch/riscv64/arch_thread.cpp`); `distro/kernel/headers/private/kernel/` (`thread_types.h`, `condition_variable.h`, `low_resource_manager.h`, `vm/VMCache.h`, `vm/VMArea.h`, `arch/x86/arch_thread.h`, `arch/arm64/arm_registers.h`); `distro/kernel/src/tests/add-ons/kernel/kernelland_emu/low_resource_manager.cpp`; `distro/kernel/src/system/boot/platform/efi/arch/x86/arch_smp.cpp`, `smp_trampoline.S` and `x86_64/long_smp_trampoline.S`; `distro/rest/src/system/kernel/fs/socket.cpp`.
 
 The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
 
 - signals, locks, pipes, ports and threads: `1c57bf6`, `084b0ac`, `b5265e7`, `e7f1872`, `c818cce`, `c99c85d`, `0b5135c` (its arm64 part and the debugger FPU check), `05cee54`, `a562571` (not its mutex part), `aa6f99c`.
 - scheduler: `38e93bb`, `970bce8`, `78e2276`.
-- memory: `ddef47f`, `a7227e0`, `7b408b3`.
+- memory: `ddef47f`, `a7227e0`, `7b408b3`, `12c3b12`, `c2dd932`, `7463e50`.
+- program arguments: `67c9b50`, `d677354`.
 - x86 and the EFI loader: `da6e413`, `631c74f`, `d8118d6`.
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_kernel()` for the ones that are new in `distro/`).
@@ -415,11 +541,30 @@ The files are Haiku's (MIT, and NewOS where the file says so). Copyright the aut
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
 
 The files are Haiku's. Copyright the Haiku authors named in the files. License: MIT. One block is haiku-pi `90fa3bc401` (star row 19): a fragmented file is walked in a loop instead of by recursion. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku headers stay.
+
+### Fragmented files and the disk, from air/OS
+
+Location: `distro/kernel/src/system/kernel/` (`fs/vfs_request_io.cpp`, `fs/vfs.cpp`, `device_manager/IORequest.cpp`, `device_manager/IORequest.h`, `thread.cpp`, `vm/vm.cpp`), `distro/kernel/headers/private/kernel/thread_types.h`, `distro/kernel/src/tests/system/kernel/` (`Jamfile`, `fragmented_image_test.cpp`, `fragmented_mmap_test.cpp`, `fragmented_read_test.cpp`).
+
+The three tests are air/OS (airos-works/haiku) files by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays. The other files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets: `bd9b4e9` (the thread that asks for a transfer sends all of its parts), `0a02bee` (`mmap()` reads ahead without the address space locked), `4db9671` (a file is not removed by the thread that reports transfers), `8b742e4` (`fragmented_read_test`). How the sending thread waits is R5's own, MIT. `scripts/apply-kernel-bugs.py` copies the files.
+
+### BFS indices when a file is removed, from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp`, `distro/tests/kernel/bfs_index_race_test.cpp`.
+
+The driver file is Haiku's (MIT). Copyright the authors named in it; the header stays. The check in `bfs_free_cookie()` follows air/OS (airos-works/haiku) commit `10de4a1287` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, with a part for aborted files by R5. The test is a file of the same commit, copyright 2026 Haiku, Inc., MIT; its header stays (`bfs_index_race_test.cpp.license` says so).
+
 ### Page writer flush after a timeout
 
 Location: `distro/kernel/src/system/kernel/vm/vm_page_writer.cpp`.
 
 The file is Haiku's page writer. Copyright the Haiku authors named in the file. License: MIT and NewOS. One block is haiku-pi `1539d29eee` (star row 18): when the flush wait times out, the modified pages already queued are still written. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku header stays.
+
+### Synchronous writes, from air/OS
+
+Location: `distro/kernel/src/system/kernel/fs/vfs.cpp`, `distro/rest/src/system/kernel/fs/fd.cpp`, `distro/rest/headers/private/kernel/vfs.h`, `distro/tests/kernel/bfs_fdatasync_test.cpp`.
+
+The first three files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. `vfs_sync_after_write()` and its callers follow air/OS (airos-works/haiku) commit `0ec682feb9` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets; R5 changed how it writes the pages, what an interrupted write returns and when the position moves. The test is an air/OS file by jmgasper as of `e97157b617`, copyright 2026 Haiku, Inc., MIT, with rounds added by R5 in SPDX snippets; its header stays (`bfs_fdatasync_test.cpp.license` says so).
 
 ### Wired range shrink
 
@@ -455,6 +600,14 @@ Location: `distro/airplay`.
 | RSA and Apple-Challenge | OpenSSL 3 from HaikuPorts (`libcrypto`) | OpenSSL 3’s license (Apache-2.0 for OpenSSL 3) |
 
 Copyright, URLs, and what was not copied (AirPlay 2 pairing, NQPTP, FairPlay) are in `distro/airplay/THIRD_PARTY.md`.
+
+### Play on a TV (cast_server)
+
+Location: `distro/cast`.
+
+R5's own code, MIT. The numbers of the seven fields of a message come from `cast/common/channel/proto/cast_channel.proto` of [Open Screen](https://chromium.googlesource.com/openscreen/), commit `7113726c`. Copyright 2019 The Chromium Authors. License: BSD-3-Clause, text `LICENSES/BSD-3-Clause.txt`. No other code of it is used, and Google's Cast SDK is not used. Details: `distro/cast/THIRD_PARTY.md`.
+
+Chromecast and Google Cast are trademarks of Google LLC.
 
 ### SMB client library
 
@@ -526,7 +679,7 @@ Location: `distro/rest/src/libs/compat/openbsd_wlan/net80211/ieee80211_haiku.cpp
 
 Location: `distro/rest/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/` (`if_iwx.c`, `if_iwxreg.h`, `if_iwxvar.h`); `distro/rest/src/libs/compat/openbsd_wlan/net80211/` and `crypto/aes.c`; `distro/rest/src/libs/compat/openbsd_network/compat/machine/bus.h`.
 
-`if_iwx.c` and the net80211 files are OpenBSD's (ISC, under their own headers); `ieee80211_haiku.cpp`, `bus.h` and the Jamfile are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are marked in SPDX snippets with their author, MIT, in the R5 commit that names them with `Ported-from:`. From air/OS (airos-works/haiku) by jmgasper: the Intel Wi-Fi part of `4ba582512b` (802.11ax association, the transmit rate ioctl and the net80211 HE parsing; its Bluetooth part was already taken), `81fa994567`, the `ieee80211_haiku.cpp` part of `1cdbaccb21`, `63a4d8130b`, `4057d184ed`, `d0672092d6` and `4ae535c9e2`. From RenkuOS (RenkuOS/Source): `a9d0b81e21` and `9062ad2823` by Dru Satori; `cc2016f117`, `dfc1400e88` and the net80211 part of `8bc7f7c4cc` by Michael Spanier; the `openbsd_wlan` user pointer check of `dd4c1fd9c7` by Kevin Adams. `ieee80211_roam_logic.c` and `ieee80211_roam_logic.h` are new RenkuOS files, copyright 2026 Michael Spanier, MIT, under their own header. Where both projects changed the scan request, the snippet names both and R5 Operating System Contributors, MIT. `scripts/apply-rest-native.py` copies the files.
+`if_iwx.c` and the net80211 files are OpenBSD's (ISC, under their own headers); `ieee80211_haiku.cpp`, `bus.h` and the Jamfile are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are marked in SPDX snippets with their author, MIT, in the R5 commit that names them with `Ported-from:`. From air/OS (airos-works/haiku) by jmgasper: the Intel Wi-Fi part of `4ba582512b` (802.11ax association, the transmit rate ioctl and the net80211 HE parsing; its Bluetooth part was already taken), `81fa994567`, the `ieee80211_haiku.cpp` part of `1cdbaccb21`, `63a4d8130b`, `4057d184ed`, `d0672092d6` and `4ae535c9e2`. From RenkuOS (RenkuOS/Source): `a9d0b81e21` and `9062ad2823` by Dru Satori; `cc2016f117`, `dfc1400e88` and the net80211 part of `8bc7f7c4cc` by Michael Spanier; the `openbsd_wlan` user pointer check of `dd4c1fd9c7` by Kevin Adams. `ieee80211_roam_logic.c` and `ieee80211_roam_logic.h` are new RenkuOS files, copyright 2026 Michael Spanier, MIT, under their own header. Where both projects changed the scan request, the snippet names both and R5 Operating System Contributors, MIT. Since 30 Dec 2026 the files are based on Haiku's sync with OpenBSD of December 2026 (iwx 1.230). Two repairs come from OpenBSD itself (openbsd/src): `f7a55a1bdf55` and `4e8c66288ad4` by Stefan Sperling, in `ieee80211_node.c` and `ieee80211_input.c`, BSD-3-Clause like those files, in snippets with that name. `scripts/apply-rest-native.py` copies the files.
 
 ### TCP and stack fixes from air/OS
 
@@ -579,7 +732,7 @@ R5 patch: `distro/skia/patches/gcc13-to-array.patch` removes `const` from the tw
 
 ### PDFium (in the PDF translator)
 
-PDFium, branch `chromium/8206`, commit `9469fd74d12d2ed03cbbf600962d95cb032bf7b9` (4 Dec 2026), built from R5's recipe `distro/pdfium` into the build-only package `pdfium_devel-8206.0-1` (`libpdfium.a` and its public headers). It is linked statically into `/system/add-ons/Translators/PDFTranslator` and nowhere else; the package itself is never installed in the image. Built with its AGG renderer; V8 (JavaScript), XFA forms, Skia, partition_alloc, brotli and the Rust codecs are left out. FreeType, ICU, zlib, libpng and libjpeg-turbo are the system's (Haiku packages, credited above). The licence report: `docs/PDFIUM-LICENSE-REPORT.md`.
+PDFium, branch `chromium/8206`, commit `9469fd74d12d2ed03cbbf600962d95cb032bf7b9` (4 Dec 2026), built from R5's recipe `distro/pdfium` into the build-only package `pdfium_devel-8206.0-2` (`libpdfium.a` and its public headers). It is linked statically into `/system/add-ons/Translators/PDFTranslator` and nowhere else; the package itself is never installed in the image. Built with its AGG renderer; V8 (JavaScript), XFA forms, Skia, partition_alloc, brotli and the Rust codecs are left out. FreeType, ICU, zlib, libpng and libjpeg-turbo are the system's (Haiku packages, credited above). The licence report: `docs/PDFIUM-LICENSE-REPORT.md`.
 
 | Piece | Project | License |
 |---|---|---|
@@ -622,68 +775,6 @@ Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' 
 
 GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
-### PhotoGrabber
-
-Location: built by `distro/ports/photograbber/build-photograbber.sh` from R5's program beside it. It is a package that a person installs, `photograbber-2.3.4.r5.1-1`, and not part of the image.
-
-PhotoGrabber by Jan-Rixt Van Hoye, copyright 2004-2010, https://github.com/HaikuArchives/PhotoGrabber, commit `7d4ed31194dd2983ea2404f1333373a91cbec27c`. License: MIT. The program is R5's own (MIT) and has no code of PhotoGrabber in it. The icon is the one of Haiku's CodyCam, copyright Haiku, Inc. (MIT).
-
-### A-Book
-
-Location: built by `distro/ports/abook/build-abook.sh` from R5's programs beside it. It is a package that a person installs, `a_book-1.1.r5.1-1`, and not part of the image.
-
-A-Book by Maurice Michalski, copyright 2002, https://github.com/HaikuArchives/A-Book, commit `b52be13bbf3f236fd10c5053b8ecf11c8211ce7e`. License: MIT. The programs are R5's own (MIT) and have no code of A-Book in them. The icon is the one of Haiku's Clock, copyright Haiku, Inc. (MIT).
-
-### Mr. Peeps
-
-Location: built by `distro/ports/mrpeeps/build-mrpeeps.sh` from R5's program beside it. It is a package that a person installs, `mrpeeps-1.2.r5.1-1`, and not part of the image.
-
-Mr. Peeps! by Jon Yoder (DarkWyrm), copyright 2003, https://github.com/HaikuArchives/MrPeeps, commit `7b136f1d5b6bc2ba4bf90d379d9376d39f37fc4e`. License: MIT. The program is R5's own (MIT) and has no code of Mr. Peeps! in it. The icon is the one of Haiku's People, copyright 2005-2012 Haiku, Inc. (MIT).
-
-### Pogger
-
-Location: built by `distro/ports/pogger/build-pogger.sh` from R5's programs beside it and the Pogger 0.0.1 archive. It is a package that a person installs, `pogger-0.0.1.r5.1-1`, and not part of the image.
-
-Pogger by Jaidyn Levesque, copyright 2020-2022, https://github.com/JadedCtrl/Pogger, commit `eddbc45d987abe6524715a25ed56e09e8c349300`, archive sha256 `529079372b9e8363161682831bc350dacbd984d52399ec34b88168e55a93a580`. License: MIT. The package has Pogger's icons, which come from Haiku. The programs are R5's own (MIT) and have no code of Pogger in them. They use pugixml, copyright 2006-2025 Arseny Kapoulkine (MIT), and Sendan's `HtmlToText.cpp`, copyright 1991-2001 Be Incorporated (Open Tracker License).
-
-### LibreSprite
-
-Location: built by `distro/ports/libresprite/build-libresprite.sh` from the archives in `libresprite.ref`, with R5's patch. It is a package that a person installs, `libresprite-1.1~git.r5.1-1`, and not part of the image.
-
-LibreSprite, https://github.com/LibreSprite/LibreSprite, commit `c99d3666b17ff731824e3eccc79cf3ec48564ad5`. Copyright 2001-2016 David Capello and Aseprite contributors, 2016-2024 LibreSprite contributors. License: GNU General Public License, version 2. It contains simpleini, duktape, clip, observable, undo, flic and qoi (MIT) and modp_b64 (BSD-3-Clause). The skin "Neutral Dark" (GPL version 3) is left out.
-
-### TakeNotes
-
-Location: built by `distro/ports/takenotes/build-takenotes.sh` from R5's program beside it and the TakeNotes 1.5 archive. It is a package that a person installs, `takenotes-1.5.0.r5.1-1`, and not part of the image.
-
-TakeNotes by Ilio Catallo, Stefano Celentano and Eleonora Ciceri, with changes by Florian Thaler and HaikuArchives, https://github.com/HaikuArchives/TakeNotes, commit `4955f6636a40caab6cb461e5d2d714a6343b012a`, archive sha256 `19e74148c479e86b8ebcb18e5a900a79d2b014e54c114d2383a254114f609b4b`. Icons by Meanwhile. License: GNU General Public License, version 2. The package has TakeNotes' two icons. The program is R5's own (MIT) and has no code of TakeNotes in it.
-
-### FilWip
-
-Location: built by `distro/ports/filwip/build-filwip.sh` from R5's program beside it and the FilWip 2.0.0 archive. It is a package that a person installs, `filwip-2.0.0.r5.1-2`, and not part of the image.
-
-FilWip by Ramshankar, https://github.com/HaikuArchives/FilWip, commit `5ea70cdb5113033e889ff031f4eb0cbbed6679d7`, archive sha256 `c17ae5b6c471ba9e4968acc9e70e38ad0123c79309d346977ed2ab9a3101b645`. Copyright 2002-2003 Ramshankar, with changes by HaikuArchives (Humdinger, Janus, Puck Meerburg, Robert Mercer, Sergei Reznikov). License: "Somebody Public License", `License.txt` in the archive. The package has FilWip's icon and its manual, unchanged. It is a changed version, not a distribution of the original author, who is not responsible or liable for it. It may only be given away free of charge. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
-
-### Lights Off
-
-Location: built by `distro/ports/lightsoff/build-lightsoff.sh` from R5's program beside it and the Lights Off 1.1 archive. It is a package that a person installs, `lightsoff-1.1.r5.1-1`, and not part of the image.
-
-Lights Off, https://github.com/HaikuArchives/LightsOff, archive sha256 `868f3d84562d51350338a708db7466d1ac40e883ccae237b3a383a411e8365e6`. License: MIT. Copyright 2005 DarkWyrm, 2018 Owen Pan. From it come the puzzles (`src/PuzzleData.h`, where R5 replaced 36 doubles) and three sounds. The icon is by Humdinger, from commit `e50c0bcc9b1334068e0290da9174f1aaaa0bdb63` of the same project (MIT). The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors. The licence text is in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`). Lights Out! is a trademark of Tiger Electronics; this game is not theirs.
-
-### BeMines
-
-Location: built by `distro/ports/bemines/build-bemines.sh` from R5's program beside it and the BeMines 1.2.1 archive. It is a package that a person installs, `bemines-1.2.1.r5.1-2`, and not part of the image.
-
-BeMines, https://github.com/HaikuArchives/BeMines, archive sha256 `d89059281f7c6ee3f7d710b366bcc01c11daaef779b4e1c0954982de41babe42`. License: MIT. Copyright 2007-2009 DarkWyrm, 2013-2025 The HaikuArchives Team. The package has its icon, four of its picture sets, its sounds, its help texts and its translations. The default pictures and the icon are by Justin Stressman. The program itself is written for R5: MIT, copyright 2026 R5 Operating System Contributors.
-
-Sounds, licence CC-BY-3.0, unchanged but converted to Ogg Vorbis by BeMines: "Click2" by Sebastian (http://soundbible.com/1705-Click2.html), "Blast" (http://soundbible.com/538-Blast.html) and "Ta Da" (http://soundbible.com/1003-Ta-Da.html) by Mike Koenig. Text: `LICENSES/CC-BY-3.0.txt`. Both licence texts are in the package, in `data/licenses`. The package text comes from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
-
-### BeShare
-
-Location: built from the BeShare 3.04 archive by `distro/ports/beshare/build-beshare.sh`, with R5's patch and new files beside it. It is a package that a person installs, `beshare-3.04.r5.1-3`, and not part of the image.
-
-BeShare by Jeremy Friesner, https://github.com/HaikuArchives/BeShare, archive sha256 `37b9e590d2f3f5ce1395fdb6a31e8849ce0d286a79a53908476ea70f942987a2`. Extensions by Pete Goodeve, BBJimmy, Vitaliy Mikitchenko, AGMS and others. Public domain according to HaikuPorts' recipe, copyright 1999-2012 Jeremy Friesner. The program contains MUSCLE, Copyright (c) 2005 Level Control Systems, BSD-3-Clause, and zlib, Copyright (C) 1995-2005 Jean-loup Gailly and Mark Adler, Zlib licence. The texts are in the package, in `data/licenses`. The changes for R5 are MIT, copyright 2026 R5 Operating System Contributors. The compiler flags and the package text come from HaikuPorts' recipe (MIT, haikuports commit `ae9548de5093d36d6f795ef276b6209b4d213ae3`).
-
 ### ntfsresize (installer)
 
 Location: built from the unmodified NTFS-3G 2026.11.30 tarball by `distro/ntfsresize/build-ntfsresize.sh`; installed as `/boot/system/bin/ntfsresize` by the package `ntfsresize`, regular image. The installer starts it to make room for R5 next to Windows.
@@ -692,11 +783,11 @@ ntfsresize and the libntfs-3g it is linked with (static) are from the NTFS-3G pr
 
 ### AMD Display Core (libr5display_amd.so)
 
-Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 192 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
+Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 199 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
 
 | Piece | Copyright | License |
 |---|---|---|
-| Display Core, DML, DMUB service, BIOS parser (`dc/`, `dmub/`) | Advanced Micro Devices, Inc., 2012–2026 (each file names its years) | MIT: the AMD permission text in 187 files, `SPDX-License-Identifier: MIT` in 5 |
+| Display Core, DML, DMUB service, BIOS parser, infoframes (`dc/`, `dmub/`, `modules/info_packet`) | Advanced Micro Devices, Inc., 2012–2026 (each file names its years) | MIT: the AMD permission text in 194 files, `SPDX-License-Identifier: MIT` in 5 |
 | AMD register and AtomBIOS headers (`drivers/gpu/drm/amd/include`, `amdgpu/ObjectID.h`), compile time | Advanced Micro Devices, Inc.; `atom-types.h` Red Hat Inc. 2008 | MIT |
 | `include/drm/display/drm_dp.h`, compile time | Keith Packard, 2008 | permissive notice in the file (HPND style) |
 | `include/drm/display/drm_dsc.h`, `drm_hdcp.h`, compile time | Intel Corp. 2018; Google, Inc. 2017 | MIT |
@@ -753,6 +844,14 @@ Location: `CODE_OF_CONDUCT.md`. Not part of the image.
 
 The attribution is the last section of the file itself. The license text is `LICENSES/CC-BY-4.0.txt`. The website repository carries the same file.
 
+### Interface skill from air/OS
+
+Location: `.claude/skills/r5-native-ui/`. Instructions for coding agents, not part of the image.
+
+| Piece | Project | License |
+|---|---|---|
+| Rules for menus, alerts, keyboard, threads and layout, and the order of the checklist | air/OS skills (https://github.com/airos-works/airos-skills), `skills/airos-native-ui` at commit `39c6f7599`, Copyright (c) 2026 The air/OS contributors. Shortened and rewritten for R5; its icon and touch skills are not used. | MIT |
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22
@@ -778,6 +877,8 @@ The LLVM license text shipped inside the runtime package is `LICENSES/Apache-2.0
 The view-surface file in Lavapipe, `wsi_common_haiku.cpp`, is R5's own code, MIT, copyright 2026 R5OS Contributors. The same Mesa 26.3.2 build also ships RADV (`libvulkan_radeon.so`), Lavapipe and Zink. `src/amd/vulkan/radv_device.c` is SPDX MIT, copyright 2016 Red Hat and Bas Nieuwenhuizen, and says it is based in part on ANV, copyright 2015 Intel Corporation. `src/gallium/frontends/lavapipe/lvp_device.c` is MIT, copyright 2019 Red Hat. `src/gallium/drivers/zink/zink_context.c` is MIT, copyright 2018 Collabora Ltd. Mesa's `docs/license.rst` says the core is MIT and that individual files can differ. These three files were read. The same build also makes ANV, the Intel Vulkan driver (`libvulkan_intel.so`, package `mesa_anv`); `src/intel/vulkan/anv_device.c` is MIT, copyright 2015 Intel Corporation. The packages were not audited file by file.
 
 libdrm 2.4.134 is built in this tree and installed as `libdrm.so.2` and `libdrm_amdgpu.so.1`. `xf86drm.c` is MIT, copyright 1999 Precision Insight, Inc. and 2000 VA Linux Systems, Inc. `amdgpu/amdgpu.h` is MIT, copyright 2014 Advanced Micro Devices, Inc. `data/amdgpu.ids` ships unmodified. Its first lines are a syntax comment and `1.0.0`. They name no copyright holder. The libdrm tree was not audited file by file.
+
+`distro/graphics/libdrm-r5/xe_drm.h` is `include/drm-uapi/xe_drm.h` of Mesa 26.3.2, unchanged: the calls of Intel's driver `xe`, which libdrm 2.4.134 does not have. MIT, copyright 2023 Intel Corporation. It is only compiled into libdrm, not installed.
 
 ### Manrope
 
@@ -839,6 +940,10 @@ The blobs are unmodified. sha256: `rtl8761cu_fw.bin` `525bfa5ab9a3ed74b788f9ac49
 
 The Realtek loader in `h2generic` (`h2realtek.cpp`, `h2rtkfw.h`) is R5's own MIT code, written from the protocol and file format of FreeBSD's `usr.sbin/bluetooth/rtlbtfw`. Two of its tables, the chip table and the project ids in `h2rtkfw.h`, are FreeBSD's data and are marked as a `BSD-2-Clause` snippet. Copyright (c) 2013 Adrian Chadd, (c) 2019 Vladimir Kondratyev, (c) 2023 Future Crew LLC. License: BSD-2-Clause, text in `LICENSES/rtlbtfw-BSD-2-Clause.txt`. No GPL source (Linux `btrtl`, `btusb`) was read.
 
+### FreeBSD amdsmu
+
+The part of S0ix for AMD's power controller (`distro/kernel/headers/private/kernel/r5_amd_pmc.h`, `src/system/kernel/arch/x86/r5_s0ix_vendor.cpp`) is R5's own MIT code. The registers, the message numbers and the table of host bridges in `r5_amd_pmc.h` are data of FreeBSD's `sys/dev/amdsmu` (`amdsmu_reg.h`, `amdsmu.h`) and are marked as a `BSD-2-Clause` snippet. Copyright (c) 2025 The FreeBSD Foundation; developed by Aymeric Wibo under sponsorship from the FreeBSD Foundation. License: BSD-2-Clause, text in `LICENSES/amdsmu-BSD-2-Clause.txt`. FreeBSD's structure of the controller's log is not used, because it is marked there as copied from Linux. No Linux source was read.
+
 ### AMD CPU microcode
 
 Location: `distro/firmware/amd-ucode`. Installed on the boot volume at `system/non-packaged/data/firmware/amd-ucode/`.
@@ -868,6 +973,27 @@ Location: `distro/firmware/amdgpu`. Installed at `system/non-packaged/data/firmw
 | `renoir_pfp.bin`, `renoir_me.bin`, `renoir_ce.bin`, `renoir_rlc.bin`, `renoir_mec.bin`, `green_sardine_pfp.bin`, `green_sardine_me.bin`, `green_sardine_ce.bin`, `green_sardine_rlc.bin`, `green_sardine_mec.bin`, `green_sardine_mec2.bin`, `green_sardine_dmcub.bin` | Advanced Micro Devices, Inc., 2024, via linux-firmware | AMD GPU microcode license |
 
 The blobs are unmodified. sha256: `renoir_pfp.bin` `0c815572cc466d6c1e608e1d36ab16f35660179e19f0feeabc448b85e8158af4`, `renoir_me.bin` `38574ad3c583f3965cf1c4be84f9d0c3818511781c03733b28f07683061b1189`, `renoir_ce.bin` `b4ea0bf5d589d82ccef52e54536221f094b66b648514b14f03cf4ad50f9a4f72`, `green_sardine_pfp.bin` `94e1474b3c8d422e35661d2d584297d891464c173ebf4ad45536277bdf7bdcdc`, `green_sardine_me.bin` `671af908c8d631e659895d62db2e6bffc1d2c87d6db4c08246be0216f468fb9c`, `green_sardine_ce.bin` `3bba10cff48ec51eb63e78078456596258c9fea2e8b38d91d02be66c0aca70fd`, `green_sardine_dmcub.bin` `1c9d74c58dd14dacd6d4a330dcf9820b2263d6a7d39fa54c826636a797b4b6a8` (version `0x0101002B`, 121,608 bytes, header 1.0). `renoir_rlc.bin` and `green_sardine_rlc.bin` are the same file, `66f4397c2e9d19af245f9da290c8678eb1a51cc815fa7864a9383c2cd0db319d`. `renoir_mec.bin`, `green_sardine_mec.bin` and `green_sardine_mec2.bin` are the same file, `0e4c6712f75af494c3fd70386bc07739cab3aafd77c4fe8efb46c0bc1ae4eba6`. `LICENSE.amdgpu` is the unmodified AMD text and is installed beside them. Redistribution of the binaries is allowed when that notice stays with them. This is not an open-source license. AMD does not endorse R5. Linux loads these through the PSP unless the load type is direct. RLC is header 2.1, ucode `0x3c`, 16896 bytes. PFP, ME, and CE stay header 1.0.
+
+### Firmware for graphics cards (packages)
+
+Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Installed at `/boot/system/data/firmware/`.
+
+| Piece | Project | License |
+|---|---|---|
+| `r5_amd_gpu_firmware`: the files of `amdgpu/` and `radeon/` | Advanced Micro Devices, Inc., via linux-firmware `20261224` | `LICENSE.amdgpu`, `LICENSE.radeon`; MIT for 27 old `radeon` files |
+| `r5_intel_gpu_firmware`: the files of `i915/` and `xe/` | Intel Corporation, via linux-firmware `20261224` | `LICENSE.i915`, `LICENSE.xe` |
+
+The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages and in `distro/gpu-firmware/licenses`.
+
+### Firmware for Intel Wi-Fi cards (package)
+
+Made by `distro/wifi-firmware/pack-wifi-firmware.sh`. Installed at `/boot/system/data/firmware/`. It replaces the HaikuPorts package of the same name.
+
+| Piece | Project | License |
+|---|---|---|
+| `intel_wifi_firmwares`: 53 files for the drivers `iaxwifi200`, `idualwifi7260`, `iprowifi3945` and `iprowifi4965` | Intel Corporation, via linux-firmware `20261224` and older commits of it | `LICENCE.iwlwifi_firmware`; the older cards have their own texts beside the files |
+
+The files are unmodified, only their names are the ones the drivers ask for. `distro/wifi-firmware/firmware.tsv` has the name, the commit and the SHA-256 of each one. Redistribution is allowed in binary form without modification, with the copyright notice and the disclaimer. Reverse engineering is not allowed. This is not an open-source license. Intel does not endorse R5.
 
 ### AMD GFX9 clear-state table
 
@@ -907,6 +1033,28 @@ Location: `distro/security/monocypher/monocypher.c`, `monocypher.h`, and the opt
 | `monocypher-ed25519.c`, `monocypher-ed25519.h` (4.0.2, `src/optional/`) | Loup Vaillant (same repository and tag) | BSD-2-Clause OR CC0-1.0 (R5 takes it under CC0-1.0) |
 
 All four files are unmodified upstream sources. sha256: `monocypher.c` `02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d`, `monocypher.h` `fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3`, `monocypher-ed25519.c` `97d581639dfa72be08a6d57deb7d79b736be001cb416819cab196d22559d242b`, `monocypher-ed25519.h` `3a3035181f991a158d0e1c7567258f0bae8ba0f1f23c5512b4a1db1b3c9730ce`. Source and version record: `distro/security/monocypher/SOURCE.md`. Credited here and in About R5 although CC0-1.0 does not require attribution. The R5 C++ Security Kit wrapper (`distro/security/*.cpp`, `*.h`) is MIT, copyright 2026 R5OS Contributors.
+
+### XZ Embedded (R5 Setup for Windows)
+
+Location: not in this repository. The Windows build of R5 Setup (`windows/setup/CMakeLists.txt`) fetches XZ Embedded from `https://github.com/tukaani-project/xz-embedded.git` at commit `ae63ae3a36ed01724674e8f3d750dc47bf125410` (tag `v2024-12-30`) and compiles its decoder (`xz_crc32.c`, `xz_crc64.c`, `xz_dec_stream.c`, `xz_dec_lzma2.c`) unmodified into `R5Setup.exe`, which unpacks the downloaded R5 image with it. Authors Lasse Collin and Igor Pavlov; 0BSD, as its `COPYING` says. Text: `LICENSES/xz-0BSD.txt`.
+
+| Piece | Project | License |
+|---|---|---|
+| XZ Embedded decoder | Lasse Collin, Igor Pavlov (tukaani-project/xz-embedded, `v2024-12-30`) | 0BSD |
+
+R5 Setup also compiles Monocypher's `monocypher-ed25519.c` (above) to check the release signature.
+
+### Base of the Linux graphics layer, from air/OS and FreeBSD
+
+Location: `distro/third_party/linux-layer/`. Nothing builds it into an image yet.
+
+`include/lx/` and `src/lock.c`, `sched.c`, `timer.c`, `workqueue.c`, `device.c` and `pci.c`, and `haiku/Haiku.cpp` and `haiku/Pci.cpp`, are from air/OS (airos-works/linux-drm, `haiku/compat`), commit `c3868fd`, copyright 2026 air/OS, MIT. `include/linux/dma-fence*.h` and `src/dma-fence*.c` are from FreeBSD's drm-kmod, commit `649a5d179fe9`, copyright Beckhoff Automation GmbH & Co. KG, BSD-2-Clause. So are `include/linux/dma-buf.h`, `include/linux/sync_file.h` and `src/sync_file.c`, and `src/dma-buf.c`, which is copyright 2016 Matt Macy, BSD-2-Clause. `include/linux/scatterlist.h` is from FreeBSD's `linuxkpi`, commit `a6b40d746b4b`, BSD-2-Clause, copyright 2010 Isilon Systems, Inc., 2010 iX Systems, Inc., 2010 Panasas, Inc., 2013-2017 Mellanox Technologies, Ltd., 2015 Matthew Dillon, 2016 Matthew Macy. The headers stay. R5's changes are in SPDX snippets, MIT; `distro/graphics/linux-layer/README.md` lists them. The files in `distro/graphics/linux-layer/` are R5's, MIT.
+
+### List of registers from AMD's umr
+
+Location: `distro/third_party/umr/`. Nothing builds it into an image yet.
+
+`dcn_4_1_0.reg` is from umr (https://gitlab.freedesktop.org/tomstdenis/umr), commit `5ff3c0504af2`, unmodified. MIT, copyright 2017 Advanced Micro Devices, Inc.; text in `distro/third_party/umr/LICENSE`.
 
 ## Not included
 

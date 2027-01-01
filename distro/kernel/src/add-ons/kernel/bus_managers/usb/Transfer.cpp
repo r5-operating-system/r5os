@@ -35,18 +35,10 @@ Transfer::Transfer(Pipe *pipe)
 Transfer::~Transfer()
 {
 	// we take ownership of the request data
-	if (fRequestData)
-		delete fRequestData;
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 atomozero
-	// SPDX-License-Identifier: MIT
-	// and of the isochronous data: IsochronousPipe::QueueIsochronous()
-	// allocates it for every transfer
+	delete fRequestData;
 	delete fIsochronousData;
-	// SPDX-SnippetEnd
 
-	if (fVector && fVector != &fData)
+	if (fVector != NULL && fVector != &fData)
 		delete[] fVector;
 
 	if (fClonedArea >= B_OK)
@@ -204,11 +196,16 @@ Transfer::InitKernelAccess()
 	for (size_t i = 0; i < fVectorCount; i++) {
 		vector[i].base = vector[i].base - (addr_t)areaInfo.address;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// not base + length: a large length would wrap around
 		if (vector[i].base > areaInfo.size
-				|| (vector[i].base + vector[i].length) > areaInfo.size) {
+				|| vector[i].length > areaInfo.size - vector[i].base) {
 			TRACE_ERROR("data buffer spans across multiple areas!\n");
 			return B_BAD_ADDRESS;
 		}
+		// SPDX-SnippetEnd
 	}
 	return B_OK;
 }
@@ -247,6 +244,15 @@ Transfer::SetCallback(usb_callback_func callback, void *cookie)
 void
 Transfer::Finished(uint32 status, size_t actualLength)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing goes over a stalled endpoint until the stall is cleared, and that
+	// starts at 0 again. A driver can clear it with queue_request(), which does
+	// not know the endpoint.
+	if ((status_t)status == B_DEV_STALLED)
+		fPipe->SetDataToggle(false);
+	// SPDX-SnippetEnd
 	if (fCallback)
 		fCallback(fCallbackCookie, status, fBaseAddress,
 			fActualLength + actualLength);

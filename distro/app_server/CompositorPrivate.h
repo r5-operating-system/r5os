@@ -43,6 +43,7 @@
 #include "DrawingEngine.h"
 #include "AccelerantHWInterface.h"
 #include "GPUCopy.h"
+#include "HDRScreen.h"
 #include "HWInterface.h"
 #include "R5Scale.h"
 #include "RenderingBuffer.h"
@@ -64,6 +65,7 @@
 #include "SkiaDrawingEngine.h"
 #include "SkiaGpu.h"
 #include "SkiaOffscreen.h"
+#include "SkiaStartCheck.h"
 
 
 static const bigtime_t kFenceSlice = 100000;
@@ -80,7 +82,7 @@ static const bigtime_t kReportInterval = 10000000;
 // #5548: the retire thread waits in the kernel for an overtaken image's
 // mark in slices this long (a timeout logs a GPU dump, so it is long: a
 // copy behind a frame of over a second is a hang, not a game).
-static const uint64 kShareRetireSlice = 1000000;
+static const bigtime_t kShareRetireSlice = 1000000;
 // #5548: who gave an overtaken image back (gpu_debug counts):
 // the retire thread on its first look, the retire thread after the
 // kernel's fence wait, or the compose thread on its per-refresh look.
@@ -98,6 +100,10 @@ static const bigtime_t kInputWindow = 400000;
 // shadow mask is stretched from the one before; it is blurred again once the
 // footprint stayed the same for this long.
 static const bigtime_t kShadowSettle = 100000;
+
+
+// The computer was started in safe mode, or with the fail-safe video mode.
+bool compositor_safe_mode();
 
 
 static inline void
@@ -296,6 +302,9 @@ struct CompositorVulkan {
 	VkDeviceMemory				slideNewMemory;
 	uint64						slideBytes;
 	char						deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+	// for the driver of this card (SkiaStartCheck.h)
+	uint32						vendorID;
+	uint32						deviceID;
 	// M12: what Skia is told about this device
 	uint32						family;
 	// 6 Dec 2026 (audit 3.4): the compositor's own and those Skia
@@ -642,6 +651,9 @@ struct Compositor::Entry : public BReferenceable {
 	// 9 Dec 2026, under fTintLock: the area (screen) and colour of each of
 	// the window's glass views, later ones on top (_UpdateGlassTints()).
 	BObjectList<glass_tint, true> glassTints;
+	// the area of all of them in the last ClippingChanged(); with the lock
+	// of the entries
+	BRegion				glassArea;
 	// review 17 Nov 2026: glass left unblurred while it was hidden; it is
 	// blurred when it shows, even without damage from below
 	BRegion				glassStale;

@@ -1,6 +1,6 @@
 # Review of PR #5001: Kernel - IOMMU pass-through on AMD (opt-in)
 
-Review of PR #5001 (`claude/iommu-round1-100438`, commit `b948fd6bb2f43a994c865490efb034a5c30457d9`) against `AGENTS.md`, `docs/design/IOMMU-RESEARCH.md`, `docs/KERNEL.md`, `docs/r5book/README.md`, and the touched Haiku kernel and compat sources. Review only; no code in PR #5001 was modified.
+Review of PR #5001 (`claude/iommu-round1-100438`, commit `632b27f8891119763c91a59f1db5c0a280a543b8`) against `AGENTS.md`, `docs/design/IOMMU-RESEARCH.md`, `docs/KERNEL.md`, `docs/r5book/README.md`, and the touched Haiku kernel and compat sources. Review only; no code in PR #5001 was modified.
 
 ## Summary
 

@@ -1669,7 +1669,7 @@ BAbstractSpinner::_UpdateFrame()
 
 	// If the size changes, ResizeTo() will trigger a relayout, otherwise
 	// we need to do that explicitly.
-	if (newSize != oldSize)
+	if (newSize == oldSize)
 		Relayout();
 }
 

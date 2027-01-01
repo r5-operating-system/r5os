@@ -94,23 +94,19 @@ static const uint8 kMaxPortRearms = 3;
 
 
 Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
-	usb_device_descriptor &desc, int8 deviceAddress, usb_speed speed,
+	usb_device_descriptor &desc, int8 deviceAddress, uint8 devicePort, usb_speed speed,
 	uint8 depth, void *controllerCookie)
-	:	Device(parent, hubAddress, hubPort, desc, deviceAddress, speed,
+	:	Device(parent, hubAddress, hubPort, desc, deviceAddress, devicePort, speed,
 			depth, controllerCookie),
 		fInterruptPipe(NULL),
-		fPortCount(0),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		fPowerOnToPowerGood(0),
-		// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
-		fEnumeratingPort(0)
-		// SPDX-SnippetEnd
+		fPortCount(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPowerOnToPowerGood = 0;
+	// SPDX-SnippetEnd
+
 	TRACE("creating hub\n");
 
 	// SPDX-SnippetBegin
@@ -736,6 +732,12 @@ Hub::Explore(change_item **changeList)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (fChildren[i] != NULL
+			&& (fPortStatus[i].status & PORT_STATUS_CONNECTION) == 0) {
+			// The device is gone. The change can have been cleared already, by
+			// _DebouncePort() for a device that did not stay.
+			fPortStatus[i].change |= PORT_STATUS_CONNECTION;
+		}
 		bool freshConnection = (fPortStatus[i].change & PORT_STATUS_CONNECTION)
 			!= 0;
 		// SPDX-SnippetEnd
@@ -755,6 +757,18 @@ Hub::Explore(change_item **changeList)
 			if (fPortStatus[i].status & PORT_STATUS_CONNECTION) {
 				// new device attached!
 				TRACE_ALWAYS("port %" B_PRId32 ": new device connected\n", i);
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The old one is gone, also when the new one does not come up.
+				if (fChildren[i] != NULL) {
+					TRACE_ERROR("new device on a port that is already in "
+						"use\n");
+					fChildren[i]->Changed(changeList, false);
+					fChildren[i] = NULL;
+				}
+				// SPDX-SnippetEnd
 
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -789,13 +803,6 @@ Hub::Explore(change_item **changeList)
 						break;
 					}
 
-					if (fChildren[i] != NULL) {
-						TRACE_ERROR("new device on a port that is already in "
-							"use\n");
-						fChildren[i]->Changed(changeList, false);
-						fChildren[i] = NULL;
-					}
-
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
@@ -813,18 +820,8 @@ Hub::Explore(change_item **changeList)
 						hubPort = i + 1;
 					}
 
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
-					fEnumeratingPort = i + 1;
-					// SPDX-SnippetEnd
 					Device *newDevice = GetBusManager()->AllocateDevice(this,
-						hubAddress, hubPort, speed);
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
-					fEnumeratingPort = 0;
-					// SPDX-SnippetEnd
+						hubAddress, hubPort, i + 1, speed);
 
 					if (newDevice) {
 						newDevice->Changed(changeList, true);

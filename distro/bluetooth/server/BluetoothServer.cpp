@@ -667,8 +667,10 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			if (r5_admin_is_local(message)) {
 				LEManager::Pulse();
 				// A Remote Name Request without an answer in time.
-				for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++)
+				for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
 					fLocalDevicesList.ItemAt(i)->R5NamePulse();
+					fLocalDevicesList.ItemAt(i)->R5EncryptionPulse();
+				}
 			}
 			break;
 

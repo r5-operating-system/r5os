@@ -97,8 +97,9 @@ Window::Window(const BRect& frame, const char *name,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fDrawableWarned(false),
-	fCornerRadius(0.0f),
+	fCornerRadii(),
 	fShadowKind(0),
+	fTabButton(0),
 	fEdgeColor(make_color(0, 0, 0)),
 	fEdgeWidth(0.0f),
 	fTransitionEdge(0),
@@ -302,6 +303,7 @@ Window::GetFullRegion(BRegion* region)
 // SPDX-License-Identifier: MIT
 	// The round outline: its cut corners are not the window's.
 	_ExcludeOutlineCut(region);
+	_KeepOnlyTab(region);
 // SPDX-SnippetEnd
 }
 
@@ -326,6 +328,7 @@ Window::GetBorderRegion(BRegion* region)
 	const window_outline* rim = _SteppedRim(&color);
 	if (rim != NULL)
 		region->Include(&rim->rim);
+	_KeepOnlyTab(region);
 // SPDX-SnippetEnd
 }
 
@@ -944,11 +947,23 @@ Window::ReloadDecor()
 	// set the correct focus and top layer tab
 	for (int32 i = 0; i < stack->CountWindows(); i++) {
 		Window* window = stack->WindowAt(i);
-		if (window->IsFocus())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (window->IsFocus() || window->TabButton() != 0)
 			decorator->SetFocus(i, true);
+// SPDX-SnippetEnd
 		if (window == stack->TopLayerWindow())
 			decorator->SetTopTab(i);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// AllocateDecorator() gave it the buffer of this window, the first one;
+	// it draws in that of the window on top (#6327).
+	if (stack->TopLayerWindow() != NULL)
+		decorator->SetDrawingEngine(stack->TopLayerWindow()->GetDrawingEngine());
+// SPDX-SnippetEnd
 
 	return true;
 }
@@ -1476,7 +1491,11 @@ Window::SetFocus(bool focus)
 	fIsFocus = focus;
 	if (decorator) {
 		int32 index = PositionInStack();
-		decorator->SetFocus(index, focus);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		decorator->SetFocus(index, focus || fTabButton != 0);
+// SPDX-SnippetEnd
 	}
 
 	Activated(focus);
@@ -1714,8 +1733,12 @@ Window::SetLook(window_look look, BRegion* updateRegion)
 		// we need a new decorator
 		decorator = gDecorManager.AllocateDecorator(this);
 		fCurrentStack->SetDecorator(decorator);
-		if (IsFocus())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (IsFocus() || fTabButton != 0)
 			decorator->SetFocus(stackPosition, true);
+// SPDX-SnippetEnd
 	}
 
 	if (decorator != NULL) {
@@ -2235,7 +2258,20 @@ Window::_DrawBorder()
 		bool copyToFrontEnabled = engine->CopyToFrontEnabled();
 		engine->SetCopyToFrontEnabled(false);
 
-		decorator->Draw(dirtyBorderRegion->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #6460: lines of one width (R5ThinLines.h) need all sides of the
+		// frame; the clipping leaves out what is not dirty
+		BRect borderFrame(dirtyBorderRegion->Frame());
+		if (engine->R5Map().IsFractional()) {
+			engine->R5StartDrawing(*dirtyBorderRegion);
+			BRegion border;
+			GetBorderRegion(&border);
+			borderFrame = border.Frame();
+		}
+		decorator->Draw(borderFrame);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -2400,6 +2436,12 @@ Window::BeginUpdate(BPrivate::PortLink& link)
 	fDrawingEngine->SetCopyToFrontEnabled(false);
 
 	if (fDrawingEngine->LockParallelAccess()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #6460
+		fDrawingEngine->R5StartDrawing(*dirty);
+// SPDX-SnippetEnd
 		fTopView->Draw(GetDrawingEngine(), dirty, &fContentRegion, true);
 
 		fDrawingEngine->UnlockParallelAccess();
@@ -2485,6 +2527,7 @@ Window::_UpdateContentRegion()
 	const window_outline* rim = _SteppedRim(&rimColor);
 	if (rim != NULL)
 		fContentRegion.Exclude(&rim->rim);
+	_KeepOnlyTab(&fContentRegion);
 // SPDX-SnippetEnd
 
 	fContentRegionValid = true;
@@ -2495,9 +2538,9 @@ Window::_UpdateContentRegion()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 /*!	The round outline of the window (WindowOutline.h). The decorator's comes
-	first (decorator ABI 2); without one, the radius the program asked for
-	with set_window_corner_radius() rounds the four corners of the window's
-	border rectangle. \a blended: the GPU mode, where the compositor blends
+	first (decorator ABI 2); without one, the radii the program asked for
+	with set_window_corner_radii() round the corners of the window's border
+	rectangle. \a blended: the GPU mode, where the compositor blends
 	the arc; otherwise the arc is stepped.
 */
 void
@@ -2580,36 +2623,103 @@ Window::_OutlineRects(window_outline_rect* rects)
 	::Decorator* decorator = Decorator();
 	if (decorator != NULL)
 		count = decorator->GetOutline(rects, R5_WINDOW_OUTLINE_MAX_RECTS);
-	if (count <= 0 && fCornerRadius > 0.0f) {
+	const float* radii = fCornerRadii;
+	if (count <= 0 && (radii[0] > 0.0f || radii[1] > 0.0f || radii[2] > 0.0f
+			|| radii[3] > 0.0f)) {
 		// the border rectangle, not the footprint's bounding box: a tab
 		// beside it would leave the frame's own corner square (review)
 		BRect frame = fFrame;
 		if (decorator != NULL && decorator->BorderRect().IsValid())
 			frame = decorator->BorderRect();
 		rects[0].rect = frame;
-		rects[0].leftTop = rects[0].rightTop = fCornerRadius;
-		rects[0].leftBottom = rects[0].rightBottom = fCornerRadius;
+		rects[0].leftTop = radii[0];
+		rects[0].rightTop = radii[1];
+		rects[0].leftBottom = radii[2];
+		rects[0].rightBottom = radii[3];
 		count = 1;
 	}
 	return count < 0 ? 0 : count;
 }
 
 
-/*!	A program's own radius for its window (set_window_corner_radius()). The
-	caller has all windows locked and rebuilds the clipping.
+/*!	A program's own radii for its window (set_window_corner_radii()), in the
+	order of window_corner::kind. The caller has all windows locked and
+	rebuilds the clipping.
 */
 void
-Window::SetCornerRadius(float radius)
+Window::SetCornerRadii(const float* radii)
 {
-	if (radius < 0.0f)
-		radius = 0.0f;
-	if (radius > R5_WINDOW_CORNER_MAX_RADIUS)
-		radius = R5_WINDOW_CORNER_MAX_RADIUS;
-	fCornerRadius = radius;
+	for (int32 kind = 0; kind < 4; kind++) {
+		fCornerRadii[kind] = max_c(0.0f,
+			min_c(radii[kind], (float)R5_WINDOW_CORNER_MAX_RADIUS));
+	}
 	// the regions and the views' screen clipping, cut to the old outline,
 	// are made again (external review, 23 Nov 2026: the specks after round
 	// to square, the round top corners of Classic in Safe mode)
 	_DecoratorShapeChanged();
+}
+
+
+/*!	The tab is a button of the program (set_window_tab_button()). Only the
+	decorator is told that it has the focus, so each one draws its own active
+	tab; IsFocus() stays.
+*/
+void
+Window::SetTabButton(uint32 what)
+{
+	bool changes = (what != 0) != (fTabButton != 0);
+	fTabButton = what;
+	if (!changes)
+		return;
+	::Decorator* decorator = Decorator();
+	if (decorator != NULL)
+		decorator->SetFocus(PositionInStack(), IsFocus() || what != 0);
+	_DecoratorShapeChanged();
+}
+
+
+/*!	Of a window whose tab is a button nothing but the tab shows. Its frame
+	and its content are in none of its regions, so they are not drawn and get
+	no clicks.
+*/
+void
+Window::_KeepOnlyTab(BRegion* region)
+{
+	::Decorator* decorator = fTabButton != 0 ? Decorator() : NULL;
+	if (decorator == NULL)
+		return;
+	BRegion tab(decorator->TitleBarRect());
+	region->IntersectWith(&tab);
+}
+
+
+/*!	The four corners of the frame that the decorator draws round this window,
+	as large as they are drawn, in the order of window_corner::kind: 0 without
+	a decorator or with a square one. What the program asked for its own
+	window does not count. The caller has the windows locked for reading.
+*/
+void
+Window::GetFrameRadii(float* radii)
+{
+	for (int32 kind = 0; kind < 4; kind++)
+		radii[kind] = 0.0f;
+	::Decorator* decorator = Decorator();
+	if (decorator == NULL)
+		return;
+	window_outline_rect rects[R5_WINDOW_OUTLINE_MAX_RECTS];
+	if (decorator->GetOutline(rects, R5_WINDOW_OUTLINE_MAX_RECTS) <= 0
+		|| !rects[0].rect.IsValid()) {
+		return;
+	}
+	// the frame is the first rectangle; its tabs come after it
+	const float asked[4] = { rects[0].leftTop, rects[0].rightTop,
+		rects[0].leftBottom, rects[0].rightBottom };
+	clipping_rect frame = window_outline_clipping_rect(rects[0].rect);
+	for (int32 kind = 0; kind < 4; kind++) {
+		window_corner corner;
+		if (window_outline_corner(frame, kind, asked[kind], corner))
+			radii[kind] = corner.radius;
+	}
 }
 
 
@@ -2952,6 +3062,17 @@ Window::AddWindowToStack(Window* window)
 		DesktopSettings settings(fDesktop);
 		decorator->AddTab(settings, window->Title(), window->Look(),
 			window->Flags(), position, &dirty);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The added window is on top now, and each window has a buffer of its
+		// own: the tabs and the frame have to be drawn in that one (#6327).
+		decorator->SetDrawingEngine(window->GetDrawingEngine());
+		// A decorator tells which tabs are glass by the focus, and the
+		// layers are made below, before SetFocus(): the active tab was glass
+		// until the next click.
+		decorator->SetFocus(window->PositionInStack(), window->IsFocus());
+// SPDX-SnippetEnd
 	}
 
 	window->SetLook(window->Look(), &dirty);

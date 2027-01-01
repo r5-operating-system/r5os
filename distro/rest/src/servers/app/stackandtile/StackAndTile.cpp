@@ -78,12 +78,19 @@ StackAndTile::ListenerRegistered(Desktop* desktop)
 void
 StackAndTile::ListenerUnregistered()
 {
-	for (SATWindowMap::iterator it = fSATWindowMap.begin();
-		it != fSATWindowMap.end(); it++) {
-		SATWindow* satWindow = it->second;
-		delete satWindow;
-	}
-	fSATWindowMap.clear();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The action ends first, so that no search for a place starts here.
+	ClearCandidates();
+	fCurrentSATWindow = NULL;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
+// SPDX-License-Identifier: MIT
+	while (!fSATWindowMap.empty())
+		WindowRemoved(fSATWindowMap.begin()->first);
+// SPDX-SnippetEnd
 }
 
 
@@ -124,9 +131,23 @@ StackAndTile::WindowRemoved(Window* window)
 		return;
 
 	SATWindow* satWindow = it->second;
-	// delete SATWindow
-	delete satWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window that is being dragged can have the closed one as the place to
+	// snap to. Haiku lets it snap here. R5 does not: activating a window that is
+	// closed puts it back into the lists of the desktop.
+	ClearCandidates();
+	if (fCurrentSATWindow == satWindow)
+		fCurrentSATWindow = NULL;
+
 	fSATWindowMap.erase(it);
+	delete satWindow;
+
+	// Another window was closed: the drag goes on.
+	if (SATKeyPressed() && fCurrentSATWindow != NULL)
+		fCurrentSATWindow->FindSnappingCandidates();
+// SPDX-SnippetEnd
 }
 
 
@@ -271,6 +292,14 @@ StackAndTile::MouseDown(Window* window, BMessage* message, const BPoint& where)
 	if (!satWindow || !satWindow->GetDecorator())
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Its tab is a button (set_window_tab_button()).
+	if (window->TabButton() != 0)
+		return;
+// SPDX-SnippetEnd
+
 	// fCurrentSATWindow is not zero if e.g. the secondary and the primary
 	// mouse button are pressed at the same time
 	if ((message->FindInt32("buttons") & B_PRIMARY_MOUSE_BUTTON) == 0 ||
@@ -314,6 +343,11 @@ StackAndTile::MouseUp(Window* window, BMessage* message, const BPoint& where)
 	if (fSATKeyPressed)
 		_StopSAT();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ClearCandidates();
+// SPDX-SnippetEnd
 	fCurrentSATWindow = NULL;
 }
 
@@ -325,10 +359,17 @@ StackAndTile::WindowMoved(Window* window)
 	if (satWindow == NULL)
 		return;
 
-	if (SATKeyPressed() && fCurrentSATWindow)
-		satWindow->FindSnappingCandidates();
-	else
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only the window that is being dragged: another one would keep what it
+	// finds after the drag, when that may be gone.
+	if (SATKeyPressed() && fCurrentSATWindow != NULL) {
+		if (satWindow == fCurrentSATWindow)
+			satWindow->FindSnappingCandidates();
+	} else
 		satWindow->DoGroupLayout();
+// SPDX-SnippetEnd
 }
 
 
@@ -340,10 +381,17 @@ StackAndTile::WindowResized(Window* window)
 		return;
 	satWindow->Resized();
 
-	if (SATKeyPressed() && fCurrentSATWindow)
-		satWindow->FindSnappingCandidates();
-	else
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only the window that is being dragged: another one would keep what it
+	// finds after the drag, when that may be gone.
+	if (SATKeyPressed() && fCurrentSATWindow != NULL) {
+		if (satWindow == fCurrentSATWindow)
+			satWindow->FindSnappingCandidates();
+	} else
 		satWindow->DoGroupLayout();
+// SPDX-SnippetEnd
 }
 
 
@@ -477,6 +525,20 @@ StackAndTile::WindowLookChanged(Window* window, window_look look)
 	SATWindow* satWindow = GetSATWindow(window);
 	if (!satWindow)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// ServerApp calls this too when a tab becomes a button
+	// (set_window_tab_button()): that window leaves its group.
+	if (window->TabButton() != 0) {
+		SATGroup* group = satWindow->GetGroup();
+		if (group != NULL && group->CountItems() > 1)
+			group->RemoveWindow(satWindow, false);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	satWindow->WindowLookChanged(look);
 }
 
@@ -553,12 +615,31 @@ StackAndTile::FindSATWindow(uint64 id)
 	for (SATWindowMap::const_iterator it = fSATWindowMap.begin();
 		it != fSATWindowMap.end(); it++) {
 		SATWindow* window = it->second;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// not back into a group (kRestoreGroup)
+		if (window->GetWindow()->TabButton() != 0)
+			continue;
+// SPDX-SnippetEnd
 		if (window->Id() == id)
 			return window;
 	}
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+StackAndTile::ClearCandidates()
+{
+	if (fCurrentSATWindow != NULL)
+		fCurrentSATWindow->ClearCandidates();
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - StackAndTile private methods
@@ -756,8 +837,21 @@ GroupIterator::NextGroup()
 			|| strcmp(window->Title(), "Desktop") == 0) {
 			continue;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (window->TabButton() != 0)
+			continue;
+// SPDX-SnippetEnd
 
 		SATWindow* satWindow = fStackAndTile->GetSATWindow(window);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// (there was no memory for it in WindowAdded())
+		if (satWindow == NULL)
+			continue;
+// SPDX-SnippetEnd
 		group = satWindow->GetGroup();
 	} while (group == NULL || fCurrentGroup == group);
 

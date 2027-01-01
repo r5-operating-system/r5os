@@ -339,7 +339,8 @@ StoreBanner::MakeEmpty()
 
 void
 StoreBanner::AddApp(const char* packageName, const char* kicker, const char* title,
-	const char* summary, bool madeForR5, bool installed, bool canInstall)
+	const char* summary, bool madeForR5, bool installed, bool canOpen,
+	bool canInstall)
 {
 	App app;
 	app.name = packageName;
@@ -348,6 +349,7 @@ StoreBanner::AddApp(const char* packageName, const char* kicker, const char* tit
 	app.summary = summary;
 	app.madeForR5 = madeForR5;
 	app.installed = installed;
+	app.canOpen = canOpen;
 	app.canInstall = canInstall;
 	app.picture = NULL;
 	fApps.push_back(app);
@@ -567,15 +569,17 @@ StoreBanner::_PlaceButton()
 	}
 	const App& app = fApps[fCurrent];
 	BMessage* message;
-	if (app.installed) {
+	if (app.canOpen) {
 		fGetButton->SetLabel(B_TRANSLATE("Open"));
 		message = new BMessage(MSG_STORE_OPEN);
-	} else if (app.canInstall) {
+	} else if (app.canInstall && !app.installed) {
 		fGetButton->SetLabel(B_TRANSLATE("Get"));
 		message = new BMessage(MSG_STORE_INSTALL);
 	} else {
-		// a source that cannot install yet: Get shows the app's page
-		fGetButton->SetLabel(B_TRANSLATE("Get"));
+		// nothing to open, or a source that cannot install yet: the button
+		// shows the app's page
+		fGetButton->SetLabel(app.installed ? B_TRANSLATE("Installed")
+			: B_TRANSLATE("Get"));
 		message = new BMessage(MSG_STORE_SHOW_APP);
 	}
 	message->AddString(STORE_KEY_NAME, app.name);

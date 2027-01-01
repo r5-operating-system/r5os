@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon e-book, written by scripts/export-icons.py from icons/hvif/e-book.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.308 -0.308 0 30.613 24.369)"><stop offset="0" stop-color="#72a1e5"/><stop offset="1" stop-color="#3175d9"/></linearGradient></defs>
+<g opacity="0.408"><path d="M2.934 42.942L25.955 19.921L30.534 17.786L63.3 34.164L40.279 57.185L35.7 59.33L2.934 42.942Z" fill="#000000"/></g>
+<path d="M0.7 26.753L25.507 1.947L60.956 19.661L60.956 37.227L36.129 62.053L0.7 44.328L0.7 26.753Z" fill="#000000"/>
+<path d="M35.7 59.33L2.934 42.942L2.934 27.681L35.7 44.069L35.7 59.33Z" fill="#2161bd"/>
+<path d="M35.7 59.33L58.721 36.299L58.721 21.038L35.7 44.069L35.7 59.33Z" fill="#153c76"/>
+<path d="M35.7 44.069L2.934 27.681L25.955 4.66L58.721 21.038L35.7 44.069Z" fill="url(#g4)"/>
+<path d="M5.657 31.9L35.7 46.912L35.7 56.477L5.657 41.456L5.657 31.9Z" fill="#f8f6ec"/>
+<path d="M5.657 38.104L35.7 53.116L35.7 54.033L5.657 39.022L5.657 38.104Z" fill="#c4c0b2"/>
+<path d="M5.657 35.661L35.7 50.682L35.7 51.59L5.657 36.578L5.657 35.661Z" fill="#c4c0b2"/>
+<path d="M5.657 33.217L35.7 48.238L35.7 49.156L5.657 34.134L5.657 33.217Z" fill="#c4c0b2"/>
+<path d="M35.7 46.912L56.567 26.045L56.567 35.611L35.7 56.477L35.7 46.912Z" fill="#dedacc"/>
+<path d="M35.7 53.116L56.567 32.249L56.567 33.167L35.7 54.033L35.7 53.116Z" fill="#b0ac9e"/>
+<path d="M35.7 50.682L56.567 29.806L56.567 30.723L35.7 51.59L35.7 50.682Z" fill="#b0ac9e"/>
+<path d="M35.7 48.238L56.567 27.372L56.567 28.279L35.7 49.156L35.7 48.238Z" fill="#b0ac9e"/>
+<path d="M25.507 17.387L41.895 25.576L46.204 21.267L29.835 13.078L25.507 17.387Z" fill="#ffd750"/>
+<path d="M23.212 23.791L34.124 29.247L36.289 27.092L25.367 21.626L23.212 23.791Z" fill="#bed7ff"/>
+<path d="M28.409 43.271L23.861 40.997L20.27 57.006L23.98 55.181L24.818 59.28L28.409 43.271Z" fill="none" stroke="#000000" stroke-width="3.052" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M28.409 43.271L23.861 40.997L20.27 57.006L23.98 55.181L24.818 59.28L28.409 43.271Z" fill="#e12d32"/>
+</svg>

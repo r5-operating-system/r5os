@@ -309,6 +309,26 @@ vtnet_set_allmulti(virtio_net_driver_info* info, bool on)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A reset forgets what the control queue has set. */
+static status_t
+virtio_net_restore_filter(virtio_net_driver_info* info)
+{
+	status_t status = B_OK;
+	if (info->promiscuous)
+		status = virtio_net_set_promisc(info, true);
+	if (info->multiCount > 0) {
+		status_t multicastStatus = vtnet_set_allmulti(info, true);
+		if (status == B_OK)
+			status = multicastStatus;
+	}
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 #define ROUND_TO_PAGE_SIZE(x) (((x) + (B_PAGE_SIZE) - 1) & ~((B_PAGE_SIZE) - 1))
 
 
@@ -636,6 +656,15 @@ virtio_net_open(void* _info, const char* path, int openMode, void** _cookie)
 	for (int i = 0; i < info->rxSizes[0]; i++)
 		virtio_net_rx_enqueue_buf(info, info->rxBufInfos[i]);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device was reset when it was closed, but the groups stay: a program
+	// can be in one while the interface is off.
+	if (virtio_net_restore_filter(info) != B_OK)
+		ERROR("could not set the receive filter again\n");
+	// SPDX-SnippetEnd
+
 	*_cookie = handle;
 	return B_OK;
 
@@ -927,6 +956,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 
 		case ETHER_SETPROMISC:
 		{
+			if (IS_USER_ADDRESS(buffer) && geteuid() != 0)
+				return B_NOT_ALLOWED;
+
 			TRACE("ioctl: set promisc\n");
 			int32 value;
 			if (length != sizeof(value))
@@ -940,6 +972,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_NONBLOCK:
 		{
+			if (IS_USER_ADDRESS(buffer) && geteuid() != 0)
+				return B_NOT_ALLOWED;
+
 			TRACE("ioctl: non blocking ? %s\n",
 				info->nonblocking ? "yes" : "no");
 			int32 value;
@@ -956,6 +991,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_ADDMULTI:
 		{
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 			uint32 i, multiCount = info->multiCount;
 			TRACE("ioctl: add multicast\n");
 
@@ -1005,6 +1043,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_REMMULTI:
 		{
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 			uint32 i, multiCount = info->multiCount;
 			TRACE("ioctl: remove multicast\n");
 
@@ -1117,7 +1158,7 @@ virtio_net_supports_device(device_node* parent)
 	uint16 deviceType;
 
 	// make sure parent is really the Virtio bus manager
-	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 
 	if (strcmp(bus, "virtio"))
@@ -1272,16 +1313,7 @@ virtio_net_resume(void* _cookie)
 		}
 	}
 
-	// a reset forgets what the control queue has set
-	status_t status = B_OK;
-	if (info->promiscuous)
-		status = virtio_net_set_promisc(info, true);
-	if (info->multiCount > 0) {
-		status_t multicastStatus = vtnet_set_allmulti(info, true);
-		if (status == B_OK)
-			status = multicastStatus;
-	}
-	return status;
+	return virtio_net_restore_filter(info);
 }
 // SPDX-SnippetEnd
 

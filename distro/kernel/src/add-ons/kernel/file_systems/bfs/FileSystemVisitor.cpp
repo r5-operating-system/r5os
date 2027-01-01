@@ -120,8 +120,18 @@ FileSystemVisitor::Next()
 			uint16 length;
 			ino_t id;
 
-			status_t status = fIterator->GetNextEntry(treeName, &length,
-				B_FILE_NAME_LENGTH, &id);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t status;
+			{
+				// Not kept while the entry is visited: that can remove it, and
+				// with it a node of this tree.
+				CachedNode cached;
+				status = fIterator->GetNextEntry(cached, treeName, &length,
+					B_FILE_NAME_LENGTH, &id);
+			}
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				// we no longer need this iterator
 				delete fIterator;
@@ -258,8 +268,14 @@ FileSystemVisitor::Start(uint32 flags)
 	if (fFlags & VISIT_REGULAR)
 		_PushStart(fVolume->Root());
 
-	if (fFlags & VISIT_INDICES)
+	if (fFlags & VISIT_INDICES) {
+		status_t status = fVolume->UpdateIndicesVnode();
+		if (status != B_OK && fStartStatus == B_OK) {
+			fStartStatus = status;
+			fStartNode = fVolume->Indices();
+		}
 		_PushStart(fVolume->Indices());
+	}
 	// SPDX-SnippetEnd
 
 	if (fFlags & VISIT_REMOVED) {

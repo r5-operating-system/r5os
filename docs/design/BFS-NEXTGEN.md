@@ -179,6 +179,12 @@ the Be File System* (Morgan Kaufmann, 1999); not re-read for this document.
   build (`B_DISK_SYSTEM_SUPPORTS_RESIZING_WHILE_MOUNTED` under `FS_SHELL`). So
   `bfs_shell` on Linux can grow a volume; DriveSetup in R5 cannot. A shrink
   path was not found.
+  Since 26 Dec 2026 the kernel also refuses `BFS_IOCTL_RESIZE`. An inode that
+  moves gets another number, because the number is its place on the disk. The
+  VFS of `bfs_shell` can give a vnode another number
+  (`fssh_change_vnode_id()`), the one of the kernel cannot. Turning the hook
+  on needs that first, with the entry cache and the programs that remember a
+  number (#6132).
 - **Rename only while mounted.** `BVolume::SetName()` reaches
   `bfs_write_fs_stat()`, which writes the new name into the superblock. The
   disk system hook `set_content_name` is `NULL`, so DriveSetup cannot rename an
@@ -245,7 +251,7 @@ that one five times.
   except through new, optional calls (for example "clone this file" or "this
   volume has snapshots"), shaped as in section 3.1.
 - R5's account rules: another person's home stays closed, also through queries
-  (R5 commit 9c41e24e65).
+  (R5 commit 8e81aa4e14).
 
 ### 3.1 The Haiku/BeOS way: what each new piece uses
 

@@ -7,6 +7,9 @@
 
 const char* EpsonInkjetCap::kMediaTypeKey = "escpr-media";
 const char* EpsonInkjetCap::kQualityKey = "escpr-quality";
+const char* EpsonInkjetCap::kBrightnessKey = "escpr-brightness";
+const char* EpsonInkjetCap::kContrastKey = "escpr-contrast";
+const char* EpsonInkjetCap::kSaturationKey = "escpr-saturation";
 
 // The library prints 3 mm from every edge (EPS_MLID_BORDERS).
 static const float kBorder = 3.0f * 72.0f / 25.4f;
@@ -74,10 +77,10 @@ struct NamedItem : public ListItemCap {
 	}
 };
 
-struct NamedList : public DriverSpecificCap {
-	NamedList(const char* label, int32 category, const char* key)
+struct NamedSetting : public DriverSpecificCap {
+	NamedSetting(const char* label, int32 category, const char* key, Type type)
 		:
-		DriverSpecificCap(label, category, kList)
+		DriverSpecificCap(label, category, type)
 	{
 		fKey = key;
 	}
@@ -105,11 +108,27 @@ static const NamedItem kStandard("Standard", true, 0, "STANDARD");
 static const NamedItem kHigh("High", false, 1, "HIGH");
 static const BaseCap* kQualities[] = { &kStandard, &kHigh };
 
-static const NamedList kMediaTypeList("Paper type",
-	EpsonInkjetCap::kMediaType, EpsonInkjetCap::kMediaTypeKey);
-static const NamedList kQualityList("Quality", EpsonInkjetCap::kQuality,
-	EpsonInkjetCap::kQualityKey);
-static const BaseCap* kDriverSpecific[] = { &kMediaTypeList, &kQualityList };
+// What the library takes for brightness, contrast and saturation
+// (epson-escpr-def.h). 0 leaves the colours as they are.
+static const IntRangeCap kAdjustment("", -50, 50, 0);
+static const BaseCap* kAdjustments[] = { &kAdjustment };
+
+static const NamedSetting kMediaTypeList("Paper type",
+	EpsonInkjetCap::kMediaType, EpsonInkjetCap::kMediaTypeKey,
+	DriverSpecificCap::kList);
+static const NamedSetting kQualityList("Quality", EpsonInkjetCap::kQuality,
+	EpsonInkjetCap::kQualityKey, DriverSpecificCap::kList);
+static const NamedSetting kBrightnessSlider("Brightness",
+	EpsonInkjetCap::kBrightness, EpsonInkjetCap::kBrightnessKey,
+	DriverSpecificCap::kIntRange);
+static const NamedSetting kContrastSlider("Contrast",
+	EpsonInkjetCap::kContrast, EpsonInkjetCap::kContrastKey,
+	DriverSpecificCap::kIntRange);
+static const NamedSetting kSaturationSlider("Saturation",
+	EpsonInkjetCap::kSaturation, EpsonInkjetCap::kSaturationKey,
+	DriverSpecificCap::kIntRange);
+static const BaseCap* kDriverSpecific[] = { &kMediaTypeList, &kQualityList,
+	&kBrightnessSlider, &kContrastSlider, &kSaturationSlider };
 
 
 EpsonInkjetCap::EpsonInkjetCap(const PrinterData* printerData)
@@ -165,6 +184,10 @@ EpsonInkjetCap::CountCap(CapID capid) const
 			return COUNT(kMediaTypes);
 		case kQuality:
 			return COUNT(kQualities);
+		case kBrightness:
+		case kContrast:
+		case kSaturation:
+			return COUNT(kAdjustments);
 		default:
 			return 0;
 	}
@@ -189,6 +212,10 @@ EpsonInkjetCap::GetCaps(CapID capid) const
 			return kMediaTypes;
 		case kQuality:
 			return kQualities;
+		case kBrightness:
+		case kContrast:
+		case kSaturation:
+			return kAdjustments;
 		default:
 			return NULL;
 	}
@@ -206,6 +233,9 @@ EpsonInkjetCap::Supports(CapID capid) const
 		case kDriverSpecificCapabilities:
 		case kMediaType:
 		case kQuality:
+		case kBrightness:
+		case kContrast:
+		case kSaturation:
 			return true;
 		default:
 			return false;

@@ -10,9 +10,12 @@ Each archive file is newest first, like CHANGELOG.md. An entry is
 everything from its "## YYYY-MM-DD" heading to the next one; it is moved
 byte for byte, and its place among the entries of its week stays the same.
 
+An entry that is already in the archive is not added again: merging an old
+branch can put it back into CHANGELOG.md. Two entries are the same when only
+their line ends differ.
+
 Before anything is written the script checks that every entry is still
-there exactly once (old files against new files); if not, it writes
-nothing and fails. Run it when a new week starts (AGENTS.md, "Tracker and
+there, and that none is there twice; if not, it writes nothing and fails. Run it when a new week starts (AGENTS.md, "Tracker and
 changelog"). Running it twice changes nothing."""
 from __future__ import annotations
 
@@ -62,6 +65,16 @@ def ending(entry: str, newline: str) -> str:
     return entry.rstrip("\r\n") + newline + newline
 
 
+def same(entry: str) -> str:
+    """What two entries with other line ends have in common."""
+    return re.sub(r"[\r\n]+", "\n", entry).strip()
+
+
+def once(entries: list[str]) -> list[str]:
+    """The entries without the later copies of each."""
+    return list({same(e): e for e in reversed(entries)}.values())[::-1]
+
+
 def read(path: pathlib.Path) -> str:
     return path.read_bytes().decode("utf-8")
 
@@ -97,8 +110,8 @@ def main() -> int:
         _, old = split(read(path))
         archived[path.stem] = old
 
-    before_entries = sorted(e.rstrip("\r\n") for e in entries) + sorted(
-        e.rstrip("\r\n") for old in archived.values() for e in old)
+    before_entries = {same(e) for e in entries} | {
+        same(e) for old in archived.values() for e in old}
 
     kept: list[str] = []
     moving: dict[str, list[str]] = {}
@@ -110,14 +123,18 @@ def main() -> int:
             moving.setdefault(week, []).append(entry)
 
     # Newer entries of a week go above the ones already archived.
-    weeks = dict(archived)
+    weeks = {week: once(old) for week, old in archived.items()}
     for week, new in moving.items():
-        weeks[week] = new + weeks.get(week, [])
+        old = weeks.get(week, [])
+        known = {same(e) for e in old}
+        weeks[week] = [e for e in once(new) if same(e) not in known] + old
+    changed = {week for week in weeks if weeks[week] != archived.get(week)}
 
-    after_entries = sorted(e.rstrip("\r\n") for e in kept) + sorted(
-        e.rstrip("\r\n") for old in weeks.values() for e in old)
-    if sorted(before_entries) != sorted(after_entries):
-        raise SystemExit("check failed: the entries before and after differ;"
+    after_entries = [same(e) for e in kept] + [
+        same(e) for old in weeks.values() for e in old]
+    if (len(after_entries) != len(set(after_entries))
+            or before_entries != set(after_entries)):
+        raise SystemExit("check failed: an entry is missing or there twice;"
             " nothing written")
 
     # The index at the top of CHANGELOG.md.
@@ -139,12 +156,13 @@ def main() -> int:
     if not weeks:
         new_head = head
     new_text = last_line(
-        new_head + "".join(ending(e, newline) for e in kept), newline)
+        new_head + "".join(ending(e, "\r\n" if e.endswith("\r\n") else "\n")
+            for e in kept), newline)
 
     # Only the weeks that get entries are written; an archive file keeps its
     # own line ends.
     files = {CHANGELOG: new_text}
-    for week in moving:
+    for week in changed:
         path = ARCHIVE / f"{week}.md"
         week_newline = newline
         if path.is_file():
@@ -156,8 +174,8 @@ def main() -> int:
         files[path] = last_line(body, week_newline)
 
     moved = sum(len(v) for v in moving.values())
-    print(f"keep {keep}: {len(kept)} entries stay, {moved} move into "
-        f"{len(moving)} week files ({len(weeks)} archive files in all)")
+    print(f"keep {keep}: {len(kept)} entries stay, {moved} move, "
+        f"{len(changed)} week files change ({len(weeks)} archive files in all)")
     if args.dry_run:
         return 0
 

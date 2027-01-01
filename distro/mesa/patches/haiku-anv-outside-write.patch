@@ -1,0 +1,233 @@
+R5 (MIT): a shader that writes into a buffer from outside keeps out of the L3.
+
+The screen shows such a buffer, and it reads the memory, not the caches. The
+kernel says so in the page table, and ISL gives a buffer from outside the entry
+that asks the page table (1 on Gfx9 and Gfx11). That entry also allows the L3.
+What the L3 writes out later goes by entry 63, not by the entry of the buffer,
+and i915 has the last cache there, for all buffers (gt/intel_mocs.c: "used by
+the L3 for all of its evictions"). So the page table has no say any more. That is
+the likely cause of the streaks (#5649), not a proven one: in a test on a card of
+Gfx9 the first frame after such a write was wrong 4 of 24 times, and 0 of 32
+times when entry 1 was kept out of the L3.
+
+Now such a write takes the entry without a cache. Which cards:
+- Gfx9 and Gfx11 with a last cache: this change.
+- Without a last cache (Gemini Lake, Elkhart Lake, DG1, DG2, Meteor Lake and
+  later): not needed.
+- Gfx12.0: external is entry 61, "HW Special Case (Displayable)", made for this.
+Rendering, streamout and the engines for copies and video do not write by the L3.
+A buffer that a shader only reads as a storage buffer is out of the caches too,
+because ANV does not tell the two apart. Reading as a texture keeps its entry: a
+barrier empties those caches, as it does after rendering, which never went by the
+L3. Atomics are safe: i915 keeps them out
+of the L3 on Gfx9 anyway (gt/intel_workarounds.c).
+
+And three more calls know their buffer again, as vkCmdCopyBuffer() does since
+haiku-anv-copy-buffer.patch: vkCmdCopyImageToBuffer(), vkCmdUpdateBuffer() and
+vkCmdFillBuffer(). Mesa 26.3 makes addresses of them, and ANV then took the
+buffer for one of its own, with the last cache. The last two write with compute
+after a dispatch, and now choose the entry for that, as the copies do.
+
+A program that gives an address instead of a buffer is as before: a pointer in a
+shader, a descriptor made from an address, vkCmdCopyMemoryKHR(). Nobody knows
+there where the memory comes from. ANV itself makes such a pointer of a storage
+buffer with 64-bit atomics or an index that differs within one group.
+
+--- a/src/intel/isl/isl.c
++++ b/src/intel/isl/isl.c
+@@ -281,6 +281,16 @@
+    if (usage & ISL_SURF_USAGE_BLITTER_DST_BIT)
+       return dev->mocs.blitter_dst | mask;
+ 
++   /* A write by a shader goes through the L3 when the entry allows it. On these
++    * platforms the L3 has an entry of its own for what it writes out later, 63,
++    * and i915 sets that to the LLC (gt/intel_mocs.c, "used by the L3 for all of
++    * its evictions"). What the page table says of the buffer is lost there, and
++    * a display engine does not read the LLC. So such a write stays out of the L3.
++    */
++   if (external && (usage & ISL_SURF_USAGE_STORAGE_BIT) &&
++       dev->info->ver >= 9 && dev->info->ver <= 11 && dev->info->has_llc)
++      return dev->mocs.uncached | mask;
++
+    if (external)
+       return dev->mocs.external | mask;
+ 
+--- a/src/intel/vulkan/anv_blorp.c
++++ b/src/intel/vulkan/anv_blorp.c
+@@ -864,6 +864,13 @@
+                                   extent.width, extent.height,
+                                   mem_layout->row_stride_B, linear_format,
+                                   false, &memory.surf, &memory_isl_surf);
++   if (!memory_to_image) {
++      /* this one is written, and with compute that is through the data port */
++      memory.surf.addr.mocs =
++         anv_mocs(cmd_buffer->device, mem_addr.bo,
++                  blorp_batch_isl_copy_usage(batch, true /* is_dest */,
++                                             mem_addr.protected));
++   }
+ 
+    blorp_copy_get_formats(&cmd_buffer->device->isl_dev,
+                           src->isl_surf, dst->isl_surf,
+@@ -988,11 +995,12 @@
+       anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
+ }
+ 
+-void anv_CmdCopyImageToMemoryKHR(
+-    VkCommandBuffer                             commandBuffer,
+-    const VkCopyDeviceMemoryImageInfoKHR*       pCopyMemoryInfo)
++/* "buffer" is what the addresses are of, or NULL when nobody knows. */
++static void
++copy_image_to_memory(struct anv_cmd_buffer *cmd_buffer,
++                     const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo,
++                     const struct anv_buffer *buffer)
+ {
+-   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
+    ANV_FROM_HANDLE(anv_image, src_image, pCopyMemoryInfo->image);
+ 
+    bool blorp_execute_on_companion =
+@@ -1017,10 +1025,16 @@
+          const struct vk_image_buffer_layout memory_layout =
+             vk_image_memory_copy_layout(&src_image->vk, region);
+ 
+-         copy_buffer_to_image(cmd_buffer, &batch,
+-                              anv_address_from_range_flags(region->addressRange,
+-                                                           region->addressFlags),
+-                              &memory_layout,
++         struct anv_address address =
++            anv_address_from_range_flags(region->addressRange,
++                                         region->addressFlags);
++         if (buffer != NULL) {
++            address = anv_address_add(buffer->address,
++                                      address.offset -
++                                      buffer->vk.device_address);
++         }
++
++         copy_buffer_to_image(cmd_buffer, &batch, address, &memory_layout,
+                               src_image, region->imageLayout,
+                               region->imageSubresource,
+                               region->imageOffset, region->imageExtent,
+@@ -1035,6 +1049,36 @@
+    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+ }
+ 
++void anv_CmdCopyImageToMemoryKHR(
++    VkCommandBuffer                             commandBuffer,
++    const VkCopyDeviceMemoryImageInfoKHR*       pCopyMemoryInfo)
++{
++   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
++
++   copy_image_to_memory(cmd_buffer, pCopyMemoryInfo, NULL);
++}
++
++/* The one of vk_common makes addresses of the buffer, and then nobody knows that
++ * it came from outside. The same for the two below, and for
++ * anv_CmdCopyBuffer2().
++ */
++void anv_CmdCopyImageToBuffer2(
++    VkCommandBuffer                             commandBuffer,
++    const VkCopyImageToBufferInfo2*             pCopyImageToBufferInfo)
++{
++   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
++   ANV_FROM_HANDLE(anv_buffer, buffer, pCopyImageToBufferInfo->dstBuffer);
++
++   STACK_ARRAY(VkDeviceMemoryImageCopyKHR, regions,
++               pCopyImageToBufferInfo->regionCount);
++
++   const VkCopyDeviceMemoryImageInfoKHR info =
++      vk_upgrade_copy_image_to_buffer2(pCopyImageToBufferInfo, regions);
++   copy_image_to_memory(cmd_buffer, &info, buffer);
++
++   STACK_ARRAY_FINISH(regions);
++}
++
+ static bool
+ flip_coords(unsigned *src0, unsigned *src1, unsigned *dst0, unsigned *dst1)
+ {
+@@ -1390,12 +1434,11 @@
+       struct blorp_address dst = {
+          .buffer = address.bo,
+          .offset = address.offset,
++         /* after a dispatch this is a write with compute */
+          .mocs = anv_mocs(cmd_buffer->device, address.bo,
+-                          get_usage_flag_for_cmd_buffer(
+-                             cmd_buffer,
+-                             true /* is_dest */,
+-                             false /* is_depth */,
+-                             address.protected)),
++                          blorp_batch_isl_copy_usage(&batch,
++                                                     true /* is_dest */,
++                                                     address.protected)),
+       };
+ 
+       blorp_buffer_copy(&batch, src, dst, copy_size);
+@@ -1429,6 +1472,26 @@
+    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+ }
+ 
++void anv_CmdUpdateBuffer(
++    VkCommandBuffer                             commandBuffer,
++    VkBuffer                                    dstBuffer,
++    VkDeviceSize                                dstOffset,
++    VkDeviceSize                                dataSize,
++    const void*                                 pData)
++{
++   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
++   ANV_FROM_HANDLE(anv_buffer, buffer, dstBuffer);
++
++   if (dataSize == 0)
++      return;
++
++   anv_cmd_buffer_update_addr(cmd_buffer,
++                              anv_address_add(buffer->address, dstOffset),
++                              dataSize, pData);
++
++   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
++}
++
+ void
+ anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
+                          struct anv_address address,
+@@ -1445,9 +1508,10 @@
+       .u32 = { data, data, data, data },
+    };
+ 
++   /* after a dispatch this is a write with compute */
+    isl_surf_usage_flags_t usage =
+-      get_usage_flag_for_cmd_buffer(cmd_buffer, true /* is_dest */,
+-                                    false /* is_depth */, address.protected);
++      blorp_batch_isl_copy_usage(&batch, true /* is_dest */,
++                                 address.protected);
+ 
+    struct isl_surf isl_surf;
+    struct blorp_surf surf = {
+@@ -1507,6 +1571,30 @@
+ 
+    anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
+ 
++   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
++}
++
++void anv_CmdFillBuffer(
++    VkCommandBuffer                             commandBuffer,
++    VkBuffer                                    dstBuffer,
++    VkDeviceSize                                dstOffset,
++    VkDeviceSize                                size,
++    uint32_t                                    data)
++{
++   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
++   ANV_FROM_HANDLE(anv_buffer, buffer, dstBuffer);
++
++   /* the nearest smaller multiple of 4, as in vk_common_CmdFillBuffer() */
++   size = vk_buffer_range(&buffer->vk, dstOffset, size) & ~3ull;
++   if (size == 0)
++      return;
++
++   anv_cmd_buffer_fill_area(cmd_buffer,
++                            anv_address_add(buffer->address, dstOffset),
++                            size, data);
++
++   anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
++
+    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+ }
+ 

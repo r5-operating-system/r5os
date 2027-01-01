@@ -168,18 +168,28 @@ public:
 									bool blended);
 			void				GetRealOutline(window_outline* outline,
 									const r5_scale_map& map);
-			void				SetCornerRadius(float radius);
+			// four radii, as window_corner::kind
+			void				SetCornerRadii(const float* radii);
+			void				GetFrameRadii(float* radii);
 			// the cut corners and the CPU rim of the outline now (empty
 			// for a square window), for a radius change (as ResizeBy())
 			void				GetOutlineCorners(BRegion* corners);
-			float				CornerRadius() const
-									{ return fCornerRadius; }
+			const float*		CornerRadii() const
+									{ return fCornerRadii; }
 			// The shadow a program asked for its own window
 			// (set_window_shadow(); 0: as the decorator gives it).
 			void				SetShadowKind(int32 kind)
 									{ fShadowKind = kind; }
 			int32				ShadowKind() const
 									{ return fShadowKind; }
+			// The message a program wants for a click on the tab of its own
+			// window (set_window_tab_button(); 0: an ordinary tab). The
+			// decorator then draws it as that of the active window, and
+			// nothing else of the window shows. The caller has all windows
+			// locked and rebuilds the clipping.
+			void				SetTabButton(uint32 what);
+			uint32				TabButton() const
+									{ return fTabButton; }
 			// The line along the outer edge, carried round the arc: the
 			// decorator's (Decorator::GetEdgeLine()), else the one the
 			// program asked for (set_window_edge_line()).
@@ -456,6 +466,7 @@ protected:
 			const window_outline* _SteppedRim(rgb_color* color);
 			void				_DrawProgramRim();
 			bool				_OutlineBlended();
+			void				_KeepOnlyTab(BRegion* region);
 			void				_DecoratorShapeChanged();
 			void				_StackShapeChanged();
 // SPDX-SnippetEnd
@@ -491,9 +502,11 @@ protected:
 			bool				fDrawableWarned;
 			// M13 step 4: how far the outline was moved to the left and up
 			BPoint				fOutlinesShift;
-			// The radius a program asked for (set_window_corner_radius()).
-			float				fCornerRadius;
+			// The radii a program asked for (set_window_corner_radii()), as
+			// window_corner::kind
+			float				fCornerRadii[4];
 			int32				fShadowKind;
+			uint32				fTabButton;
 			rgb_color			fEdgeColor;
 			float				fEdgeWidth;
 			int32				fTransitionEdge;

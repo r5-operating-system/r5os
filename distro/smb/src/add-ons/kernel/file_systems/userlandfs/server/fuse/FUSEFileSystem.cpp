@@ -129,6 +129,7 @@ FUSEFileSystem::FUSEFileSystem(const char* fsName,
 	fInitSemaphore(-1),
 	fExitSemaphore(-1),
 	fInitParameters(NULL),
+	fVolumeName(NULL),
 	fUserData(NULL),
 	fFS(NULL)
 {
@@ -182,6 +183,13 @@ FUSEFileSystem::DeleteVolume(Volume* volume)
 {
 	delete volume;
 	return B_OK;
+}
+
+
+void
+FUSEFileSystem::SetVolumeName(const char* volumeName)
+{
+	fVolumeName = volumeName;
 }
 
 

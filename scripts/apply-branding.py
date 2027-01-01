@@ -7,7 +7,7 @@ import re
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 
 LEAF_ELSE = (
     "resource(R_LeafLogoBitmap, \"r5_deskbar_logo.png\") #'PNG ' "

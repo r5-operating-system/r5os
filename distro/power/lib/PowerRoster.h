@@ -57,7 +57,7 @@ enum power_change {
 	B_POWER_SLEEP_OFF			= 9
 		// added 25 Dec 2026, once for each person on screen: the computer did
 		// not wake up the last time, so sleep is off until AllowSleep().
-		// Deskbar shows this one, too
+		// "reason" as with B_POWER_SLEEP_REFUSED. Deskbar shows this one, too
 };
 
 enum power_profile {
@@ -99,7 +99,10 @@ struct power_battery_info {
 	int32		design_capacity;
 		// in mWh, or in mAh when "in_mah" is true
 	bool		in_mah;
-	uint32		_reserved[8];
+	int32		rate;
+		// how fast it empties or fills now, in mW, or in mA when "in_mah" is
+		// true; -1 when unknown. Added 30 Dec 2026, in a reserved field
+	uint32		_reserved[7];
 };
 
 

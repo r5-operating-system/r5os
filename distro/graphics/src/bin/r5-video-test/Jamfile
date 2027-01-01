@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src bin r5-video-test ;
+
+# HardwareVideo.cpp is the one of the player, so the test takes the same way to
+# the graphics card.
+local plugin = [ FDirName $(HAIKU_TOP) src add-ons media plugins ffmpeg ] ;
+SEARCH_SOURCE += $(plugin) ;
+UseHeaders $(plugin) ;
+UsePrivateHeaders r5gpu ;
+
+SubDirC++Flags
+	-D__STDC_CONSTANT_MACROS
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+
+local sources = FilmTest.cpp HardwareVideo.cpp r5-video-test.cpp ;
+
+UseBuildFeatureHeaders ffmpeg ;
+Includes [ FGristFiles $(sources) ]
+	: [ BuildFeatureAttribute ffmpeg : headers ] ;
+local ffmpegHeaders = [ BuildFeatureAttribute ffmpeg : headers : path ] ;
+UseHeaders $(ffmpegHeaders) ;
+UseHeaders [ FDirName $(ffmpegHeaders) libavcodec ] ;
+UseHeaders [ FDirName $(ffmpegHeaders) libavformat ] ;
+UseHeaders [ FDirName $(ffmpegHeaders) libavutil ] ;
+UseHeaders [ FDirName $(ffmpegHeaders) libswscale ] ;
+
+# docs/design/VIDEO-DECODE.md: what the graphics card can decode (step A4), and
+# whether its pictures are the processor's (step V1).
+Application r5-video-test :
+	$(sources)
+	: [ BuildFeatureAttribute ffmpeg : libraries ]
+	be libr5graphics.so [ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;

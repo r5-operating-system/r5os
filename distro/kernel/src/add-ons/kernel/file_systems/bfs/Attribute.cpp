@@ -8,6 +8,11 @@
 
 
 #include "Attribute.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "Index.h"
+// SPDX-SnippetEnd
 
 
 // TODO: clean this up, find a better separation between Inode and this class
@@ -145,8 +150,18 @@ Attribute::Create(const char* name, type_code type, int openMode,
 	cookie->open_mode = openMode;
 	cookie->create = true;
 
-	if (exists && (openMode & O_TRUNC) != 0)
-		_Truncate();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (exists && (openMode & O_TRUNC) != 0) {
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	*_cookie = cookie;
 	return B_OK;
@@ -172,10 +187,26 @@ Attribute::Open(const char* name, int openMode, attr_cookie** _cookie)
 	strlcpy(cookie->name, fName, B_ATTR_NAME_LENGTH);
 	cookie->open_mode = openMode;
 	cookie->create = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A write gives the attribute the type of the cookie: it keeps its own.
+	cookie->type = fSmall != NULL ? fSmall->Type() : fAttribute->Type();
+	// SPDX-SnippetEnd
 
 	// Should we truncate the attribute?
-	if ((openMode & O_TRUNC) != 0)
-		_Truncate();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((openMode & O_TRUNC) != 0) {
+		// The old value is still there: a shorter one would end with it.
+		status = _Truncate();
+		if (status != B_OK) {
+			delete cookie;
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	*_cookie = cookie;
 	return B_OK;
@@ -228,6 +259,54 @@ Attribute::Write(Transaction& transaction, attr_cookie* cookie, off_t pos,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The next write only finds an empty value: the old one has to leave the index
+	here.
+*/
+static status_t
+truncate_file(Transaction& transaction, Inode* inode, Inode* attribute,
+	const char* name)
+{
+	Volume* volume = attribute->GetVolume();
+	Index index(volume);
+	status_t status = index.SetTo(name);
+	if (status != B_OK && status != B_ENTRY_NOT_FOUND && status != B_BAD_INDEX)
+		return status;
+
+	// (nobody else writes it without a transaction)
+	uint8 key[MAX_INDEX_KEY_LENGTH];
+	size_t length = 0;
+	if (attribute->Size() > 0
+		&& (status == B_OK || volume->CheckForLiveQuery(name)))
+		length = sizeof(key);
+	if (length > 0) {
+		status = attribute->ReadAt(0, key, &length);
+		if (status != B_OK)
+			return status;
+	}
+
+	attribute->WriteLockInTransaction(transaction);
+	// The next write waits for the pages that this removes
+	// (Inode::StartAttributeWrite()).
+	status = attribute->SetFileSize(transaction, 0);
+	if (status == B_OK)
+		status = attribute->WriteBack(transaction);
+	// (when it was removed meanwhile, what is in the index is of another one)
+	if (status != B_OK || length == 0 || attribute->IsDeleted())
+		return status;
+
+	// (also without an index: a live query can ask for it)
+	status = index.Update(transaction, name, attribute->Type(), key, length, NULL,
+		0, inode);
+	// B_BAD_VALUE: a value of this length was never in it
+	return status == B_ENTRY_NOT_FOUND || status == B_BAD_INDEX
+		|| status == B_BAD_VALUE ? B_OK : status;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Attribute::_Truncate()
 {
@@ -237,26 +316,24 @@ Attribute::_Truncate()
 		return B_OK;
 	}
 
-	if (fAttribute != NULL) {
-		Transaction transaction(fAttribute->GetVolume(),
-			fAttribute->BlockNumber());
-		fAttribute->WriteLockInTransaction(transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A damaged index is left alone from the second try on.
+	while (fAttribute != NULL) {
+		Volume* volume = fAttribute->GetVolume();
+		const int32 foundBefore = volume->DamagedIndicesFound();
+		Transaction transaction(volume, fAttribute->BlockNumber());
+		if (!transaction.IsStarted())
+			return B_NO_MEMORY;
 
-		status_t status = fAttribute->SetFileSize(transaction, 0);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// The next write waits for the pages that this removed
-		// (Inode::StartAttributeWrite()).
-		// SPDX-SnippetEnd
-		if (status >= B_OK)
-			status = fAttribute->WriteBack(transaction);
-
-		if (status < B_OK)
+		status_t status = truncate_file(transaction, fInode, fAttribute, fName);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status == B_OK || foundBefore == volume->DamagedIndicesFound())
 			return status;
-
-		transaction.Done();
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

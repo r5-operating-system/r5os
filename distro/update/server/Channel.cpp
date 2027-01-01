@@ -220,6 +220,26 @@ valid_packages_path(const BString& path)
 }
 
 
+/*!	The build id becomes part of a file name (Install.cpp), so it is letters,
+	digits, '.', '_' and '-' only, and does not start with a dot.
+*/
+static bool
+valid_build_id(const BString& id)
+{
+	if (id.IsEmpty() || id.Length() > 128 || id.ByteAt(0) == '.')
+		return false;
+	for (int32 i = 0; i < id.Length(); i++) {
+		char c = id.ByteAt(i);
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '.' || c == '_'
+				|| c == '-')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
 // #pragma mark - channel file
 
 
@@ -585,9 +605,30 @@ ChannelList::ChannelList()
 	build(0),
 	loaderChanged(false),
 	hasLoader(false),
+	hasRequirements(false),
 	packages(20)
 {
 	memset(loaderSha256, 0, sizeof(loaderSha256));
+}
+
+
+/*!	The strings of the array "name" (BJson makes a message of it with the
+	fields "0", "1", ...). false when the entry has no such array.
+*/
+static bool
+read_lines(const BMessage& entry, const char* name, BStringList& lines)
+{
+	BMessage array;
+	if (entry.FindMessage(name, &array) != B_OK)
+		return false;
+	for (int32 i = 0; ; i++) {
+		BString field;
+		field << i;
+		const char* text;
+		if (array.FindString(field.String(), &text) != B_OK)
+			return true;
+		lines.Add(text);
+	}
 }
 
 
@@ -653,9 +694,8 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		}
 		list.hasLoader = true;
 	}
-	if (list.build <= 0 || list.buildId.IsEmpty()
-		|| list.buildId.Length() > 128) {
-		error = "channel.json has no build or build id.";
+	if (list.build <= 0 || !valid_build_id(list.buildId)) {
+		error = "channel.json has no build or no valid build id.";
 		return B_BAD_DATA;
 	}
 
@@ -665,6 +705,7 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		return B_BAD_DATA;
 	}
 	list.packages.MakeEmpty();
+	list.hasRequirements = true;
 	for (int32 i = 0; ; i++) {
 		BString field;
 		field << i;
@@ -698,6 +739,11 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 			error.SetToFormat("channel.json: package %" B_PRId32
 				" is not valid.", i);
 			return B_BAD_DATA;
+		}
+		package->since = (int32)entry.GetDouble("since", 0);
+		if (!read_lines(entry, "provides", package->provides)
+			|| !read_lines(entry, "requires", package->requires_)) {
+			list.hasRequirements = false;
 		}
 	}
 	if (list.packages.IsEmpty()) {

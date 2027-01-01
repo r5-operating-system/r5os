@@ -135,6 +135,9 @@ Volume::Volume(fs_volume* volume)
 	fBlockGroupsChanged = false;
 	fGroupIsBad = NULL;
 	fAbortedInodes = NULL;
+	mutex_init(&fFlushLock, "ext2 drive flush");
+	fFlushWorked = false;
+	fFlushErrorShown = false;
 	// SPDX-SnippetEnd
 }
 
@@ -160,6 +163,7 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	free(fGroupIsBad);
+	mutex_destroy(&fFlushLock);
 	// SPDX-SnippetEnd
 }
 
@@ -405,6 +409,14 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		FATAL("could not recover journal!\n");
 		return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool sameVolume = true;
+	status = _LoadAfterRecovery(sameVolume);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	TRACE("Volume::Mount(): Restart journal log\n");
 	status = fJournal->StartLog();
@@ -412,6 +424,28 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		FATAL("could not initialize start journal!\n");
 		return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!sameVolume) {
+		// Linux made the volume larger just before it stopped, for example. The
+		// log is empty now, so that the next try starts with the right size.
+		FATAL("the log changed the layout of the volume, mount it again\n");
+		return B_BUSY;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!IsReadOnly() && HasJournalFeature()) {
+		status = fJournal->StartLogFlusher();
+		if (status != B_OK) {
+			FATAL("could not start the log flusher!\n");
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	if (!IsReadOnly()) {
 		// Initialize allocators
@@ -437,6 +471,12 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	status = get_vnode(fFSVolume, EXT2_ROOT_NODE, (void**)&fRootNode);
 	if (status != B_OK) {
 		FATAL("could not create root node: get_vnode() failed!\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// stops the log flusher
+		fJournal->Uninit();
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -454,8 +494,14 @@ Volume::Unmount()
 
 	status_t status = fJournal->Uninit();
 
-	// this will wait on the block notifier/writer thread
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Uninit() has written everything, and the journal is not called anymore.
+	// The transactions that are not in the log are gone, so what is left can go
+	// to its place, also after an error.
 	FlushDevice();
+	// SPDX-SnippetEnd
 	delete fJournal;
 	delete fJournalInode;
 
@@ -862,6 +908,22 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether one of these blocks is not for files: see
+	BlockAllocator::_FindSystemBlocks(). Without an allocator the volume is
+	read-only, and nothing can go wrong.
+*/
+bool
+Volume::IsSystemBlock(fsblock_t start, uint32 length) const
+{
+	return fBlockAllocator != NULL
+		&& fBlockAllocator->IsSystemBlock(start, length);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Volume::FreeBlocks(Transaction& transaction, fsblock_t start, uint32 length)
 {
@@ -987,13 +1049,94 @@ Volume::FlushDevice()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	What was written until now stays when the power goes. As in BFS, nothing can
-	be done about an error: not every drive knows this.
+/*!	From now on nothing is written anymore: the volume is read-only, and
+	Sync() returns an error.
 */
 void
+Volume::Fail(status_t status, const char* reason)
+{
+	if (fFailed)
+		return;
+	fFailed = true;
+	fFlags |= VOLUME_READ_ONLY;
+	FATAL("volume \"%s\" is read-only from now on: %s: %s\n", Name(), reason,
+		strerror(status));
+}
+
+
+/*!	Everything that was written until now is on the disk itself after this, and
+	not only in the cache of the drive. When that fails, nobody knows what the
+	drive has lost, so the volume stops. One thread at a time does this: the
+	flush of another one would succeed after the one that failed.
+
+	Many drives do not know the command, and that is no error. So as long as no
+	flush worked on this volume, only what surely means that the disk failed is
+	one, as in BFS (Volume::FlushDriveCache() there).
+*/
+status_t
 Volume::FlushDriveCache()
 {
-	ioctl(fDevice, B_FLUSH_DRIVE_CACHE);
+	MutexLocker locker(fFlushLock);
+	if (HasFailed())
+		return B_IO_ERROR;
+	if (IsReadOnly())
+		return B_OK;
+
+	status_t status = B_OK;
+	for (int32 tries = 0; tries < 3; tries++) {
+		if (tries > 0)
+			snooze(100000);
+
+		if (ioctl(fDevice, B_FLUSH_DRIVE_CACHE) == 0) {
+			fFlushWorked = true;
+			return B_OK;
+		}
+
+		// The flush was not done, and can be a moment later. After a time-out
+		// the drive may have been reset, and then the next one works without
+		// what was in its cache.
+		status = errno;
+		if (status != B_NO_MEMORY && status != B_BUSY
+			&& status != B_INTERRUPTED) {
+			break;
+		}
+	}
+
+	if (status == B_OK)
+		status = B_IO_ERROR;
+	if (!fFlushWorked) {
+		switch (status) {
+			case B_IO_ERROR:
+			case B_NO_MEMORY:
+			case B_DEV_NOT_READY:
+			case B_DEV_BAD_DRIVE_NUM:
+			case B_DEV_NO_MEDIA:
+			case B_DEV_UNREADABLE:
+			case B_DEV_RECALIBRATE_ERROR:
+			case B_DEV_SEEK_ERROR:
+			case B_DEV_READ_ERROR:
+			case B_DEV_WRITE_ERROR:
+			case B_DEV_CRC_ERROR:
+				break;
+
+			case ENOTTY:
+			case B_DEV_INVALID_IOCTL:
+			case B_UNSUPPORTED:
+			case B_NOT_SUPPORTED:
+				return B_OK;
+
+			default:
+				if (!fFlushErrorShown) {
+					fFlushErrorShown = true;
+					FATAL("volume \"%s\": the drive does not flush its cache: "
+						"%s\n", Name(), strerror(status));
+				}
+				return B_OK;
+		}
+	}
+
+	Fail(status, "the drive could not write its cache");
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -1009,7 +1152,7 @@ Volume::Sync()
 		return B_IO_ERROR;
 	status_t status = fJournal->FlushLogAndBlocks();
 	if (status == B_OK)
-		FlushDriveCache();
+		status = FlushDriveCache();
 	return status;
 	// SPDX-SnippetEnd
 }
@@ -1064,11 +1207,93 @@ Volume::TransactionDone(bool success)
 	if (status == B_OK && blockGroupsChanged)
 		status = _ReloadBlockGroups();
 	if (status != B_OK) {
-		FATAL("could not go back to the state before a failed change (%s), "
-			"going read-only!\n", strerror(status));
-		fFailed = true;
-		fFlags |= VOLUME_READ_ONLY;
+		Fail(status, "could not go back to the state before a failed change");
 	}
+}
+
+
+/*!	The log can have a newer super block and newer group descriptors than we read
+	to find the log. Nobody has pointers to them yet.
+*/
+status_t
+Volume::_LoadAfterRecovery(bool& sameVolume)
+{
+	sameVolume = true;
+	if (IsReadOnly() || !HasJournalFeature())
+		return B_OK;
+
+	const ext2_super_block old = fSuperBlock;
+	status_t status = LoadSuperBlock();
+	if (status != B_OK)
+		return status;
+	if (!fSuperBlock.IsMagicValid() || !fSuperBlock.IsValid()
+		|| !_VerifySuperBlock())
+		return B_BAD_DATA;
+	if ((fSuperBlock.State() & EXT2_FS_STATE_VALID) == 0
+		|| (fSuperBlock.State() & EXT2_FS_STATE_ERROR) != 0) {
+		FATAL("Volume::Mount(): can't mount R/W, volume not clean\n");
+		return B_NOT_ALLOWED;
+	}
+
+	const uint32 blockCount = ((uint64)fNumGroups + fGroupsPerBlock - 1)
+		/ fGroupsPerBlock;
+
+	MutexLocker locker(fLock);
+	for (uint32 i = 0; i < blockCount; i++) {
+		free(fGroupBlocks[i]);
+		fGroupBlocks[i] = NULL;
+	}
+	memset(fGroupIsBad, 0, fNumGroups * sizeof(bool));
+	locker.Unlock();
+
+	sameVolume = _IsSameVolume(old);
+	if (!sameVolume || ((old.IncompatibleFeatures()
+			| fSuperBlock.IncompatibleFeatures())
+			& EXT2_INCOMPATIBLE_FEATURE_RECOVER) == 0)
+		return B_OK;
+
+	// While Linux has the volume mounted, the numbers in the super block are
+	// behind. Those of the groups are right.
+	off_t freeBlocks = 0;
+	uint32 freeInodes = 0;
+	for (uint32 i = 0; i < fNumGroups; i++) {
+		ext2_block_group* group;
+		status = GetBlockGroup(i, &group);
+		if (status == B_BAD_DATA) {
+			// Nothing is taken from this volume later, so it does not matter.
+			return B_OK;
+		}
+		if (status != B_OK)
+			return status;
+		freeBlocks += group->FreeBlocks(Has64bitFeature());
+		freeInodes += group->FreeInodes(Has64bitFeature());
+	}
+	fFreeBlocks = freeBlocks;
+	fFreeInodes = freeInodes;
+	return B_OK;
+}
+
+
+/*!	Whether what Mount() took from the super block is still right. */
+bool
+Volume::_IsSameVolume(const ext2_super_block& other) const
+{
+	const uint32 ignored = EXT2_INCOMPATIBLE_FEATURE_RECOVER;
+	// Linux sets these when it makes the first file or folder that needs them.
+	const uint32 readOnlyIgnored = EXT2_READ_ONLY_FEATURE_LARGE_FILE
+		| EXT2_READ_ONLY_FEATURE_HUGE_FILE | EXT2_READ_ONLY_FEATURE_DIR_NLINK;
+	return fSuperBlock.NumBlocks(Has64bitFeature())
+			== other.NumBlocks(Has64bitFeature())
+		&& fSuperBlock.NumInodes() == other.NumInodes()
+		&& fSuperBlock.BlockShift() == other.BlockShift()
+		&& fSuperBlock.FirstDataBlock() == other.FirstDataBlock()
+		&& fSuperBlock.BlocksPerGroup() == other.BlocksPerGroup()
+		&& fSuperBlock.InodesPerGroup() == other.InodesPerGroup()
+		&& fSuperBlock.InodeSize() == other.InodeSize()
+		&& ((fSuperBlock.ReadOnlyFeatures() ^ other.ReadOnlyFeatures())
+			& ~readOnlyIgnored) == 0
+		&& ((fSuperBlock.IncompatibleFeatures() ^ other.IncompatibleFeatures())
+			& ~ignored) == 0;
 }
 
 

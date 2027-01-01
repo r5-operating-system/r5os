@@ -59,6 +59,8 @@ public:
 	// Every pixel of the image has alpha 255 (no glass views): COPY and
 	// OVER with one colour use Skia's own blending.
 			void				SetOpaque(bool opaque);
+	// The window has glass views (SkiaTarget::SetGlass()).
+			void				SetGlass(bool glass);
 			SkiaTarget*			Target() const { return fTarget; }
 
 	// A read point (part 6): everything drawn so far is in memory when
@@ -79,6 +81,10 @@ public:
 			void				SetScale(float scale);
 			void				SetMap(const r5_scale_map& map);
 	virtual	r5_scale_map		R5Map() const;
+	// #6460: SkiaPainter::SetLineClipping() and StartDrawing()
+	virtual	void				R5SetClipping(const void* view,
+									uint64 clipping);
+	virtual	void				R5StartDrawing(const BRegion& dirty);
 
 	virtual	void				FrameBufferChanged();
 

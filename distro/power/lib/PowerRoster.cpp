@@ -106,6 +106,7 @@ battery_info(BatteryReader& reader, int32 index, power_battery_info* info)
 	info->design_capacity = (int32)extended.design_capacity > 0
 		? (int32)extended.design_capacity : -1;
 	info->in_mah = extended.power_unit == ACPI_BATTERY_UNIT_MA;
+	info->rate = status.current_rate > 0 ? status.current_rate : -1;
 
 	info->percent = status.full_capacity > 0 && status.capacity >= 0
 		? (int32)((int64)status.capacity * 100 / status.full_capacity) : -1;

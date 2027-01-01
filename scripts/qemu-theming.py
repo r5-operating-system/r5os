@@ -37,7 +37,7 @@ import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
-HAIKU = "/home/nickr/r5os/haiku"
+HAIKU = os.path.expanduser("~/r5os/haiku")
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -238,7 +238,8 @@ def main():
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if "thtest:" in l]
+                    lines = [l.strip() for l in f
+                             if "thtest:" in l and l.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:

@@ -165,6 +165,12 @@ python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
 # libr5media.so, the sound devices and virtual surround (docs/LIBR5.md,
 # "Media calls"); after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-r5media.py" "$ROOT/haiku"
+# cast_server, "Play on" for a TV (docs/design/CHROMECAST.md); after
+# apply-airplay.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-cast.py" "$ROOT/haiku"
+# libr5graphics.so, the Graphics Kit (docs/LIBR5.md, "Graphics Kit"); after
+# apply-r5media.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-graphicskit.py" "$ROOT/haiku"
 # libr5online.so, the Online Accounts Kit (docs/LIBR5.md, "Online accounts");
 # after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-online.py" "$ROOT/haiku"
@@ -185,6 +191,13 @@ fi
 # tree-owner.sh end compares the pinned list with its record and keeps its
 # time. pin-mesa-packages.sh (jam-r5-raw.sh) runs it again and keeps it.
 bash "$ROOT/scripts/pin-haikuports-list.sh" "$ROOT/haiku"
+
+# intel_gpu, intel_gpu_screen and amd_gpu, with the makers' own core from Linux. After all others:
+# their list of inputs has the headers of the tree in it.
+python3 "$ROOT/scripts/apply-gpu-maker.py" "$ROOT/haiku"
+
+# Every file of distro/kernel has to be in the tree now.
+python3 "$ROOT/scripts/check-applied.py" "$ROOT/haiku"
 
 gen="$ROOT/haiku/generated.x86_64/build"
 if [[ -d "$gen" ]]; then

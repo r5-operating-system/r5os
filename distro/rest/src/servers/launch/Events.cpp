@@ -115,6 +115,12 @@ public:
 
 			const BString&		Name() const;
 			bool				Resolve(uint32 flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				Unresolve();
+			bool				IsSticky() const;
+// SPDX-SnippetEnd
 
 			void				ResetSticky();
 	virtual	void				ResetTrigger();
@@ -596,6 +602,27 @@ ExternalEvent::Resolve(uint32 flags)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The source of this event is gone. Another source can register it (#5873).
+	A sticky event that was triggered stays triggered.
+*/
+void
+ExternalEvent::Unresolve()
+{
+	fResolved = false;
+}
+
+
+bool
+ExternalEvent::IsSticky() const
+{
+	return (fFlags & B_STICKY_EVENT) != 0;
+}
+// SPDX-SnippetEnd
+
+
 void
 ExternalEvent::ResetSticky()
 {
@@ -962,8 +989,33 @@ Events::TriggerExternalEvent(Event* event)
 	if (external == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The source may have been registered again since (#5873). What waited
+	// for a sticky event was started the first time.
+	if (external->IsSticky() && external->Triggered())
+		return;
+// SPDX-SnippetEnd
+
 	external->Trigger(external);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets go of the source an external event was resolved with, so that
+	ResolveExternalEvent() finds it again.
+*/
+/*static*/ void
+Events::UnresolveExternalEvent(Event* event)
+{
+	ExternalEvent* external = dynamic_cast<ExternalEvent*>(event);
+	if (external != NULL)
+		external->Unresolve();
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ void

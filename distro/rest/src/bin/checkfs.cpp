@@ -6,6 +6,11 @@
 
 #include <getopt.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
@@ -35,6 +40,27 @@ usage(FILE* output)
 		kProgramName, kProgramName, kProgramName);
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Says why a call failed because the person is not an administrator. Returns
+	false when that is not the reason.
+*/
+static bool
+r5_needs_administrator(status_t status)
+{
+	if (geteuid() == 0
+		|| (status != B_NOT_ALLOWED && status != B_PERMISSION_DENIED)) {
+		return false;
+	}
+
+	fprintf(stderr, "%s: Only an administrator can check or repair a volume. "
+		"Use \"sudo %s\".\n", kProgramName, kProgramName);
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 int
@@ -102,6 +128,12 @@ main(int argc, char** argv)
 	// Prepare the device for modifications
 
 	status = device.PrepareModifications();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_needs_administrator(status))
+		return 1;
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		fprintf(stderr, "%s: Could not prepare the device for modifications: "
 			"%s\n", kProgramName, strerror(status));
@@ -140,6 +172,12 @@ main(int argc, char** argv)
 	// Repair the volume
 
 	status = partition->Repair(checkOnly);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_needs_administrator(status))
+		return 1;
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		fprintf(stderr, "%s: Repairing failed: %s\n", kProgramName,
 			strerror(status));

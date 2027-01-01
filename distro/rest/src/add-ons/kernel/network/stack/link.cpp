@@ -206,6 +206,12 @@ LinkProtocol::Unbind()
 
 	unregister_device_handler(fBoundToDevice->device, fBoundType);
 	put_device_interface(fBoundToDevice);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBoundToDevice = NULL;
+		// the destructor calls this, too
+	// SPDX-SnippetEnd
 
 	socket->bound_to_device = 0;
 	socket->address.ss_len = 0;
@@ -421,10 +427,11 @@ link_control(net_protocol* _protocol, int level, int option, void* value,
 				return B_BAD_ADDRESS;
 			// SPDX-SnippetEnd
 
-			status_t result = list_device_interfaces(config.ifc_buf,
-				(size_t*)&config.ifc_len);
+			size_t length = config.ifc_len;
+			status_t result = list_device_interfaces(config.ifc_buf, &length);
 			if (result != B_OK)
 				return result;
+			config.ifc_len = length;
 
 			return user_memcpy(value, &config, sizeof(struct ifconf));
 		}

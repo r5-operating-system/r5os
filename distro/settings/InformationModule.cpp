@@ -340,13 +340,9 @@ storage_numbers(BString& name, uint64& capacity, uint64& used)
 static BString
 graphics_name()
 {
-	accelerant_device_info device;
-	memset(&device, 0, sizeof(device));
-	BScreen screen;
-	if (!screen.IsValid() || screen.GetDeviceInfo(&device) != B_OK
-		|| device.name[0] == '\0')
-		return BString(B_TRANSLATE("Unknown"));
-	return BString(device.name);
+	BString name(B_TRANSLATE("Unknown"));
+	r5_graphics_card_name(&name);
+	return name;
 }
 
 
@@ -363,7 +359,7 @@ graphics_detail()
 	BSensorRoster roster;
 
 	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
-		: B_TRANSLATE("Drawn by the processor (software)");
+		: B_TRANSLATE("Rendered by the processor");
 
 	// GPUs come first in the roster's list.
 	for (int32 i = 0; i < roster.CountSensors(); i++) {

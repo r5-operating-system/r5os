@@ -10,7 +10,6 @@
 #include "HomeView.h"
 #include "SettingsFont.h"
 #include "SettingsHost.h"
-#include "SettingsIcon.h"
 #include "SettingsIndex.h"
 #include "SettingsManager.h"
 #include "SettingsMessages.h"
@@ -66,6 +65,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
+#include "page_icons.inc"
 #include "personalization_icon.inc"
 #include "touchpad_icon.inc"
 #include "touchscreen_icon.inc"
@@ -118,7 +118,8 @@ static const SettingsCategory kCategories[] = {
 		kPersonalizationIcon, sizeof(kPersonalizationIcon) },
 	{ "system", B_TRANSLATE_MARK("System"),
 		B_TRANSLATE_MARK("Display, sound, notifications, virtual memory, and this computer."),
-		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR, NULL, 0 },
+		"application/x-vnd.R5-DeviceManager", B_PANEL_TEXT_COLOR,
+		kSystemIcon, sizeof(kSystemIcon) },
 	{ "devices", B_TRANSLATE_MARK("Devices"),
 		B_TRANSLATE_MARK("Keyboard, mouse, touchpad, printers, and Bluetooth."),
 		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR, NULL, 0 },
@@ -311,6 +312,29 @@ SettingsList::ScrollTo(BPoint where)
 }
 
 
+/*!	The id of a category's row in the list. It is not the bare id of the
+	category: the page Users and accounts and its category are both "accounts".
+*/
+static const char* const kCategoryRow = "category:";
+
+
+static BString
+category_row(const char* categoryId)
+{
+	BString id(kCategoryRow);
+	id << categoryId;
+	return id;
+}
+
+
+static const char*
+category_of(const char* rowId)
+{
+	const size_t length = strlen(kCategoryRow);
+	return strncmp(rowId, kCategoryRow, length) == 0 ? rowId + length : rowId;
+}
+
+
 void
 SettingsList::MouseDown(BPoint where)
 {
@@ -323,7 +347,7 @@ SettingsList::MouseDown(BPoint where)
 		Select(index);
 		ExpandOnly(item);
 		BMessage message(kMsgOpenCategory);
-		message.AddString("category", item->Id());
+		message.AddString("category", category_of(item->Id()));
 		Window()->PostMessage(&message);
 		return;
 	}
@@ -360,7 +384,7 @@ SettingsList::KeyDown(const char* bytes, int32 numBytes)
 			Window()->PostMessage(kMsgOpenHome);
 		else if (item->OutlineLevel() == 0 && CountItemsUnder(item, true) > 0) {
 			BMessage message(kMsgOpenCategory);
-			message.AddString("category", item->Id());
+			message.AddString("category", category_of(item->Id()));
 			Window()->PostMessage(&message);
 		} else {
 			BMessage message(kMsgOpenPage);
@@ -862,15 +886,27 @@ PageScroller::DoLayout()
 
 
 // The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
-// window").
+// window"). The list and the window are for text of 12 points and grow with
+// larger text (owner, 1 Jan 2027, #6008): see text_growth().
 static const float kWindowWidth = 1030.0f;
 static const float kSidebarWidth = 200.0f;
 static const float kWindowHeight = 610.0f;
 static const float kMinWindowWidth = 910.0f;
 static const float kMinWindowHeight = 560.0f;
+// The narrowest page for text of 12 points. Where the screen has no room for
+// both, the page comes before a wider list.
+static const float kMinPageWidth = 560.0f;
 
 // How long _IsPageInUse() waits for another window of Settings.
 static const bigtime_t kWindowLockTimeout = 10000;
+
+
+//! How much larger than 12 points the text is; smaller text changes nothing.
+static float
+text_growth()
+{
+	return std::max(1.0f, be_plain_font->Size() / 12.0f);
+}
 
 
 SettingsWindow::SettingsWindow(SettingsManager* manager,
@@ -905,8 +941,12 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fListLayout(NULL),
 	fPageLayout(NULL),
 	fButtonsLayout(NULL),
-	fWantedSize(kWindowWidth, kWindowHeight),
-	fFittedSize(kWindowWidth, kWindowHeight)
+	fGrowth(text_growth()),
+	fListWidth(roundf(kSidebarWidth * fGrowth)),
+	fListFrame(NULL),
+	fWantedSize(roundf(kWindowWidth * fGrowth),
+		roundf(kWindowHeight * fGrowth)),
+	fFittedSize(fWantedSize)
 {
 	fTileFill = r5_settings_tile_fill();
 	fQuietText = r5_settings_quiet_text();
@@ -922,7 +962,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	BScrollView* scrollView = new BAppearanceKit::BOverlayScrollView(
 		"nav-scroll", fList, 0, false, true, B_NO_BORDER);
 	scrollView->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	BView* scroll = new ListFrame(scrollView);
+	fListFrame = new ListFrame(scrollView);
 
 	fLock = new BButton("lock", NULL, new BMessage(kMsgLockButton));
 	fLockHint = new BStringView("lock hint",
@@ -937,26 +977,22 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fDeck = new BView("deck", 0);
 	fCards = new BCardLayout();
 	fDeck->SetLayout(fCards);
-	fDeck->SetExplicitMinSize(BSize(560, 160));
+	fDeck->SetExplicitMinSize(BSize(kMinPageWidth, 160));
 
 	fRevert = new BButton("revert", B_TRANSLATE("Revert"), new BMessage(kMsgRevert));
 	fDefaults = new BButton("defaults", B_TRANSLATE("Defaults"),
 		new BMessage(kMsgDefaults));
 
-	// The list is 200 wide. Search sits under it. The lock, Revert,
-	// and Defaults sit on the bottom row of the right column.
-	// _ApplySizes() sets the room between them.
-	scroll->SetExplicitMinSize(BSize(kSidebarWidth, 160));
-	scroll->SetExplicitMaxSize(BSize(kSidebarWidth, B_SIZE_UNLIMITED));
-
-	fDeck->SetExplicitMinSize(BSize(560, 160));
+	// Search sits under the list. The lock, Revert, and Defaults sit on the
+	// bottom row of the right column. _ApplySizes() sets the width of the
+	// list and the room between them.
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.GetLayout(&fRootLayout)
 		.AddGroup(B_HORIZONTAL, 0, 1)
 			.GetLayout(&fColumnsLayout)
 			.AddGroup(B_VERTICAL, 0, 1)
 				.GetLayout(&fListLayout)
-				.Add(scroll, 1)
+				.Add(fListFrame, 1)
 				.Add(fSearch)
 				.End()
 			.AddGroup(B_VERTICAL, 0, 1)
@@ -984,7 +1020,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fRevert->SetEnabled(false);
 	fDefaults->SetEnabled(false);
 	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
-	ResizeTo(kWindowWidth, kWindowHeight);
+	ResizeTo(fWantedSize.width, fWantedSize.height);
 	CenterOnScreen();
 }
 
@@ -1023,8 +1059,6 @@ SettingsWindow::ModulesLoaded()
 		card->SetSummary(B_TRANSLATE_NOCOLLECT(kCategories[i].summary));
 		card->SetTagColor(ui_color(kCategories[i].tint));
 		BBitmap* icon = category_icon(kCategories[i], side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
 		card->SetIcon(icon);
 		delete icon;
 		BMessage* tags = new BMessage(kMsgOpenPage);
@@ -1040,7 +1074,7 @@ SettingsWindow::ModulesLoaded()
 	_BuildSidebar();
 	_ShowHome();
 	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
-	ResizeTo(kWindowWidth, kWindowHeight);
+	ResizeTo(fWantedSize.width, fWantedSize.height);
 	_FitOnScreen();
 }
 
@@ -1197,6 +1231,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+			_FollowText();
 			_ApplySizes();
 			_ReloadIcons();
 			_RemakePage(fCurrent);
@@ -1296,7 +1331,7 @@ about_page_icon(const char* moduleId, float side)
 	if (strcmp(moduleId, "licenses") == 0)
 		return r5_vector_icon_bitmap(kIconScroll, sizeof(kIconScroll), side);
 	if (strcmp(moduleId, "softwareupdate") == 0) {
-		// 13 Dec 2026: Haiku's SoftwareUpdater icon, no wrench (About R5).
+		// 13 Dec 2026: Haiku's SoftwareUpdater icon
 		return r5_vector_icon_bitmap(kIconSoftwareUpdater,
 			sizeof(kIconSoftwareUpdater), side);
 	}
@@ -1304,16 +1339,35 @@ about_page_icon(const char* moduleId, float side)
 }
 
 
-/*!	The icon of a page outside About R5: its program's icon with the
-	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
-	Haiku's Locale globe with People at the lower left, where the wrench
-	would be, and no wrench (docs/design/MAIL.md, decision 21). Exception
-	(owner, 25 Dec 2026): Touch screen is the flat screen with a hand on the
-	glass, and no wrench.
+/*!	The icon of a page outside About R5: a picture of its own, or its
+	program's icon. Nothing is laid over it (owner, 31 Dec 2026), except on
+	Online accounts (owner, 9 Dec 2026), which is Haiku's Locale globe with
+	People at the lower left (docs/design/MAIL.md, decision 21).
 */
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
 {
+	// Six pages have a picture of their own, as they had the icon of another
+	// page or of their category (owner, 31 Dec 2026, page_icons.inc). Touch
+	// screen is the flat screen with a hand on the glass (owner, 25 Dec
+	// 2026). Input's touchpad picture is a resource of Input, not a MIME
+	// type (#5670).
+	static const struct {
+		const char*		id;
+		const uint8*	icon;
+		size_t			size;
+	} kPageIcons[] = {
+		{ "theme", kThemeIcon, sizeof(kThemeIcon) },
+		{ "fonts", kFontsIcon, sizeof(kFontsIcon) },
+		{ "connections", kConnectionsIcon, sizeof(kConnectionsIcon) },
+		{ "discovery", kDiscoveryIcon, sizeof(kDiscoveryIcon) },
+		{ "gamecontrollers", kGameControllersIcon,
+			sizeof(kGameControllersIcon) },
+		{ "information", kInformationIcon, sizeof(kInformationIcon) },
+		{ "touchpad", kTouchpadIcon, sizeof(kTouchpadIcon) },
+		{ "touchscreen", kTouchscreenIcon, sizeof(kTouchscreenIcon) }
+	};
+
 	if (moduleId != NULL && strcmp(moduleId, "online") == 0) {
 		BBitmap* icon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Locale",
 			side);
@@ -1328,21 +1382,14 @@ module_page_icon(const char* moduleId, float side)
 		}
 		return icon;
 	}
-	if (moduleId != NULL && strcmp(moduleId, "touchscreen") == 0) {
-		return r5_vector_icon_bitmap(kTouchscreenIcon,
-			sizeof(kTouchscreenIcon), side);
+	for (size_t i = 0; moduleId != NULL
+			&& i < sizeof(kPageIcons) / sizeof(kPageIcons[0]); i++) {
+		if (strcmp(moduleId, kPageIcons[i].id) == 0) {
+			return r5_vector_icon_bitmap(kPageIcons[i].icon,
+				kPageIcons[i].size, side);
+		}
 	}
-	BBitmap* icon;
-	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {
-		// Input's touchpad picture is a resource of Input, not a MIME type
-		// (#5670).
-		icon = r5_vector_icon_bitmap(kTouchpadIcon, sizeof(kTouchpadIcon),
-			side);
-	} else
-		icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
-	if (icon != NULL)
-		r5_settings_apply_prefs_overlay(icon);
-	return icon;
+	return r5_mime_icon_bitmap(module_icon(moduleId), side);
 }
 
 
@@ -1376,7 +1423,7 @@ SettingsWindow::_BuildSidebar()
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(
 				B_TRANSLATE_NOCOLLECT(kCategories[c].name),
-				kCategories[c].id, icon);
+				category_row(kCategories[c].id).String(), icon);
 		delete icon;
 		section->SetCount(count);
 		fList->AddItem(section);
@@ -1496,12 +1543,10 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	}
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
 	BBitmap* icon = category != NULL ? category_icon(*category, side) : NULL;
-	if (icon != NULL)
-		r5_settings_apply_prefs_overlay(icon);
 	_SetHeader(NULL, _CategoryName(categoryId),
 		_CategorySummary(categoryId), icon);
 	delete icon;
-	fList->SelectId(categoryId);
+	fList->SelectId(category_row(categoryId).String());
 	_UpdateActions();
 	_ApplyPageLock();
 	_UpdateTip();
@@ -1526,7 +1571,6 @@ SettingsWindow::_ShowModule(const char* moduleId)
 	BBitmap* icon = NULL;
 	const char* eyebrow = _CategoryName(module->Category());
 	if (is_about_module(module)) {
-		// Exception (30 Nov 2026): About R5 pages get no wrench.
 		icon = about_page_icon(module->Identifier(), side);
 		if (strcmp(module->Identifier(), "about") == 0)
 			eyebrow = NULL;
@@ -2083,6 +2127,8 @@ module_icon(const char* moduleId)
 		const char* id;
 		const char* signature;
 	};
+	// The pages in kPageIcons of module_page_icon() are drawn from a picture
+	// of their own there.
 	static const IconRow rows[] = {
 		{ "fonts", "application/x-vnd.Haiku-Appearance" },
 		{ "look", "application/x-vnd.Haiku-Appearance" },
@@ -2105,7 +2151,6 @@ module_icon(const char* moduleId)
 		{ "sound", "application/x-vnd.Haiku-Sounds" },
 		{ "keyboard", "application/x-vnd.Haiku-Keymap" },
 		{ "mouse", "application/x-vnd.Haiku-Input" },
-		// drawn from Input's touchpad picture in module_page_icon()
 		{ "touchpad", "application/x-vnd.Haiku-Input" },
 		{ "bluetooth", "application/x-vnd.Haiku-BluetoothPrefs" },
 		{ "gamecontrollers", "application/x-vnd.Haiku-Devices" },
@@ -2244,8 +2289,29 @@ SettingsWindow::_FitOnScreen()
 	BRect outer = DecoratorFrame();
 	const float sides = outer.Width() - before.width;
 	const float ends = outer.Height() - before.height;
-	ResizeTo(std::min(fWantedSize.width, room.Width() - sides),
-		std::min(fWantedSize.height, room.Height() - ends));
+	const BSize free(room.Width() - sides, room.Height() - ends);
+
+	// The smallest size grows with the text as far as the screen has room.
+	const BSize least(
+		std::max(kMinWindowWidth,
+			std::min(roundf(kMinWindowWidth * fGrowth), free.width)),
+		std::max(kMinWindowHeight,
+			std::min(roundf(kMinWindowHeight * fGrowth), free.height)));
+	SetSizeLimits(least.width, 4096, least.height, 4096);
+
+	// 24 and 14 are the insets and the room between the columns, as in
+	// _ApplySizes().
+	const float columns = ceilf(be_plain_font->Size() / 13.0f * 38.0f);
+	const float list = std::max(kSidebarWidth,
+		std::min(roundf(kSidebarWidth * fGrowth),
+			floorf(least.width - kMinPageWidth * fGrowth - columns)));
+	if (list != fListWidth) {
+		fListWidth = list;
+		_ApplySizes();
+	}
+
+	ResizeTo(std::min(fWantedSize.width, free.width),
+		std::min(fWantedSize.height, free.height));
 	fFittedSize = Frame().Size();
 	if (fFittedSize == before)
 		return;
@@ -2260,6 +2326,28 @@ SettingsWindow::_FitOnScreen()
 	const float top = std::max(room.top,
 		std::min(outer.top, room.bottom - outer.Height()));
 	MoveBy(left - outer.left, top - outer.top);
+}
+
+
+/*!	The text has another size: the window grows or shrinks with it, also one
+	that the person gave a size of their own.
+*/
+void
+SettingsWindow::_FollowText()
+{
+	const float growth = text_growth();
+	if (growth == fGrowth)
+		return;
+
+	const BSize now = Frame().Size();
+	if (now != fFittedSize)
+		fWantedSize = now;
+	fWantedSize.width = roundf(fWantedSize.width * growth / fGrowth);
+	fWantedSize.height = roundf(fWantedSize.height * growth / fGrowth);
+	// so that _FitOnScreen() does not take it for the person's choice
+	fFittedSize = now;
+	fGrowth = growth;
+	_FitOnScreen();
 }
 
 
@@ -2279,8 +2367,11 @@ SettingsWindow::_ApplySizes()
 	fPageLayout->SetSpacing(u * 12.0f);
 	fButtonsLayout->SetSpacing(u * 6.0f);
 
+	fListFrame->SetExplicitMinSize(BSize(fListWidth, 160));
+	fListFrame->SetExplicitMaxSize(BSize(fListWidth, B_SIZE_UNLIMITED));
+
 	const float height = u * 34.0f;
-	const BSize search(kSidebarWidth, height);
+	const BSize search(fListWidth, height);
 	fSearch->SetExplicitMinSize(search);
 	fSearch->SetExplicitMaxSize(search);
 	fSearch->SetExplicitPreferredSize(search);
@@ -2313,7 +2404,7 @@ SettingsWindow::_ReloadIcons()
 		}
 		for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
 			BAppearanceKit::BSidebarItem* section
-				= fList->ItemForId(kCategories[c].id);
+				= fList->ItemForId(category_row(kCategories[c].id).String());
 			if (section == NULL)
 				continue;
 			BBitmap* icon = category_icon(kCategories[c],
@@ -2339,8 +2430,6 @@ SettingsWindow::_ReloadIcons()
 				continue;
 			BBitmap* icon = category_icon(kCategories[i],
 				cardSide);
-			if (icon != NULL)
-				r5_settings_apply_prefs_overlay(icon);
 			card->SetIcon(icon);
 			delete icon;
 		}
@@ -2389,8 +2478,6 @@ SettingsWindow::_ReloadIcons()
 		}
 		BBitmap* icon = category != NULL
 			? category_icon(*category, headerSide) : NULL;
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
 		if (fHeader != NULL)
 			fHeader->SetIcon(icon);
 		delete icon;
@@ -2407,9 +2494,10 @@ SettingsWindow::_ReloadIcons()
 
 /*!	The newest modification time, in seconds, of the add-ons/Settings
 	folders and the files in them: the folders of
-	SettingsManager::LoadAddOns(). libr5ui's r5_settings_find_pages() uses
+	SettingsManager::LoadAddOns(), and of settings-index, which has the
+	pictures of the pages in it. libr5ui's r5_settings_find_pages() uses
 	the same rule (newest_settings_addon() in distro/ui/R5UI.cpp) to see
-	that the index is older than an add-on. A change of either is a change
+	that the index is older than those. A change of either is a change
 	of the index format.
 */
 static int64
@@ -2438,6 +2526,13 @@ newest_settings_addon()
 			if (entry.GetStat(&st) == B_OK)
 				newest = std::max(newest, (int64)st.st_mtime);
 		}
+	}
+	BPath helper;
+	struct stat st;
+	if (find_directory(B_SYSTEM_BIN_DIRECTORY, &helper) == B_OK
+		&& helper.Append("settings-index") == B_OK
+		&& stat(helper.Path(), &st) == 0) {
+		newest = std::max(newest, (int64)st.st_mtime);
 	}
 	return newest;
 }

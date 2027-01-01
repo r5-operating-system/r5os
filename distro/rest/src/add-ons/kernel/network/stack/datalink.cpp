@@ -256,6 +256,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 			}
 
 			// A new interface needs to be added
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// One that was just removed may still have to let go of the device.
+			delete_removed_interfaces();
+			// SPDX-SnippetEnd
 			net_device_interface* deviceInterface
 				= get_device_interface(request.ifra_name);
 			if (deviceInterface == NULL)
@@ -292,6 +298,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				remove_interface(interface);
 
 			interface->ReleaseReference();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			delete_removed_interfaces();
+				// the device is closed when this returns
+			// SPDX-SnippetEnd
 
 			return status;
 		}
@@ -784,6 +796,14 @@ datalink_join_multicast(net_interface* _interface, net_domain* domain,
 {
 	Interface* interface = (Interface*)_interface;
 	domain_datalink* datalink = interface->DomainDatalink(domain->family);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The protocols let go of an interface that is removed only once, see
+	// net_interface_listener.
+	if (interface->IsRemoved() || datalink == NULL)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 
 	return datalink->first_info->join_multicast(datalink->first_protocol,
 		address);
@@ -796,6 +816,12 @@ datalink_leave_multicast(net_interface* _interface, net_domain* domain,
 {
 	Interface* interface = (Interface*)_interface;
 	domain_datalink* datalink = interface->DomainDatalink(domain->family);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (datalink == NULL)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 
 	return datalink->first_info->leave_multicast(datalink->first_protocol,
 		address);

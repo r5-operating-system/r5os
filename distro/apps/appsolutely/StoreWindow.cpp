@@ -670,6 +670,10 @@ StoreWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case B_REFS_RECEIVED:
+			_OpenFiles(*message);
+			break;
+
 		case MSG_STORE_SHOW_APP:
 			_ShowApp(name);
 			break;
@@ -1226,6 +1230,40 @@ StoreWindow::_ShowApp(const BString& packageName)
 	the app whose card opened it, at the same tab and place, or the page.
 	The other pages keep their place themselves.
 */
+/*!	Package files the person opened: each has the page of an app, where it
+	can be installed.
+*/
+void
+StoreWindow::_OpenFiles(const BMessage& refs)
+{
+	if (IsMinimized())
+		Minimize(false);
+	Activate();
+
+	entry_ref ref;
+	for (int32 i = 0; refs.FindRef("refs", i, &ref) == B_OK; i++) {
+		BEntry entry(&ref, true);
+		BPath path;
+		status_t status = entry.GetPath(&path);
+		if (status == B_OK)
+			status = fCatalog.AddFile(path.Path());
+		if (status == B_OK) {
+			_ShowApp(path.Path());
+			continue;
+		}
+
+		HDERROR("unable to read the package file [%s]: %s", ref.name, strerror(status));
+		BString text(B_TRANSLATE("“%file%” can't be opened. It may be damaged, or it "
+			"is not a package."));
+		text.ReplaceAll("%file%", ref.name);
+		BAlert* alert = new BAlert(B_TRANSLATE("Open package file"), text, B_TRANSLATE("OK"),
+			NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+	}
+}
+
+
 void
 StoreWindow::_GoBack()
 {
@@ -1507,7 +1545,7 @@ StoreWindow::_Install(const BString& name, const BString& depotName, const char*
 	const BStringList& approvedRemovals)
 {
 	const StoreApp* app = fCatalog.Find(name);
-	if (app == NULL || _IsQueued(name))
+	if (app == NULL || _IsQueued(name) || _IsQueued(app->package->Name()))
 		return;
 
 	// The store's pick unless a version of another source was chosen
@@ -1516,11 +1554,14 @@ StoreWindow::_Install(const BString& name, const BString& depotName, const char*
 	if (depot.IsEmpty())
 		depot = app->depot;
 
-	InstallPackageAction action(name, app->title, depot);
+	InstallPackageAction action(app->package->Name(), app->title, depot);
 	action.SetApprovedRemovals(approvedRemovals);
+	if (!app->filePath.IsEmpty())
+		action.SetPackageFile(app->package);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action),
-		name, busyLabel != NULL ? busyLabel : B_TRANSLATE("Installing…"));
+		name, busyLabel != NULL
+			? busyLabel : StoreCatalog::BusyText(StoreCatalog::BUSY_INSTALLING));
 	if (fPage == PAGE_APP)
 		fAppPage->UpdateInstallState();
 }
@@ -1532,8 +1573,8 @@ StoreWindow::_Update(const BString& name, const BStringList& approvedRemovals)
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || !app->update.IsSet())
 		return;
-	_Install(name, PackageUtils::DepotName(app->update), B_TRANSLATE("Updating…"),
-		approvedRemovals);
+	_Install(name, PackageUtils::DepotName(app->update),
+		StoreCatalog::BusyText(StoreCatalog::BUSY_UPDATING), approvedRemovals);
 }
 
 
@@ -1661,7 +1702,7 @@ StoreWindow::_Remove(const BString& name)
 	UninstallPackageAction action(name, app->title);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateUninstallPackageActionCoordinator(&fModel, action),
-		name, B_TRANSLATE("Removing…"));
+		name, StoreCatalog::BusyText(StoreCatalog::BUSY_REMOVING));
 }
 
 
@@ -1828,7 +1869,7 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 			_SetBusy(packageName, busyLabel);
 		fRunning.coordinator->Start();
 	} else if (!packageName.IsEmpty()) {
-		_SetBusy(packageName, B_TRANSLATE("Waiting…"));
+		_SetBusy(packageName, StoreCatalog::BusyText(StoreCatalog::BUSY_WAITING));
 		// What a person asked for goes before the screenshots and reviews
 		// that wait, after the installs asked for earlier.
 		std::deque<QueuedCoordinator>::iterator it = fQueue.begin();

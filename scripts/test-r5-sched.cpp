@@ -60,7 +60,8 @@ struct Job {
 	bool		written;
 	const File*	owner;
 	uint64_t	sched;
-	uint64_t	ring;		/* the ring number, once written */
+	uint32_t	ring;		/* 0: this model has one ring */
+	uint64_t	sequence;	/* the ring's number, once written */
 	int64_t		queued;
 	int64_t		roomSince;
 	Sync*		wait;		/* one binary wait, or NULL */
@@ -86,7 +87,7 @@ ring_used(const Model& m)
 	uint32_t used = 0;
 	for (uint32_t i = 0; i < kJobs; i++) {
 		if (m.jobs[i].live && m.jobs[i].written
-			&& m.jobs[i].ring > m.ringSeen)
+			&& m.jobs[i].sequence > m.ringSeen)
 			used++;
 	}
 	return used;
@@ -146,7 +147,7 @@ pump(Model& m, File* const* files, uint32_t fileCount)
 	while (progress) {
 		progress = false;
 		for (uint32_t f = 0; f < fileCount; f++) {
-			int32_t index = r5_queue_head(m.jobs, kJobs, files[f]);
+			int32_t index = r5_queue_head(m.jobs, kJobs, files[f], 0);
 			if (index < 0)
 				continue;
 			Job& job = m.jobs[index];
@@ -166,7 +167,7 @@ pump(Model& m, File* const* files, uint32_t fileCount)
 				continue;
 			}
 			job.written = true;
-			job.ring = ++m.ringNext;
+			job.sequence = ++m.ringNext;
 			written++;
 		}
 	}
@@ -214,7 +215,7 @@ retire_one(Model& m)
 	m.ringSeen++;
 	for (uint32_t i = 0; i < kJobs; i++) {
 		Job& job = m.jobs[i];
-		if (!job.live || !job.written || job.ring > m.ringSeen)
+		if (!job.live || !job.written || job.sequence > m.ringSeen)
 			continue;
 		if (job.signal != NULL && job.signalPoint > job.signal->point)
 			job.signal->point = job.signalPoint;
@@ -309,7 +310,7 @@ test_out_of_order()
 	CHECK(b.retired == b1 && a.retired == 0, "out of order fence pages");
 	s.point = 1;		/* the host signal arrives */
 	CHECK(pump(m, files, 2) == 2, "out of order A written in order");
-	CHECK(m.jobs[0].ring < m.jobs[1].ring, "out of order A ring order");
+	CHECK(m.jobs[0].sequence < m.jobs[1].sequence, "out of order A ring order");
 	retire_one(m);
 	CHECK(done(m, a1) && !done(m, a2) && a.retired == a1,
 		"out of order A first");
@@ -401,11 +402,105 @@ test_version()
 }
 
 
+/* More than one ring (video decoding, step A2). The core itself with two
+ * rings is scripts/test-r5-rings.cpp. */
+static int
+test_rings()
+{
+	Job jobs[4];
+	memset(jobs, 0, sizeof(jobs));
+	File a = { false, 0 };
+	File b = { false, 0 };
+	for (uint32_t i = 0; i < 4; i++) {
+		jobs[i].live = true;
+		jobs[i].owner = &a;
+		jobs[i].sched = 4 - i;		/* the slots are in no order */
+		jobs[i].ring = i & 1;
+	}
+	/* Numbers 2 and 4 are on ring 0, 1 and 3 on ring 1. */
+	CHECK(r5_queue_head(jobs, 4, &a, 0) == 2, "rings head of ring 0");
+	CHECK(r5_queue_head(jobs, 4, &a, 1) == 3, "rings head of ring 1");
+	CHECK(r5_queue_head(jobs, 4, &a, 2) == -1, "rings no head");
+	CHECK(r5_queue_head(jobs, 4, &b, 0) == -1, "rings other file");
+	jobs[3].written = true;
+	CHECK(r5_queue_head(jobs, 4, &a, 1) == 1, "rings next head");
+	CHECK(r5_ring_jobs(jobs, 4, 0) == 2 && r5_ring_jobs(jobs, 4, 1) == 2
+		&& r5_ring_jobs(jobs, 4, 2) == 0, "rings jobs");
+
+	/* The numbers of ring 0 retire first. */
+	jobs[2].live = false;
+	CHECK(r5_sched_retired(jobs, 4, &a, 2) == 0, "rings 1 still runs");
+	jobs[0].live = false;
+	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 0, "rings 1 and 3 run");
+	CHECK(r5_sched_retired(jobs, 4, &b, 4) == 4, "rings other file's own");
+	jobs[3].live = false;
+	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 2, "rings up to the live one");
+	jobs[1].live = false;
+	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 4, "rings all");
+
+	/* The kernel's own job on ring 0, and what may look like it. */
+	Job kernel = jobs[0];
+	kernel.live = true;
+	kernel.ring = 0;
+	kernel.owner = NULL;
+	kernel.sequence = 7;
+	CHECK(r5_sched_kernel_job(kernel, 7), "kernel job");
+	CHECK(!r5_sched_kernel_job(kernel, 8), "kernel job other number");
+	Job other = kernel;
+	other.ring = 1;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job other ring");
+	other = kernel;
+	other.owner = &a;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job a program's");
+	other = kernel;
+	other.live = false;
+	CHECK(!r5_sched_kernel_job(other, 7), "kernel job gone");
+
+	CHECK(r5_ring_job_limit(0, 0, 64) == 64, "rings limit one ring");
+	CHECK(r5_ring_job_limit(0, 1, 64) == 48, "rings limit ring 0");
+	CHECK(r5_ring_job_limit(1, 1, 64) == R5_RING_JOBS, "rings limit ring 1");
+	CHECK(r5_ring_job_limit(0, 3, 64) == 16, "rings limit three more");
+	CHECK(r5_ring_job_limit(0, 9, 64) == R5_RING_JOBS, "rings limit floor");
+	return 0;
+}
+
+
+/* The places for the sync objects of a job. */
+static int
+test_places()
+{
+	int objects[9] = {};
+	int* list[8] = {};
+	CHECK(r5_sync_place(list, 0, 8, &objects[0], true) == 0, "place first");
+	for (uint32_t i = 0; i < 8; i++)
+		list[i] = &objects[i];
+	CHECK(r5_sync_place(list, 4, 8, &objects[8], true) == 4
+		&& r5_sync_place(list, 8, 8, &objects[8], true) == -1,
+		"place until it is full");
+	CHECK(r5_sync_place(list, 3, 8, &objects[8], false) == 3
+		&& r5_sync_place(list, 4, 8, &objects[8], false) == -1,
+		"place kept for the owner");
+	CHECK(r5_sync_place(list, 8, 8, &objects[6], false) == 6,
+		"place it has already");
+	list[2] = NULL;
+	list[5] = NULL;
+	CHECK(r5_sync_place(list, 8, 8, &objects[8], true) == 2
+		&& r5_sync_place(list, 8, 8, &objects[6], true) == 6,
+		"place of one that is gone");
+	CHECK(r5_sync_place(list, 8, 8, &objects[8], false) == -1
+		&& r5_sync_place(list, 5, 8, &objects[8], false) == -1
+		&& r5_sync_place(list, 4, 8, &objects[8], false) == 2,
+		"place counts what is free");
+	return 0;
+}
+
+
 int
 main()
 {
 	if (test_full_ring() != 0 || test_out_of_order() != 0
-		|| test_late_failure() != 0 || test_version() != 0)
+		|| test_late_failure() != 0 || test_version() != 0
+		|| test_rings() != 0 || test_places() != 0)
 		return 1;
 	printf("ok sched %d cases\n", sCases);
 	return 0;

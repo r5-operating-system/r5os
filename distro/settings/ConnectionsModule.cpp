@@ -58,6 +58,7 @@
 #include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
+#include <NetServer.h>
 #include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -150,18 +151,21 @@ struct AddressSetup {
 struct InterfaceSetup {
 	BString		name;
 	bool		up;
+	bool		disabled;	// in the settings file: off after a start too
 	AddressSetup ipv4;
 	AddressSetup ipv6;
 
 	InterfaceSetup()
 		:
-		up(true)
+		up(true),
+		disabled(false)
 	{
 	}
 
 	bool operator==(const InterfaceSetup& other) const
 	{
-		return up == other.up && ipv4 == other.ipv4 && ipv6 == other.ipv6;
+		return up == other.up && disabled == other.disabled
+			&& ipv4 == other.ipv4 && ipv6 == other.ipv6;
 	}
 
 	bool operator!=(const InterfaceSetup& other) const
@@ -659,7 +663,8 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 	else
 		interface.AddAddress(address);
 
-	message.MakeEmpty();
+	// The rest of the entry stays: "disabled", and the networks to join.
+	message.RemoveName("address");
 	status_t status = interface.GetMessage(message);
 	if (status != B_OK)
 		return status;
@@ -667,15 +672,46 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 }
 
 
-// The Disable button of the Network program.
+static bool
+read_disabled(const char* name)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	return settings.GetInterface(name, message) == B_OK
+		&& message.GetBool("disabled", false);
+}
+
+
+// net_server leaves a card with this mark down and without an address, and
+// sets it up as soon as the mark is gone.
+static status_t
+apply_disabled(const char* name, bool disabled)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	settings.GetInterface(name, message);
+	message.RemoveName("disabled");
+	status_t status = message.SetString("device", name);
+	if (status == B_OK && disabled)
+		status = message.AddBool("disabled", true);
+	if (status != B_OK)
+		return status;
+	return settings.AddInterface(message);
+}
+
+
+// The Disable button of the Network program. net_server does it, because the
+// kernel lets only root do it. On, it also removes "disabled" from the file.
 static status_t
 apply_up(const char* name, bool up)
 {
-	BNetworkInterface interface(name);
-	uint32 flags = interface.Flags();
-	if (((flags & IFF_UP) != 0) == up)
-		return B_OK;
-	return interface.SetFlags(up ? flags | IFF_UP : flags & ~IFF_UP);
+	BMessage request(kMsgSetInterfaceUp);
+	request.AddString("device", name);
+	request.AddBool("up", up);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kNetServerSignature), &request,
+		&reply);
+	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
 }
 
 
@@ -1325,7 +1361,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	// IPv4 and IPv6 are built as InterfaceAddressView of the Network
 	// program builds them: the labels right-aligned through the layout
-	// builder, Apply in its own row under the grid.
+	// builder, Apply in its own row under the grid. The rows stand as close
+	// as in the card above, so the page fits 1030 by 610 with Apply (#5921).
 	float minimumWidth = be_control_look->DefaultItemSpacing() * 15;
 
 	// IPv4
@@ -1344,12 +1381,13 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply4->AddInt32("family", AF_INET);
 	fApply4 = new BButton("apply4", B_TRANSLATE("Apply"), apply4);
 	BLayoutBuilder::Group<>(group4)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode4, 0, 0, B_ALIGN_RIGHT)
 			.AddTextControl(fAddress4, 0, 1, B_ALIGN_RIGHT)
 			.AddTextControl(fMask4, 0, 2, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter4, 0, 3, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply4)
@@ -1378,7 +1416,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply6->AddInt32("family", AF_INET6);
 	fApply6 = new BButton("apply6", B_TRANSLATE("Apply"), apply6);
 	BLayoutBuilder::Group<>(group6)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode6, 0, 0, B_ALIGN_RIGHT)
 			.Add(fAddressesLabel, 0, 1)
 			.Add(fAddresses6, 1, 1)
@@ -1386,6 +1424,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 			.AddTextControl(fMask6, 0, 3, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter6, 0, 4, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply6)
@@ -1431,13 +1470,16 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, u * 12)
 		.Add(listBox)
-		.AddGroup(B_VERTICAL, u * 12)
-			.Add(fDeviceBox)
-			.AddGroup(B_HORIZONTAL, u * 12)
-				.Add(box4, 1)
-				.Add(box6, 1)
+		// the glue in a group of its own, or there is another 12 below DNS
+		.AddGroup(B_VERTICAL, 0)
+			.AddGroup(B_VERTICAL, u * 12)
+				.Add(fDeviceBox)
+				.AddGroup(B_HORIZONTAL, u * 12)
+					.Add(box4, 1)
+					.Add(box6, 1)
+					.End()
+				.Add(boxDns)
 				.End()
-			.Add(boxDns)
 			.AddGlue()
 			.End();
 }
@@ -1473,7 +1515,7 @@ ConnectionsView::_AddressBox(const char* name, const char* title,
 	float u = network_unit();
 	BBox* box = new FilledBox(name);
 	box->SetLabel(new BoxTitle(title));
-	group = new BGroupView(B_VERTICAL, u * 6);
+	group = new BGroupView(B_VERTICAL, 0);
 	group->SetViewColor(network_box_fill());
 	group->GroupLayout()->SetInsets(u * 12, u * 8, u * 12, u * 12);
 	box->AddChild(group);
@@ -1992,6 +2034,8 @@ ConnectionsView::MessageReceived(BMessage* message)
 				break;
 			InterfaceSetup setup = *current;
 			setup.up = fUp->Value() == B_CONTROL_ON;
+			if (setup.up)
+				setup.disabled = false;
 			fModule->UserEdited(setup, true);
 			_ShowSelected();
 			break;
@@ -2134,6 +2178,7 @@ read_interfaces(std::vector<InterfaceSetup>& setups)
 		InterfaceSetup setup;
 		setup.name = interface.Name();
 		setup.up = (interface.Flags() & IFF_UP) != 0;
+		setup.disabled = read_disabled(setup.name);
 		setup.ipv4 = read_address(setup.name, AF_INET);
 		setup.ipv6 = read_address(setup.name, AF_INET6);
 		setups.push_back(setup);
@@ -2184,7 +2229,10 @@ status_t
 ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 {
 	status_t status = B_OK;
-	if (from.up != to.up)
+	const bool enable = from.disabled && !to.disabled && to.up;
+	if (from.disabled != to.disabled && !enable)
+		status = apply_disabled(to.name, to.disabled);
+	if (status == B_OK && (enable || from.up != to.up))
 		status = apply_up(to.name, to.up);
 	if (status == B_OK && from.ipv4 != to.ipv4)
 		status = apply_address(to.name, AF_INET, to.ipv4);

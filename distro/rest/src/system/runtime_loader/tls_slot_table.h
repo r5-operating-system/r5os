@@ -10,9 +10,11 @@
  * still be reading the old one (#4700). Here nothing is ever replaced or
  * freed while the process runs, so there is nothing to reclaim:
  *
- * - A slot's placement is written once, before the slot is published, and
- *   never changes. Slots are not reused (elf_tls.cpp, Register()).
- * - Unregister() only clears the slot's "has" byte in place.
+ * - A slot's placement and kind are written before the slot is published.
+ *   They change at most once after that, from dynamic to static, while the
+ *   image is still being loaded and nobody asks for it (RequireStatic()).
+ *   Slots are not reused (elf_tls.cpp, Register()).
+ * - Unregister() only clears the slot's kind in place.
  * - Chunks of kSlotsPerChunk slots are allocated when the first slot in them
  *   is published, and stay. The chunk directory is a fixed array, so it is
  *   never reallocated either.
@@ -55,9 +57,18 @@ enum {
 };
 
 
+enum SlotKind {
+	kSlotEmpty = 0,
+	kSlotStatic,
+		// the placement is the offset in the static block of every thread
+	kSlotDynamic
+		// the placement is the index of the block in each thread's own list
+};
+
+
 struct SlotChunk {
 	uint64_t	placement[kSlotsPerChunk];
-	uint8_t		has[kSlotsPerChunk];
+	uint8_t		kind[kSlotsPerChunk];
 };
 
 
@@ -67,7 +78,8 @@ struct SlotTable {
 	// Writer, under the templates lock. Puts slot's placement in the table
 	// and marks it present. False when the slot is past kMaxSlots or its
 	// chunk could not be allocated; the slot is then not in the table.
-	bool Publish(uint32_t slot, uint64_t placement)
+	bool Publish(uint32_t slot, uint64_t placement,
+		SlotKind kind = kSlotStatic)
 	{
 		if (slot >= (uint32_t)kMaxSlots)
 			return false;
@@ -86,7 +98,8 @@ struct SlotTable {
 		// templates lock) orders this. Not an atomic, so a 32-bit build
 		// needs no 64-bit atomics.
 		chunk->placement[index] = placement;
-		__atomic_store_n(&chunk->has[index], (uint8_t)1, __ATOMIC_RELEASE);
+		__atomic_store_n(&chunk->kind[index], (uint8_t)kind,
+			__ATOMIC_RELEASE);
 		return true;
 	}
 
@@ -102,8 +115,8 @@ struct SlotTable {
 			__ATOMIC_RELAXED);
 		if (chunk == NULL)
 			return;
-		__atomic_store_n(&chunk->has[slot & (kSlotsPerChunk - 1)],
-			(uint8_t)0, __ATOMIC_RELAXED);
+		__atomic_store_n(&chunk->kind[slot & (kSlotsPerChunk - 1)],
+			(uint8_t)kSlotEmpty, __ATOMIC_RELAXED);
 	}
 
 	// Writer, under the templates lock, after Publish(): every slot below
@@ -124,19 +137,20 @@ struct SlotTable {
 	// pointer and the byte are relaxed atomics only so that a race with
 	// Publish() of another slot in the chunk or Withdraw() is defined). No read-modify-write, no barrier,
 	// and nothing to release afterwards.
-	bool Lookup(uint32_t slot, uint64_t* _placement) const
+	SlotKind Lookup(uint32_t slot, uint64_t* _placement) const
 	{
 		if (slot >= (uint32_t)kMaxSlots)
-			return false;
+			return kSlotEmpty;
 		const SlotChunk* chunk = __atomic_load_n(
 			&fChunks[slot >> kSlotChunkShift], __ATOMIC_RELAXED);
 		if (chunk == NULL)
-			return false;
+			return kSlotEmpty;
 		uint32_t index = slot & (kSlotsPerChunk - 1);
-		if (__atomic_load_n(&chunk->has[index], __ATOMIC_RELAXED) == 0)
-			return false;
-		*_placement = chunk->placement[index];
-		return true;
+		SlotKind kind = (SlotKind)__atomic_load_n(&chunk->kind[index],
+			__ATOMIC_RELAXED);
+		if (kind != kSlotEmpty)
+			*_placement = chunk->placement[index];
+		return kind;
 	}
 
 	// For the host test.

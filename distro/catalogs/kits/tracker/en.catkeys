@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-libtracker	193177131
+1	english	x-vnd.Haiku-libtracker	3165086935
 mounted	NetworkSharesSettings		mounted
 Created	ContainerWindow		Created
 Icon	AttributesView		Icon
@@ -14,10 +14,10 @@ New folder%d	FSUtils		New folder%d
 Share:	NetworkSharesSettings		Share:
 Volume icons	TrackerSettingsWindow		Volume icons
 Ignore case	SelectionWindow		Ignore case
+Save as query template:	FindPanel		Save as query template:
 Save query:	FindPanel		Save query:
 Stop	ConflictAlert		Stop
 Network shares…	Tracker		Network shares…
-Save as query template:	FindPanel		Save as query template:
 Do the same for the other files	ConflictAlert		Do the same for the other files
 Current folder	ContainerWindow		Current folder
 Finish: %time - Over %finishtime left	StatusWindow		Finish: %time - Over %finishtime left
@@ -41,6 +41,7 @@ Size	QueryPoseView		Size
 Disk mount	TrackerSettingsWindow		Disk mount
 For shares of Windows, Samba and NAS servers.	NetworkSharesSettings		For shares of Windows, Samba and NAS servers.
 Type	AttributesView		Type
+The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again.	NetworkSharesSettings		The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again.
 Error in regular expression:\n\n'%errstring'	PoseView		Error in regular expression:\n\n'%errstring'
 Small bitmap icon	AttributesView		Small bitmap icon
 Would you like to find a suitable application to open the file?	FSUtils		Would you like to find a suitable application to open the file?
@@ -158,6 +159,7 @@ All files and folders	FindPanel		All files and folders
 Add-ons	ContainerWindow		Add-ons
 Too many parenthesis.	libtracker		Too many parenthesis.
 Save query template:	FindPanel		Save query template:
+Your key store is not open, so the password could not be read.	NetworkSharesSettings		Your key store is not open, so the password could not be read.
 Increase size	ContainerWindow		Increase size
 \nShould this be fixed?	FSUtils		\nShould this be fixed?
 URL	Bookmark Query Columns		URL
@@ -167,6 +169,7 @@ Attributes	ContainerWindow		Attributes
 Cut	ContainerWindow		Cut
 Disks	Model		Disks
 Create a Query template	FindPanel		Create a Query template
+All Be File System disks	AutoMounterSettings		All Be File System disks
 Remove	NetworkSharesSettings		Remove
 Size	FindPanel		Size
 Save	NetworkSharesSettings		Save
@@ -192,7 +195,6 @@ Unmount a disk	Tracker		Unmount a disk
 Media parameter group	AttributesView		Media parameter group
 %name info	InfoWindow	InfoWindow Title	%name info
 If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\".	FSUtils		If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\".
-{0, plural, other{#/%total selected}}	CountView	Number of selected items out of a total: \"10/30 selected\"	{0, plural, other{#/%total selected}}
 Property info	AttributesView		Property info
 Sorry, you can't create links in the Trash.	PoseView		Sorry, you can't create links in the Trash.
 From	Email Query Columns		From
@@ -296,6 +298,7 @@ Finish: after several years	StatusWindow		Finish: after several years
 Favorites	FilePanelPriv		Favorites
 Point	AttributesView		Point
 You can't move or copy items to read-only volumes.	PoseView		You can't move or copy items to read-only volumes.
+The answers are not signed correctly. They may not come from the server itself.	NetworkSharesSettings		The answers are not signed correctly. They may not come from the server itself.
 home	B_USER_DIRECTORY		home
 Tracker New Templates	B_USER_SETTINGS_DIRECTORY/Tracker/Tracker New Templates		Tracker New Templates
 Disk mounting during boot	AutoMounterSettings		Disk mounting during boot
@@ -339,7 +342,6 @@ Recent folders	ContainerWindow		Recent folders
 Error deleting items: %error	FSUtils		Error deleting items: %error
 Desktop	Model		Desktop
 Select all	ContainerWindow		Select all
-{0, plural, other{#/%total %filter}}	CountView	Number of selected items from a filtered set: \"10/30 view\"	{0, plural, other{#/%total %filter}}
 apps	B_APPS_DIRECTORY		apps
 Error calculating folder size.	InfoWindow		Error calculating folder size.
 Add…	NetworkSharesSettings		Add…
@@ -350,6 +352,7 @@ Could not open \"%document\" (Missing symbol: %symbol). \n	FSUtils		Could not op
 ASCII Text	AttributesView		ASCII Text
 Mount all disks	AutoMounterSettings		Mount all disks
 The share is in use.	NetworkSharesSettings		The share is in use.
+Kind	PoseView		Kind
 Atom reference	AttributesView		Atom reference
 config	B_USER_CONFIG_DIRECTORY		config
 Error moving \"%name\".	FSUtils		Error moving \"%name\".
@@ -486,10 +489,10 @@ Create relative link here	ContainerWindow		Create relative link here
 Align to grid	ContainerWindow		Align to grid
 OK	NetworkSharesSettings		OK
 Mount	NetworkSharesSettings		Mount
-All Be File System disks	AutoMounterSettings		All Be File System disks
 Close all	ContainerWindow		Close all
 Paused: click to resume or stop	StatusWindow		Paused: click to resume or stop
 Name	QueryPoseView		Name
+The password could not be put in your key store.	NetworkSharesSettings		The password could not be put in your key store.
 Error %error loading add-On %name.	ContainerWindow		Error %error loading add-On %name.
 Does not handle file	OpenWithWindow		Does not handle file
 E-mail	Person Query Columns		E-mail
@@ -532,6 +535,7 @@ matches regular expression	SelectionWindow		matches regular expression
 Monochrome picture	AttributesView		Monochrome picture
 Real name	ContainerWindow		Real name
 OK	RenameMany		OK
+Working on files	StatusWindow		Working on files
 The name or the address of the machine that has the share.	NetworkSharesSettings		The name or the address of the machine that has the share.
 Could not open \"%name\". The file is mistakenly marked as executable. 	FSUtils		Could not open \"%name\". The file is mistakenly marked as executable. 
 Save	FindPanel		Save
@@ -540,6 +544,7 @@ Cancel	WidgetAttributeText		Cancel
 Memory corruption.	libtracker		Memory corruption.
 Expression too long.	libtracker		Expression too long.
 Color	AttributesView		Color
+{0, plural, one{# selected} other{# selected}}	CountView	Number of selected items in the status line: \"3 selected\"	{0, plural, one{# selected} other{# selected}}
 Copy layout	ContainerWindow		Copy layout
 Duplicate	ContainerWindow		Duplicate
 16-bit integer	AttributesView		16-bit integer

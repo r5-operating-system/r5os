@@ -64,6 +64,8 @@
 		zeros	the zeros for a larger size cannot be written: the file has to
 			keep its size
 		zeroswrite	the same, for a write behind the end of the file
+		both	four threads write pieces at the end (O_APPEND): every piece has
+			to be in the file once, and not mixed with another
 		append	a write of 100 bytes at the end of a small file fails: the file
 			has to have its old size, and zeros behind that when it grows
 		disk	open(O_TRUNC), while no block of metadata can be changed
@@ -169,6 +171,8 @@ fssh_status_t	_kern_fsync(int fd);
 extern "C" fssh_status_t __real_fssh_file_cache_set_size(void* cacheRef,
 	fssh_off_t size);
 extern "C" fssh_status_t __real_fssh_file_cache_sync(void* cacheRef);
+extern "C" fssh_status_t __real_fssh_file_cache_write_back(void* cacheRef,
+	struct PageWriteFailures* failures);
 extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
 	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
 
@@ -203,10 +207,21 @@ static thread_local bool sFailWrite;
 	// writes to the file cache write nothing
 static std::function<void()> sDuringZeros;
 	// what another thread does when the first zeros are written
+static thread_local bool sInHook;
+	// the block cache tells the driver that a transaction is written, with its
+	// lock for all volumes held
 static bool sFailBlocks;
 	// no block of metadata can be changed
 bool gFailDisk;
 	// for ext2-sync.cpp: nothing gets to the disk
+bool gFailFlush;
+	// also: the drive cannot write its cache
+fssh_off_t gBadBlock = -1;
+	// also: this place on the disk cannot be written
+int gFindBadBlock;
+	// also: it is the first one after this many flushes of the drive
+int gStopAtFlush;
+	// also: the power goes at this flush of the drive, counted from here
 std::function<void()> gBeforeBlockChange;
 	// also for ext2-sync.cpp
 static bool sFailZeros;
@@ -300,7 +315,9 @@ extern "C" fssh_status_t
 __wrap_fssh_delete_sem(fssh_sem_id id)
 {
 	std::lock_guard<std::mutex> locker(sem_lock());
-	return __real_fssh_delete_sem(id);
+	fssh_status_t status = __real_fssh_delete_sem(id);
+	sem_released().notify_all();
+	return status;
 }
 
 
@@ -384,13 +401,28 @@ __wrap_fssh_read_pos(int fd, fssh_off_t pos, void* buffer, fssh_size_t count)
 }
 
 
+static void
+check_hook()
+{
+	if (sInHook) {
+		printf("r5ext2: the driver uses the disk while the block cache has the "
+			"lock for all volumes\n");
+	}
+}
+
+
 extern "C" fssh_ssize_t
 __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
-	if (gFailDisk)
+	if (gFindBadBlock == 1) {
+		gBadBlock = pos;
+		gFindBadBlock = 0;
+	}
+	if (gFailDisk || (gBadBlock >= pos && gBadBlock < pos + (fssh_off_t)count))
 		return FSSH_B_IO_ERROR;
+	check_hook();
 	gDiskEvents += 'W';
 	return __real_fssh_write_pos(fd, pos, buffer, count);
 }
@@ -426,7 +458,13 @@ __wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
 	if (op != FSSH_B_FLUSH_DRIVE_CACHE)
 		return __real_fssh_ioctl(fd, op, argument);
 	std::lock_guard<std::mutex> locker(io_lock());
+	check_hook();
 	gDiskEvents += 'F';
+	if (gFindBadBlock > 1)
+		gFindBadBlock--;
+	if (gStopAtFlush > 0 && --gStopAtFlush == 0)
+		_exit(0);
+	fssh_set_errno(gFailFlush ? FSSH_B_IO_ERROR : FSSH_ENOTTY);
 	return -1;
 }
 
@@ -440,6 +478,64 @@ __wrap_fssh_find_thread(const char* name)
 		= std::this_thread::get_id() == sMain
 			? __real_fssh_find_thread(NULL) : sNext++;
 	return name != NULL ? __real_fssh_find_thread(name) : sID;
+}
+
+
+// #pragma mark - the thread of a driver (only for ext2)
+
+
+struct DriverThread {
+	fssh_thread_func	function;
+	void*				argument;
+	std::thread			thread;
+};
+
+static std::mutex sThreadsLock;
+static std::map<fssh_thread_id, DriverThread> sThreads;
+
+
+extern "C" fssh_thread_id
+__wrap_fssh_spawn_kernel_thread(fssh_thread_func function, const char* name,
+	int32_t priority, void* argument)
+{
+	static fssh_thread_id sNextThread = 200000;
+	std::lock_guard<std::mutex> locker(sThreadsLock);
+	DriverThread& thread = sThreads[sNextThread];
+	thread.function = function;
+	thread.argument = argument;
+	return sNextThread++;
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_resume_thread(fssh_thread_id id)
+{
+	std::lock_guard<std::mutex> locker(sThreadsLock);
+	auto found = sThreads.find(id);
+	if (found == sThreads.end())
+		return FSSH_B_BAD_THREAD_ID;
+	DriverThread& thread = found->second;
+	thread.thread = std::thread(thread.function, thread.argument);
+	return FSSH_B_OK;
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_wait_for_thread(fssh_thread_id id, fssh_status_t* _result)
+{
+	std::thread thread;
+	{
+		std::lock_guard<std::mutex> locker(sThreadsLock);
+		auto found = sThreads.find(id);
+		if (found == sThreads.end())
+			return FSSH_B_BAD_THREAD_ID;
+		thread = std::move(found->second.thread);
+		sThreads.erase(found);
+	}
+	thread.join();
+	if (_result != NULL)
+		*_result = FSSH_B_OK;
+	return FSSH_B_OK;
 }
 
 
@@ -618,8 +714,8 @@ __wrap_fssh_file_cache_wait_for_removed_pages(void* cacheRef)
 }
 
 
-extern "C" fssh_status_t
-__wrap_fssh_file_cache_sync(void* cacheRef)
+static void
+write_while_cut(void* cacheRef)
 {
 	if (sSyncNode != NULL && cacheRef != NULL
 		&& ((FSShell::file_cache_ref*)cacheRef)->node == sSyncNode) {
@@ -642,7 +738,24 @@ __wrap_fssh_file_cache_sync(void* cacheRef)
 		}, "it writes a file with a lock held that writing a page needs, or "
 			"that a thread needs which cuts the file");
 	}
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_sync(void* cacheRef)
+{
+	write_while_cut(cacheRef);
 	return __real_fssh_file_cache_sync(cacheRef);
+}
+
+
+//!	BFS uses this one for a file whose size is not on the disk yet.
+extern "C" fssh_status_t
+__wrap_fssh_file_cache_write_back(void* cacheRef,
+	struct PageWriteFailures* failures)
+{
+	write_while_cut(cacheRef);
+	return __real_fssh_file_cache_write_back(cacheRef, failures);
 }
 
 
@@ -879,6 +992,23 @@ extern "C" fssh_status_t __real_fssh_cache_next_block_in_transaction(
 	void* cache, int32_t id, bool mainOnly, long* _cookie,
 	fssh_off_t* _blockNumber, void** _data, void** _unchangedData);
 
+extern "C" fssh_status_t __real_fssh_cache_remove_transaction_listener(
+	void* cache, int32_t id, fssh_transaction_notification_hook hook,
+	void* data);
+
+static fssh_transaction_notification_hook sWrittenHook;
+	// a driver has only one
+
+
+static void
+call_written_hook(int32_t id, int32_t event, void* data)
+{
+	sInHook = true;
+	sWrittenHook(id, event, data);
+	sInHook = false;
+}
+
+
 static std::set<fssh_off_t> sDiscarded;
 	// Blocks that left the block cache in this transaction because they get the
 	// data of a file. Only ext2 needs it, and it has the lock of its journal
@@ -935,7 +1065,20 @@ __wrap_fssh_cache_end_transaction(void* cache, int32_t id,
 	fssh_transaction_notification_hook hook, void* data)
 {
 	sDiscarded.clear();
+	if (hook != NULL) {
+		sWrittenHook = hook;
+		hook = call_written_hook;
+	}
 	return __real_fssh_cache_end_transaction(cache, id, hook, data);
+}
+
+
+extern "C" fssh_status_t
+__wrap_fssh_cache_remove_transaction_listener(void* cache, int32_t id,
+	fssh_transaction_notification_hook hook, void* data)
+{
+	return __real_fssh_cache_remove_transaction_listener(cache, id,
+		hook == sWrittenHook ? call_written_hook : hook, data);
 }
 
 
@@ -1276,6 +1419,74 @@ check_append(int fd, const std::string& how, fssh_off_t oldSize)
 
 
 static fssh_status_t
+check_both(int fd, fssh_off_t oldSize)
+{
+	const int kThreads = 4, kPieces = 60;
+	auto length = [](int thread, int piece) {
+		return (fssh_size_t)(1 + (piece * 137 + thread * 61) % 700);
+	};
+	std::atomic<fssh_status_t> threadStatus(FSSH_B_OK);
+	run_or_stop([&] {
+		std::vector<std::thread> threads;
+		for (int thread = 0; thread < kThreads; thread++) {
+			threads.emplace_back([&, thread] {
+				int end = open_stream(FSSH_O_WRONLY | FSSH_O_APPEND);
+				fssh_status_t status = end < 0 ? end : FSSH_B_OK;
+				for (int i = 0; status == FSSH_B_OK && i < kPieces; i++) {
+					status = write_stream(end, 'a' + thread, 0,
+						length(thread, i));
+				}
+				if (end >= 0)
+					FSShell::_kern_close(end);
+				if (status != FSSH_B_OK)
+					threadStatus = status;
+			});
+		}
+		for (std::thread& thread : threads)
+			thread.join();
+	}, "the threads that append did not end");
+	if (threadStatus != FSSH_B_OK)
+		return threadStatus;
+
+	fssh_size_t total = oldSize;
+	for (int thread = 0; thread < kThreads; thread++) {
+		for (int i = 0; i < kPieces; i++)
+			total += length(thread, i);
+	}
+	std::vector<char> data(total + 1);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), data.size());
+	if (bytes != (fssh_ssize_t)total) {
+		printf("r5cut: %lld bytes in the file, not %lld\n", (long long)bytes,
+			(long long)total);
+		return FSSH_B_BAD_DATA;
+	}
+	for (fssh_off_t i = 0; i < oldSize; i++) {
+		if (data[i] != 'O') {
+			printf("r5cut: what was in the file has changed\n");
+			return FSSH_B_BAD_DATA;
+		}
+	}
+	// A thread writes its pieces in order, so the next one is known.
+	int next[kThreads] = {};
+	for (fssh_size_t at = oldSize; at < total;) {
+		const int thread = data[at] - 'a';
+		if (thread < 0 || thread >= kThreads || next[thread] == kPieces) {
+			printf("r5cut: no piece starts at %lld\n", (long long)at);
+			return FSSH_B_BAD_DATA;
+		}
+		const fssh_size_t end = at + length(thread, next[thread]++);
+		for (; at < end; at++) {
+			if (at >= total || data[at] != 'a' + thread) {
+				printf("r5cut: a piece is cut at %lld\n", (long long)at);
+				return FSSH_B_BAD_DATA;
+			}
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
 check_disk(int fd, const std::string& how, fssh_off_t size)
 {
 	const bool isKept = how == "diskkept" || how == "disksizekept";
@@ -1348,6 +1559,25 @@ cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 }
 
 
+/*!	Whether the block bitmap on the disk has a block of BFS as used. */
+static bool
+is_block_used(fssh_vnode_id block)
+{
+	FSShell::_kern_sync();
+	unsigned char bits = 0;
+	FILE* image = fopen("volume.img", "rb");
+	if (image != NULL) {
+		// The bitmap starts in the second block, which has 2048 bytes
+		// (make_volume() in removed_pages.py).
+		fseek(image, 2048 + (long)(block / 8), SEEK_SET);
+		if (fread(&bits, 1, 1, image) != 1)
+			bits = 0;
+		fclose(image);
+	}
+	return (bits & (1 << (block % 8))) != 0;
+}
+
+
 /*!	See "aborted", "late" and "link" above. */
 static fssh_status_t
 check_aborted(const std::string& how, const std::string& lowerPath)
@@ -1381,7 +1611,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 
 	// BFS takes the first block of the largest free range, which it remembers.
 	// It forgets that when the block before it gets free, and then it starts
-	// at the lowest block that was freed.
+	// at the lowest block that was freed. A freed block can only be used once
+	// the log is past it, so there is a sync() first.
 	std::vector<int> files;
 	bool isReused = false;
 	auto addFile = [&](const std::string& name) {
@@ -1401,6 +1632,8 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, lowerPath.c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	for (int i = 0; i < 20 && status == FSSH_B_OK; i++)
 		status = addFile("-new" + std::to_string(i));
 	for (int fd : files) {
@@ -1451,13 +1684,16 @@ check_aborted(const std::string& how, const std::string& lowerPath)
 	}
 	if (status == FSSH_B_OK)
 		status = FSShell::_kern_unlink(-1, (lowerPath + "2").c_str());
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_sync();
 	int reuseFiles = 0;
 	while (status == FSSH_B_OK && !isReused && reuseFiles < 50) {
 		status = addFile("-reuse" + std::to_string(reuseFiles++));
 		if (status == FSSH_B_OK)
 			status = write_stream(files.back(), 'N', 0, kPageSize);
 	}
-	if (status == FSSH_B_OK && !isReused) {
+	// (the folder or an attribute can have got it as well)
+	if (status == FSSH_B_OK && !isReused && !is_block_used(abortedNode)) {
 		printf("r5cut: the block of the old inode was not used again\n");
 		status = FSSH_B_BAD_DATA;
 	}
@@ -1720,7 +1956,7 @@ command_cut(int argc, const char* const* argv)
 			how == "undo" || how == "behind" || how == "after"
 				|| how == "gap" || how == "gapcut" || how == "append"
 				|| how == "half" || how == "zeros" || how == "zeroswrite"
-				|| how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
+				|| how == "both" || how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
 	}
 	if (status == FSSH_B_OK) {
 		if (isAborted)
@@ -1746,6 +1982,8 @@ command_cut(int argc, const char* const* argv)
 		else if (how == "append" || how == "half" || how == "zeros"
 			|| how == "zeroswrite")
 			status = check_append(fd, how, newSize);
+		else if (how == "both")
+			status = check_both(fd, newSize);
 		else if (how.compare(0, 4, "disk") == 0)
 			status = check_disk(fd, how, newSize);
 		else

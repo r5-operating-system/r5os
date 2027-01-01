@@ -32,7 +32,7 @@
 # Boot 1 is Skia on RADV (gpu_draw true), boot 2 Painter under the
 # compositor, boot 3 Skia on Lavapipe. Boot 4 is M11's boot 4 again,
 # with M11's settings and note, so check and boot-next treat it as M11
-# (the hang while composed, never re-run after the fix in 6829434c46).
+# (the hang while composed, never re-run after the fix in fe67acc094).
 #
 # M13 stick (generated/m13/STICK-PLAN.md): "boot-next m13" starts it, and
 # a settings file with a gpu_m13_boot line continues it: 1, 2, 3, 4, then no
@@ -45,15 +45,6 @@
 # which reuses Mesa's shader cache from boot 3. The note is ~/m13/next.
 # gpu_m13_boot is only the marker; nothing reads it but check and this
 # script.
-#
-# Intel stick: "boot-next intel" writes intel_fence true (with intel_ring
-# true) for boot 2, a plain boot-next after it writes the R5 GPU interface
-# switches for boot 3, then Vulkan and OpenGL through ANV for boot 4
-# ("boot-next i3c" goes there straight away), and a plain boot-next after
-# boot 4 removes the intel_extreme file (see below). "boot-next i4" writes
-# the reset test instead: boot 5 (one hang), then boot 6 (two hangs).
-# "boot-next i6" writes boot 7 (power and speed), "boot-next i7" boot 8
-# (the desktop on ANV).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -162,10 +153,10 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 fi
 
 # GPU performance round 1, stick 3 (#5570, #5573, #5611, #5550, #5584;
-# stick 2 had #5567, #5578, #5580 and #5594 too): one stick for the HP
-# (radeon_hd) and the X1 (intel_extreme). Only what is new and needs the
-# hardware; the touch questions of #5594 passed on stick 2 and are gone. "plant-m10-stick.sh p6" plants the first start of both
-# machines; each machine reads only its own driver's file. On every start
+# stick 2 had #5567, #5578, #5580 and #5594 too), for the HP (radeon_hd).
+# Only what is new and needs the hardware; the touch questions of #5594
+# passed on stick 2 and are gone. "plant-m10-stick.sh p6" plants the first
+# start. On every start
 # the owner signs in, opens Terminal and types only "boot-next": it runs
 # p6-measure for the start that runs now (load, numbers, checks in
 # ~/p6/<start>), writes the next start and restarts or powers off by
@@ -193,262 +184,22 @@ fi
 #          because #5573 changes the scanout buffer the desktop keeps
 #          through the reset; it also checks that HP 3's restart finished
 #          (the kernel's "r5 previous shutdown" line).
-#   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off;
-#          written by the plant and again by the HP's last boot-next.
-#          boot-next first runs check (the self-test, Intel boot 8's
-#          checks), then p6-measure. If x1a freezes before checks.txt is
-#          written, the next boot-next advances straight to x1p.
-#   X1 x1p the same as x1a with intel_power false (#5614 bisection); runs
-#          whether or not x1a froze. After the load, the Bluetooth DualSense
-#          reconnect step of #5550 by hand (built-in radio, or USB dongle if
-#          pairing fails), then boot-next again, which asks what came back.
-#          If x1p freezes before checks.txt is written, the next boot-next
-#          advances straight to x1c.
-#   X1 x1c the same as x1p with gpu_compositor false (#5614 round 3
-#          bisection: desktop in software, Intel ring + Vulkan/Godot on ANV).
-#   X1 x1d (#5614 round 4, planted by "plant-m10-stick.sh p6x1d"): every
-#          Intel GPU switch off (no ring, kernel stage or render node, the
-#          desktop and the load on the CPU, as on X1 stick 1), with the same
-#          load as x1c, to see whether the freeze needs the Intel GPU
-#          driver's render side at all. If it freezes before checks.txt,
-#          the next boot-next records that and ends the stick.
-#   X1 x1e1, x1e2, x1e3 (#5614 round 5, planted by "plant-m10-stick.sh
-#          p6x1e"): every Intel GPU switch on, as x1a. Stick 6 froze on x1d
-#          with the Intel GPU unused, so these ask whether the freeze needs
-#          the processor's deep C-states. x1e1: C-states as they are;
-#          x1e2: only C1 (r5_max_cstate 1 in the kernel settings); x1e3:
-#          C-states as they are, with a C-state line every 10 s
-#          (r5_cstate_stats true) and the log synced every 1 s. If one
-#          freezes before checks.txt, the next boot-next goes on with the
-#          next one; after x1e3 the stick is done.
-#   X1 x1f1, x1f2, x1f3 (#5614 round 6, planted by "plant-m10-stick.sh
-#          p6x1f"): every Intel GPU switch on, as x1e1. Stick 7 froze with
-#          only C1 too, so these turn off what only the X1 has, one at a
-#          time. x1f1: one processor core (disable_smp true in the kernel
-#          settings); x1f2: the Wi-Fi and Bluetooth drivers blocked
-#          (iaxwifi200, h2generic, bluetooth_hid); x1f3: the Intel speed
-#          driver blocked (intel_pstates, so HWP stays as the firmware left
-#          it). Blocking goes through Login (r5-machine-file --block) into
-#          /boot/system/settings/packages; after x1f3 every driver is on
-#          again. A frozen start goes on with the next one.
-#   X1 x1g1, x1g2 (#5614 round 6, planted by "plant-m10-stick.sh p6x1g",
-#          for the debug kernel): x1g1 every Intel GPU switch on, as x1e1;
-#          x1g2 the same with everything only the X1 has off at once: one
-#          core and the Wi-Fi, Bluetooth and Intel speed drivers blocked.
-#          After x1g2 every driver is on again.
-#   HP h1, X1 x1h (#5614 stick 10, #5626 with #5625 on the release
-#          kernel, planted by "plant-m10-stick.sh p6x1h"): one start per
-#          machine with everything on and the full load with Godot G5. h1
-#          is the HP's start 1 without the Bluetooth step (every switch at
-#          its default, gpu_debug); its last boot-next writes x1h for the
-#          X1. x1h is x1g1 with r5_thermal_stats true in the kernel
-#          settings (the thermal and HWP line every 10 s), which goes after
-#          it. p6-measure checks the new ACPI processor handshake lines on
-#          both and the CPPC lines on the HP. Nothing is blocked.
+#   HP h1 (#5614 stick 10, #5626 with #5625 on the release kernel): start 1
+#          without the Bluetooth step (every switch at its default,
+#          gpu_debug), with Godot G5. p6-measure checks the ACPI processor
+#          handshake lines and the CPPC lines.
 #   HP p7h (#5567 P6 stick, planted by "plant-m10-stick.sh p7"):
 #          one HP start as h1, with every P6 switch on
 #          (gpu_compositor_scanout, gpu_rect_compose, gpu_draw_two_runs,
 #          gpu_lean_barriers, gpu_share_wait_us 1000) and gpu_debug, so
 #          the "perf round 1", "compose scanout regions", "compose async
 #          frames", "share wait landed" and "draw snapshots" lines are
-#          logged. P6 on Intel is off (#5649), so p7 is HP-only.
-#   X1 x1b the same as x1a with the core switches on. All X1 starts
-#          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
-#          Then the file goes. Stick 3: #5584's park fix (p6-measure checks
-#          the parks and the kernel context switch on x1a and x1b).
+#          logged.
 # Every switch not named keeps its default, so the release-supported GPU
 # keeps its ring, kernel stage, interrupt and GART.
-if [ -n "${R5_P6_MACHINE:-}" ]; then
-	p6machine=$R5_P6_MACHINE
-elif ls /dev/graphics 2> /dev/null | grep -q intel_extreme; then
-	p6machine=x1
-else
-	p6machine=hp
-fi
-if [ "$p6machine" = x1 ]; then
-	p6file=$(dirname "$file")/intel_extreme
-else
-	p6file=$file
-fi
-# The I8 stick (step I8 of docs/design/INTEL-GPU-PLAN.md, #5628, #5263,
-# #5578; "plant-m10-stick.sh i8" plants both machines' first start). The
-# owner types only "boot-next" on every start: it runs that start's checks,
-# writes the next one and restarts.
-#   AMD r    the draw compare on RADV, for I7's rule (no FAIL on ANV that
-#            RADV does not have too): ~/i8/compare-radv.txt; then power off
-#   Intel 1  every Intel GPU switch by name and gpu_selftest: the checks
-#   Intel 2  as 1, one GPU hang and the recovery
-#   Intel 3  as 1, two hangs: the GPU goes off, the desktop stays
-#   Intel 4  gpu false: everything in software
-#   Intel 5  as 1 with gpu_debug: the draw compare on ANV, the load of
-#            p6-measure (#5578, switches off) and the HDMI trial
-#   Intel 6  as 5 with #5578's three core switches; then the file goes
-# A start that did not finish is noted and not run again. Results: ~/i8/<n>
-# (boot-next), ~/i8/boot<n> (check), ~/p6/i5 and ~/p6/i6 (p6-measure).
-if [ "$1" = i8 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
-		&& grep -q '^gpu_i8_boot' "$p6file"; }; then
-	i8=$home/i8
-	mkdir -p "$i8" "$(dirname "$p6file")"
-	live=1
-	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
-		live=0
-	fi
-	cur=
-	if [ "$1" != i8 ]; then
-		cur=$(sed -n 's/^gpu_i8_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
-			"$p6file" | head -n 1)
-	fi
-	case $p6machine:$cur in
-	hp:) next=r ;;
-	hp:r) next=done ;;
-	x1:) next=1 ;;
-	x1:[1-5]) next=$((cur + 1)) ;;
-	x1:6) next=done ;;
-	*)
-		echo "FAIL i8: unknown start '$cur' in $p6file"
-		exit 1
-		;;
-	esac
-	if [ -n "$cur" ]; then
-		if [ -f "$i8/$cur/started" ] && [ ! -f "$i8/$cur/finished" ]; then
-			echo "FAIL start $cur did not finish: it froze or was switched off" \
-				| tee "$i8/$cur/froze"
-		elif [ "$live" = 1 ] && [ ! -f "$i8/$cur/finished" ]; then
-			mkdir -p "$i8/$cur"
-			: > "$i8/$cur/started"
-			# check compares this with the settings file
-			echo "$cur" > "$i8/next"
-			sync
-			if [ "$cur" = r ]; then
-				echo "boot-next: comparing the drawing on this GPU, a few minutes"
-				# not the final name yet: half a list is no list
-				r5-draw-compare > "$i8/compare-radv.part" 2>&1
-				mv -f "$i8/compare-radv.part" "$i8/compare-radv.txt"
-				tail -n 1 "$i8/compare-radv.txt"
-			else
-				echo "boot-next: start $cur of 6: the checks run by themselves, up to"
-				echo "  15 minutes; leave the computer alone. The picture may stop for"
-				echo "  about 10 s on starts 2 and 3: that is the test."
-				check > "$i8/$cur/check.txt" 2>&1
-				grep '^FAIL' "$i8/$cur/check.txt"
-				tail -n 2 "$i8/$cur/check.txt"
-			fi
-			if [ "$cur" = 5 ]; then
-				# the two text cases at the measure's half-way line, as
-				# images in /boot/home/draw-compare
-				for t in mode-blend-text mode-alpha-text; do
-					r5-draw-compare --dump --only "$t"
-				done > "$i8/5/dump.txt" 2>&1
-			fi
-			if [ "$cur" = 5 ] || [ "$cur" = 6 ]; then
-				echo "boot-next: now the load, about 20 minutes; leave the mouse alone"
-				P6_EXTRA=1 p6-measure run "i$cur"
-				tail -n 1 "$home/p6/i$cur/checks.txt"
-			fi
-			if [ "$cur" = 5 ]; then
-				echo
-				echo "boot-next: the HDMI trial. Nothing should appear on the other"
-				echo "  screen; R5 only writes down what the port does."
-				echo "  Plug in the HDMI cable, wait 15 s, then press Enter."
-				read ans
-				printf 'Is the picture of the laptop itself still good? (y/n) '
-				read ans
-				echo "laptop $ans" > "$i8/5/hdmi.txt"
-				printf 'Does the other screen show anything? (y/n) '
-				read ans
-				echo "other $ans" >> "$i8/5/hdmi.txt"
-				echo "  Pull the HDMI cable out, wait 15 s, then press Enter."
-				read ans
-				grep -a 'intel_display: ' "$(fd B_SYSTEM_LOG_DIRECTORY \
-					/boot/system/var/log)/syslog" >> "$i8/5/hdmi.txt"
-			fi
-			: > "$i8/$cur/finished"
-			sync
-		fi
-	fi
-	# As the switches would be on a release-supported row, by name.
-	i8on="intel_ring true
-intel_fence true
-intel_kernel true
-gpu_render true
-gpu_selftest true
-gpu_present true
-gpu_opengl true
-intel_power true
-gpu_compositor true"
-	case $next in
-	r) lines="gpu_debug true
-gpu_i8_boot r" ;;
-	1) lines="$i8on
-gpu_i8_boot 1" ;;
-	2) lines="$i8on
-gpu_hang_test 1
-gpu_i8_boot 2" ;;
-	3) lines="$i8on
-gpu_hang_test 2
-gpu_i8_boot 3" ;;
-	4) lines="gpu false
-gpu_i8_boot 4" ;;
-	5) lines="$i8on
-gpu_debug true
-gpu_lock_split false
-gpu_sync_wake_exact false
-intel_hotplug_log true
-gpu_p6_boot i5
-gpu_i8_boot 5" ;;
-	6) lines="$i8on
-gpu_debug true
-gpu_lock_split true
-gpu_sync_wake_exact true
-gpu_retire_priority 20
-gpu_p6_boot i6
-gpu_i8_boot 6" ;;
-	done) lines= ;;
-	esac
-	if [ -n "$lines" ]; then
-		printf '%s\n' "$lines" | drv_put "$p6file"
-		# Read the file back: a typo here is a lost start.
-		if ! printf '%s\n' "$lines" | cmp -s - "$p6file"; then
-			echo "FAIL i8: $p6file does not hold start $next (answer Yes to the"
-			echo "  administrator prompt, then type boot-next again)"
-			exit 1
-		fi
-	else
-		drv_rm "$p6file"
-		if [ -f "$p6file" ]; then
-			echo "FAIL i8: $p6file is still there (answer Yes to the"
-			echo "  administrator prompt, then type boot-next again)"
-			exit 1
-		fi
-	fi
-	echo "$next" > "$i8/next"
-	echo PASS
-	sync
-	if [ "$next" = done ] && [ "$p6machine" = hp ]; then
-		echo "boot-next: this computer is done; start the Intel laptop from this stick next"
-	elif [ "$next" = done ]; then
-		echo "boot-next: stick done: unplug the stick and give it to the lead"
-	else
-		echo "boot-next: next is start $next"
-	fi
-	if [ "$live" = 0 ]; then
-		exit 0
-	fi
-	if [ "$next" = done ]; then
-		echo "boot-next: powering off in 10 s"
-		sleep 10
-		shutdown || { echo "FAIL shutdown did not start"; exit 1; }
-	else
-		echo "boot-next: restarting in 10 s"
-		sleep 10
-		shutdown -r || { echo "FAIL shutdown -r did not start"; exit 1; }
-	fi
-	exit 0
-fi
-
-if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
-		&& grep -q '^gpu_p6_boot' "$p6file"; }; then
-	mkdir -p "$home/p6" "$(dirname "$p6file")"
+if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^gpu_p6_boot' "$file"; }; then
+	mkdir -p "$home/p6" "$(dirname "$file")"
 	live=1
 	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
 		live=0
@@ -456,70 +207,21 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	cur=
 	if [ "$1" != p6 ]; then
 		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
-			"$p6file" | head -n 1)
-	fi
-	# #5614: if x1a or x1p froze before p6-measure wrote checks.txt (started,
-	# scenario.txt or touch.txt present without checks.txt), advance
-	# straight to the next bisection step instead of re-running it.
-	skip_run=0
-	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ] \
-			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ] \
-			|| [ "$cur" = x1f1 ] || [ "$cur" = x1f2 ] || [ "$cur" = x1f3 ] \
-			|| [ "$cur" = x1g1 ] || [ "$cur" = x1g2 ] || [ "$cur" = x1h ]; } \
-			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
-			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
-			&& { [ -f "$home/p6/$cur/started" ] \
-				|| [ -f "$home/p6/$cur/scenario.txt" ] \
-				|| [ -f "$home/p6/$cur/touch.txt" ]; }; then
-		if [ "$cur" = x1d ]; then
-			echo "boot-next: start x1d did not finish (no checks.txt): it froze with the Intel GPU unused; the stick is done"
-		elif [ "$cur" = x1e1 ]; then
-			echo "boot-next: start x1e1 did not finish (no checks.txt): it froze with the C-states as they are; going on with x1e2 (only C1)"
-		elif [ "$cur" = x1e2 ]; then
-			echo "boot-next: start x1e2 did not finish (no checks.txt): it froze with only C1; going on with x1e3 (C-state log)"
-		elif [ "$cur" = x1e3 ]; then
-			echo "boot-next: start x1e3 did not finish (no checks.txt): it froze with the C-state log on; the stick is done"
-		elif [ "$cur" = x1f1 ]; then
-			echo "boot-next: start x1f1 did not finish (no checks.txt): it froze on one core; going on with x1f2 (Wi-Fi and Bluetooth off)"
-		elif [ "$cur" = x1f2 ]; then
-			echo "boot-next: start x1f2 did not finish (no checks.txt): it froze without Wi-Fi and Bluetooth; going on with x1f3 (Intel speed driver off)"
-		elif [ "$cur" = x1f3 ]; then
-			echo "boot-next: start x1f3 did not finish (no checks.txt): it froze without the Intel speed driver; the stick is done"
-		elif [ "$cur" = x1g1 ]; then
-			echo "boot-next: start x1g1 did not finish (no checks.txt): it froze with everything on; going on with x1g2 (everything only the X1 has off)"
-		elif [ "$cur" = x1g2 ]; then
-			echo "boot-next: start x1g2 did not finish (no checks.txt): it froze with everything only the X1 has off; the stick is done"
-		elif [ "$cur" = x1h ]; then
-			echo "boot-next: start x1h did not finish (no checks.txt): it froze with the ACPI processor handshake and everything on; the stick is done"
-		elif [ "$cur" = x1p ]; then
-			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
-		else
-			echo "boot-next: start x1a did not finish (no checks.txt): advancing to x1p"
-		fi
-		skip_run=1
+			"$file" | head -n 1)
 	fi
 	# A start that boot-next did not write (planted, or "boot-next p6")
 	# begins clean: what an earlier run left of it would skip its load.
-	# Only this machine's starts go; the other machine's stay for
-	# read-stick-logs.py.
 	if [ "$1" = p6 ]; then
-		if [ "$p6machine" = x1 ]; then
-			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" "$home/p6/x1e1" \
-				"$home/p6/x1e2" "$home/p6/x1e3" "$home/p6/x1f1" "$home/p6/x1f2" \
-				"$home/p6/x1f3" "$home/p6/x1g1" "$home/p6/x1g2" \
-				"$home/p6/x1h" "$home/p6/x1b"
-		else
-			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" "$home/p6/h1" \
-				"$home/p6/p7h" \
-				"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"
-		fi
-	elif [ "$skip_run" = 0 ] && [ -n "$cur" ] \
+		rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" "$home/p6/h1" \
+			"$home/p6/p7h" \
+			"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"
+	elif [ -n "$cur" ] \
 			&& [ "$(cat "$home/p6/next" 2> /dev/null)" != "$cur" ]; then
 		rm -rf "$home/p6/$cur"
 		echo "$cur" > "$home/p6/next"
 	fi
 	# This start's own work, before the next one is written.
-	if [ -n "$cur" ] && [ "$live" = 1 ] && [ "$skip_run" = 0 ]; then
+	if [ -n "$cur" ] && [ "$live" = 1 ]; then
 		if [ "$cur" = 1 ] && [ -f "$home/p6/1/hand-asked" ]; then
 			# #5550: what the owner saw (p6-measure hand judges it)
 			printf 'Did the controller come back in Game controllers without pairing? (y/n) '
@@ -529,22 +231,6 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			read ans
 			echo "mouse $ans" >> "$home/p6/1/bt.txt"
 			p6-measure hand "$home/p6/1"
-		elif { [ "$cur" = x1p ] || [ "$cur" = x1c ]; } \
-				&& [ -f "$home/p6/$cur/hand-asked" ]; then
-			# #5550: what the owner saw on x1p (or x1c if x1p froze before
-			# asking; p6-measure hand judges it)
-			printf 'Which Bluetooth radio was used? (builtin/dongle) '
-			read ans
-			case $ans in
-			b*|builtin) ans=builtin ;;
-			d*|dongle) ans=dongle ;;
-			esac
-			echo "radio $ans" > "$home/p6/$cur/bt.txt"
-			printf 'Did the controller come back in Game controllers without pairing? (y/n) '
-			read ans
-			echo "controller $ans" >> "$home/p6/$cur/bt.txt"
-			echo "mouse -" >> "$home/p6/$cur/bt.txt"
-			p6-measure hand "$home/p6/$cur"
 		elif [ "$cur" = r3 ]; then
 			# #5580's R3: M10 boot 3 (two hangs, the GPU off until reboot)
 			echo "boot-next: start r3: check waits for the self-test and the hang test"
@@ -564,20 +250,14 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			fi
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			mkdir -p "$home/p6/$cur"
-			# x1h too: a freeze while check waits for the
-			# self-test, before p6-measure, still ends the stick
-			if [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1h ]; then
-				: > "$home/p6/$cur/started"
-				sync
-			fi
 			# #5611: the hardware pointer, on one screen (start 2) and
 			# on two (start 3)
-			if [ "$p6machine" = hp ] && [ "$cur" = 2 ]; then
+			if [ "$cur" = 2 ]; then
 				echo "boot-next: move the pointer around the screen for about"
 				echo "  20 s (touchpad or mouse), then press Enter."
 				read ans
 				echo "pointer moved" > "$home/p6/$cur/pointer.txt"
-			elif [ "$p6machine" = hp ] && [ "$cur" = 3 ]; then
+			elif [ "$cur" = 3 ]; then
 				# #5570: plugging in a second screen stopped stick 2's desktop
 				echo "boot-next: plug in the second screen now, then press Enter."
 				read ans
@@ -595,20 +275,13 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 				read ans
 				echo "drag $ans" >> "$home/p6/$cur/pointer.txt"
 			fi
-			if [ "$p6machine" = x1 ] && [ "$cur" != x1d ]; then
-				# the self-test, then Intel boot 8's checks (check); x1d
-				# runs no GPU self-test, so check would only wait for it
-				echo "boot-next: start $cur: check waits for the self-test"
-				check > "$home/p6/$cur-check.txt" 2>&1
-				tail -n 3 "$home/p6/$cur-check.txt"
-			fi
 			echo "boot-next: start $cur: the load runs by itself, about"
-			echo "  $( [ "$p6machine" = x1 ] && echo 20 || { { [ "$cur" = 1 ] || [ "$cur" = h1 ] || [ "$cur" = p7h ]; } && echo 15 || echo 4; }) minutes; do not touch the mouse"
+			echo "  $( { [ "$cur" = 1 ] || [ "$cur" = h1 ] || [ "$cur" = p7h ]; } && echo 15 || echo 4) minutes; do not touch the mouse"
 			P6_TEAPOT=$( { [ "$cur" = 1 ] || [ "$cur" = 3 ] || [ "$cur" = h1 ] \
 					|| [ "$cur" = p7h ]; } \
 				&& echo 1 || echo 0 ) \
-			P6_EXTRA=$( { [ "$p6machine" = x1 ] || [ "$cur" = 1 ] \
-					|| [ "$cur" = h1 ] || [ "$cur" = p7h ]; } \
+			P6_EXTRA=$( { [ "$cur" = 1 ] || [ "$cur" = h1 ] \
+					|| [ "$cur" = p7h ]; } \
 				&& echo 1 || echo 0 ) \
 				p6-measure run "$cur"
 			tail -n 1 "$home/p6/$cur/checks.txt"
@@ -627,45 +300,15 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			echo "  Then type: boot-next (it asks what came back)"
 			exit 0
 		fi
-		if { [ "$cur" = x1p ] || { [ "$cur" = x1c ] \
-				&& [ ! -f "$home/p6/x1p/hand-asked" ]; }; } \
-				&& [ ! -f "$home/p6/$cur/hand-asked" ]; then
-			touch "$home/p6/$cur/hand-asked"
-			echo
-			echo "boot-next: steps by hand on this start (Bluetooth, #5550):"
-			echo "  1. Pair the DualSense in Settings > Bluetooth (hold PS + Create)"
-			echo "     and check that it works."
-			echo "  2. Turn it off (hold PS about 10 s), then on (press PS). Check"
-			echo "     that it comes back as a controller without pairing."
-			echo "  3. If pairing on the built-in radio fails, plug in the ASUS"
-			echo "     USB-BT600 dongle and do steps 1 and 2 once more."
-			echo "  Then type: boot-next (it asks which radio was used and what came back)"
-			exit 0
-		fi
 	fi
-	case $p6machine:$cur in
-	hp:) next=1 ;;
-	hp:1) next=2 ;;
-	hp:2) next=3 ;;
-	hp:3) next=r3 ;;
-	x1:) next=x1a ;;
-	x1:x1a) next=x1p ;;
-	x1:x1p) next=x1c ;;
-	x1:x1c) next=x1b ;;
-	x1:x1d) next=done ;;
-	x1:x1e1) next=x1e2 ;;
-	x1:x1e2) next=x1e3 ;;
-	x1:x1e3) next=done ;;
-	x1:x1f1) next=x1f2 ;;
-	x1:x1f2) next=x1f3 ;;
-	x1:x1f3) next=done ;;
-	x1:x1g1) next=x1g2 ;;
-	x1:x1g2) next=done ;;
-	hp:h1|x1:x1h) next=done ;;
-	hp:p7h) next=done ;;
-	hp:r3|x1:x1b) next=done ;;
+	case $cur in
+	'') next=1 ;;
+	1) next=2 ;;
+	2) next=3 ;;
+	3) next=r3 ;;
+	h1|p7h|r3) next=done ;;
 	*)
-		echo "FAIL p6: unknown start '$cur' in $p6file"
+		echo "FAIL p6: unknown start '$cur' in $file"
 		exit 1
 		;;
 	esac
@@ -685,49 +328,6 @@ gpu_lean_barriers true
 gpu_share_wait_us 1000"
 	p7on="gpu_debug true
 $p7sw"
-	# the X1 desktop on ANV (boot-next i7), every switch named
-	x1="intel_ring true
-intel_fence true
-intel_kernel true
-gpu_render true
-gpu_selftest true
-gpu_present true
-gpu_opengl true
-intel_power true
-gpu_compositor true
-gpu_debug true"
-	x1nopower="intel_ring true
-intel_fence true
-intel_kernel true
-gpu_render true
-gpu_selftest true
-gpu_present true
-gpu_opengl true
-intel_power false
-gpu_compositor true
-gpu_debug true"
-	x1nocomp="intel_ring true
-intel_fence true
-intel_kernel true
-gpu_render true
-gpu_selftest true
-gpu_present true
-gpu_opengl true
-intel_power false
-gpu_compositor false
-gpu_debug true"
-	# #5614 round 4: the X1 with the Intel GPU's render side unused
-	x1d="intel_ring false
-intel_fence false
-intel_kernel false
-gpu_render false
-gpu_selftest false
-gpu_present false
-gpu_opengl false
-intel_power false
-gpu_compositor false
-gpu_debug true
-gpu_p6_boot x1d"
 	case $next in
 	1) lines="gpu_debug true
 gpu_p6_boot 1" ;;
@@ -745,74 +345,10 @@ gpu_p6_boot 3" ;;
 gpu_selftest true
 gpu_hang_test 2
 gpu_p6_boot r3" ;;
-	x1a) lines="$x1
-gpu_lock_split false
-gpu_sync_wake_exact false
-gpu_p6_boot x1a" ;;
-	x1p) lines="$x1nopower
-gpu_lock_split false
-gpu_sync_wake_exact false
-gpu_p6_boot x1p" ;;
-	x1c) lines="$x1nocomp
-gpu_lock_split false
-gpu_sync_wake_exact false
-gpu_p6_boot x1c" ;;
-	x1d) lines="$x1d" ;;
-	x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h) lines="$x1
-gpu_lock_split false
-gpu_sync_wake_exact false
-gpu_p6_boot $next" ;;
 	p7h) lines="$p7on
 gpu_p6_boot p7h" ;;
-	x1b) lines="$x1
-gpu_lock_split true
-gpu_sync_wake_exact true
-gpu_retire_priority 20
-gpu_app_server true
-gpu_p6_boot x1b" ;;
 	done) lines= ;;
 	esac
-	# #5614 round 6: the drivers come first, so a refused administrator
-	# Yes leaves the settings file at this start and boot-next can be run
-	# again.
-	if [ "$p6machine" = x1 ]; then
-		# #5614 round 6: drivers off per start, through Login into
-		# /boot/system/settings/packages (packagefs hides them from the
-		# next start on). A blocked driver is already hidden, so only a
-		# file that is there is blocked; unblocking works either way.
-		# (both paths can be set for check-pre-stick.py)
-		kaddons=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
-		pkgsettings=${R5_PACKAGES_SETTINGS:-/boot/system/settings/packages}
-		radios="$kaddons/drivers/bin/iaxwifi200 $kaddons/drivers/bin/h2generic
-			$kaddons/drivers/bin/bluetooth_hid"
-		speed=$kaddons/power/cpufreq/intel_pstates
-		case $next in
-		x1f2) off="$radios"; on="$speed" ;;
-		x1f3) off="$speed"; on="$radios" ;;
-		x1g2) off="$radios $speed"; on= ;;
-		*) off=; on="$radios $speed" ;;
-		esac
-		if [ -n "$off" ] || grep -qs 'BlockedEntries' "$pkgsettings"; then
-			# one administrator Yes for each list; nothing to turn on while
-			# nothing is blocked
-			if grep -qs 'BlockedEntries' "$pkgsettings"; then
-				r5-machine-file --unblock $on > /dev/null 2>&1 \
-					|| echo "WARN p6: could not turn every driver of the last start on again"
-			fi
-			present=
-			for drv in $off; do
-				if [ -e "$drv" ]; then
-					present="$present $drv"
-				elif ! grep -qs "$(basename "$drv")" "$pkgsettings"; then
-					echo "WARN p6: $drv is neither there nor blocked"
-				fi
-			done
-			if [ -n "$present" ] && ! r5-machine-file --block $present; then
-				echo "FAIL p6: could not turn$present off for start $next"
-				exit 1
-			fi
-		fi
-	fi
 	# r3 is judged by check as M10 boot 3 (its note says 3)
 	if [ "$next" = r3 ]; then
 		mkdir -p "$home/m10"
@@ -821,60 +357,16 @@ gpu_p6_boot x1b" ;;
 		rm -f "$home/m10/next"
 	fi
 	if [ -n "$lines" ]; then
-		printf '%s\n' "$lines" | drv_put "$p6file"
+		printf '%s\n' "$lines" | drv_put "$file"
 		# Read the file back: a typo here is a lost start.
-		if ! printf '%s\n' "$lines" | cmp -s - "$p6file"; then
-			echo "FAIL p6: $p6file does not hold the settings of start $next"
+		if ! printf '%s\n' "$lines" | cmp -s - "$file"; then
+			echo "FAIL p6: $file does not hold the settings of start $next"
 			exit 1
 		fi
 	else
-		drv_rm "$p6file"
-		if [ -f "$p6file" ]; then
-			echo "FAIL p6: $p6file is still there"
-			exit 1
-		fi
-	fi
-	# #5614 round 5: the X1's C-state switches live in the kernel's own
-	# settings file (x86_cstates reads r5_max_cstate and r5_cstate_stats);
-	# every other line of that file stays.
-	if [ "$p6machine" = x1 ]; then
-		kfile=$(dirname "$p6file")/kernel
-		case $next in
-		x1e2) kextra="r5_max_cstate 1" ;;
-		x1e3) kextra="r5_cstate_stats true" ;;
-		x1f1|x1g2) kextra="disable_smp true" ;;
-		x1h) kextra="r5_thermal_stats true" ;;
-		*) kextra= ;;
-		esac
-		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats \|^disable_smp \|^r5_thermal_stats ' \
-			"$kfile" 2> /dev/null)
-		if [ -n "$kextra" ] || [ "$klines" != "$(cat "$kfile" 2> /dev/null)" ]; then
-			printf '%s\n' "$klines" ${kextra:+"$kextra"} \
-				| grep -v '^$' | drv_put "$kfile"
-			if [ -n "$kextra" ] && ! grep -qx "$kextra" "$kfile" 2> /dev/null; then
-				echo "FAIL p6: $kfile does not hold '$kextra' for start $next"
-				exit 1
-			fi
-		fi
-	fi
-	# The HP is done: the X1's first start is written now too, so the X1
-	# never starts without its settings file (stick 1's X1 start had none)
-	# (stick 10: after h1 the X1 starts at x1h, unless the X1 already ran
-	# it from this stick; stick p7 is HP-only, #5649)
-	x1ran=0
-	x1first=x1a
-	[ "$cur" = h1 ] && x1first=x1h
-	if [ "$cur" = h1 ] && [ -d "$home/p6/$x1first" ]; then
-		x1ran=1
-	fi
-	if [ "$p6machine" = hp ] && [ "$next" = done ] && [ "$cur" != p7h ] \
-			&& [ "$x1ran" = 0 ]; then
-		x1file=$(dirname "$file")/intel_extreme
-		printf '%s\n' "$x1" "gpu_lock_split false" \
-			"gpu_sync_wake_exact false" \
-			"gpu_p6_boot $x1first" | drv_put "$x1file"
-		if ! grep -q "^gpu_p6_boot $x1first\$" "$x1file" 2> /dev/null; then
-			echo "FAIL p6: $x1file does not hold the X1's start $x1first"
+		drv_rm "$file"
+		if [ -f "$file" ]; then
+			echo "FAIL p6: $file is still there"
 			exit 1
 		fi
 	fi
@@ -887,48 +379,22 @@ gpu_p6_boot x1b" ;;
 		echo "  hardware pointer); keep the second screen unplugged until asked" ;;
 	r3) echo "boot-next: next is p6 start r3 (two GPU hangs: the GPU goes off until"
 		echo "  reboot, the desktop stays; then the HP powers off)" ;;
-	x1a) echo "boot-next: next is p6 start x1a (X1, core switches off)" ;;
-	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false, Bluetooth step)" ;;
-	x1c) echo "boot-next: next is p6 start x1c (X1, intel_power false, gpu_compositor false)" ;;
-	x1d) echo "boot-next: next is p6 start x1d (X1, every Intel GPU switch off)" ;;
-	x1e1) echo "boot-next: next is p6 start x1e1 (X1, every Intel GPU switch on, C-states as they are)" ;;
-	x1e2) echo "boot-next: next is p6 start x1e2 (X1, every Intel GPU switch on, only C1)" ;;
-	x1e3) echo "boot-next: next is p6 start x1e3 (X1, every Intel GPU switch on, C-state log every 10 s)" ;;
-	x1f1) echo "boot-next: next is p6 start x1f1 (X1, every Intel GPU switch on, one processor core)" ;;
-	x1f2) echo "boot-next: next is p6 start x1f2 (X1, every Intel GPU switch on, Wi-Fi and Bluetooth off)" ;;
-	x1f3) echo "boot-next: next is p6 start x1f3 (X1, every Intel GPU switch on, Intel speed driver off)" ;;
-	x1g1) echo "boot-next: next is p6 start x1g1 (X1, every Intel GPU switch on, everything on)" ;;
-	x1g2) echo "boot-next: next is p6 start x1g2 (X1, one core, Wi-Fi, Bluetooth and Intel speed driver off)" ;;
-	x1h) echo "boot-next: next is p6 start x1h (X1, everything on, thermal and HWP line every 10 s)" ;;
 	h1) echo "boot-next: next is p6 start h1 (HP, everything at its default, one start)" ;;
 	p7h) echo "boot-next: next is p6 start p7h (HP, every P6 switch on, one start)" ;;
-	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
-	done)
-		if [ "$p6machine" = hp ] && [ "$cur" = p7h ]; then
-			echo "boot-next: stick done: unplug the stick and give it to the lead"
-		elif [ "$p6machine" = hp ] && [ "$x1ran" = 1 ]; then
-			echo "boot-next: HP done, and the X1 already ran $x1first: unplug the stick and give it to the lead"
-		elif [ "$p6machine" = hp ]; then
-			echo "boot-next: HP done; start the X1 from this stick next"
-		else
-			echo "boot-next: stick done: unplug the stick and give it to the lead"
-		fi ;;
+	done) echo "boot-next: stick done: unplug the stick and give it to the lead" ;;
 	esac
 	echo PASS
 	if [ "$live" = 0 ]; then
 		exit 0
 	fi
 	sync
-	if [ "$next" = 1 ] || { [ "$next" = done ] && [ "$p6machine" = hp ]; }; then
+	if [ "$next" = 1 ] || [ "$next" = done ]; then
 		echo "boot-next: powering off in 10 s; then press the power button"
 		sleep 10
 		if ! shutdown; then
 			echo "FAIL shutdown did not start"
 			exit 1
 		fi
-		exit 0
-	fi
-	if [ "$next" = done ]; then
 		exit 0
 	fi
 	echo "boot-next: restarting in 10 s"
@@ -940,7 +406,7 @@ gpu_p6_boot x1b" ;;
 	exit 0
 fi
 
-# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md).
+# GPU performance round 1, stick 1 (docs/archive/GPU-ROUND1-STICK1.md).
 # On every start the owner types only "boot-next"; it does the rest.
 # plant-m10-stick.sh perf1 plants start A ("1 Old"): gpu_debug true and
 # every round 1 switch at its default (off). B ("2 New") adds the P1
@@ -1211,164 +677,6 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	fi
 	say "restarting in 10 s; after Sign in, open Terminal and type: boot-next"
 	sleep 10
-	if ! shutdown -r; then
-		echo "FAIL shutdown -r did not start"
-		exit 1
-	fi
-	exit 0
-fi
-
-# Intel stick (docs/design/INTEL-GPU-PLAN.md, I1a #5288, I1b): boot 1 runs
-# with no intel_extreme settings file, so intel_ring and intel_fence are off
-# and hardware_cursor keeps its default (true). "boot-next intel" writes
-# intel_fence true for boot 2: the driver wakes the render engine and lands
-# one fence, and the syslog has an "intel_fence: <check>: PASS|FAIL" line
-# per check and "intel_fence: result PASS|FAIL" last (docs/GRAPHICS.md,
-# "Intel fence on Gen 9"). intel_ring true is written with it; the driver
-# turns it on with intel_fence anyway. After boot 2 a plain "boot-next"
-# writes boot 3 (I2b): intel_kernel true and gpu_render true publish
-# /dev/gpu/intel_extreme/0 (docs/GRAPHICS.md, "Intel GPU interface on
-# Gen 9"); gpu_selftest true runs the driver's stage P and has Login start
-# r5-gpu-selftest; gpu_isolation_test true adds its isolation, kill and pair
-# stages. The selftest reads that switch from this file on Intel. After
-# boot 3 a plain "boot-next" writes boot 4 (I3c, "boot-next i3c" starts
-# there): boot 3's switches without the isolation test, plus gpu_present
-# and gpu_opengl true, so ANV draws in a window and Zink runs on ANV on a
-# GPU that is not release-supported. The self-test then runs vulkaninfo,
-# VulkanTeapot --window --seconds 10, the VulkanTeapot pixel stages and
-# GLTeapot; the window files go to the person's home (#5352). After
-# boot 4 a plain "boot-next" removes the file, so the boot after it is the
-# switches-off boot (Lavapipe as before). "boot-next i4" writes boot 5
-# (I4): boot 4's switches plus gpu_hang_test 1, so after the self-test one
-# job hangs, the GT is reset and the kernel fence lands again; a plain
-# "boot-next" after it writes boot 6 with gpu_hang_test 2, so the second
-# hang turns the GPU off until reboot (the M10 policy). After boot 6 a
-# plain "boot-next" removes the file. "boot-next i6" writes boot 7 (I6):
-# boot 4's switches plus intel_power true, so RPS moves the clock with the
-# load and the GT enters RC6 when idle. "boot-next i7" writes boot 8 (I7):
-# boot 7 plus gpu_compositor true, so the compositor and Skia run on ANV
-# (the named switch is the override on a GPU that is not
-# release-supported), and gpu_debug true, which app_server needs to run
-# the M12 compare set that check starts. "boot-next i7p" writes boot 9
-# (X1 boot 54): boot 8 plus intel_profile true, so the job gpu-profile
-# (gpu-profile.launch) runs Haiku's profile on every thread for the first
-# 90 s, while app_server compiles its first pipelines, and writes it to
-# /boot/system/var/log/r5-gpu/profile-<n>.txt. After boot 7, 8 or 9 a plain
-# "boot-next" removes the file. intel_ring_boot is only the
-# marker that this script and check read. The radeon_hd settings are not
-# touched. The note is ~/intel/next.
-intelfile=$(dirname "$file")/intel_extreme
-if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
-		|| [ "$1" = i7 ] || [ "$1" = i7p ] \
-		|| { [ -z "$1" ] && [ -f "$intelfile" ] \
-		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
-	mkdir -p "$home/intel" "$(dirname "$intelfile")"
-	if [ "$1" = intel ]; then
-		next=2
-	elif [ "$1" = i3c ]; then
-		next=4
-	elif [ "$1" = i4 ]; then
-		next=5
-	elif [ "$1" = i6 ]; then
-		next=7
-	elif [ "$1" = i7 ]; then
-		next=8
-	elif [ "$1" = i7p ]; then
-		next=9
-	else
-		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-9]\).*/\1/p' \
-			"$intelfile" | head -n 1)
-		case $cur in
-		2) next=3 ;;
-		3) next=4 ;;
-		4) next=done ;;
-		5) next=6 ;;
-		6) next=done ;;
-		7) next=done ;;
-		8) next=done ;;
-		9) next=done ;;
-		*)
-			echo "FAIL intel: unknown boot '$cur' in $intelfile"
-			exit 1
-			;;
-		esac
-	fi
-	case $next in
-	2) printf 'intel_ring true\nintel_fence true\nintel_ring_boot 2\n' \
-		| drv_put "$intelfile" ;;
-	3) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_isolation_test true\nintel_ring_boot 3\n' \
-		| drv_put "$intelfile" ;;
-	4) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_ring_boot 4\n' \
-		| drv_put "$intelfile" ;;
-	5|6) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\ngpu_hang_test %s\nintel_ring_boot %s\n' \
-		"$((next - 4))" "$next" | drv_put "$intelfile" ;;
-	7) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\nintel_ring_boot 7\n' \
-		| drv_put "$intelfile" ;;
-	8) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_ring_boot 8\n' \
-		| drv_put "$intelfile" ;;
-	9) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_profile true\nintel_ring_boot 9\n' \
-		| drv_put "$intelfile" ;;
-	*)
-		# X1 stick 68: after boot 8 the file stayed and intel/next kept
-		# 8. Say why when the removal itself fails (r5-machine-file asks
-		# an administrator; a No or a closed prompt leaves the file).
-		if ! drv_rm "$intelfile"; then
-			echo "FAIL intel: $intelfile not removed (r5-machine-file:" \
-				"answer Yes to the administrator prompt, then run boot-next again)"
-			exit 1
-		fi
-		;;
-	esac
-	# Read the file back: a typo here is a lost boot.
-	case $next in
-	2) want='intel_ring intel_fence' ;;
-	3) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_isolation_test' ;;
-	4|5|6) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl' ;;
-	7) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power' ;;
-	8) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug' ;;
-	9) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug intel_profile' ;;
-	*) want= ;;
-	esac
-	if [ -n "$want" ]; then
-		for key in $want; do
-			if ! grep -q "^$key true\$" "$intelfile"; then
-				echo "FAIL intel: $intelfile does not say $key true"
-				exit 1
-			fi
-		done
-		if ! grep -q "^intel_ring_boot $next\$" "$intelfile"; then
-			echo "FAIL intel: $intelfile does not say intel_ring_boot $next"
-			exit 1
-		fi
-	elif [ -f "$intelfile" ]; then
-		echo "FAIL intel: $intelfile is still there"
-		exit 1
-	fi
-	echo "$next" > "$home/intel/next"
-	case $next in
-	2) echo "boot-next: next boot is intel boot 2 (intel_fence true: first fence, no legacy ring)" ;;
-	3) echo "boot-next: next boot is intel boot 3 (intel_kernel and gpu_render true: render node, stage P, isolation, kill, pair)" ;;
-	4) echo "boot-next: next boot is intel boot 4 (gpu_present and gpu_opengl true: vulkaninfo, VulkanTeapot and GLTeapot through ANV)" ;;
-	5) echo "boot-next: next boot is intel boot 5 (boot 4 plus gpu_hang_test 1: one hang, GT reset, fence again)" ;;
-	6) echo "boot-next: next boot is intel boot 6 (boot 4 plus gpu_hang_test 2: the second hang turns the GPU off)" ;;
-	7) echo "boot-next: next boot is intel boot 7 (boot 4 plus intel_power true: RPS and RC6)" ;;
-	8) echo "boot-next: next boot is intel boot 8 (boot 7 plus gpu_compositor true: the desktop on ANV)" ;;
-	9) echo "boot-next: next boot is intel boot 9 (boot 8 plus intel_profile true: profile of the first 90 s)" ;;
-	done) echo "boot-next: intel stick done, settings file removed" ;;
-	esac
-	echo "boot-next: settings file $intelfile"
-	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
-		echo PASS
-		exit 0
-	fi
-	printf 'boot-next: restart? [y] '
-	read ans
-	if [ "$ans" != y ]; then
-		echo "FAIL not restarted (the settings are written)"
-		exit 1
-	fi
-	echo PASS
-	sync
 	if ! shutdown -r; then
 		echo "FAIL shutdown -r did not start"
 		exit 1

@@ -240,6 +240,17 @@ AddDriversToPackage dvb :
 	;
 AddDriversToPackage graphics
 	: $(SYSTEM_ADD_ONS_DRIVERS_GRAPHICS) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's drivers with the makers' own core (docs/design/GPU-LINUX-CORE.md). In this
+# package, because they only work with the kernel of the same build.
+AddDriversToPackage graphics :
+	intel_gpu@x86_64
+	intel_gpu_screen@x86_64
+	amd_gpu@x86_64
+	;
+# SPDX-SnippetEnd
 AddDriversToPackage input :
 	ps2_hid
 	usb_hid
@@ -310,6 +321,13 @@ if Media in $(SYSTEM_PREFERENCES) {
 	SYSTEM_PREFERENCES = [ FFilter $(SYSTEM_PREFERENCES) : Media ] ;
 	SYSTEM_APPS += Media ;
 	DESKBAR_APPLICATIONS += Media ;
+}
+# HaikuDepot is not in R5 any more (owner, 1 Jan 2027, #4576): Appsolutely
+# does its work, also for a package file. Its source stays; it is only left
+# out of the package. Without Appsolutely nothing could open a package.
+if Appsolutely in $(SYSTEM_APPS) {
+	SYSTEM_APPS = [ FFilter $(SYSTEM_APPS) : HaikuDepot ] ;
+	DESKBAR_APPLICATIONS = [ FFilter $(DESKBAR_APPLICATIONS) : HaikuDepot ] ;
 }
 # SPDX-SnippetEnd
 AddFilesToPackage apps
@@ -475,31 +493,27 @@ AddFilesToPackage data Terminal Themes : $(terminalThemes) ;
 AddFilesToPackage data Mail ProviderInfo : $(HAIKU_PROVIDER_INFOS) ;
 # SPDX-SnippetEnd
 
-# boot module links
+# boot drivers
 AddBootModuleSymlinksToPackage
 	acpi@x86,x86_64,arm64
 	ahci
 	amd_vi@x86_64
 	ata
 	ata_adapter
-	bfs
 	dma
 	dpc
-	efi_gpt
 	generic_ide_pci
 	highpoint_ide_pci
 	hyperv@x86,x86_64
 	hyperv_scsi@x86,x86_64
 	ide_isa@x86
 	isa@x86,x86_64
-	intel
 	it8211
 	legacy_sata
 	mmc
 	mmc_disk
 	nvme_disk
 	openpic@ppc
-	packagefs
 	pci
 	<pci>designware@riscv64
 	<pci>ecam@riscv64,arm,arm64
@@ -527,9 +541,21 @@ AddBootModuleSymlinksToPackage
 	virtio_scsi
 ;
 
+# boot filesystems & partitioning systems
+AddBootModuleSymlinksToPackage
+	attribute_overlay
+	bfs
+	efi_gpt
+	intel
+	iso9660
+	packagefs
+	write_overlay
+;
+
 # add-ons
 AddFilesToPackage add-ons accelerants :
 	framebuffer.accelerant
+	r5_screen.accelerant
 	virtio_gpu.accelerant
 	$(SYSTEM_ADD_ONS_ACCELERANTS) ;
 AddFilesToPackage add-ons locale catalogs :
@@ -721,11 +747,9 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 	# One route to install (owner, 7 Dec 2026): the installer starts only
 	# from "Install R5" on the welcome screen, so it has no Deskbar link,
 	# in Try R5 nor on an installed system. DriveSetup keeps its link.
-	# HaikuDepot and SoftwareUpdater have no link in Alpha 1 (owner, 10 Dec
-	# 2026): HaikuDepot does not work on R5 yet, and R5 has no update server
-	# of its own. Both programs stay installed.
-	if $(linkTarget) != Installer && $(linkTarget) != HaikuDepot
-		&& $(linkTarget) != SoftwareUpdater {
+	# SoftwareUpdater has no link since Alpha 1 (owner, 10 Dec 2026). The
+	# program stays installed.
+	if $(linkTarget) != Installer && $(linkTarget) != SoftwareUpdater {
 # SPDX-SnippetEnd
 	AddSymlinkToPackage data deskbar menu Applications
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;

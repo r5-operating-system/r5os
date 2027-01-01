@@ -16,6 +16,7 @@
 #include "CompositorScanout.h"
 
 #include "GPUNode.h"
+#include "R5ThinLines.h"
 #include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
@@ -305,6 +306,18 @@ safe_mode_option(const char* name)
 		|| strncasecmp(buffer, "on", size) == 0
 		|| strncasecmp(buffer, "enabled", size) == 0;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+compositor_safe_mode()
+{
+	return safe_mode_option(B_SAFEMODE_SAFE_MODE)
+		|| safe_mode_option(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE);
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - Shared Vulkan / Skia device (fast user switching)
@@ -688,8 +701,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 			sShared.failed = true;
 			return NULL;
 		}
-		if (safe_mode_option(B_SAFEMODE_SAFE_MODE)
-			|| safe_mode_option(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE)) {
+		if (compositor_safe_mode()) {
 			log_line("gpu compositor off: safe mode");
 			sShared.failed = true;
 			return NULL;
@@ -721,9 +733,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
 		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
-		// slower on X1) even if set in intel_extreme settings.
+		// slower on X1) even if set in intel_extreme settings. The scanout is
+		// for Intel's own driver, which takes it out of the caches.
 		if (GPUNode::IsIntel()) {
-			sShared.options.scanout = false;
+			sShared.options.scanout = sShared.options.scanout
+				&& GPUCopy::SharesOnly();
 			if (sShared.options.rectCompose || sShared.options.leanBarriers
 				|| sShared.options.drawTwoRuns
 				|| sShared.options.shareWaitUs != 0) {
@@ -780,6 +794,18 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		// was gone for a moment
 		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A card that renders wrong gets no restart on the same device: the step
+		// below goes to Skia CPU at once
+		if (!sShared.onLavapipe && sShared.skia != NULL
+			&& !start_check_card(sShared.skia, sShared.device->vendorID,
+				sShared.device->deviceID)) {
+			sShared.restarted = true;
+			sShared.skia->Abandon();
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// 7 Dec 2026 (audit 3.7): a new desktop after the shared Skia was
@@ -1863,6 +1889,10 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 				| ((uint32)edgeColor.red << 16)
 				| ((uint32)edgeColor.alpha << 24);
 			round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
+			// a line of one unit has the width of all others, on the sides
+			// the decorator draws it
+			if (edgeWidth <= 1)
+				round.edgeWidth = R5ThinLines::Width(map.scale);
 		}
 	}
 	// what hides the windows below: the shape without the arc
@@ -1877,9 +1907,10 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 	bool menu = window->Feel() == kMenuWindowFeel;
 	// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
 	// the focus, 2 the same without the offset; also for a window
-	// without a decorator
+	// without a decorator. None at all when the tab is a button
+	// (set_window_tab_button()).
 	int32 shadowKind = window->ShadowKind();
-	if ((effects & kWindowEffectShadow) != 0
+	if ((effects & kWindowEffectShadow) != 0 && window->TabButton() == 0
 		&& (decorator != NULL || menu || shadowKind != 0)) {
 		layer->shadowSmall = shadowKind == 0
 			&& (!window->IsFocus() || menu);
@@ -1949,8 +1980,7 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 		// the areas _UpdateGlassTints() just took), not the whole
 		// content: the rest of the window is drawn with alpha 255 and
 		// got the blur for nothing. A glass view that moves or
-		// resizes comes through here again (ClippingChanged(), as the
-		// comment in View::Draw() says).
+		// resizes comes through here again (GlassAreaMoved()).
 		if (entry->hasGlassViews) {
 			BRegion content;
 			window->GetContentRegion(&content);
@@ -1961,6 +1991,7 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 					layer->glassAlpha.Include(
 						&entry->glassTints.ItemAt(i)->region);
 			}
+			entry->glassArea = layer->glassAlpha;
 			layer->glassAlpha.IntersectWith(&content);
 			layer->glassAlpha.IntersectWith(&full);
 			layer->glassAlpha.Exclude(&layer->glassFixed);
@@ -2408,6 +2439,14 @@ Compositor::ClippingChanged()
 			window != NULL; window = window->NextWindow(workspace)) {
 		if (window->IsHidden() || window->IsOffscreenWindow())
 			continue;
+		// Stacked windows lie exactly behind the one on top, and only that
+		// one has the tabs and the frame in its buffer. What the others have
+		// there is not drawn: black, seen through the glass of the tabs
+		// (#6327). They take part again when they come on top.
+		Window* top = window->TopLayerStackWindow();
+		if (top != NULL && top != window && !top->IsHidden()
+			&& top->InWorkspace(workspace))
+			continue;
 		Entry* entry = _FindEntry(window);
 		if (entry == NULL)
 			continue;
@@ -2448,6 +2487,12 @@ Compositor::ClippingChanged()
 			if (newBuffer == NULL) {
 				fEntryLock.Unlock();
 				delete layers;
+				// #6383: over the budget, or did the GPU driver refuse?
+				log_line("no room for a window of %" B_PRIu32 "x%" B_PRIu32
+					": window memory %" B_PRId64 " of %" B_PRIu64 " KB",
+					width, height,
+					atomic_get64(&gCompositorTotalWindowBytes) / 1024,
+					fBudget / 1024);
 				// Not enough room for a window on this workspace: the
 				// CPU mode for the rest of the session. The compose
 				// thread switches, because that takes the window lock.
@@ -2885,7 +2930,14 @@ Compositor::SetChosenScale(float scale)
 void
 Compositor::SetDarkGlass(bool dark)
 {
-	atomic_set(&fDarkGlass, dark ? 1 : 0);
+	int32 value = dark ? 1 : 0;
+	if (atomic_get_and_set(&fDarkGlass, value) == value || !GlassActive())
+		return;
+
+	// #6044: the glass that is on screen now has the other blur
+	BRegion screen(BRect(0, 0, (float)fFrameWidth - 1,
+		(float)fFrameHeight - 1));
+	Damage(screen);
 }
 
 
@@ -2960,8 +3012,10 @@ Compositor::GlassViewChanged(Window* window, View* view)
 	// drawing then always goes through the R5 shader
 	SkiaDrawingEngine* skia
 		= dynamic_cast<SkiaDrawingEngine*>(window->GetDrawingEngine());
-	if (skia != NULL)
+	if (skia != NULL) {
 		skia->SetOpaque(!hasGlass);
+		skia->SetGlass(hasGlass);
+	}
 
 	if (GlassActive()) {
 		BRegion content;
@@ -2969,6 +3023,31 @@ Compositor::GlassViewChanged(Window* window, View* view)
 		window->ProcessDirtyRegion(content, content);
 	}
 	ClippingChanged();
+}
+
+
+/*!	#6055: a view of \a window was moved, resized, scrolled, shown, hidden or
+	removed. That changes no window's clipping, so ClippingChanged() does not
+	run by itself, and the glass stays where the view was.
+*/
+bool
+Compositor::GlassAreaMoved(Window* window)
+{
+	// A window that is not on the screen has no layer: the area is taken when
+	// it is shown.
+	if (!GlassActive() || window == NULL || !window->IsVisible())
+		return false;
+	BAutolock _(fEntryLock);
+	Entry* entry = _FindEntry(window);
+	if (entry == NULL || !entry->hasGlassViews)
+		return false;
+	_UpdateGlassTints(entry, window, entry->iface->Map());
+
+	BRegion area;
+	BAutolock tintLock(fTintLock);
+	for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
+		area.Include(&entry->glassTints.ItemAt(i)->region);
+	return !(area == entry->glassArea);
 }
 
 
@@ -3615,6 +3694,12 @@ Compositor::_ComposeLoop()
 			} else
 				log_line("first desktop frame (no start splash)");
 			SkiaGpu::SetDesktopShown();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			start_check_desktop(OnGraphicsCard(), fVulkan->vendorID,
+				fVulkan->deviceID, fDesktop->UserID());
+			// SPDX-SnippetEnd
 		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)
@@ -4262,7 +4347,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	VkCommandBufferBeginInfo begin = {};
 	begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	vk->vkBeginCommandBuffer(vk->commands, &begin);
+	VkResult recorded = vk->vkBeginCommandBuffer(vk->commands, &begin);
 	// Make Skia's colour-attachment/compute/transfer writes and prior compose
 	// writes visible to this frame's compute and transfer reads without a
 	// full ALL_COMMANDS pipeline bubble.
@@ -4940,7 +5025,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 0, NULL);
-	vk->vkEndCommandBuffer(vk->commands);
+	// A driver without memory for the commands says so here. Those commands
+	// have no end, so they do not go to the GPU: the frame failed.
+	if (recorded == VK_SUCCESS)
+		recorded = vk->vkEndCommandBuffer(vk->commands);
 
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -4971,7 +5059,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	submit.waitSemaphoreCount = (uint32)waits.size();
 	submit.pWaitSemaphores = waits.empty() ? NULL : &waits[0];
 	submit.pWaitDstStageMask = waitStages.empty() ? NULL : &waitStages[0];
-	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
+	VkResult result = recorded;
+	if (result == VK_SUCCESS)
+		result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
 	// 6 Dec 2026 (audit 1.18, A1-6): the GPU runs this frame from here on
 	bool submitted = result == VK_SUCCESS;
@@ -4990,8 +5080,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// (_HoldFrame() holds the closing windows, the slide buffers wait for
 	// both slots before a new size), and with gpu_debug's timestamps (one
 	// query range per slot). A2: a flip waits for its frame's fence.
+	// HDR: a screen in HDR converts a frame that is ready.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
-		&& !compare && !fOnLavapipe && !_FlipActive();
+		&& !compare && !fOnLavapipe && !_FlipActive() && !HDRScreen::Any();
 	if (asyncScanout) {
 		sAsyncFrames++;
 		if (fFrameAnimating)

@@ -15,6 +15,8 @@ UsePrivateHeaders shared ;
 # SPDX-License-Identifier: MIT
 # libr5display (docs/DISPLAY-CORE.md)
 UsePrivateHeaders r5display ;
+# r5_screens.h, the part that is not of one maker
+UseHeaders [ FDirName $(HAIKU_TOP) src add-ons accelerants common ] ;
 # SPDX-SnippetEnd
 
 Addon radeon_hd.accelerant :
@@ -37,6 +39,7 @@ Addon radeon_hd.accelerant :
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 	r5_display_core.cpp
+	r5_screens.cpp
 	: be libaccelerantscommon.a libr5display.so libr5display_amd.so
 # SPDX-SnippetEnd
 	[ TargetLibsupc++ ]

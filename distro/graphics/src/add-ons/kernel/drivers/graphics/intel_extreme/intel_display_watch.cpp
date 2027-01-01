@@ -22,7 +22,6 @@
 #include <string.h>
 
 #include "driver.h"
-#include "intel_gpu.h"
 
 
 #define WATCH_LOG(x...) dprintf("intel_display: " x)
