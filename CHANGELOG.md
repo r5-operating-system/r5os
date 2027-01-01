@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - a reply can use the account the message came to (#3526)
+
+**Problem.** Mail has the setting "Account from mail" for replies. It never worked: Mail read the name of the account as if it was a number, and then took the default account.
+
+**What changed.**
+
+- Mail reads the number of the account, which R5 stores with every message.
+- A sent message shows the name of its account.
+- A mail rule that answers with a certain account is followed again.
+
+**Limits.** The setting itself does not change: a reply uses the default account until you choose otherwise.
+
+**Tested.** In QEMU with two accounts and the setting on: a reply to a message of the first account is from the first, and a reply to a message of the second is from the second. The rule that chooses an account only compiles.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
