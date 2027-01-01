@@ -733,7 +733,7 @@ admin_request(BMessage* request, const r5_admin_sender&amp; sender,
 			transactions (<code class="inline">CreateTransaction</code> and <code class="inline">CommitTransaction</code>)
 			only on its admin port. It checks the sender with <code class="inline">r5_admin_sender_elevated()</code>
 			and makes the transaction directory owned by the calling administrator. Anyone else gets a message that
-			says only an administrator can do this. HaikuDepot, SoftwareUpdater and <code class="inline">pkgman</code>
+			says only an administrator can do this. Appsolutely, SoftwareUpdater and <code class="inline">pkgman</code>
 			all reach it through <code class="inline">BDaemonClient</code> in <code class="inline">libpackage</code>.</p>
 			<p><code class="inline">sudo_server</code> runs commands as uid 0 for <code class="inline">sudo</code> in
 			Terminal. When the Installer runs from a live desktop, it also sets the owners of the installed files
@@ -765,7 +765,7 @@ sudo -i                  # start an interactive root login shell (HOME=/boot/sys
 sudo -s                  # start a root shell in the current directory
 sudo -v                  # verify credentials without running a command</code></pre>
 			<div class="note">A standard account or the guest gets <code class="inline">Only an administrator can do this.</code>
-			from <code class="inline">sudo</code>. <code class="inline">pkgman</code>, HaikuDepot and SoftwareUpdater
+			from <code class="inline">sudo</code>. <code class="inline">pkgman</code>, Appsolutely and SoftwareUpdater
 			answer them with <code class="inline">Only an administrator can install or update system packages.</code></div>
 		</section>
 	</main>

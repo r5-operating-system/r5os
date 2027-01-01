@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - HaikuDepot is not in R5 any more (#4576)
+
+- **Why:** Appsolutely does the same work, and since #6675 it also opens a package file. HaikuDepot never worked well on R5 (#5249) and had no menu item since Alpha 1. The owner chose to take it out.
+- **What changed:** `distro/desktop/build/jam/packages/Haiku` leaves HaikuDepot out of the system package when Appsolutely is in the image. Its source in Haiku's tree stays. The engine that Appsolutely took from it is not touched.
+- **Limits:** SoftwareUpdater stays in the image, without a menu item, as before.
+
 ## 2027-01-01 - Games: the screen stays on while you play (#5543)
 
 - **Problem:** the code that keeps the screen on for SDL 3 programs was written on 15 December (#5537), but the package in the image was still the one from before it.

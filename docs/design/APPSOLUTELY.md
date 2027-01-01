@@ -43,7 +43,7 @@ Mockup: `docs/design/appsolutely/dependencies-mockup.html` (owner, 25 Dec 2026).
 
 ## Facts and open points
 
-Written on 23 Nov 2026, before the build. R5's own apps have their data and packages from R5's own server since 25 Dec 2026 (`CHANGELOG.md`). HaikuDepot is still in the image, without a menu item. Since 1 Jan 2027 a package file (`.hpkg`) opens in Appsolutely (#5933): it has the page of an app, with the file's name in Information, and Install installs that file.
+Written on 23 Nov 2026, before the build. R5's own apps have their data and packages from R5's own server since 25 Dec 2026 (`CHANGELOG.md`). HaikuDepot left the image on 1 Jan 2027. Since 1 Jan 2027 a package file (`.hpkg`) opens in Appsolutely (#5933): it has the page of an app, with the file's name in Information, and Install installs that file.
 
 - HaikuDepot already has a "featured" list driven by the server's prominence value (`haiku/src/apps/haikudepot/HaikuDepotConstants.h:124`, `packagemodel/PackageClassificationInfo.cpp`).
 - Haiku's server only knows Haiku and HaikuPorts packages. R5's own apps need their description, screenshots and category from the R5 package repository; ratings for them have no source yet.
