@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Packages - a failed download stops instead of repeating forever (#3506)
+
+**Problem.** A package download that failed with a server error or a broken line was started again at once, without an end. And when a server ignores the request for the rest of a file, the whole file was written after the part that was there, so the checksum never matched.
+
+**What changed.**
+
+- After five attempts in a row that bring nothing new, the download stops with an error. The pause between attempts doubles, from two seconds on. An attempt that did bring new data starts the count again, so a large file over a bad line still arrives.
+- An answer like 404 (4xx) stops at once: the same question gets the same answer.
+- When the server sends the whole file again, it replaces the part that was there.
+- The text of an error page is no longer kept as part of the file.
+- A file from an earlier attempt with a wrong checksum is removed, so the next install does not pick it again.
+
+**Limits.** Only HTTP and HTTPS can go on halfway; other addresses start over.
+
+**Tested.** In QEMU, `pkgman install` from a test server on the PC that misbehaves on purpose. All five packages came in and were installed: the line broken halfway, error 500 twice, the whole file sent again after a broken line, and two bad files left from before. The server's log shows the requests that belong to that. An independent review of the code found nothing that has to change.
+
 ## 2027-01-01 - pkgman - no question on screen with -y (#3751)
 
 **Problem.** `pkgman install -y` answers every question with yes, but still showed "Continue? [yes/no]" with the answer after it. In a script's log that looks as if somebody typed it.
