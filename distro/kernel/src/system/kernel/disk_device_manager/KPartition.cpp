@@ -318,7 +318,12 @@ KPartition::SetBusy(bool busy)
 bool
 KPartition::IsBusy() const
 {
-	return (fPartitionData.flags & B_PARTITION_BUSY) != 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return (fPartitionData.flags & B_PARTITION_BUSY) != 0 || IsHeld()
+		|| HasHeldDescendant();
+	// SPDX-SnippetEnd
 }
 
 
@@ -385,6 +390,83 @@ KPartition::UnmarkBusy(bool includeDescendants)
 	} else
 		SetBusy(false);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32 KPartitionHold::sWriting = 0;
+
+
+void
+KPartitionHold::End()
+{
+	atomic_set(&fActive, 0);
+	EndWrite();
+}
+
+
+status_t
+KPartitionHold::BeginWrite()
+{
+	if (atomic_get_and_set(&fWriting, 1) != 0)
+		return B_BUSY;
+	atomic_add(&sWriting, 1);
+	// End() can have come in between, before there was a write to end.
+	if (!IsActive()) {
+		EndWrite();
+		return B_BAD_VALUE;
+	}
+	return B_OK;
+}
+
+
+void
+KPartitionHold::EndWrite()
+{
+	if (atomic_get_and_set(&fWriting, 0) != 0)
+		atomic_add(&sWriting, -1);
+}
+
+
+/*static*/ bool
+KPartitionHold::IsAnyWriting()
+{
+	return atomic_get(&sWriting) > 0;
+}
+
+
+void
+KPartition::SetHold(KPartitionHold* hold)
+{
+	fHold.SetTo(hold);
+}
+
+
+bool
+KPartition::IsHeld() const
+{
+	for (const KPartition* partition = this; partition != NULL;
+			partition = partition->fParent) {
+		if (partition->fHold.IsSet() && partition->fHold->IsActive())
+			return true;
+	}
+	return false;
+}
+
+
+bool
+KPartition::HasHeldDescendant() const
+{
+	for (int32 i = 0; KPartition* child = ChildAt(i); i++) {
+		if ((child->fHold.IsSet() && child->fHold->IsActive())
+			|| child->HasHeldDescendant()) {
+			return true;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1321,7 +1403,11 @@ KPartition::WriteUserData(UserDataWriter& writer, user_partition_data* data)
 		data->block_size = BlockSize();
 		data->physical_block_size = PhysicalBlockSize();
 		data->status = Status();
-		data->flags = Flags();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		data->flags = Flags() | (IsHeld() ? B_PARTITION_BUSY : 0);
+		// SPDX-SnippetEnd
 		data->volume = VolumeID();
 		data->index = Index();
 		data->change_counter = ChangeCounter();

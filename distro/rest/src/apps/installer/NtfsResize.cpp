@@ -24,6 +24,8 @@
 
 #include <R5Storage.h>
 
+#include <r5_devfs_defs.h>
+
 
 extern char** environ;
 
@@ -38,6 +40,8 @@ static const char* kProgress = "percent completed";
 static const char* kDryRunPassed = "The read-only test run ended successfully.";
 static const char* kResized = "Successfully resized NTFS on device";
 static const char* kMinimum = "Minsize (in MB):";
+// Printed right before its first write.
+static const char* kWriteBegins = "Schedule chkdsk for NTFS consistency check";
 
 
 status_t
@@ -58,20 +62,56 @@ install_ntfs_resize_program(BString* path)
 }
 
 
+/*!	What install_ntfs_shrink() has of the partition. */
+struct ntfs_hold {
+	int			fd;
+	const char*	path;
+	bool		keep;
+		// a write has failed: held as long as this program runs
+
+	~ntfs_hold()
+	{
+		if (fd < 0 || keep)
+			return;
+		// The copy of an ntfsresize that has ended can be closed a moment
+		// later than waitpid() returns. The caller goes on with the partition
+		// at once, so the hold does not wait for that.
+		ioctl(fd, R5_DEVFS_RELEASE_PARTITION);
+		close(fd);
+	}
+};
+
+
 /*!	Starts ntfsresize with  arguments (NULL-terminated, without the program
 	name), writes  input to its standard input, and hands each line it
 	prints to  hook and  log. ntfsresize sends its errors to the same
 	stream itself. A progress line ends with '\r'. The exit code is put in
-	exitCode.
+	exitCode, -1 when a signal ended it.  hold can be NULL. ntfsresize gets its
+	descriptor as well, so the hold lasts as long as it writes, also when the
+	Installer ends before it. It must also reach its end then: it does not look
+	at SIGPIPE, and prints while it writes, so without a reader the signal would
+	stop it halfway.
 */
 static status_t
 run_ntfsresize(const char* const* arguments, const char* input,
-	install_ntfs_hook hook, void* cookie, BString* log, int* exitCode)
+	ntfs_hold* hold, install_ntfs_hook hook, void* cookie, BString* log,
+	int* exitCode)
 {
 	BString program;
 	status_t status = install_ntfs_resize_program(&program);
 	if (status != B_OK)
 		return status;
+
+	const int holdDescriptor = hold != NULL ? hold->fd : -1;
+	if (hold != NULL) {
+		// A disk that was pulled out leaves its name to the next one.
+		struct stat held;
+		struct stat named;
+		if (fstat(hold->fd, &held) != 0 || stat(hold->path, &named) != 0)
+			return errno;
+		if (held.st_dev != named.st_dev || held.st_ino != named.st_ino)
+			return B_BUSY;
+	}
 
 	const char* argv[16];
 	int argc = 0;
@@ -106,7 +146,7 @@ run_ntfsresize(const char* const* arguments, const char* input,
 	envp[envc] = NULL;
 
 	// Every descriptor above 2 is closed in the child, so ntfsresize does
-	// not keep the Installer's devices or log open.
+	// not keep the Installer's devices or log open. Only the hold stays.
 	int maxDescriptor = getdtablesize();
 
 	int output[2];
@@ -124,6 +164,13 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		return status;
 	}
 
+	// SIG_IGN stays over execve(): a write to a pipe without a reader is then
+	// only an error, which ntfsresize does not look at.
+	struct sigaction ignore;
+	memset(&ignore, 0, sizeof(ignore));
+	ignore.sa_handler = SIG_IGN;
+	sigemptyset(&ignore.sa_mask);
+
 	pid_t child = fork();
 	if (child < 0) {
 		status = errno;
@@ -135,14 +182,21 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		return status;
 	}
 	if (child == 0) {
-		// Only dup2(), close(), execve() and _exit() here.
+		// Only sigaction(), dup2(), close(), fcntl(), execve() and _exit()
+		// here.
+		if (sigaction(SIGPIPE, &ignore, NULL) != 0)
+			_exit(127);
 		if (dup2(inputPipe[0], STDIN_FILENO) < 0
 			|| dup2(output[1], STDOUT_FILENO) < 0
 			|| dup2(output[1], STDERR_FILENO) < 0) {
 			_exit(127);
 		}
-		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++)
-			close(fd);
+		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++) {
+			if (fd != holdDescriptor)
+				close(fd);
+		}
+		if (holdDescriptor >= 0 && fcntl(holdDescriptor, F_SETFD, 0) != 0)
+			_exit(127);
 		execve(argv[0], (char* const*)argv, envp);
 		_exit(127);
 	}
@@ -155,11 +209,7 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		// failed), the pipe has no reader: ignore SIGPIPE so the write
 		// returns EPIPE instead of ending the Installer. The exit code
 		// says why it stopped.
-		struct sigaction ignore;
 		struct sigaction previous;
-		memset(&ignore, 0, sizeof(ignore));
-		ignore.sa_handler = SIG_IGN;
-		sigemptyset(&ignore.sa_mask);
 		bool restore = sigaction(SIGPIPE, &ignore, &previous) == 0;
 		size_t length = strlen(input);
 		ssize_t written;
@@ -209,11 +259,14 @@ run_ntfsresize(const char* const* arguments, const char* input,
 	close(output[0]);
 
 	int waitStatus = 0;
-	while (waitpid(child, &waitStatus, 0) < 0) {
-		if (errno != EINTR)
-			return errno;
-	}
-	*exitCode = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : -1;
+	pid_t ended;
+	do {
+		ended = waitpid(child, &waitStatus, 0);
+	} while (ended < 0 && errno == EINTR);
+	// An error means that there is no such child any more: it has ended, and
+	// nobody knows how.
+	*exitCode = ended == child && WIFEXITED(waitStatus)
+		? WEXITSTATUS(waitStatus) : -1;
 	if (log != NULL)
 		*log << "exit " << *exitCode << "\n";
 	return B_OK;
@@ -243,24 +296,39 @@ collect_hook(float percent, const char* line, void* cookie)
 
 static status_t
 run_and_collect(const char* const* arguments, const char* input,
-	install_ntfs_hook hook, void* cookie, BString* log, BString* output,
-	int* exitCode)
+	ntfs_hold* hold, install_ntfs_hook hook, void* cookie, BString* log,
+	BString* output, int* exitCode)
 {
 	collect_cookie collect = { hook, cookie, output };
-	return run_ntfsresize(arguments, input, collect_hook, &collect, log,
+	return run_ntfsresize(arguments, input, hold, collect_hook, &collect, log,
 		exitCode);
 }
 
 
-status_t
-install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
+int
+install_ntfs_hold(const char* devicePath)
+{
+	int fd = open(devicePath, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	if (ioctl(fd, R5_DEVFS_HOLD_PARTITION) != 0) {
+		status_t status = errno;
+		close(fd);
+		return status;
+	}
+	return fd;
+}
+
+
+static status_t
+minimum_size(const char* devicePath, ntfs_hold* hold, off_t* minimum,
 	BString* log)
 {
 	const char* arguments[] = { "--info-mb-only", "--no-progress-bar",
 		devicePath, NULL };
 	BString output;
 	int exitCode = -1;
-	status_t status = run_and_collect(arguments, NULL, NULL, NULL, log,
+	status_t status = run_and_collect(arguments, NULL, hold, NULL, NULL, log,
 		&output, &exitCode);
 	if (status != B_OK)
 		return status;
@@ -276,16 +344,24 @@ install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
 }
 
 
+status_t
+install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
+	BString* log)
+{
+	return minimum_size(devicePath, NULL, minimum, log);
+}
+
+
 static status_t
-dry_run(const char* devicePath, const char* size, install_ntfs_hook hook,
-	void* cookie, BString* log)
+dry_run(const char* devicePath, const char* size, ntfs_hold* hold,
+	install_ntfs_hook hook, void* cookie, BString* log)
 {
 	const char* arguments[] = { "--no-action", "--size", size, devicePath,
 		NULL };
 	BString output;
 	int exitCode = -1;
-	status_t status = run_and_collect(arguments, NULL, hook, cookie, log,
-		&output, &exitCode);
+	status_t status = run_and_collect(arguments, NULL, hold, hook, cookie,
+		log, &output, &exitCode);
 	if (status != B_OK)
 		return status;
 	return exitCode == 0 && output.FindFirst(kDryRunPassed) >= 0
@@ -301,7 +377,7 @@ install_ntfs_resize_dry_run(const char* devicePath, off_t newSize,
 		return B_BAD_VALUE;
 	BString size;
 	size << newSize;
-	return dry_run(devicePath, size.String(), hook, cookie, log);
+	return dry_run(devicePath, size.String(), NULL, hook, cookie, log);
 }
 
 
@@ -326,6 +402,10 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 			// ntfsresize cannot see Haiku's mounts (no mtab)
 	if (partition->IsReadOnly() || device.IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	// The kernel does not look for another card in the reader while a part of
+	// the disk is held.
+	if (device.IsRemovableMedia())
+		return B_NOT_SUPPORTED;
 	if (newSize <= 0 || newSize % kMebibyte != 0
 		|| newSize >= partition->Size()) {
 		return B_BAD_VALUE;
@@ -334,6 +414,8 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	status = partition->GetPath(&path);
 	if (status != B_OK)
 		return status;
+	const off_t offset = partition->Offset();
+	const off_t oldSize = partition->Size();
 
 	// 2. The checks again, right before writing: nothing on this disk
 	// may be encrypted, hibernated or left open by Windows.
@@ -358,47 +440,67 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	}
 	if (check.Health().media_status != B_OK)
 		return B_DEV_NOT_READY;
-	// The check may have mounted and unmounted it; it must be unmounted.
+
+	// 3. From here to the end of ntfsresize nobody can mount the partition.
+	// ntfsresize cannot see a mount of R5 (no mtab), and the next steps can
+	// take minutes. The check may have mounted it, and unmounted it again.
+	ntfs_hold hold = { install_ntfs_hold(path.Path()), path.Path(), false };
+	if (hold.fd < 0) {
+		if (log != NULL)
+			*log << "refused: no hold, " << strerror(hold.fd) << "\n";
+		return hold.fd;
+	}
+	// It is still the partition that was checked. While that is held, the
+	// kernel does not let the disk's other partitions change, so it stays so.
+	BPath heldPath;
 	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
-		|| partition->IsMounted()) {
+		|| partition->GetPath(&heldPath) != B_OK || heldPath != path
+		|| partition->ContentType() == NULL
+		|| strcmp(partition->ContentType(), "NT File System") != 0
+		|| partition->Offset() != offset || partition->Size() != oldSize) {
+		if (log != NULL)
+			*log << "refused: the partition has changed\n";
 		return B_BUSY;
 	}
 
-	// 3. ntfsresize's own minimum.
+	// 4. ntfsresize's own minimum.
 	off_t minimum = 0;
-	status = install_ntfs_minimum_size(path.Path(), &minimum, log);
+	status = minimum_size(path.Path(), &hold, &minimum, log);
 	if (status != B_OK)
 		return status;
 	if (newSize < minimum)
 		return B_BAD_VALUE;
 
-	// 4. The dry run with the same size.
+	// 5. The dry run with the same size.
 	BString size;
 	size << newSize;
-	status = dry_run(path.Path(), size.String(), hook, cookie, log);
+	status = dry_run(path.Path(), size.String(), &hold, hook, cookie, log);
 	if (status != B_OK)
 		return status;
 
-	// The minimum and the dry run can take minutes, and ntfsresize cannot
-	// see a Haiku mount. Look once more, right before the first write.
-	// BDiskDevice::PrepareModifications() would not help here: it only
-	// builds the Storage Kit's own copy of the layout and does not mark
-	// the partition busy in the kernel, so a mount would still go
-	// through.
-	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
-		|| partition->IsMounted()) {
-		return B_BUSY;
-	}
-
-	// 5. The real resize. No --force: a volume Windows marked for chkdsk
+	// 6. The real resize. No --force: a volume Windows marked for chkdsk
 	// is refused, and so is a disk with bad sectors (no --bad-sectors).
-	// The one question is answered with "y".
+	// The one question is answered with "y". A shutdown waits until it ends.
 	const char* arguments[] = { "--size", size.String(), path.Path(), NULL };
 	BString output;
 	int exitCode = -1;
-	status = run_and_collect(arguments, "y\n", hook, cookie, log, &output,
-		&exitCode);
+	if (ioctl(hold.fd, R5_DEVFS_BEGIN_WRITE) != 0)
+		return errno;
+	status = run_and_collect(arguments, "y\n", &hold, hook, cookie, log,
+		&output, &exitCode);
+	ioctl(hold.fd, R5_DEVFS_END_WRITE);
 	if (status != B_OK)
 		return status;
-	return exitCode == 0 && output.FindFirst(kResized) >= 0 ? B_OK : B_ERROR;
+			// it was not started
+	if (exitCode == 0 && output.FindFirst(kResized) >= 0)
+		return B_OK;
+
+	// It prints all it has to say when it ends by itself, so without the text
+	// nothing was written. After a signal nobody knows.
+	if (exitCode >= 0 && output.FindFirst(kWriteBegins) < 0)
+		return B_ERROR;
+	hold.keep = true;
+	if (log != NULL)
+		*log << "the write failed: the partition stays held\n";
+	return kInstallNtfsWriteFailed;
 }

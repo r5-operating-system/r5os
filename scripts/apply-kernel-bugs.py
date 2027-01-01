@@ -402,6 +402,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/disk_device_manager/KFileDiskDevice.cpp",
         "headers/private/kernel/disk_device_manager/KDiskDeviceManager.h",
         "headers/private/kernel/disk_device_manager/KFileDiskDevice.h",
+        # R5: a partition that a program writes to by itself is held
+        "headers/private/kernel/disk_device_manager/KPartition.h",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
