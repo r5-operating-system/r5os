@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - libroot - wide text groups numbers in every language (#3586)
+
+**Problem.** `swprintf()` with the `'` flag left out the separator in languages where that is more than one byte, such as the narrow space in French or the apostrophe in Swiss German.
+
+**What changed.** libroot reads the whole separator now. It only looked at the first byte.
+
+**Tested.** In QEMU, a whole number and one with decimals in English, German, French, Swiss German and Dutch. All came out the same as with `printf()`.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
