@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - fatfixname starts (#5949)
+
+- **Problem:** the tool that repairs wrongly encoded file names on a FAT disk needed `libkernelland_emu.so`. That is a library for Haiku's kernel tests and it is not in the image, so the tool did not start.
+- **What changed:** it only used two functions of that library, for turning UTF-8 into UTF-16 and back. They are built into the tool now.
+
 ## 2027-01-01 - Disks with sectors of 4096 bytes: a new partition map clears the whole first sector (#5876)
 
 - **Problem:** the first sector of such a disk is 4096 bytes, and only the 512 bytes of the table were written. An old partition map from an image for 512-byte sectors could stay at byte 512. R5 does not look there, but another program might.
