@@ -14,6 +14,14 @@
 #include <Messenger.h>
 #include <TranslatorRoster.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <AutoDeleter.h>
+
+#include <new>
+// SPDX-SnippetEnd
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,7 +103,13 @@ static const TranSetting sDefaultSettings[] = {
 	{ AVIF_SETTING_LOSSLESS, TRAN_SETTING_BOOL, false },
 	{ AVIF_SETTING_PIXEL_FORMAT, TRAN_SETTING_INT32,
 		AVIF_PIXEL_FORMAT_YUV444 },
-	{ AVIF_SETTING_QUALITY, TRAN_SETTING_INT32, 60 },
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A quantizer: 0 is the best, 63 the worst. 25 is what libavif makes of its
+	// own standard quality, 60 out of 100.
+	{ AVIF_SETTING_QUALITY, TRAN_SETTING_INT32, 25 },
+	// SPDX-SnippetEnd
 	{ AVIF_SETTING_SPEED, TRAN_SETTING_INT32, -1 },
 	{ AVIF_SETTING_TILES_HORIZONTAL, TRAN_SETTING_INT32, 1 },
 	{ AVIF_SETTING_TILES_VERTICAL, TRAN_SETTING_INT32, 1 },
@@ -271,10 +285,37 @@ AVIFTranslator::_TranslateFromBits(BPositionIO* stream, BMessage* ioExtension,
 	int height = bitsHeader.bounds.IntegerHeight() + 1;
 	int depth = 8;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool lossless = fSettings->SetGetBool(AVIF_SETTING_LOSSLESS);
+	if (lossless)
+		format = AVIF_PIXEL_FORMAT_YUV444;
+
 	avifImage* image = avifImageCreate(width, height, depth, format);
+	if (image == NULL)
+		return B_NO_MEMORY;
+	CObjectDeleter<avifImage, void, avifImageDestroy> imageDeleter(image);
+	// SPDX-SnippetEnd
 	image->colorPrimaries = AVIF_COLOR_PRIMARIES_BT709;
 	image->transferCharacteristics = AVIF_TRANSFER_CHARACTERISTICS_SRGB;
-	image->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_IDENTITY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// RGB stored as it is goes only with a full set of colors per pixel, and
+	// makes a larger file.
+	image->matrixCoefficients = lossless ? AVIF_MATRIX_COEFFICIENTS_IDENTITY
+		: AVIF_MATRIX_COEFFICIENTS_BT601;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (width <= 0 || height <= 0
+		|| bitsHeader.rowBytes < (uint32)width * bytesPerPixel) {
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 
 	if (isRGB) {
 		image->yuvRange = AVIF_RANGE_FULL;
@@ -299,51 +340,36 @@ AVIFTranslator::_TranslateFromBits(BPositionIO* stream, BMessage* ioExtension,
 		free(rgb.pixels);
 		if (conversionResult != AVIF_RESULT_OK)
 			return B_ERROR;
-	} else if (bytesPerPixel == 3) {
-		// TODO: Investigate moving that to libavif instead, and do so
-		// for other Y'CbCr formats too.
-		//
-		// See also https://github.com/AOMediaCodec/libavif/pull/235
-		assert(bitsHeader.colors == B_YCbCr444);
-		int bitsSize = height * bitsHeader.rowBytes;
-		uint8_t* pixels = static_cast<uint8_t*>(malloc(bitsSize));
-		if (stream->Read(pixels, bitsSize) != bitsSize)
-			return B_IO_ERROR;
-
-		uint8_t* luma = static_cast<uint8_t*>(malloc(bitsSize / 3));
-		uint8_t* cb = static_cast<uint8_t*>(malloc(bitsSize / 3));
-		uint8_t* cr = static_cast<uint8_t*>(malloc(bitsSize / 3));
-
-		for (int i = 0; i < bitsSize / 3; ++i) {
-			luma[i] = pixels[3 * i + 0];
-			cb[i] = pixels[3 * i + 1];
-			cr[i] = pixels[3 * i + 2];
-		}
-
-		image->yuvPlanes[0] = luma;
-		image->yuvPlanes[1] = cb;
-		image->yuvPlanes[2] = cr;
-
-		image->yuvRowBytes[0] = bitsHeader.rowBytes / 3;
-		image->yuvRowBytes[1] = bitsHeader.rowBytes / 3;
-		image->yuvRowBytes[2] = bitsHeader.rowBytes / 3;
-
-		image->yuvRange = AVIF_RANGE_LIMITED;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 	} else {
-		assert(bitsHeader.colors == B_GRAY8);
-		int bitsSize = height * bitsHeader.rowBytes;
-		uint8_t* luma = static_cast<uint8_t*>(malloc(bitsSize));
-		if (stream->Read(luma, bitsSize) != bitsSize)
-			return B_IO_ERROR;
+		// Y'CbCr with all colors, or gray: the planes go in as they are.
+		image->yuvFormat = bytesPerPixel == 3
+			? AVIF_PIXEL_FORMAT_YUV444 : AVIF_PIXEL_FORMAT_YUV400;
+		image->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
+		if (bytesPerPixel == 3)
+			image->yuvRange = AVIF_RANGE_LIMITED;
+		if (avifImageAllocatePlanes(image, AVIF_PLANES_YUV) != AVIF_RESULT_OK)
+			return B_NO_MEMORY;
 
-		image->yuvPlanes[0] = luma;
-		image->yuvPlanes[1] = nullptr;
-		image->yuvPlanes[2] = nullptr;
-
-		image->yuvRowBytes[0] = bitsHeader.rowBytes;
-		image->yuvRowBytes[1] = 0;
-		image->yuvRowBytes[2] = 0;
+		ArrayDeleter<uint8_t> row(
+			new(std::nothrow) uint8_t[bitsHeader.rowBytes]);
+		if (!row.IsSet())
+			return B_NO_MEMORY;
+		for (int y = 0; y < height; y++) {
+			if (stream->Read(row.Get(), bitsHeader.rowBytes)
+					!= (ssize_t)bitsHeader.rowBytes) {
+				return B_IO_ERROR;
+			}
+			for (int x = 0; x < width * bytesPerPixel; x++) {
+				int plane = x % bytesPerPixel;
+				image->yuvPlanes[plane][y * image->yuvRowBytes[plane]
+					+ x / bytesPerPixel] = row[x];
+			}
+		}
 	}
+	// SPDX-SnippetEnd
 
 	avifRWData output = AVIF_DATA_EMPTY;
 	avifEncoder* encoder = avifEncoderCreate();
@@ -366,7 +392,6 @@ AVIFTranslator::_TranslateFromBits(BPositionIO* stream, BMessage* ioExtension,
 		= fSettings->SetGetInt32(AVIF_SETTING_TILES_VERTICAL);
 
 	avifResult encodeResult = avifEncoderWrite(encoder, image, &output);
-	avifImageDestroy(image);
 	avifEncoderDestroy(encoder);
 
 	if (encodeResult != AVIF_RESULT_OK) {
@@ -412,6 +437,12 @@ AVIFTranslator::_TranslateFromAVIF(BPositionIO* stream, BMessage* ioExtension,
 		free(streamData);
 		return B_NO_MEMORY;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	CObjectDeleter<avifDecoder, void, avifDecoderDestroy>
+		decoderDeleter(decoder);
+	// SPDX-SnippetEnd
 
 	avifResult setIOMemoryResult = avifDecoderSetIOMemory(decoder,
 		reinterpret_cast<const uint8_t *>(streamData), streamSize);
@@ -445,6 +476,14 @@ AVIFTranslator::_TranslateFromAVIF(BPositionIO* stream, BMessage* ioExtension,
 	uint32_t rowBytes;
 	color_space colors;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	avifRGBImage rgb = {};
+	CObjectDeleter<avifRGBImage, void, avifRGBImageFreePixels>
+		pixelsDeleter(&rgb);
+	// SPDX-SnippetEnd
+
 	bool convertToRGB = true;
 	if (image->alphaPlane) {
 		format = AVIF_RGB_FORMAT_BGRA;
@@ -458,12 +497,16 @@ AVIFTranslator::_TranslateFromAVIF(BPositionIO* stream, BMessage* ioExtension,
 	}
 
 	if (convertToRGB) {
-		avifRGBImage rgb;
 		avifRGBImageSetDefaults(&rgb, image);
 		rgb.depth = 8;
 		rgb.format = format;
 
-		avifRGBImageAllocatePixels(&rgb);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (avifRGBImageAllocatePixels(&rgb) != AVIF_RESULT_OK)
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		avifResult conversionResult = avifImageYUVToRGB(image, &rgb);
 		if (conversionResult != AVIF_RESULT_OK)
 			return B_ILLEGAL_DATA;
