@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Test sticks: HDR on a computer with AMD graphics
+
+- **Problem:** there was no stick that asks whether HDR for the desktop works on a real screen.
+- **What changed:** `plant-m10-stick.sh amd-hdr` makes that stick: the stick of `amd-default` with the HDR check box shown in Settings, Display. On it `amd-check hdr` takes two starts. In the first, a person turns HDR on, and the command reads the log for the bits on the cable, waits 40 seconds, and turns the screens off and on. In the second it looks whether HDR came back, and a person turns it off. `check-pre-stick.py` checks the settings of the stick.
+- **Tested on a real computer** with AMD graphics, its built-in HDR screen and a second screen: every step passed. The first stick asked for more than HDR; that is out.
+- **Limits:** nobody measured the light, the colours or the battery.
+
 ## 2026-12-31 - What's new: build 10135
 
 - **For users:** the new MediaPlayer (#6612), search in the Deskbar menu from the first letter (#6597) and a resolution for each screen (#6603).
