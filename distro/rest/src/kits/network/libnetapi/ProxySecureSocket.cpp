@@ -57,8 +57,15 @@ BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
 		return status;
 
 	BString connectRequest;
-	connectRequest.SetToFormat("CONNECT %s:%d HTTP/1.0\r\n\r\n",
-		peer.HostName().String(), peer.Port());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// an IPv6 address needs its brackets before a port
+	const BString host = peer.HostName();
+	const bool isIPv6 = host.FindFirst(':') >= 0;
+	connectRequest.SetToFormat("CONNECT %s%s%s:%d HTTP/1.0\r\n\r\n",
+		isIPv6 ? "[" : "", host.String(), isIPv6 ? "]" : "", peer.Port());
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
