@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - moving an unread message no longer says new mail (#3725)
+
+**Problem.** Dragging an unread message to another folder gave the notice of a new message. The mail service saw the message leave one folder and come into another, and took it for a new one.
+
+**What changed.** The mail service asks for real moves now, and leaves a message alone that it already knew.
+
+**Limits.** A message that goes to another disk is a new file, and is still announced.
+
+**Tested.** In QEMU: a new message is announced once; moving it to another folder and to the Trash says nothing, and the number of new messages stays right when the Trash is emptied.
+
 ## 2027-01-02 - Mail - rules for incoming messages work (#3150)
 
 **Problem.** In the E-mail settings you can add a rule: move a message with a certain subject, or set it as read. The rules did nothing. They looked for a field called "Subject" in a place where it has another name, and the message got its place before the rule had its turn.
