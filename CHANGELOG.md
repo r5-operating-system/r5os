@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel - a program gets the result of every child it started (#6704)
+
+**Problem.** A program that started many others and only then waited for them did not get all results: of 200 children, `waitpid()` gave 35. After that it said that there were none.
+
+**What changed.**
+
+- The kernel kept at most 32 ended children for a program and then threw the oldest away. That is 4096 now. An entry goes away when the program asks for it, so the limit only matters for a program that never asks.
+- A child whose parent is gone belongs to the kernel, and nobody asks for its result. There the limit stays 32.
+- After `waitpid()` for one child, the kernel searched its list once more for the same child. It no longer does.
+
+**Limits.** A program that never waits keeps up to 4096 small entries until it ends.
+
+**Tested.** In QEMU: 200 children started, and 200 results.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
