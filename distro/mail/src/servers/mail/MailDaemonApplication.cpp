@@ -78,6 +78,17 @@ is_own_mail(BNode& node)
 	return node.GetStat(&st) == B_OK && S_ISREG(st.st_mode)
 		&& st.st_uid == geteuid();
 }
+
+
+/*!	The folder that \a ref is in, or was in. */
+static status_t
+get_folder_entry(const entry_ref& ref, BEntry& _entry)
+{
+	node_ref folderRef;
+	folderRef.device = ref.device;
+	folderRef.node = ref.directory;
+	return BDirectory(&folderRef).GetEntry(&_entry);
+}
 // SPDX-SnippetEnd
 static const uint32 kMsgAutoCheck = 'moto';
 
@@ -481,6 +492,14 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 					}
 // SPDX-SnippetEnd
 					BEntry entry(&ref);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// BDirectory::Contains() is false for what is gone.
+					if (opcode == B_ENTRY_REMOVED
+						&& get_folder_entry(ref, entry) != B_OK)
+						return;
+					// SPDX-SnippetEnd
 
 					if (!_IsEntryInTrash(entry)) {
 						if (opcode == B_ENTRY_CREATED)
@@ -507,16 +526,17 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 						|| msg->FindString("name", &name) != B_OK)
 						return;
 					to.device = from.device;
-					from.set_name(name);
 					to.set_name(name);
 
 					BNode node(&to);
 					if (!is_own_mail(node))
 						return;
 
-					BEntry fromEntry(&from);
+					// (the message is not in the old folder any more)
+					BEntry fromEntry;
 					BEntry toEntry(&to);
-					if (_IsEntryInTrash(fromEntry))
+					if (get_folder_entry(from, fromEntry) == B_OK
+						&& _IsEntryInTrash(fromEntry))
 						fNewMessages++;
 					if (_IsEntryInTrash(toEntry))
 						fNewMessages--;
