@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - NFS4 and the live system: two programs can append to one file (#6094)
+
+- **NFS4:** two programs on one computer that append to the same file at the same time could get the same place in it, and then one overwrote the other. A write now finds its place, and makes the file longer, under a lock of that file (`Inode::fAppendLock`). Two computers that append to the same file on a server can still do this to each other. That is a limit of NFS.
+- **Live system (`write_overlay`):** when two programs appended at the same time, the data went to the right place, but the file cache could keep old pages of it. It now reads everything again that came after the old end.
+- **Third point of the issue:** `fcntl(F_SETFL, O_APPEND)` on the live system was repaired before.
+- **Tested:** compiled with R5's compiler. The run in R5 follows with the next build.
+
 ## 2027-01-01 - Printing: brightness, contrast and saturation for Epson printers (#5105)
 
 - **What changed:** the print window of the Epson Inkjet driver has three sliders, from -50 to 50, with 0 in the middle (`EpsonInkjetCap.cpp`). The printer does the work: R5 passes the three numbers on with the job (`EscprJob.c`).

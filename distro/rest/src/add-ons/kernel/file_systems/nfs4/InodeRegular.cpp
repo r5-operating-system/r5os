@@ -796,6 +796,12 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 	if ((cookie->fMode & O_RWMASK) == O_RDONLY)
 		return B_NOT_ALLOWED;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Two programs that append at the same time must not get the same place.
+	MutexLocker appendLocker(fAppendLock);
+	// SPDX-SnippetEnd
 	if ((cookie->fMode & O_APPEND) != 0)
 		pos = fMaxFileSize;
 
@@ -816,6 +822,11 @@ Inode::Write(OpenFileCookie* cookie, off_t pos, const void* _buffer,
 		fMaxFileSize = fileSize;
 		fMetaCache.GrowFile(fMaxFileSize);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	appendLocker.Unlock();
+	// SPDX-SnippetEnd
 
 	if ((cookie->fMode & O_NOCACHE) != 0) {
 		// SPDX-SnippetBegin

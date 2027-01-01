@@ -1230,13 +1230,18 @@ OverlayInode::WriteData(void* _cookie, off_t position, const void* buffer,
 	size_t length)
 {
 	open_cookie* cookie = (open_cookie*)_cookie;
-	if (cookie != NULL && (cookie->open_mode & O_APPEND) != 0) {
+	const bool append = cookie != NULL && (cookie->open_mode & O_APPEND) != 0;
+	if (append) {
 		// where Write() appends, unless another append comes first
 		position = _Size();
 	}
 
 	_SyncCache(position, length, true);
 	status_t result = Write(_cookie, position, buffer, length, NULL);
+	if (append) {
+		// The data can be further on, behind that of another append.
+		length = max_c((off_t)length, _Size() - position);
+	}
 	_SyncCache(position, length, false);
 	return result;
 }
