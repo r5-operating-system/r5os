@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Pe and other programs from HaikuPorts start again (#5242)
+
+- **Problem:** the text editor Pe did not start on R5: `Permission denied`. Its program and library have the mode 0711 in the package, which is what Jam gives a program it installs. So other accounts may run it, but not read it. The runtime loader works with the rights of the account, and has to read a program to start it. Haiku does not notice, because everyone is root there.
+- **What changed:** packagefs lets everyone who may run a file from a package read it as well (`Package.cpp`). The package itself can be read by everyone, so this gives nothing away. Programs that run with the rights of their owner or group (setuid, setgid) keep their mode. This goes for every package with such files, not only for Pe.
+- **Pe is part of the image again.** It was left out on 10 December because it did not work.
+
 ## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
 
 - **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.

@@ -243,6 +243,18 @@ struct Package::LoaderContentHandler : BPackageContentHandler {
 		// get the file mode -- filter out write permissions
 		mode_t mode = entry->Mode() & ~(mode_t)(S_IWUSR | S_IWGRP | S_IWOTH);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Jam gives a program the mode 0711. On Haiku everyone is root and
+		// that works, but here the runtime loader of another account cannot
+		// read the program to start it (#5242). Who may run it may read it
+		// too: the package itself is no secret. A program that runs as its
+		// owner or group keeps its mode.
+		if (S_ISREG(mode) && (mode & (S_ISUID | S_ISGID)) == 0)
+			mode |= (mode & (S_IXUSR | S_IXGRP | S_IXOTH)) << 2;
+		// SPDX-SnippetEnd
+
 		// create the package node
 		PackageNode* node;
 		if (S_ISREG(mode)) {
