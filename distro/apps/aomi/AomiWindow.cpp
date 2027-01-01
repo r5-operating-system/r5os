@@ -1023,6 +1023,14 @@ public:
 
 	const char* Text() const { return fInput->Text(); }
 
+	// The search field is ready to type in, over what was typed before.
+	void FocusSearch()
+	{
+		fInput->MakeFocus(true);
+		fInput->SelectAll();
+		Invalidate();
+	}
+
 private:
 	void _EnsurePebble()
 	{
@@ -1734,6 +1742,12 @@ AomiWindow::_Select(int32 index)
 	fHover = fTabs[index].hover;
 	_Title();
 	static_cast<ChromeView*>(fChrome)->ShowAddress(NULL, false);
+	// The keyboard goes to what is shown: without this, typing in a new tab
+	// went nowhere (#6586).
+	if (ntp)
+		static_cast<NewTabView*>(fNewTab)->FocusSearch();
+	else if (fTabs[index].view != NULL)
+		fTabs[index].view->MakeFocus(true);
 	fPages->Invalidate();
 	// The console panel shows the console of the tab in front.
 	if (fConsoleItem != NULL && fConsoleItem->IsVisible())

@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Aomi - type right away in a new tab (#6586)
+
+**Problem.** After Alt+T in Aomi, what you typed went nowhere, although the search field looked ready.
+
+**What changed.** When a tab comes to the front, the keyboard goes to what it shows: the search field of a new tab, or the page.
+
+**Tested.** In QEMU: Alt+T and then typing, without a click, puts the text in the search field.
+
 ## 2027-01-01 - Menus - shortcut symbols grow with the text in classic menus (#3962)
 
 **Problem.** In the classic menus, the small keys for Alt, Shift and Ctrl stayed as small as they are at font size 12, also with a large menu font.
