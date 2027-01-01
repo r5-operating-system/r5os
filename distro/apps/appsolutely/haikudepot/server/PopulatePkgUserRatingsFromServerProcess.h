@@ -38,6 +38,11 @@ protected:
 
 private:
 			const BString		_WebAppRepositoryCode() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			const BString		_DataServer() const;
+// SPDX-SnippetEnd
 
 private:
 			Model*				fModel;

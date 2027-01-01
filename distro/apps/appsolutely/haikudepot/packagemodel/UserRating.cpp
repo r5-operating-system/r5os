@@ -44,12 +44,23 @@ UserRating::UserRating(const UserRating& other)
 	fPackageVersion(other.fPackageVersion),
 	fCreateTimestamp(other.fCreateTimestamp)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fCode = other.fCode;
+// SPDX-SnippetEnd
 }
 
 
 bool
 UserRating::operator==(const UserRating& other) const
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fCode != other.fCode)
+		return false;
+// SPDX-SnippetEnd
 	return fUserInfo == other.fUserInfo
 		&& fRating == other.fRating
 		&& fComment == other.fComment
