@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - What's new: build 10136
+
+- **What changed:** What's new has a section for package files in Appsolutely (#5933), Pe (#5242), the sliders for Epson printers (#5105) and the dates in Find (#6658). The build number goes to 10136.
+- **Limits:** the prints themselves were not tried on a real Epson printer. The other three were tried in QEMU with their own pull requests.
+
 ## 2027-01-01 - exFAT: writing to a file in many pieces waits less (#5504)
 
 - **Problem:** the data of a file goes past the block cache. That cache can still have changed blocks of a folder that was there before, so the driver told it to drop those before every write. Telling it waits for every block that is being written at that moment, and a file in many pieces needs one such call for each piece.
