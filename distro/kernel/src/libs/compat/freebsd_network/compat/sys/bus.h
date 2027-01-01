@@ -21,8 +21,13 @@
 /* Note that we reversed the original order, so whenever actual (negative)
    numbers are used in a driver, we have to change it. */
 #define BUS_PROBE_SPECIFIC		0
-#define BUS_PROBE_LOW_PRIORITY	10
 #define BUS_PROBE_DEFAULT		20
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// FreeBSD has -40: worse than the default, so another driver goes first.
+#define BUS_PROBE_LOW_PRIORITY	40
+// SPDX-SnippetEnd
 #define BUS_PROBE_GENERIC		100
 
 #define __BUS_ACCESSOR(varp, var, ivarp, ivar, type)						\
