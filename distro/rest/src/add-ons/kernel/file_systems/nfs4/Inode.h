@@ -296,6 +296,10 @@ private:
 					// shorter, UINT64_MAX otherwise. Changed with fWriteLock
 					// write-locked.
 					uint64		fWriteLimit;
+					// Held by a write(), and by who sets another size. Not
+					// needed to read or write a page. It is taken before all
+					// other locks of the node.
+					mutex		fAppendLock;
 					// SPDX-SnippetEnd
 
 					OpenState*	fOpenState;
