@@ -438,8 +438,8 @@ list_path(BPath& path, bool create)
 }
 
 
-static BString
-new_account_id()
+BString
+BOnlineKit::Private::new_account_id()
 {
 	uint8 bytes[8];
 	BString id;
@@ -727,13 +727,17 @@ BOnlineAccountRoster::AddAccount(BOnlineAccount* account,
 
 	account->fSignIn = B_ONLINE_SIGN_IN_PASSWORD;
 	account->fSignedInSince = real_time_clock_usecs();
-	status_t status = _Store(*account, true);
-	if (status != B_OK)
-		return status;
 
-	status = store_secret(account->ID(), "password", password);
+	// The password first: a program sees the account as soon as it is in the
+	// list, and asks for its password right away (#6429).
+	account->fID = new_account_id();
+	if (account->fID.IsEmpty())
+		return B_ERROR;
+	status_t status = store_secret(account->ID(), "password", password);
+	if (status == B_OK)
+		status = _Store(*account, true);
 	if (status != B_OK)
-		RemoveAccount(account->ID());
+		remove_secrets(account->ID());
 	return status;
 }
 
@@ -1034,11 +1038,9 @@ BOnlineAccountRoster::_Store(BOnlineAccount& account, bool add)
 	if (status != B_OK)
 		return status;
 
-	if (add) {
-		account.fID = new_account_id();
-		if (account.fID.IsEmpty())
-			return B_ERROR;
-	}
+	// A new account has its ID already, as its secrets are stored first.
+	if (account.fID.IsEmpty())
+		return B_BAD_VALUE;
 
 	BMessage archive;
 	status = account.Archive(&archive);

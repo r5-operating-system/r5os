@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Online accounts: a new account works at once after signing in (#6429)
+
+- **Problem:** the account was put in the list first and its token stored after that. A program such as Postan saw the account, asked for the token, did not find it and said "You have to sign in again."
+- **What changed:** the token or password is stored first, and the account appears in the list when that worked. If anything fails, the token is taken away again. This is the same for a server account, a sign-in in the browser and an account with a password.
+- **The question of the key store** stays in front of other windows. A click on the program that asked hid it, and the sign-in seemed to hang.
+- **Still open in #6429:** the key store asks twice, once to read and once to save a key.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
