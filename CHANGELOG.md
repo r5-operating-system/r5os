@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - StyledEdit - save after the folder got another name (#3842)
+
+**Problem.** When you renamed the folder of a document that was open in StyledEdit, saving gave "General system error".
+
+**What changed.** StyledEdit watches the folder for a new name or place, and saves there.
+
+**Tested.** In QEMU: opened a document, renamed its folder, changed the text and pressed Alt+S. It was saved in the renamed folder, without a message.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
