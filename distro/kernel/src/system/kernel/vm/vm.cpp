@@ -5794,6 +5794,14 @@ fault_get_page(PageFaultContext& context)
 			// We need to unlock all caches and the address space while reading
 			// the page in. Keep a reference to the cache around.
 			cache->AcquireRefLocked();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// And the file, as PrecacheIO does: it may be unmapped and deleted
+			// meanwhile, and that does not wait for this page.
+			if (fileCache)
+				cache->AcquireStoreRef();
+			// SPDX-SnippetEnd
 			context.UnlockAll();
 
 			// read the page in
@@ -5807,6 +5815,10 @@ fault_get_page(PageFaultContext& context)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// (if this is the last one, another thread frees the file)
+			if (fileCache)
+				cache->ReleaseStoreRef();
+
 			VMCache* readCache = NULL;
 			if (cache->type != CACHE_TYPE_VNODE) {
 				// The page could've been moved to another cache while
