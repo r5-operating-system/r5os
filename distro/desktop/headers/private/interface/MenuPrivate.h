@@ -103,6 +103,8 @@ public:
 	// The system fonts changed since the menu was made (Menu.cpp).
 			bool				R5UsesMenuFont() const;
 			void				R5FollowFonts();
+	// The symbols of Shift, Ctrl, Alt and Opt are made for a font of 12.
+	static	float				R5SymbolScale(const BFont& font);
 // SPDX-SnippetEnd
 
 private:
