@@ -178,17 +178,14 @@ public:
 		void				SetModified();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		status_t			Unlink();
 		void				SetDataModified();
 		void				CreateCache();
 
 		void				SetParentDir(OverlayInode *parentDir);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		void				SetFoundIn(OverlayInode* directory);
-// SPDX-SnippetEnd
 		status_t			CheckMoveTo(OverlayInode* directory);
 
 		bool				IsDirectory();
@@ -618,6 +615,7 @@ OverlayInode::IsNonEmptyDirectory()
 status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 OverlayInode::Lookup(const char* name, ino_t* inodeNumber, OverlayInode** _node)
 {
@@ -630,9 +628,6 @@ OverlayInode::Lookup(const char* name, ino_t* inodeNumber, OverlayInode** _node)
 			*inodeNumber = fDirents[i]->inode_number;
 			locker.Unlock();
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			OverlayInode* node;
 			const status_t status = get_vnode(Volume(), *inodeNumber,
 				(void **)&node);
@@ -643,7 +638,6 @@ OverlayInode::Lookup(const char* name, ino_t* inodeNumber, OverlayInode** _node)
 			if (_node != NULL)
 				*_node = node;
 			return B_OK;
-			// SPDX-SnippetEnd
 		}
 	}
 
