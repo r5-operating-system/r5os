@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Disks: USB sticks open without a question, and Windows and Linux disks say why R5 asks (#4667)
+
+- **Problem:** R5 asked "mount read-only?" for every disk that is not BFS, with one general sentence. That included FAT and exFAT, so nearly every USB stick.
+- **What changed:** `AutoMounter::_SuggestMountFlags()` mounts FAT and exFAT read/write without the question. For NTFS and for ext2, ext3 and ext4 the question stays, with the real reason.
+- **Limits:** pulling a stick out while R5 writes to it can still damage the file being written (#5922, #6215). A check of a dirty NTFS volume before the question, and a write test for NTFS and ext4, are still open on #4667.
+
 ## 2027-01-01 - Appsolutely: the owner's design choices are in the repository (#5732)
 
 - **Problem:** the store was built from the design in #5732, and its code names choices such as L17 and P3 and a mockup. That pull request was never merged, so neither was in `main`.
