@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10137 - One question for your passwords
+
+When an app wants to use your saved passwords, R5 now asks once instead of twice. And Find tells you when it could not search a whole disk.
+
 R5 2026.1-alpha1 Build 10136 - Open a package file
 
 Did you download a package for R5? Double-click it, and Appsolutely shows what it is and installs it for you.
