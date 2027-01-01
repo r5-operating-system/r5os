@@ -165,8 +165,16 @@ struct team_watcher {
 };
 
 
-#define MAX_DEAD_CHILDREN	32
-	// this is a soft limit for the number of child death entries in a team
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define MAX_DEAD_CHILDREN	32768
+	// The limit for the number of child death entries in a team; the oldest
+	// goes when it is reached, and the exit status of that child with it.
+	// wait() has to give every one of them, so this is only for a program that
+	// never asks. (The limit was 32 once: a program that started more at the
+	// same time lost the rest.)
+// SPDX-SnippetEnd
 
 
 struct job_control_entry : DoublyLinkedListLinkImpl<job_control_entry> {
