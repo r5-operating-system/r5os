@@ -79,6 +79,13 @@ using std::nothrow;
 //	#pragma mark - BQueryPoseView
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgRefreshQuery = 'qpRf';
+// SPDX-SnippetEnd
+
+
 BQueryPoseView::BQueryPoseView(Model* model)
 	:
 	BPoseView(model, kListMode),
@@ -111,6 +118,14 @@ BQueryPoseView::MessageReceived(BMessage* message)
 		case kIconMode:
 		case kMiniIconMode:
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case kMsgRefreshQuery:
+			Refresh();
+			break;
+		// SPDX-SnippetEnd
 
 		default:
 			_inherited::MessageReceived(message);
@@ -336,12 +351,14 @@ BQueryPoseView::InitDirentIterator(const entry_ref* ref)
 		// bump up to microseconds
 		delta *= 1000000;
 
-		TTracker* tracker = dynamic_cast<TTracker*>(be_app);
-		ThrowOnAssert(tracker != NULL);
-
-		tracker->MainTaskLoop()->RunLater(
-			NewLockingMemberFunctionObject(&BQueryPoseView::Refresh, this),
-			delta);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// As a message: Tracker's task loop locked the window while it held
+		// its own lock, and this thread may hold the window and add a task.
+		BMessage refresh(kMsgRefreshQuery);
+		BMessageRunner::StartSending(BMessenger(this), &refresh, delta, 1);
+		// SPDX-SnippetEnd
 	}
 
 	return fQueryListContainer;

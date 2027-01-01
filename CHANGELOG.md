@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Tracker: two older lock problems in folder windows (#6545)
+
+Found by reading, in Haiku's code as well. Neither was seen in use.
+
+- **A query with a relative date** ("today") is done again at the next minute, hour or day. Tracker's task loop did that, and locked the window while it held its own lock. When the thread that fills the same window asked for the next time at that moment, each waited for the other, and Tracker stood still. The window now gets a message at that time (`BMessageRunner`).
+- **Looking for the window of a folder** reads the folder of every window without the lock of that window. A window that opened another folder in the same window deleted the old one meanwhile. `BPoseView` has a small lock for that now (`fModelLock`), for the three readers (`Represents()` and `CloseWindowAndChildren()`) and the two places that change it.
+- **Limits:** neither fault was made to happen, before or after.
+
 ## 2026-12-31 - What's new: build 10135
 
 - **For users:** the new MediaPlayer (#6612), search in the Deskbar menu from the first letter (#6597) and a resolution for each screen (#6603).

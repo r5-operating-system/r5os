@@ -56,6 +56,11 @@ All rights reserved.
 
 #include <Alert.h>
 #include <Application.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
@@ -7789,7 +7794,14 @@ BPoseView::EntryMoved(const BMessage* message)
 
 	// see if we need to update window title (and folder itself)
 	if (thisDirNode == itemNode) {
-		targetModel->UpdateEntryRef(&dirNode, name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			BAutolock modelLocker(fModelLock);
+			targetModel->UpdateEntryRef(&dirNode, name);
+		}
+		// SPDX-SnippetEnd
 		assert_cast<BContainerWindow*>(Window())->UpdateTitle();
 	}
 
@@ -11190,8 +11202,15 @@ BPoseView::SwitchDir(const entry_ref* newDirRef, AttributeStreamNode* node)
 	FolderSizes::CancelChildrenOf(fModel->NodeRef());
 // SPDX-SnippetEnd
 
-	delete fModel;
-	fModel = model;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{
+		BAutolock modelLocker(fModelLock);
+		delete fModel;
+		fModel = model;
+	}
+	// SPDX-SnippetEnd
 
 	StopWatching();
 	ClearPoses();
@@ -13093,15 +13112,38 @@ BPoseView::CalcPoseRectList(const BPose* pose, int32 index, bool firstColumnOnly
 bool
 BPoseView::Represents(const node_ref* node) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BAutolock modelLocker(fModelLock);
 	return *(fModel->NodeRef()) == *node;
+	// SPDX-SnippetEnd
 }
 
 
 bool
 BPoseView::Represents(const entry_ref* ref) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BAutolock modelLocker(fModelLock);
 	return *fModel->EntryRef() == *ref;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::GetTarget(node_ref* _node, entry_ref* _entry) const
+{
+	BAutolock modelLocker(fModelLock);
+	*_node = *fModel->NodeRef();
+	*_entry = *fModel->EntryRef();
+}
+// SPDX-SnippetEnd
 
 
 void

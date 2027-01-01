@@ -1962,11 +1962,17 @@ TTracker::CloseWindowAndChildren(const node_ref* node)
 			fWindowList.ItemAt(index));
 		if (window && window->TargetModel()) {
 			BEntry wind_entry;
-			wind_entry.SetTo(window->TargetModel()->EntryRef());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			node_ref windowNode;
+			entry_ref windowRef;
+			window->PoseView()->GetTarget(&windowNode, &windowRef);
+			wind_entry.SetTo(&windowRef);
+			// SPDX-SnippetEnd
 
-			if ((*window->TargetModel()->NodeRef() == *node)
-				|| dir.Contains(&wind_entry)) {
 
+			if (windowNode == *node || dir.Contains(&wind_entry)) {
 				// ToDo:
 				// get rid of the Remove here, BContainerWindow::Quit does it
 				fWindowList.RemoveItemAt(index);
