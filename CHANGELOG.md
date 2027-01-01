@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - pkgman - no question on screen with -y (#3751)
+
+**Problem.** `pkgman install -y` answers every question with yes, but still showed "Continue? [yes/no]" with the answer after it. In a script's log that looks as if somebody typed it.
+
+**What changed.** With `-y` the question is not written. What will change is still listed.
+
+**Tested.** In QEMU, `pkgman install -y` and `pkgman uninstall -y` with five small packages: no question in the output, and the packages were installed.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
