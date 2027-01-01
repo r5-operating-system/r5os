@@ -31,6 +31,8 @@
 #include <SupportDefs.h>
 #include <driver_settings.h>
 
+#include <NetServer.h>
+
 #include "MdnsPacing.h"
 
 
@@ -938,7 +940,31 @@ read_discoverable()
 }
 
 
-// SSH and FTP are announced while they are enabled.
+// Set by the watcher, picked up by the r5-mdns thread within a second.
+static int32 sNetworkChanged = 1;
+static int32 sSettingsChanged = 1;
+
+
+// Whether net_server runs the service: it can be on and have given up, such as
+// sshd with a mistake in its settings (#5921).
+static bool
+is_service_running(const char* name)
+{
+	BMessage request(kMsgIsServiceRunning);
+	request.AddString("name", name);
+	BMessage reply;
+	// Our own application, which may be busy with a network card. Then the
+	// service counts as running, and the question comes again.
+	if (BMessenger(kNetServerSignature).SendMessage(&request, &reply, 1000000,
+			1000000) != B_OK || reply.what != B_REPLY) {
+		atomic_set(&sSettingsChanged, 1);
+		return true;
+	}
+	return reply.GetBool("running");
+}
+
+
+// SSH and FTP are announced while they are enabled and run.
 static uint32
 read_services()
 {
@@ -946,11 +972,13 @@ read_services()
 	uint32 services = 0;
 	BMessage message;
 	if (settings.GetService("ssh", message) == B_OK
-		&& BNetworkServiceSettings(message).IsEnabled())
+		&& BNetworkServiceSettings(message).IsEnabled()
+		&& is_service_running("ssh"))
 		services |= kServiceSSH;
 	message.MakeEmpty();
 	if (settings.GetService("ftp", message) == B_OK
-		&& BNetworkServiceSettings(message).IsEnabled())
+		&& BNetworkServiceSettings(message).IsEnabled()
+		&& is_service_running("ftp"))
 		services |= kServiceFTP;
 	return services;
 }
@@ -959,12 +987,8 @@ read_services()
 // #pragma mark - watching
 
 
-// Set by the watcher, picked up by the r5-mdns thread within a second.
-static int32 sNetworkChanged = 1;
-static int32 sSettingsChanged = 1;
-
-
-// Watches the interfaces and the hostname, discovery and services files.
+// Watches the interfaces, the hostname, discovery and services files, and the
+// services that net_server starts and stops.
 class MdnsWatcher : public BLooper {
 public:
 								MdnsWatcher();
@@ -1022,6 +1046,9 @@ MdnsWatcher::MessageReceived(BMessage* message)
 			atomic_set(&sSettingsChanged, 1);
 			break;
 		}
+		case kMsgServicesChanged:
+			atomic_set(&sSettingsChanged, 1);
+			break;
 		default:
 			BLooper::MessageReceived(message);
 			break;
@@ -1128,6 +1155,9 @@ r5_start_mdns_service()
 	if (start_watching_network(B_WATCH_NETWORK_INTERFACE_CHANGES
 			| B_WATCH_NETWORK_LINK_CHANGES, watcher) != B_OK)
 		syslog(LOG_ERR, "mdns: cannot watch the network interfaces\n");
+	BMessage services(kMsgStartWatchingServices);
+	services.AddMessenger("messenger", BMessenger(watcher));
+	BMessenger(kNetServerSignature).SendMessage(&services, (BHandler*)NULL, 0);
 	if (watcher->Lock()) {
 		watcher->WatchFiles();
 		watcher->Unlock();
