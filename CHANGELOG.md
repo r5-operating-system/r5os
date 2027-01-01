@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - fatfixname starts (#5949)
+
+- **Problem:** the tool that repairs wrongly encoded file names on a FAT disk needed `libkernelland_emu.so`. That is a library for Haiku's kernel tests and it is not in the image, so the tool did not start.
+- **What changed:** it only used two functions of that library, for turning UTF-8 into UTF-16 and back. They are built into the tool now.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
