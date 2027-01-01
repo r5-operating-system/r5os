@@ -336,6 +336,39 @@ BrowserApp::MessageReceived(BMessage* message)
 		_CreateNewWindow(url);
 		break;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	case DOWNLOAD_URL:
+	{
+		// A download needs a page for its cookies. Any open one will do, and it
+		// keeps showing what it shows. This is the thread of WebKit.
+		BString url;
+		if (message->FindString("url", &url) != B_OK)
+			break;
+
+		BWebPage* page = NULL;
+		for (int i = 0; BWindow* window = WindowAt(i); i++) {
+			BrowserWindow* webWindow = dynamic_cast<BrowserWindow*>(window);
+			if (webWindow == NULL || !webWindow->Lock())
+				continue;
+			if (webWindow->CurrentWebView() != NULL)
+				page = webWindow->CurrentWebView()->WebPage();
+			webWindow->Unlock();
+			if (page != NULL)
+				break;
+		}
+
+		if (page != NULL)
+			page->RequestDownload(url);
+		else {
+			BMessage request(NEW_WINDOW);
+			request.AddString("url", url);
+			PostMessage(&request);
+		}
+		break;
+	}
+	// SPDX-SnippetEnd
 	case NEW_TAB: {
 		BrowserWindow* window;
 		if (message->FindPointer("window",

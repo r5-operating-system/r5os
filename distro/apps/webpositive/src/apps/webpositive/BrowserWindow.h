@@ -85,6 +85,11 @@ enum StartUpPolicy {
 
 enum {
 	NEW_WINDOW						= 'nwnd',
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DOWNLOAD_URL					= 'dlur',
+	// SPDX-SnippetEnd
 	NEW_TAB							= 'ntab',
 	WINDOW_OPENED					= 'wndo',
 	WINDOW_CLOSED					= 'wndc',
