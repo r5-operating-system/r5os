@@ -364,14 +364,24 @@ ColorField::PositionMarkerAt(BPoint where)
 float
 ColorField::Width() const
 {
-	return _BitmapRect().IntegerWidth() + 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The last position, as in _FillBitmap(). One more, and the far edge is
+	// almost black (#3116).
+	return max_c(_BitmapRect().IntegerWidth(), 1);
+	// SPDX-SnippetEnd
 }
 
 // Height
 float
 ColorField::Height() const
 {
-	return _BitmapRect().IntegerHeight() + 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return max_c(_BitmapRect().IntegerHeight(), 1);
+	// SPDX-SnippetEnd
 }
 
 // set_bits
