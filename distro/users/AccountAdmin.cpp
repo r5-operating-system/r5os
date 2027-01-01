@@ -418,16 +418,7 @@ safe_mode_reset_admin_password(const char* login, const char* newPassword,
 bool
 account_has_no_password(const struct passwd* pwd)
 {
-	if (pwd == NULL || pwd->pw_name == NULL)
-		return false;
-	const char* required = pwd->pw_passwd;
-	if (required != NULL && strcmp(required, "x") == 0) {
-		struct spwd* shadow = getspnam(pwd->pw_name);
-		if (shadow == NULL)
-			return false;
-		required = shadow->sp_pwdp;
-	}
-	return required == NULL || required[0] == '\0';
+	return pwd != NULL && r5_admin_has_no_password(pwd->pw_name);
 }
 
 
@@ -3013,7 +3004,17 @@ update_profile(BMessage* request, BString& error)
 	if (password != NULL && password[0] != '\0') {
 		pwd = getpwnam(account);
 		const char* current = request->GetString("current", "");
-		if (self && !account_password_matches(pwd, current)) {
+		if (self && !is_guest_account(account)
+			&& account_has_no_password(pwd)) {
+			// There is nothing to check. A program must not set the first
+			// password by itself and then use it with sudo, so the person
+			// says Yes in the administrator prompt first.
+			if (!sender_may_change(request)) {
+				error = B_TRANSLATE("This account has no password yet. Open "
+					"the lock at the bottom first.");
+				return B_PERMISSION_DENIED;
+			}
+		} else if (self && !account_password_matches(pwd, current)) {
 			error = B_TRANSLATE("That password is not right.");
 			return B_PERMISSION_DENIED;
 		}
@@ -3190,6 +3191,7 @@ list_accounts(BMessage* request, BMessage& reply)
 		reply.AddInt32("uid", (int32)pwd->pw_uid);
 		reply.AddBool("admin", is_admin_user(pwd));
 		reply.AddBool("disabled", is_disabled_user(pwd->pw_name));
+		reply.AddBool("no password", account_has_no_password(pwd));
 	}
 	endpwent();
 	if (all)
@@ -3735,7 +3737,11 @@ admin_check_password(const char* name, const char* password, BString& error)
 		status = B_NOT_ALLOWED;
 	else if (is_disabled_user(name))
 		status = B_NOT_ALLOWED;
-	else if (!account_password_matches(pwd, password != NULL ? password : ""))
+	else if (account_has_no_password(pwd)) {
+		error = B_TRANSLATE("This account has no password yet. Set one in "
+			"Settings, Users and accounts.");
+		return B_PERMISSION_DENIED;
+	} else if (!account_password_matches(pwd, password != NULL ? password : ""))
 		status = B_PERMISSION_DENIED;
 	else
 		return B_OK;

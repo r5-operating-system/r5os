@@ -521,4 +521,11 @@ bool		r5_admin_is_account_home(const char* home);
 // B_OK also when neither file was there.
 status_t	r5_admin_forget_sessions();
 
+// Added 1 Jan 2027 (issue #6610), at the end. True when the account exists and
+// has no password stored, like the one of Try R5. r5_admin_verify_password()
+// refuses it whatever is typed, so a service asks this first and says why. A
+// locked account ('!' or '*') has one. Reads /etc/shadow: uid 0 only, false
+// for everyone else.
+bool		r5_admin_has_no_password(const char* userName);
+
 #endif	// R5_ADMIN_H

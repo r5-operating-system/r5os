@@ -95,9 +95,10 @@ void	account_open_add_window(BWindow* parent, const BMessenger& page,
 // Opens "Change password". `self`: the signed-in account changes its own
 // password (with the current one). Otherwise an administrator sets a new
 // password for another account, with the note about saved passwords.
+// `noPassword`: there is no current password to ask for.
 void	account_open_password_window(BWindow* parent, const BMessenger& page,
 			const char* name, const char* realName, bool admin, bool self,
-			const BBitmap* photo);
+			bool noPassword, const BBitmap* photo);
 
 
 #endif	// R5_SETTINGS_ACCOUNT_DIALOGS_H
