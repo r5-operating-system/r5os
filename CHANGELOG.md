@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Packages: the cache for unpacked parts is gone again (#6212)
+
+- **What it was:** the changelog of 26 November (`docs/changelog/2026-W48.md`, "Phase 2") says that the package file system keeps unpacked parts of packages, 4 MiB at most. That was never true. The file was never copied to the tree that is built, so no version of R5 had it.
+- **Measured now:** I built it in with counters. After starting the desktop, listing and reading part of the system folder and starting WebPositive, a part had been unpacked before 17 times out of 6750. Unpacking took 5.6 seconds of processor time, so the cache saved about 15 milliseconds, and keeping it up took 44. The pages of a file already stay in memory, which is why a part is hardly ever unpacked twice.
+- **What changed:** the file is removed. Nothing changes in R5 itself.
+- **Tested:** QEMU, AMD64, one run.
+
 ## 2027-01-01 - Connections fits with Apply, and a service that gave up is not announced (#5921)
 
 - **Connections:** with IPv4 or IPv6 on Manual, the Apply button made the page taller than the window. A scroll bar came and the search domain was cut off. The rows of both boxes now stand as close together as in the card above, and the page fits.
