@@ -138,14 +138,14 @@ KeyStoreServer::KeyStoreServer()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fKeyrings(20),
+	fOnceFlags(0),
+	fOnceTeam(-1),
+	fOnceUntil(0),
 	fAdminPort(-1),
 	fPublicPort(-1),
 	fProxyThread(-1),
 	fStoreUnlocked(false),
-	fMemoryOnly(false),
-	fOnceFlags(0),
-	fOnceTeam(-1),
-	fOnceUntil(0)
+	fMemoryOnly(false)
 {
 	memset(fKeyStoreId, 0, sizeof(fKeyStoreId));
 	memset(fProxySecret, 0, sizeof(fProxySecret));
