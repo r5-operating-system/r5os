@@ -47,6 +47,12 @@ All rights reserved.
 #include <PopUpMenu.h>
 #include <MenuItem.h>
 #include <Query.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <GroupView.h>
+#include <Note.h>
+// SPDX-SnippetEnd
 
 #include "Attributes.h"
 #include "Commands.h"
@@ -67,6 +73,11 @@ BQueryContainerWindow::BQueryContainerWindow(LockingList<BWindow>* windowList,
 	:
 	BContainerWindow(windowList, openFlags)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStoppedEarlyNote = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -210,3 +221,35 @@ BQueryContainerWindow::ActiveOnDevice(dev_t device) const
 {
 	return PoseView()->ActiveOnDevice(device);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A search that a disk error ended looks like a short answer. This note above
+	the list says that files can be missing (owner, 1 Jan 2027, #6257). It goes
+	when a new search does reach its end.
+*/
+void
+BQueryContainerWindow::ShowStoppedEarly(bool stoppedEarly)
+{
+	if (stoppedEarly == (fStoppedEarlyNote != NULL) || fRootLayout == NULL)
+		return;
+
+	if (!stoppedEarly) {
+		fStoppedEarlyNote->RemoveSelf();
+		delete fStoppedEarlyNote;
+		fStoppedEarlyNote = NULL;
+		return;
+	}
+
+	BGroupView* box = new BGroupView(B_VERTICAL, 0);
+	box->GroupLayout()->SetInsets(B_USE_SMALL_INSETS);
+	box->AddChild(new BAppearanceKit::BNote(B_TRANSLATE(
+		"The search stopped early. Some files may be missing.")));
+
+	// under the menu bar
+	fRootLayout->AddView(fRootLayout->IndexOfView(fMenuContainer) + 1, box);
+	fStoppedEarlyNote = box;
+}
+// SPDX-SnippetEnd

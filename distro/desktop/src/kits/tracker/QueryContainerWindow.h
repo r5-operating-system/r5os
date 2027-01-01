@@ -56,6 +56,12 @@ public:
 
 			BQueryPoseView*		PoseView() const;
 			bool				ActiveOnDevice(dev_t) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				ShowStoppedEarly(bool stoppedEarly);
+									// a note above the list
+// SPDX-SnippetEnd
 
 protected:
 	virtual	void				CreatePoseView(Model*);
@@ -69,6 +75,12 @@ protected:
 
 private:
 	typedef BContainerWindow	_inherited;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BView*				fStoppedEarlyNote;
+// SPDX-SnippetEnd
 };
 
 } // namespace BPrivate

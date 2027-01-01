@@ -150,6 +150,12 @@ class QueryEntryListCollection : public EntryListBase {
 		bool fDynamicDateQuery;
 		bool fRefreshEveryHour;
 		bool fRefreshEveryMinute;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool fStoppedEarly = false;
+			// a volume gave an error before its end
+		// SPDX-SnippetEnd
 	};
 
 public:
@@ -182,6 +188,11 @@ public:
 	bool DynamicDateQuery() const;
 	bool DynamicDateRefreshEveryHour() const;
 	bool DynamicDateRefreshEveryMinute() const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool StoppedEarly() const;
+	// SPDX-SnippetEnd
 
 private:
 	QueryEntryListCollection(const QueryEntryListCollection&);

@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Tracker: Find says when files can be missing (#6257)
+
+- **Problem:** when a disk gives an error halfway a search, the list was just shorter. Programs can see that since #6285, but Tracker's Find window did not show it.
+- **What changed:** a note above the list says "The search stopped early. Some files may be missing." (owner's choice). `QueryEntryListCollection` remembers that a volume gave an error and still searches the other volumes. The note goes when the search is done again and reaches its end.
+- **Limits:** a volume that refuses the search at the start is still left out without a note.
+
 ## 2027-01-01 - Games: the screen stays on while you play (#5543)
 
 - **Problem:** the code that keeps the screen on for SDL 3 programs was written on 15 December (#5537), but the package in the image was still the one from before it.

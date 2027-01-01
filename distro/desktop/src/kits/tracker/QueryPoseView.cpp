@@ -34,6 +34,11 @@ All rights reserved.
 
 
 #include "QueryPoseView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "QueryContainerWindow.h"
+// SPDX-SnippetEnd
 
 #include <new>
 
@@ -250,6 +255,15 @@ BQueryPoseView::AddPosesCompleted()
 		}
 		fQueryListContainer->ClearOldPoseList();
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BQueryContainerWindow* window
+		= dynamic_cast<BQueryContainerWindow*>(Window());
+	if (window != NULL)
+		window->ShowStoppedEarly(fQueryListContainer->StoppedEarly());
+	// SPDX-SnippetEnd
 
 	_inherited::AddPosesCompleted();
 }
@@ -742,8 +756,17 @@ QueryEntryListCollection::GetNextDirents(struct dirent* buffer, size_t length,
 			result = fQueryListRep->fQueryList.
 				ItemAt(fQueryListRep->fQueryListIndex)->
 					GetNextDirents(buffer, length, count);
-			if (result <= 0)
+			if (result <= 0) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The next volume is still searched, but this one may have
+				// more files (#6257).
+				if (result < 0)
+					fQueryListRep->fStoppedEarly = true;
+				// SPDX-SnippetEnd
 				break;
+			}
 			if (!fQueryListRep->fPathFilters.IsEmpty()) {
 				entry_ref ref(buffer->d_pdev, buffer->d_pino, buffer->d_name);
 				if (!PathFilter(&ref)) {
@@ -856,3 +879,14 @@ QueryEntryListCollection::DynamicDateRefreshEveryMinute() const
 {
 	return fQueryListRep->fRefreshEveryMinute;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+QueryEntryListCollection::StoppedEarly() const
+{
+	return fQueryListRep->fStoppedEarly;
+}
+// SPDX-SnippetEnd
