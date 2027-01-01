@@ -86,7 +86,7 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [x] Step 2: the store face in the R5 Modern look.
    - [x] Step 3: R5's own apps from the R5 package repository.
    - [x] Step 4: the icon.
-   - [~] Step 5: HaikuDepot has no menu item any more since Alpha 1; the program is still in the image.
+   - [x] Step 5: HaikuDepot is not in the image any more (1 Jan 2027).
 
 Zeroconf, AirPrint, AirPlay 1 and the network tray exist. They are not "done" until LAN tests exist.
 
