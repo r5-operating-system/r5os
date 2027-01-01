@@ -65,6 +65,15 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 		// then, based on the information therein, read in the variable
 		// length tail portion as well.
 		status = Parent()->Read(offset, entry, &entryLength, &block);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The checksum is over a length the disk gives: not past what was read.
+		if (status == B_OK && entryLength >= sizeof(descriptor_tag)
+			&& entry->tag().crc_length() > entryLength - sizeof(descriptor_tag)) {
+			status = B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 		if (!status && entryLength >= sizeof(file_id_descriptor)
 			&& entry->tag().init_check(block) == B_OK) {
 			// SPDX-SnippetBegin
@@ -112,6 +121,13 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 			}
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// No valid entry here: say so, or the caller asks for it forever.
+		if (status == B_OK && offset == fPosition)
+			status = B_BAD_DATA;
+		// SPDX-SnippetEnd
 		if (!status)
 			fPosition = offset;
 	}
