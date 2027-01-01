@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Writan and the Power page use the units of your language (#6520)
+
+- **Writan:** a length such as the margin of a page was always written with a point ("2.54 cm"). It has the decimal sign of the person's language now ("2,54 cm"). A point and a comma are both still read.
+- **Power page:** "full in about 1 h 20 min" had English units in every language. They come from `BDurationFormat` now, as in ActivityMonitor.
+- **Still open in #6520:** the other places where the same code is there twice. Nobody sees those.
+
 ## 2027-01-01 - Spelling: the personal word list survives a full disk (#6518)
 
 - **Problem:** the list was emptied and then written again. When the disk was full, or the computer stopped in between, the words were gone.
