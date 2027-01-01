@@ -886,15 +886,27 @@ PageScroller::DoLayout()
 
 
 // The list is 200 wide and a home card at least 280 (AGENTS.md, "Settings
-// window").
+// window"). The list and the window are for text of 12 points and grow with
+// larger text (owner, 1 Jan 2027, #6008): see text_growth().
 static const float kWindowWidth = 1030.0f;
 static const float kSidebarWidth = 200.0f;
 static const float kWindowHeight = 610.0f;
 static const float kMinWindowWidth = 910.0f;
 static const float kMinWindowHeight = 560.0f;
+// The narrowest page for text of 12 points. Where the screen has no room for
+// both, the page comes before a wider list.
+static const float kMinPageWidth = 560.0f;
 
 // How long _IsPageInUse() waits for another window of Settings.
 static const bigtime_t kWindowLockTimeout = 10000;
+
+
+//! How much larger than 12 points the text is; smaller text changes nothing.
+static float
+text_growth()
+{
+	return std::max(1.0f, be_plain_font->Size() / 12.0f);
+}
 
 
 SettingsWindow::SettingsWindow(SettingsManager* manager,
@@ -929,8 +941,12 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fListLayout(NULL),
 	fPageLayout(NULL),
 	fButtonsLayout(NULL),
-	fWantedSize(kWindowWidth, kWindowHeight),
-	fFittedSize(kWindowWidth, kWindowHeight)
+	fGrowth(text_growth()),
+	fListWidth(roundf(kSidebarWidth * fGrowth)),
+	fListFrame(NULL),
+	fWantedSize(roundf(kWindowWidth * fGrowth),
+		roundf(kWindowHeight * fGrowth)),
+	fFittedSize(fWantedSize)
 {
 	fTileFill = r5_settings_tile_fill();
 	fQuietText = r5_settings_quiet_text();
@@ -946,7 +962,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	BScrollView* scrollView = new BAppearanceKit::BOverlayScrollView(
 		"nav-scroll", fList, 0, false, true, B_NO_BORDER);
 	scrollView->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	BView* scroll = new ListFrame(scrollView);
+	fListFrame = new ListFrame(scrollView);
 
 	fLock = new BButton("lock", NULL, new BMessage(kMsgLockButton));
 	fLockHint = new BStringView("lock hint",
@@ -961,26 +977,22 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fDeck = new BView("deck", 0);
 	fCards = new BCardLayout();
 	fDeck->SetLayout(fCards);
-	fDeck->SetExplicitMinSize(BSize(560, 160));
+	fDeck->SetExplicitMinSize(BSize(kMinPageWidth, 160));
 
 	fRevert = new BButton("revert", B_TRANSLATE("Revert"), new BMessage(kMsgRevert));
 	fDefaults = new BButton("defaults", B_TRANSLATE("Defaults"),
 		new BMessage(kMsgDefaults));
 
-	// The list is 200 wide. Search sits under it. The lock, Revert,
-	// and Defaults sit on the bottom row of the right column.
-	// _ApplySizes() sets the room between them.
-	scroll->SetExplicitMinSize(BSize(kSidebarWidth, 160));
-	scroll->SetExplicitMaxSize(BSize(kSidebarWidth, B_SIZE_UNLIMITED));
-
-	fDeck->SetExplicitMinSize(BSize(560, 160));
+	// Search sits under the list. The lock, Revert, and Defaults sit on the
+	// bottom row of the right column. _ApplySizes() sets the width of the
+	// list and the room between them.
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.GetLayout(&fRootLayout)
 		.AddGroup(B_HORIZONTAL, 0, 1)
 			.GetLayout(&fColumnsLayout)
 			.AddGroup(B_VERTICAL, 0, 1)
 				.GetLayout(&fListLayout)
-				.Add(scroll, 1)
+				.Add(fListFrame, 1)
 				.Add(fSearch)
 				.End()
 			.AddGroup(B_VERTICAL, 0, 1)
@@ -1008,7 +1020,7 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fRevert->SetEnabled(false);
 	fDefaults->SetEnabled(false);
 	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
-	ResizeTo(kWindowWidth, kWindowHeight);
+	ResizeTo(fWantedSize.width, fWantedSize.height);
 	CenterOnScreen();
 }
 
@@ -1062,7 +1074,7 @@ SettingsWindow::ModulesLoaded()
 	_BuildSidebar();
 	_ShowHome();
 	SetSizeLimits(kMinWindowWidth, 4096, kMinWindowHeight, 4096);
-	ResizeTo(kWindowWidth, kWindowHeight);
+	ResizeTo(fWantedSize.width, fWantedSize.height);
 	_FitOnScreen();
 }
 
@@ -1219,6 +1231,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case B_FONTS_UPDATED:
+			_FollowText();
 			_ApplySizes();
 			_ReloadIcons();
 			_RemakePage(fCurrent);
@@ -2276,8 +2289,29 @@ SettingsWindow::_FitOnScreen()
 	BRect outer = DecoratorFrame();
 	const float sides = outer.Width() - before.width;
 	const float ends = outer.Height() - before.height;
-	ResizeTo(std::min(fWantedSize.width, room.Width() - sides),
-		std::min(fWantedSize.height, room.Height() - ends));
+	const BSize free(room.Width() - sides, room.Height() - ends);
+
+	// The smallest size grows with the text as far as the screen has room.
+	const BSize least(
+		std::max(kMinWindowWidth,
+			std::min(roundf(kMinWindowWidth * fGrowth), free.width)),
+		std::max(kMinWindowHeight,
+			std::min(roundf(kMinWindowHeight * fGrowth), free.height)));
+	SetSizeLimits(least.width, 4096, least.height, 4096);
+
+	// 24 and 14 are the insets and the room between the columns, as in
+	// _ApplySizes().
+	const float columns = ceilf(be_plain_font->Size() / 13.0f * 38.0f);
+	const float list = std::max(kSidebarWidth,
+		std::min(roundf(kSidebarWidth * fGrowth),
+			floorf(least.width - kMinPageWidth * fGrowth - columns)));
+	if (list != fListWidth) {
+		fListWidth = list;
+		_ApplySizes();
+	}
+
+	ResizeTo(std::min(fWantedSize.width, free.width),
+		std::min(fWantedSize.height, free.height));
 	fFittedSize = Frame().Size();
 	if (fFittedSize == before)
 		return;
@@ -2292,6 +2326,28 @@ SettingsWindow::_FitOnScreen()
 	const float top = std::max(room.top,
 		std::min(outer.top, room.bottom - outer.Height()));
 	MoveBy(left - outer.left, top - outer.top);
+}
+
+
+/*!	The text has another size: the window grows or shrinks with it, also one
+	that the person gave a size of their own.
+*/
+void
+SettingsWindow::_FollowText()
+{
+	const float growth = text_growth();
+	if (growth == fGrowth)
+		return;
+
+	const BSize now = Frame().Size();
+	if (now != fFittedSize)
+		fWantedSize = now;
+	fWantedSize.width = roundf(fWantedSize.width * growth / fGrowth);
+	fWantedSize.height = roundf(fWantedSize.height * growth / fGrowth);
+	// so that _FitOnScreen() does not take it for the person's choice
+	fFittedSize = now;
+	fGrowth = growth;
+	_FitOnScreen();
 }
 
 
@@ -2311,8 +2367,11 @@ SettingsWindow::_ApplySizes()
 	fPageLayout->SetSpacing(u * 12.0f);
 	fButtonsLayout->SetSpacing(u * 6.0f);
 
+	fListFrame->SetExplicitMinSize(BSize(fListWidth, 160));
+	fListFrame->SetExplicitMaxSize(BSize(fListWidth, B_SIZE_UNLIMITED));
+
 	const float height = u * 34.0f;
-	const BSize search(kSidebarWidth, height);
+	const BSize search(fListWidth, height);
 	fSearch->SetExplicitMinSize(search);
 	fSearch->SetExplicitMaxSize(search);
 	fSearch->SetExplicitPreferredSize(search);
