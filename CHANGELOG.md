@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ext2, ext3, ext4: names with accents are found on disks made on ARM (#5856, part)
+
+- **Problem:** a large folder on these file systems has an index, sorted by a number made from each name. Linux on ARM makes that number with unsigned characters, and on x86 with signed ones. The super block says which one a disk uses, but the driver always used the signed way. On a disk made on a Raspberry Pi, for example, R5 did not find a name with an accent in a large folder, and put new ones in the wrong place in the index.
+- **What changed:** the driver looks at that flag (`HTree::_Character()`). `HTree.cpp` and `HTree.h` are now in `distro/rest`.
+- **Tested:** new cases in the ext2 tests rename, delete and make files with accents in a large folder, on a disk of each kind, and let `e2fsck` check the index. The test for the disk made on ARM fails with the old code.
+- **Limits:** a name that R5 put in the wrong place before stays there until `e2fsck -fD` has made the index again.
+
 ## 2027-01-01 - Packages: the cache for unpacked parts is gone again (#6212)
 
 - **What it was:** the changelog of 26 November (`docs/changelog/2026-W48.md`, "Phase 2") says that the package file system keeps unpacked parts of packages, 4 MiB at most. That was never true. The file was never copied to the tree that is built, so no version of R5 had it.

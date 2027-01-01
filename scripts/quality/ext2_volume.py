@@ -56,6 +56,11 @@ LARGE_VOLUMES = {
     "ext4-groups": ["-t", "ext4", "-b", "1024", "-O",
         "^orphan_file,^resize_inode,sparse_super2"],
 }
+# A large folder with these names. The hash of a name with an accent depends on
+# whether characters are signed, as on x86, or not, as on ARM.
+for flag in ("signed", "unsigned"):
+    LARGE_VOLUMES[f"ext4-{flag}"] = VOLUMES["ext4-small-blocks"]
+ACCENTS = [f"{i:03d}" + "\u00e9" * 100 for i in range(80)]
 # What the disk held before, and the options that make mke2fs leave it there. It
 # still writes the inodes: those that it leaves out are cleared by Linux later.
 DISK_HELD = b"Z"
@@ -337,6 +342,12 @@ CASES = {
             for name, content in zip(SAME_HASH, "012fg")}
         | {f"tight/{name}": "" for name in TINY},
         ["n0", "n4"]),
+    "accents": ([(f"rename accents/{name} accents/n{name}", 0)
+            for name in ACCENTS[:40]]
+        + [(f"unlink accents/{name}", 0) for name in ACCENTS[40:60]]
+        + [(f"create /myfs/accents/m{name}", 0) for name in ACCENTS[:20]],
+        {f"accents/n{name}": "" for name in ACCENTS[:40]},
+        [f"accents/{name}" for name in ACCENTS[:60]]),
     "index-full": ([(f"rename bigempty/{BIG[i]} wide/{i:0250d}",
             (0, errno.ENOSPC)) for i in range(40)]
         + [("mkdir /myfs/n", 0)],
@@ -667,7 +678,8 @@ CASES = {
 }
 # The files of last-block that are written as whole pages.
 PAGED = ("first", "later")
-ONLY_ON = {"system-journal": ["ext3", *EXTENTS],
+ONLY_ON = {"accents": ["ext4-signed", "ext4-unsigned"],
+    "system-journal": ["ext3", *EXTENTS],
     "system-copy": ["ext4-backups"],
     "folder-no-size": ["ext4", "ext4-long"],
     "system-indirect": ["ext2", "ext3"],
@@ -1544,6 +1556,11 @@ def make_volume(work: pathlib.Path, volume: str) -> None:
         "-E", options, "-d", str(work / "base"), str(image),
         SIZES.get(volume, "24M")], check=True, capture_output=True,
         timeout=TIMEOUT)
+    if volume in ("ext4-signed", "ext4-unsigned"):
+        debugfs(image, ["mkdir accents",
+            f"set_super_value flags {1 if volume == 'ext4-signed' else 2}"]
+            + [f"write /dev/null accents/{name}" for name in ACCENTS],
+            write=True)
     # -D makes the indexes: mke2fs does not. It exits 1: it changed something.
     process = subprocess.run(["e2fsck", "-fyD", str(image)],
         capture_output=True, timeout=TIMEOUT)
