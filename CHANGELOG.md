@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Find - says when a file on a bad disk can't be read (#6696)
+
+**Problem.** When a disk gives an error, a file that cannot be read was left out of the results without a word. There were two places: Tracker left out a file that it could not open, and BFS skipped a file during the search.
+
+**What changed.**
+
+- Find shows its note "The search stopped early. Some files may be missing." in both cases. A file that was deleted in the meantime does not count.
+- BFS reports at the end of a search that a file could not be read. It still gives every other file.
+- Opening a file on a bad spot gives "I/O error" now. BFS said "No such file or directory", which is not true: the file is there, the disk is bad.
+
+**Limits.** Other file systems were not changed.
+
+**Tested.** In QEMU, with a BFS disk of 1,201 files. A read error on the description of one file: the other 1,200 are listed and the note is there; without this change there was no note. A read error in the name index gave the note too, as before.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
