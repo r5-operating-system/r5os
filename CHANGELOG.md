@@ -13,6 +13,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - NTFS: a full disk says so, and a deleted file is gone at once (#6494)
+
+- **Problem 1:** a program could write more to an NTFS disk than fits, without an error. In QEMU `dd` wrote 3.5 GB to a disk of 3 GB before it stopped, and then with "I/O error". The file only got a hole at the end, and its clusters came later, from the file cache, when no program could be told that they did not fit. What did not fit was lost.
+- **Problem 2:** when such a file was deleted, the disk stayed busy, and its space was not free. The kernel still had pages of the file, could not write them and tried again. In QEMU unmounting took 5 seconds.
+- **What changed:** `fs_write()` gives the file its clusters when it gets longer (`extend_for_write()`), so a program gets "No space left on device" at the write that does not fit. What lies between the old end and the new data stays a hole. Compressed files work as before.
+- **Deleted files:** pages of a file that is deleted, and that no program has open or mapped, are not written any more. Such a file cannot be opened again, and its hidden name cannot become a real one, because part of its data may be missing.
+- **Limit:** data that is written into a hole inside a file, and all data of a compressed file, still gets its clusters later.
+- **Tested:** `scripts/test-ntfs.sh`, with two new parts: `space` and `deleted`. The run in R5 follows with the next build.
+
 ## 2027-01-01 - MIDI 2.0: a program can read a MIDI 1.0 device as packets (#4520)
 
 - **What is new:** `midi2_input_init()` and `midi2_input_add()` in `libmidi2.so` (`<Midi2Input.h>`) turn MIDI 1.0 bytes into Universal MIDI Packets. A MIDI 2.0 program calls them from its own `Data()`, and then reads every device in the same way. It chooses between packets with the MIDI 1.0 values (type 0x2) and with scaled values (type 0x4).

@@ -12,7 +12,8 @@
 #                                         and ntfs.h from <dir>
 #   scripts/test-ntfs.sh ... <part>       one part: memory, folders, open, names,
 #                                         unsaved, busy, user, unmount, paths, rules,
-#                                         short, full or last
+#                                         short, full, deleted,
+#                                         space or last
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 haiku=${HAIKU:-$HOME/r5os/haiku}
