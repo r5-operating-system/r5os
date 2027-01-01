@@ -341,10 +341,15 @@ write_guest_features(void* cookie, uint64 features)
 	CALLED();
 	virtio_pci_sim_info* bus = (virtio_pci_sim_info*)cookie;
 	if (bus->virtio1) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// "device_feature" is what the device offers, and can only be read.
 		volatile uint32 *select = (uint32*)(bus->commonCfgAddr
-			+ offsetof(struct virtio_pci_common_cfg, device_feature_select));
+			+ offsetof(struct virtio_pci_common_cfg, driver_feature_select));
 		volatile uint32 *feature = (uint32*)(bus->commonCfgAddr
-			+ offsetof(struct virtio_pci_common_cfg, device_feature));
+			+ offsetof(struct virtio_pci_common_cfg, driver_feature));
+		// SPDX-SnippetEnd
 		*select = 0;
 		*feature = features & 0xffffffff;
 		*select = 1;
@@ -565,6 +570,17 @@ setup_queue(void* cookie, uint16 queue, phys_addr_t phy, phys_addr_t phyAvail,
 		volatile uint16* queueSelect = (uint16*)(bus->commonCfgAddr
 			+ offsetof(struct virtio_pci_common_cfg, queue_select));
 		*queueSelect = queue;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The ring can be smaller than the one the device proposed. The
+		// available ring is right behind the descriptors (vring_init()),
+		// which are 16 bytes each.
+		volatile uint16* queueSize = (volatile uint16*)(bus->commonCfgAddr
+			+ offsetof(struct virtio_pci_common_cfg, queue_size));
+		*queueSize = (phyAvail - phy) / 16;
+		// SPDX-SnippetEnd
 
 		volatile uint64* queueDesc = (volatile uint64*)(bus->commonCfgAddr
 			+ offsetof(struct virtio_pci_common_cfg, queue_desc));
