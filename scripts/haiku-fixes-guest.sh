@@ -126,7 +126,7 @@ note "id: $(id)"
 shot hf-desktop                      # the host learns the screen size
 
 # ---- #5363 mount question by file system (R5 #4667) ------------------------
-if [ -z "$(ls /dev/disk/virtual/virtio 2> /dev/null)" ]; then
+if [ -z "$(ls /dev/disk/virtual/virtio_block 2> /dev/null)" ]; then
 	info 5363 "no test disks attached (TRTEST_DISKS), skipped"
 else
 	note "5363 before: $(df 2>&1 | grep -i 'TR' | oneline)"
