@@ -1178,8 +1178,26 @@ Interface::SetDown()
 
 	DatalinkTable::Iterator iterator = fDatalinkTable.GetIterator();
 	while (domain_datalink* datalink = iterator.Next()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Each of them takes one off the count, and the last one closes the
+		// device. That has to wait: the next one can still need the device, to
+		// leave its groups.
+		atomic_add((int32*)&fDeviceInterface->up_count, 1);
+		// SPDX-SnippetEnd
 		datalink->first_info->interface_down(datalink->first_protocol);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the one from _SetUp()
+	if (fDeviceInterface->up_count != 0
+		&& atomic_add((int32*)&fDeviceInterface->up_count, -1) == 1) {
+		down_device_interface(fDeviceInterface);
+	}
+	// SPDX-SnippetEnd
 
 	flags &= ~IFF_UP;
 
