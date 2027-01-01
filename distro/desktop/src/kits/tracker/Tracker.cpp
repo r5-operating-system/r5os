@@ -802,7 +802,10 @@ TTracker::MessageReceived(BMessage* message)
 				if (window == NULL || window == closing
 					|| window->TargetModel() == NULL)
 					continue;
-				shown = window->TargetModel()->NodeRef()->device == device;
+				node_ref windowNode;
+				entry_ref windowRef;
+				window->PoseView()->GetTarget(&windowNode, &windowRef);
+				shown = windowNode.device == device;
 			}
 			if (!shown)
 				ReleaseArchiveVolume(device);
@@ -1962,16 +1965,22 @@ TTracker::CloseWindowAndChildren(const node_ref* node)
 			fWindowList.ItemAt(index));
 		if (window && window->TargetModel()) {
 			BEntry wind_entry;
-			wind_entry.SetTo(window->TargetModel()->EntryRef());
-
-			if ((*window->TargetModel()->NodeRef() == *node)
-				|| dir.Contains(&wind_entry)) {
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			node_ref windowNode;
+			entry_ref windowRef;
+			window->PoseView()->GetTarget(&windowNode, &windowRef);
+			wind_entry.SetTo(&windowRef);
+			const bool inside = windowNode == *node
+				|| dir.Contains(&wind_entry);
+			if (inside) {
 				// ToDo:
 				// get rid of the Remove here, BContainerWindow::Quit does it
 				fWindowList.RemoveItemAt(index);
 				closeList.AddItem(window);
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 
