@@ -13,6 +13,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - rules for incoming messages work (#3150)
+
+**Problem.** In the E-mail settings you can add a rule: move a message with a certain subject, or set it as read. The rules did nothing. They looked for a field called "Subject" in a place where it has another name, and the message got its place before the rule had its turn.
+
+**What changed.**
+
+- A rule reads the field from the message itself, so every field works, also `List-Id`.
+- "spam" is found in the middle of a subject too. `*` and `?` still work, and `REGEX:` does as well.
+- The message really goes to the folder of the rule, and keeps its name unless that one is taken there.
+- "Set as read" stays set.
+
+**Limits.** The folder must be on the same disk as the mail. The part for IMAP compiles, and was not tried with an IMAP server.
+
+**Tested.** In QEMU with a small POP3 server and four messages: two with "spam" in the subject (one of them encoded) went to `mail/spam`, one from "boss" was set as read, and one stayed new in `mail/in`. The next check did not fetch them again.
+
 ## 2027-01-01 - Headers - netinet/ip6.h can be used on its own (#3350)
 
 **Problem.** A program that includes `netinet/ip6.h` first did not compile: the header uses types from two others without including them.
