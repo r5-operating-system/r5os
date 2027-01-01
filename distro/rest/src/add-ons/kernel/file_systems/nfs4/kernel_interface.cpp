@@ -432,9 +432,11 @@ nfs4_io(fs_volume* volume, fs_vnode* vnode, void*, io_request* request)
 	// SPDX-License-Identifier: MIT
 	status_t result = inode->GetFileSystem()->IOQueue()->EnqueueJob(IORequest,
 		args);
-	// SPDX-SnippetEnd
-	if (result != B_OK)
+	if (result != B_OK) {
+		delete args;
 		notify_io_request(request, result);
+	}
+	// SPDX-SnippetEnd
 
 	return result;
 }

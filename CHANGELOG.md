@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - NFS4: old data no longer comes back after a file was made shorter (#5938)
+
+- **Problem:** the pages of a file go to the server through a queue. A file could become shorter while such a write waited, and then longer again with a hole. The old data then still went to the server, and came back where zeros should be.
+- **What changed:** every queued write remembers the smallest size that the file had since it was queued (`QueuedWrite::fLimit`), and stops there. Nothing waits for it.
+- **Also:** `JobIO()` never freed its arguments, so every read and write of pages on an NFS4 share left a small piece of kernel memory behind. Haiku has the same fault.
+- **Limit:** a write that was chosen just before the file became shorter, but that is not in the queue yet, is not covered. The same goes for a file that another computer makes shorter.
+- **Tested:** compiled with R5's compiler. The run in R5 follows with the next build.
+
 ## 2027-01-01 - NFS4 and the live system: two programs can append to one file (#6094)
 
 - **NFS4:** two programs on one computer that append to the same file at the same time could get the same place in it, and then one overwrote the other. A write now finds its place, and makes the file longer, under a lock of that file (`Inode::fAppendLock`), and keeps it until the data is in the cache. Making the file shorter takes that lock too, and so does taking over the size from the server (`RevalidateFileCache()`). Before, both could throw away data that was just written. The independent review found those two. Two computers that append to the same file on a server can still do this to each other. That is a limit of NFS.

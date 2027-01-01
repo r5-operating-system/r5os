@@ -63,6 +63,19 @@ struct UnstableFile : DoublyLinkedListLinkImpl<UnstableFile> {
 };
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A write of the cache that waits for its turn, or that runs now. */
+struct QueuedWrite : DoublyLinkedListLinkImpl<QueuedWrite> {
+								QueuedWrite() : fLimit(UINT64_MAX) {}
+
+			// The smallest size that the file had since the write was queued.
+			// What was behind it is old, also when the file is longer again.
+			uint64				fLimit;
+};
+// SPDX-SnippetEnd
+
 class Inode : public NFS4Inode {
 public:
 	static			status_t	CreateInode(FileSystem* fs, const FileInfo& fi,
@@ -83,7 +96,7 @@ public:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	inline			uint64		WritableSize();
+					uint64		WritableSize();
 	// SPDX-SnippetEnd
 
 	inline			uint64		Change();
@@ -209,8 +222,13 @@ public:
 
 	static inline	ino_t		FileIdToInoT(uint64 fileid);
 
-					void		BeginAIOOp();
-					void		EndAIOOp();
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					void		BeginAIOOp(QueuedWrite* write = NULL);
+					void		StartWrite(QueuedWrite* write);
+					void		EndAIOOp(QueuedWrite* write = NULL);
+					// SPDX-SnippetEnd
 					bool		AIOIncomplete();
 	inline			void		WaitAIOComplete();
 
@@ -253,6 +271,7 @@ private:
 									const char* data, UnstableWrite* unstable);
 					void		_RemoveUnstableWrite(UnstableWrite* unstable);
 					void		_TruncateUnstableWrites(uint64 size);
+					void		_LimitQueuedWrites(uint64 size);
 					uint64		_UnstableEnd();
 					void		_ReadUnstable(uint64 offset, uint32 requested,
 									char* buffer, uint32* _length, bool* _eof);
@@ -334,6 +353,13 @@ private:
 					sem_id		fAIOWait;
 					uint32		fAIOCount;
 					mutex		fAIOLock;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// both with fAIOLock locked
+					DoublyLinkedList<QueuedWrite> fQueuedWrites;
+					QueuedWrite* fRunningWrite;
+					// SPDX-SnippetEnd
 					uint32		fOpenStateReleasesPending;
 
 					bool		fStale;
@@ -401,18 +427,6 @@ Inode::MaxFileSize()
 {
 	return fMaxFileSize;
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Data behind this is not written to the server. */
-inline uint64
-Inode::WritableSize()
-{
-	return min_c(fMaxFileSize, fWriteLimit);
-}
-// SPDX-SnippetEnd
 
 
 inline uint64

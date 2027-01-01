@@ -46,6 +46,7 @@ Inode::Inode()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fWriteLimit = UINT64_MAX;
+	fRunningWrite = NULL;
 	mutex_init(&fAppendLock, "nfs4 Inode::fAppendLock");
 
 	mutex_init(&fCommitLock, "nfs4 Inode::fCommitLock");
@@ -895,6 +896,7 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		if (result == B_OK) {
 			fMaxFileSize = st->st_size;
 			_TruncateUnstableWrites(st->st_size);
+			_LimitQueuedWrites(st->st_size);
 		}
 		fWriteLimit = UINT64_MAX;
 	}
@@ -1426,10 +1428,21 @@ Inode::SyncAndCommit(bool force, OpenStateCookie* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\a write is NULL for a read. */
+// SPDX-SnippetEnd
 void
-Inode::BeginAIOOp()
+Inode::BeginAIOOp(QueuedWrite* write)
 {
 	MutexLocker _(fAIOLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (write != NULL)
+		fQueuedWrites.Add(write);
+	// SPDX-SnippetEnd
 	fAIOCount++;
 	if (fAIOCount == 1)
 		acquire_sem(fAIOWait);
@@ -1440,10 +1453,14 @@ Inode::BeginAIOOp()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void
-Inode::EndAIOOp()
+Inode::EndAIOOp(QueuedWrite* write)
 {
 	MutexLocker AIOLocker(fAIOLock);
 	ASSERT(fAIOCount > 0);
+	if (write != NULL)
+		fQueuedWrites.Remove(write);
+	if (write == fRunningWrite)
+		fRunningWrite = NULL;
 
 	MutexLocker stateLocker;
 	if (fOpenStateReleasesPending > 0) {
@@ -1463,6 +1480,48 @@ Inode::EndAIOOp()
 		}
 	}
 	release_sem(fAIOWait);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	It is the turn of \a write. The queue has one thread, so no other write of the
+	cache runs.
+*/
+void
+Inode::StartWrite(QueuedWrite* write)
+{
+	MutexLocker _(fAIOLock);
+	fRunningWrite = write;
+}
+
+
+/*!	Data of the cache behind this is not written to the server. Only for the write
+	that runs now.
+*/
+uint64
+Inode::WritableSize()
+{
+	MutexLocker _(fAIOLock);
+	const uint64 limit
+		= fRunningWrite != NULL ? fRunningWrite->fLimit : UINT64_MAX;
+	return min_c(limit, min_c(fMaxFileSize, fWriteLimit));
+}
+
+
+/*!	The file is \a size bytes long now. The writes that are queued do not bring
+	back what was behind that.
+	@pre fWriteLock is write-locked.
+*/
+void
+Inode::_LimitQueuedWrites(uint64 size)
+{
+	MutexLocker _(fAIOLock);
+	DoublyLinkedList<QueuedWrite>::Iterator iterator = fQueuedWrites.GetIterator();
+	while (QueuedWrite* write = iterator.Next())
+		write->fLimit = min_c(write->fLimit, size);
 }
 // SPDX-SnippetEnd
 

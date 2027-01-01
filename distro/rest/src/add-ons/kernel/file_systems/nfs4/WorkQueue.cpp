@@ -9,6 +9,8 @@
 
 #include "WorkQueue.h"
 
+#include <AutoDeleter.h>
+
 #include <io_requests.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -167,8 +169,14 @@ WorkQueue::EnqueueJob(JobType type, void* args)
 
 	entry->fType = type;
 	entry->fArguments = args;
-	if (type == IORequest)
-		reinterpret_cast<IORequestArgs*>(args)->fInode->BeginAIOOp();
+	if (type == IORequest) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		IORequestArgs* request = reinterpret_cast<IORequestArgs*>(args);
+		request->fInode->BeginAIOOp(request->Write());
+		// SPDX-SnippetEnd
+	}
 
 	MutexLocker locker(fQueueLock);
 	// SPDX-SnippetBegin
@@ -176,8 +184,10 @@ WorkQueue::EnqueueJob(JobType type, void* args)
 	// SPDX-License-Identifier: MIT
 	if (fStopped) {
 		locker.Unlock();
-		if (type == IORequest)
-			reinterpret_cast<IORequestArgs*>(args)->fInode->EndAIOOp();
+		if (type == IORequest) {
+			IORequestArgs* request = reinterpret_cast<IORequestArgs*>(args);
+			request->fInode->EndAIOOp(request->Write());
+		}
 		delete entry;
 		return B_CANCELED;
 	}
@@ -350,6 +360,16 @@ WorkQueue::JobIO(IORequestArgs* args)
 {
 	ASSERT(args != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ObjectDeleter<IORequestArgs> argsDeleter(args);
+	// not after the request is done: it is gone then
+	QueuedWrite* write = args->Write();
+	if (write != NULL)
+		args->fInode->StartWrite(write);
+	// SPDX-SnippetEnd
+
 	uint64 offset = io_request_offset(args->fRequest);
 	uint64 length = io_request_length(args->fRequest);
 
@@ -364,7 +384,7 @@ WorkQueue::JobIO(IORequestArgs* args)
 	// SPDX-SnippetEnd
 	if (buffer == NULL) {
 		notify_io_request(args->fRequest, B_NO_MEMORY);
-		args->fInode->EndAIOOp();
+		args->fInode->EndAIOOp(write);
 		return;
 	}
 
@@ -379,7 +399,7 @@ WorkQueue::JobIO(IORequestArgs* args)
 		if (offset >= fileSize) {
 			free(buffer);
 			notify_io_request(args->fRequest, B_BAD_VALUE);
-			args->fInode->EndAIOOp();
+			args->fInode->EndAIOOp(write);
 			return;
 		}
 		if (length > fileSize - offset)
@@ -443,7 +463,7 @@ WorkQueue::JobIO(IORequestArgs* args)
 	// SPDX-SnippetEnd
 
 	notify_io_request(args->fRequest, result);
-	args->fInode->EndAIOOp();
+	args->fInode->EndAIOOp(write);
 }
 
 
