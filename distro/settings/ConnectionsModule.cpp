@@ -1387,6 +1387,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 			.AddTextControl(fMask4, 0, 2, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter4, 0, 3, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply4)
@@ -1423,6 +1424,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 			.AddTextControl(fMask6, 0, 3, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter6, 0, 4, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply6)
@@ -1510,7 +1512,7 @@ ConnectionsView::_AddressBox(const char* name, const char* title,
 	float u = network_unit();
 	BBox* box = new FilledBox(name);
 	box->SetLabel(new BoxTitle(title));
-	group = new BGroupView(B_VERTICAL, u * 6);
+	group = new BGroupView(B_VERTICAL, 0);
 	group->SetViewColor(network_box_fill());
 	group->GroupLayout()->SetInsets(u * 12, u * 8, u * 12, u * 12);
 	box->AddChild(group);
