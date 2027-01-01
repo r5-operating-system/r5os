@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Icon-O-Matic - Delete removes the chosen transformer (#3199)
+
+**Problem.** Choose a transformer, press Delete, and its name was gone instead of the transformer. The program went to the name field each time you chose one.
+
+**What changed.** Choosing a transformer leaves the keyboard with the list.
+
+**Tested.** In QEMU: Delete and Backspace both remove a chosen Stroke, and undo brings it back.
+
 ## 2027-01-01 - Kernel - the system cannot be unmounted, not even by force (#3696)
 
 **Problem.** `unmount -f /boot/system` took the running system away. After that not even `ls` worked, and R5 could not shut down the normal way.
