@@ -167,6 +167,8 @@ On AMD the processor word has no HWP bit and no EST bits, as in Linux, and no `_
 
 When a CPU's processor took neither `_OSC` nor `_PDC`, or no processor was found, one `R5 ACPI: processor _OSC and _PDC: cpu N was not told` line says so, and `intel_pstates` leaves HWP off if the firmware left it off (`intel_pstates: HWP not enabled: the ACPI processor handshake did not reach every processor`); the legacy P-states are used, as with `r5_intel_no_hwp`.
 
+Firmware such as coreboot can have no processor with an `_OSC` or a `_PDC` at all. Then there is nothing to tell, and the firmware does not wait for bit 12 either. The line is `R5 ACPI: no processor has _OSC or _PDC, nothing to tell`, the result is `R5_ACPI_PROCESSOR_NO_METHODS`, and `intel_pstates` uses HWP as usual (issue #5637). Linux does the same.
+
 The syslog has one `R5 ACPI: platform _OSC:` line and one `R5 ACPI: processor` line per processor, with the bits sent and the bits returned. `x86_acpi_cstates` no longer evaluates `_OSC` or `_PDC` itself; `r5_acpi_processor_result()` tells a module what happened.
 
 ### Intel HWP

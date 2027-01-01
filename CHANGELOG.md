@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Intel: HWP also works on firmware that has nothing to be told (#5637)
+
+- **Problem:** before the kernel turns on HWP (the processor picks its own speed), it tells the firmware so with `_OSC` or `_PDC`. When that does not work, HWP stays off, because some ThinkPads hang otherwise (#5614). Firmware without either method, such as coreboot, got the same answer as firmware that refused, so HWP stayed off for nothing.
+- **What changed:** the handshake now has its own result for this, `R5_ACPI_PROCESSOR_NO_METHODS`, and `intel_pstates` uses HWP then. Linux does the same. One processor with a method is enough for the old, careful way.
+
 ## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
 
 - **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.
