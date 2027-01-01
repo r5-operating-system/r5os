@@ -510,6 +510,8 @@ private:
 			bool				_R5AdoptScale();
 			// HDR (docs/design/HDR.md), all windows locked
 			Screen*				_R5ScreenForClient(int32 clientID);
+			status_t			_R5SetWhite(int32 screenID, int32 white,
+									bool store);
 			int32				_R5White(::HWInterface* screen,
 									const r5_display_hdr_info& light) const;
 			status_t			_R5AdoptHDR();
