@@ -404,6 +404,13 @@ DownloadWindow::_DownloadStarted(BWebDownload* download)
 			item->View());
 		if (!view)
 			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A download that still runs keeps its place in the list (#6417)
+		if (view->URL() == download->URL() && view->Download() != NULL)
+			continue;
+		// SPDX-SnippetEnd
 		if (view->URL() == download->URL()) {
 			index = i;
 			view->RemoveSelf();

@@ -2163,8 +2163,11 @@ arch_cpu_init_post_vm(kernel_args* args)
 	// if available enable UMIP (User-Mode Instruction Prevention): a program
 	// cannot read where the kernel's descriptor tables are
 	if (x86_check_feature(IA32_FEATURE_UMIP, FEATURE_7_ECX)) {
-		dprintf("enable UMIP\n");
-		call_all_cpus_sync(add_to_cr4, (void*)IA32_CR4_UMIP);
+		if (!get_safemode_boolean(B_SAFEMODE_DISABLE_UMIP, false)) {
+			dprintf("enable UMIP\n");
+			call_all_cpus_sync(add_to_cr4, (void*)IA32_CR4_UMIP);
+		} else
+			dprintf("UMIP disabled per safemode setting\n");
 	}
 
 	// Intel names it together with IBRS, AMD by itself; the register is the

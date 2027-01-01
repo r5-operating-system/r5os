@@ -242,7 +242,13 @@ private:
 			void*		fMap;
 			bool		fUnlinked;
 			bool		fHasExtraAttributes;
-			ext2_inode	fNode;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The structure is packed, and DataStream has pointers to the
+			// block numbers in it.
+			ext2_inode	fNode __attribute__((aligned(8)));
+			// SPDX-SnippetEnd
 			uint32		fNodeSize;
 				// Inodes have a variable size, but the important
 				// information is always the same size (except in ext4)

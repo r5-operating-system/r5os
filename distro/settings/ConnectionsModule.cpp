@@ -1361,7 +1361,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	// IPv4 and IPv6 are built as InterfaceAddressView of the Network
 	// program builds them: the labels right-aligned through the layout
-	// builder, Apply in its own row under the grid.
+	// builder, Apply in its own row under the grid. The rows stand as close
+	// as in the card above, so the page fits 1030 by 610 with Apply (#5921).
 	float minimumWidth = be_control_look->DefaultItemSpacing() * 15;
 
 	// IPv4
@@ -1380,12 +1381,13 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply4->AddInt32("family", AF_INET);
 	fApply4 = new BButton("apply4", B_TRANSLATE("Apply"), apply4);
 	BLayoutBuilder::Group<>(group4)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode4, 0, 0, B_ALIGN_RIGHT)
 			.AddTextControl(fAddress4, 0, 1, B_ALIGN_RIGHT)
 			.AddTextControl(fMask4, 0, 2, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter4, 0, 3, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply4)
@@ -1414,7 +1416,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply6->AddInt32("family", AF_INET6);
 	fApply6 = new BButton("apply6", B_TRANSLATE("Apply"), apply6);
 	BLayoutBuilder::Group<>(group6)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode6, 0, 0, B_ALIGN_RIGHT)
 			.Add(fAddressesLabel, 0, 1)
 			.Add(fAddresses6, 1, 1)
@@ -1422,6 +1424,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 			.AddTextControl(fMask6, 0, 3, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter6, 0, 4, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply6)
@@ -1467,13 +1470,16 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, u * 12)
 		.Add(listBox)
-		.AddGroup(B_VERTICAL, u * 12)
-			.Add(fDeviceBox)
-			.AddGroup(B_HORIZONTAL, u * 12)
-				.Add(box4, 1)
-				.Add(box6, 1)
+		// the glue in a group of its own, or there is another 12 below DNS
+		.AddGroup(B_VERTICAL, 0)
+			.AddGroup(B_VERTICAL, u * 12)
+				.Add(fDeviceBox)
+				.AddGroup(B_HORIZONTAL, u * 12)
+					.Add(box4, 1)
+					.Add(box6, 1)
+					.End()
+				.Add(boxDns)
 				.End()
-			.Add(boxDns)
 			.AddGlue()
 			.End();
 }
@@ -1509,7 +1515,7 @@ ConnectionsView::_AddressBox(const char* name, const char* title,
 	float u = network_unit();
 	BBox* box = new FilledBox(name);
 	box->SetLabel(new BoxTitle(title));
-	group = new BGroupView(B_VERTICAL, u * 6);
+	group = new BGroupView(B_VERTICAL, 0);
 	group->SetViewColor(network_box_fill());
 	group->GroupLayout()->SetInsets(u * 12, u * 8, u * 12, u * 12);
 	box->AddChild(group);

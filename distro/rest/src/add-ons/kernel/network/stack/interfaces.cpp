@@ -1376,6 +1376,12 @@ Interface::_SetUp()
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const uint32 upCount = fDeviceInterface->up_count;
+
+	// SPDX-SnippetEnd
 	RecursiveLocker interfacesLocker(sLock);
 	SetBusy(true);
 	interfacesLocker.Unlock();
@@ -1397,7 +1403,17 @@ Interface::_SetUp()
 					secondDatalink->first_protocol);
 			}
 
-			down_device_interface(fDeviceInterface);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A protocol that went down again has put back the count, and
+			// then the device is down already. Otherwise this must do it, or
+			// the next try would take the device for up.
+			if (fDeviceInterface->up_count == upCount
+				&& --fDeviceInterface->up_count == 0) {
+				down_device_interface(fDeviceInterface);
+			}
+			// SPDX-SnippetEnd
 			SetBusy(false);
 			return status;
 		}

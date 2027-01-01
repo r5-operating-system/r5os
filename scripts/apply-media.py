@@ -54,6 +54,7 @@ FILES = (
     "src/kits/media/MediaFile.cpp",
     "src/kits/media/MediaTrack.cpp",
     "src/kits/media/PluginManager.cpp",
+    "src/kits/media/experimental/AdapterIO.cpp",
     "headers/private/media/PluginManager.h",
     "headers/private/media/DecoderPicture.h",
     # R5: the end and the start of a track, and a track without a format
@@ -71,6 +72,7 @@ FILES = (
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.h",
     # R5: HDR films on an ordinary screen
     "src/add-ons/media/plugins/ffmpeg/AVFormatReader.cpp",
+    "src/add-ons/media/plugins/http_streamer/HTTPMediaIO.cpp",
     "src/add-ons/media/plugins/ffmpeg/HDRColors.cpp",
     "src/add-ons/media/plugins/ffmpeg/HDRColors.h",
     "src/add-ons/media/plugins/ffmpeg/HDRPicture.cpp",

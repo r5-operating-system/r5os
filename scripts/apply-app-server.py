@@ -72,6 +72,8 @@ def main() -> int:
     copy("drawing/Painter/drawing_modes/PixelFormat.h",
         app / "drawing" / "Painter" / "drawing_modes" / "PixelFormat.h")
     copy("drawing/comp_op.h", app / "drawing" / "comp_op.h")
+    copy("drawing/Painter/bitmap_painter/BitmapPainter.cpp",
+        app / "drawing" / "Painter" / "bitmap_painter" / "BitmapPainter.cpp")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
     # Bitmaps in a layer, whose buffer starts at an offset (#6506).
