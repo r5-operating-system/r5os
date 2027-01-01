@@ -31,6 +31,13 @@
 #include "libhttpd/libhttpd.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// far more than the headers of a browser; PoorMan takes no uploads
+static const size_t kMaxRequestSize = 64 * 1024;
+// SPDX-SnippetEnd
+
 PoorManServer::PoorManServer(const char* webDir,
 	int32 maxConns,	bool listDir,const char* idxName)
 	:fIsRunning(false),
@@ -316,17 +323,32 @@ int32 PoorManServer::_Worker(void* data)
 
 	setsockopt(hc->conn_fd, SOL_SOCKET, SO_RCVTIMEO, &kTimeVal,
 		sizeof(struct timeval));
-	retval = recv(
-		hc->conn_fd,
-		&(hc->read_buf[hc->read_idx]),
-		hc->read_size - hc->read_idx,
-		0
-	);
-	if (retval < 0)
-		goto cleanup;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A request can be larger than the buffer starts with, and come in parts
+	// (#3578).
+	int gotRequest;
+	do {
+		if (hc->read_idx >= hc->read_size) {
+			if (hc->read_size >= kMaxRequestSize) {
+				gotRequest = GR_BAD_REQUEST;
+				break;
+			}
+			httpd_realloc_str(&hc->read_buf, &hc->read_size,
+				hc->read_size + 1000);
+		}
+		retval = recv(hc->conn_fd, &hc->read_buf[hc->read_idx],
+			hc->read_size - hc->read_idx, 0);
+		if (retval <= 0)
+			goto cleanup;
 
-	hc->read_idx += retval;
-	switch(httpd_got_request(hc)) {
+		hc->read_idx += retval;
+		gotRequest = httpd_got_request(hc);
+	} while (gotRequest == GR_NO_REQUEST);
+	// SPDX-SnippetEnd
+
+	switch (gotRequest) {
 		case GR_GOT_REQUEST:
 			break;
 		case GR_BAD_REQUEST:
