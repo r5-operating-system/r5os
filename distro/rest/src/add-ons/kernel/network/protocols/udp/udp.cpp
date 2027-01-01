@@ -1417,6 +1417,20 @@ UdpEndpoint::DeliverData(net_buffer *_buffer)
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The group is joined on the IP level, which knows nothing about ports: as
+	// in _DemuxBroadcast(), only what is meant for this socket goes in (#3682).
+	if (LocalAddress().Port()
+			!= Domain()->address_module->get_port(buffer->destination)
+		|| (!PeerAddress().IsEmpty(true)
+			&& !PeerAddress().EqualTo(buffer->source, true))) {
+		gBufferModule->free(buffer);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	status = Enqueue(buffer);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
