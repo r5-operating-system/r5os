@@ -112,41 +112,13 @@ HaikuMailFormatFilter::HeaderFetched(entry_ref& ref, BFile& file,
 	attributes.AddString(B_MAIL_ATTR_ACCOUNT, fAccountName);
 
 	BString header;
-	off_t size;
-	if (file.GetSize(&size) == B_OK) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// Only the header, not the whole message: a message of a gigabyte
-		// is not read into memory to find its subject (code review S10,
-		// Dec 2026). 256 KiB holds any real header.
-		static const off_t kMaxHeaderSize = 256 * 1024;
-		if (size > kMaxHeaderSize)
-			size = kMaxHeaderSize;
-// SPDX-SnippetEnd
-		char* buffer = header.LockBuffer(size);
-		if (buffer == NULL)
-			return B_NO_MEMORY;
-
-		ssize_t bytesRead = file.Read(buffer, size);
-		if (bytesRead < 0)
-			return bytesRead;
-		if (bytesRead != size)
-			return B_IO_ERROR;
-
-		header.UnlockBuffer(size);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// The header ends at the first empty line (RFC 5322, 2.1).
-		int32 end = header.FindFirst("\r\n\r\n");
-		int32 bareEnd = header.FindFirst("\n\n");
-		if (end < 0 || (bareEnd >= 0 && bareEnd < end))
-			end = bareEnd;
-		if (end >= 0)
-			header.Truncate(end + 1);
-// SPDX-SnippetEnd
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = read_mail_header(file, header);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	for (int i = 0; gDefaultFields[i].rfc_name; ++i) {
 		BString target;
