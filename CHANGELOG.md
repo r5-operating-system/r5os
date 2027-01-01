@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - exFAT: the host test ends clean with a newer fsck (#6456)
+
+- **Problem:** `scripts/exfat-write-test.sh` stopped with exfatprogs 1.3.2. Two of its tests leave a folder that they damaged on purpose, and the newer `fsck.exfat` reports that. The large test also made too few files for a disk with 1 MiB clusters, so its folder never grew twice.
+- **What changed:** the script now expects `fsck.exfat` to find the damage in those two images, in that one folder and nowhere else. Every other image still has to be clean. The number of files in the large test follows from the cluster size.
+- **No change in R5 itself:** only the test and its script.
+
 ## 2027-01-01 - Build: a pull request with a new compiler warning is pointed out (#5551, step 1)
 
 - **What is new:** GitHub's compile check now fails when a line that a pull request adds or changes gives a compiler warning, and marks that line (`scripts/ci/new-warnings.py`). The about 2200 warnings of Haiku's own code stay as they are.

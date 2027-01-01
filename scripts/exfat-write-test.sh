@@ -79,6 +79,22 @@ cp -r "$STUBS/vfs/." "$WORK/driver/"
 truncate -s 32M "$WORK/empty.img"
 "$MK" -q -c 4K "$WORK/empty.img"
 "$WORK/vfs_test" "$WORK/empty.img" "$WORK/images"
+# These two tests leave a folder "d" that they damaged on purpose. fsck.exfat
+# has to find that, and nothing else.
+for name in clear-error wrong-count; do
+	image="$WORK/images/$name.img"
+	if "$CK" -n "$image" > "$WORK/damaged.txt" 2>&1; then
+		echo "$name: the damage is gone" >&2
+		exit 1
+	fi
+	if ! grep -q '^ERROR: /d: ' "$WORK/damaged.txt" \
+		|| grep '^ERROR' "$WORK/damaged.txt" | grep -v '^ERROR: /d: '; then
+		cat "$WORK/damaged.txt" >&2
+		exit 1
+	fi
+	echo "$name: only the damage of the test itself"
+	rm "$image"
+done
 for image in "$WORK"/images/*.img; do
 	"$CK" -n "$image"
 done
