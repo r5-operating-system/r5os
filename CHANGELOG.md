@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - windows with thousands of parts open fast (#3451)
+
+**Problem.** Every new view in a window made the window server go over all the views that were already there. With 4,000 of them that took 27 seconds.
+
+**What changed.** A new view only takes its own place out of its parent's. The rest is not looked at again.
+
+**Tested.** In QEMU with a test program that adds views to one parent: 1,000 take 8 ms instead of 1 s, 4,000 take 51 ms instead of 27 s, and 8,000 take 206 ms.
+
 ## 2027-01-01 - PowerStatus - one message for a low battery, not one every time (#3443)
 
 **Problem.** The message "Battery low" came back again and again. R5 also looks at the time that is left, and that goes up and down with what the computer does.
