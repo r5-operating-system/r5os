@@ -1176,7 +1176,11 @@ handle_signals(Thread* thread)
 								team->id);
 							childSignal.SetStatus(signal->Number());
 							childSignal.SetSendingUser(signal->SendingUser());
-							send_signal_to_team(parentTeam, childSignal, 0);
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+							// SPDX-License-Identifier: MIT
+							send_child_signal(parentTeam, childSignal, 0);
+							// SPDX-SnippetEnd
 						}
 
 						team->UnlockTeamAndParent();
@@ -1368,6 +1372,43 @@ is_team_signal_blocked(Team* team, int signal)
 
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sends a SIGCHLD to the parent of a team that ended or stopped, if the parent
+	can notice it. An ignored signal (the default for SIGCHLD) must not end a
+	system call with B_INTERRUPTED (#3900). Threads that wait for a child have a
+	condition variable for that, see wait_for_child().
+
+	The caller must hold the parent's lock.
+*/
+void
+send_child_signal(Team* parent, const Signal& signal, uint32 flags)
+{
+	const struct sigaction& handler = parent->SignalActionFor(SIGCHLD);
+	bool ignored = (handler.sa_handler == SIG_DFL
+			|| handler.sa_handler == SIG_IGN)
+		&& (~atomic_get(&parent->debug_info.flags)
+			& (B_TEAM_DEBUG_DEBUGGER_INSTALLED | B_TEAM_DEBUG_SIGNALS)) != 0;
+
+	if (ignored) {
+		// It can still be fetched with sigwait(). Before that it is blocked,
+		// and while the thread waits, its wait has the signal type.
+		InterruptsSpinLocker locker(parent->signal_lock);
+		for (Thread* thread = parent->thread_list.First();
+				ignored && thread != NULL;
+				thread = parent->thread_list.GetNext(thread)) {
+			ignored = (thread->sig_block_mask & SIGNAL_TO_MASK(SIGCHLD)) == 0
+				&& thread->wait.type != THREAD_BLOCK_TYPE_SIGNAL;
+		}
+	}
+
+	if (!ignored)
+		send_signal_to_team(parent, signal, flags);
+}
+// SPDX-SnippetEnd
 
 
 /*!	Gets (guesses) the current thread's currently used stack from the given
@@ -1590,12 +1631,14 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 		}
 		default:
 			// If the signal is not masked, interrupt the thread.
-			if ((thread->AllPendingSignals()
-						& (~thread->sig_block_mask | SIGNAL_TO_MASK(SIGCHLD)))
-					!= 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if ((thread->AllPendingSignals() & ~thread->sig_block_mask) != 0) {
 				SpinLocker locker(thread->scheduler_lock);
 				signal_interrupt_thread(thread, false, wasFlagUnset);
 			}
+			// SPDX-SnippetEnd
 			break;
 	}
 
@@ -1841,8 +1884,11 @@ send_signal_to_team_locked(Team* team, uint32 signalNumber, Signal* signal,
 			// Interrupt all interruptable threads, if the signal is not masked.
 			for (Thread* thread = team->thread_list.First(); thread != NULL;
 					thread = team->thread_list.GetNext(thread)) {
-				sigset_t nonBlocked = ~thread->sig_block_mask
-					| SIGNAL_TO_MASK(SIGCHLD);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				sigset_t nonBlocked = ~thread->sig_block_mask;
+				// SPDX-SnippetEnd
 				if ((thread->AllPendingSignals() & nonBlocked) != 0) {
 					SpinLocker locker(thread->scheduler_lock);
 					signal_interrupt_thread(thread, false, wasFlagUnset);
