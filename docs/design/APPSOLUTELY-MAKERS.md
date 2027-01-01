@@ -212,7 +212,7 @@ The example app itself works: Tally was compiled in R5 by calling the parts of t
 | Is a virtual machine allowed? | It works, but GitHub calls it "not officially supported", at your own risk | The same documentation |
 | Licence of HaikuPorter | MIT | `LICENSE` in `haikuports/haikuporter`, commit `7c91303` |
 | How does it get into R5? | As the package `haikuporter` of HaikuPorts (1.5.3). It needs Git and Python 3.14 | The HaikuPorts repository file of 31 Dec 2026 |
-| Compiler and `make` | Not active in the image. `gcc` and `make` come from HaikuPorts, `haiku_devel` and `makefile_engine` from nowhere yet | #6609 |
+| Compiler and `make` | `make`, `haiku_devel` and `makefile_engine` are part of R5. `gcc` comes from HaikuPorts | #6609 |
 
 **What it needs**
 
