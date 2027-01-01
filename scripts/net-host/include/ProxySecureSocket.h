@@ -14,6 +14,9 @@ class BProxySecureSocket : public BSecureSocket {
 public:
 								BProxySecureSocket(
 									const BNetworkAddress& proxy) {}
+
+			status_t			ConnectToHost(const char*, uint16)
+									{ return B_NOT_SUPPORTED; }
 };
 
 
