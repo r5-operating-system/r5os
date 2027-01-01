@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - ProcessController - no crash when a program stops in its menu (#3244)
+
+**Problem.** The menu of ProcessController shows the threads of a program in a submenu. When that program stopped while its submenu was open, the submenu was deleted under the mouse, and the Deskbar could go down with it.
+
+**What changed.**
+
+- The line of a program that stopped stays until its submenu closes.
+- The list of programs no longer reads one place past its end.
+
+**Limits.** I found the cause by reading the code and did not see the crash itself.
+
+**Tested.** In QEMU: the submenu of a program was open when the program stopped. It became empty, the line went away after the mouse moved on, and the menu still worked after that.
+
 ## 2027-01-02 - PoorMan - answers browsers that send more than 600 bytes (#3578)
 
 **Problem.** PoorMan, the small web server, read a request once, with room for 600 bytes. Browsers send more than that, with cookies and a long name for themselves, and then got no page. Also, a person who is not the system cannot use port 80, so PoorMan did not start for them.
