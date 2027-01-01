@@ -73,6 +73,16 @@ HTree::HTree(Volume* volume, Inode* directory)
 		fHashSeed[2] = 0x98badcfe;
 		fHashSeed[3] = 0x10325476;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+
+	// Linux on ARM has unsigned characters, and on x86 signed ones. The volume
+	// says which of the two its folders were made with. Without this, a name
+	// with an accent is not found in a large folder.
+	fUnsignedHash = (B_LENDIAN_TO_HOST_INT32(superBlock.flags)
+		& HTREE_UNSIGNED_HASH) != 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -186,6 +196,17 @@ HTree::Hash(const char* name, uint8 length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*inline*/ int32
+HTree::_Character(char c) const
+{
+	return fUnsignedHash ? (int32)(uint8)c : (int32)(int8)c;
+}
+// SPDX-SnippetEnd
+
+
 uint32
 HTree::_HashLegacy(const char* name, uint8 length)
 {
@@ -194,7 +215,11 @@ HTree::_HashLegacy(const char* name, uint8 length)
 	uint32 previous = 0x37abe8f9;
 	
 	for (; length > 0; --length, ++name) {
-		uint32 next = previous + (hash ^ (*name * 7152373));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 next = previous + (hash ^ (_Character(*name) * 7152373));
+		// SPDX-SnippetEnd
 		
 		if ((next & 0x80000000) != 0)
 			next -= 0x7fffffff;
@@ -393,10 +418,14 @@ HTree::_PrepareBlocksForHash(const char* string, uint32 length, uint32* blocks,
 	uint32 completeIterations = length / 4;
 	
 	for (uint32 i = 0; i < completeIterations; ++i) {
-		uint32 value = (padding << 8) + *(string++);
-		value = (value << 8) + *(string++);
-		value = (value << 8) + *(string++);
-		value = (value << 8) + *(string++);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 value = (padding << 8) + _Character(*(string++));
+		value = (value << 8) + _Character(*(string++));
+		value = (value << 8) + _Character(*(string++));
+		value = (value << 8) + _Character(*(string++));
+		// SPDX-SnippetEnd
 		blocks[i] = value;
 	}
 	
@@ -404,8 +433,12 @@ HTree::_PrepareBlocksForHash(const char* string, uint32 length, uint32* blocks,
 		uint32 remainingBytes = length % 4;
 		
 		uint32 value = padding;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		for (uint32 i = 0; i < remainingBytes; ++i)
-			value = (value << 8) + *(string++);
+			value = (value << 8) + _Character(*(string++));
+		// SPDX-SnippetEnd
 		
 		blocks[completeIterations] = value;
 		

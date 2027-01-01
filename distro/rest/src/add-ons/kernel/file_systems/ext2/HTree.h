@@ -20,6 +20,13 @@
 #define HTREE_HASH_LEGACY	0
 #define HTREE_HASH_HALF_MD4	1
 #define HTREE_HASH_TEA		2
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In the flags of the super block: the characters of a name count as unsigned
+// in its hash.
+#define HTREE_UNSIGNED_HASH	0x0002
+// SPDX-SnippetEnd
 
 
 struct JournalRevokeHeader;
@@ -128,6 +135,11 @@ private:
 									off_t& lastEntry, 
 									uint32 remainingIndirects);
 			
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inline	int32				_Character(char c) const;
+	// SPDX-SnippetEnd
 			uint32				_HashLegacy(const char* name, uint8 length);
 
 	inline	uint32				_MD4F(uint32 x, uint32 y, uint32 z);
@@ -154,6 +166,11 @@ private:
 			Inode*				fDirectory;
 			uint8				fHashVersion;
 			uint32				fHashSeed[4];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				fUnsignedHash;
+	// SPDX-SnippetEnd
 			HTreeEntryIterator*	fRootEntry;
 			ObjectDeleter<HTreeEntryIterator> fRootEntryDeleter;
 };
