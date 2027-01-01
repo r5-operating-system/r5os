@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Play on: four small things from its review (#6557)
+
+- **A paused film or a photo on the TV** kept the computer awake for ever. After half an hour of that, `cast_server` lets the computer sleep. Play on a paused film holds it awake again.
+- **Settings, Find devices** called a device that does not say whether it has a picture a speaker, while "Play on" offers it for films. It also listed groups of speakers, which "Play on" leaves out. Both follow `BCastRoster` now.
+- **A device that is found twice** in the "Play on" window got a new name only. Its second line, its icon and whether it can be chosen follow as well.
+- **The Deskbar item** writes the time with the function of MediaPlayer, so a short film no longer shows hours.
+- **Limits:** half an hour is a choice, not a measurement. Nothing of this was tried with a TV.
+
 ## 2026-12-31 - What's new: build 10135
 
 - **For users:** the new MediaPlayer (#6612), search in the Deskbar menu from the first letter (#6597) and a resolution for each screen (#6603).

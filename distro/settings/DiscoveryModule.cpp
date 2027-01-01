@@ -685,10 +685,14 @@ DiscoveryView::_SearchThread(void* data)
 				// The service has a made-up name. What people named it, the
 				// model, and whether it has a picture are in the TXT record.
 				char value[128];
+				// As BCastRoster: one that does not say so has a picture, and a
+				// group of speakers is left out.
 				r5_mdns_txt_value(&services[i], "ca", value, sizeof(value));
-				if ((atoi(value) & 1) == 0)
+				if (value[0] != '\0' && (strtoul(value, NULL, 10) & 1) == 0)
 					detail = B_TRANSLATE("Speaker");
 				r5_mdns_txt_value(&services[i], "md", value, sizeof(value));
+				if (strcmp(value, "Google Cast Group") == 0)
+					continue;
 				if (value[0] != '\0')
 					detail << " · " << value;
 				r5_mdns_txt_value(&services[i], "fn", value, sizeof(value));
