@@ -893,7 +893,8 @@ static const float kSidebarWidth = 200.0f;
 static const float kWindowHeight = 610.0f;
 static const float kMinWindowWidth = 910.0f;
 static const float kMinWindowHeight = 560.0f;
-// The page keeps this width, also with a wide list in a small window.
+// The narrowest page for text of 12 points. Where the screen has no room for
+// both, the page comes before a wider list.
 static const float kMinPageWidth = 560.0f;
 
 // How long _IsPageInUse() waits for another window of Settings.
@@ -2301,8 +2302,9 @@ SettingsWindow::_FitOnScreen()
 	// 24 and 14 are the insets and the room between the columns, as in
 	// _ApplySizes().
 	const float columns = ceilf(be_plain_font->Size() / 13.0f * 38.0f);
-	const float list = std::min(roundf(kSidebarWidth * fGrowth),
-		least.width - kMinPageWidth - columns);
+	const float list = std::max(kSidebarWidth,
+		std::min(roundf(kSidebarWidth * fGrowth),
+			floorf(least.width - kMinPageWidth * fGrowth - columns)));
 	if (list != fListWidth) {
 		fListWidth = list;
 		_ApplySizes();
