@@ -56,7 +56,7 @@ struct r5_filter_info {
 static inline void
 r5_bilinear_xloop_sse2(const uint8* src, uint8* dst, const r5_filter_info* weights,
 	int32 xIndexL, int32 xIndexMax, uint16 wTop, uint32 sourceBytesPerRow,
-	int32 sourceHeight)
+	int32 sourceHeight, uint8 opaque)
 {
 	const uint16 wBottom = 255 - wTop;
 	const __m128i zero = _mm_setzero_si128();
@@ -94,9 +94,9 @@ r5_bilinear_xloop_sse2(const uint8* src, uint8* dst, const r5_filter_info* weigh
 			= (uint32)_mm_cvtsi128_si32(_mm_srli_si128(sum, 12));
 		const uint32 alphaBottom
 			= (uint32)_mm_cvtsi128_si32(_mm_srli_si128(bottomSum, 12));
-		dst[3] = sourceHeight > 1
+		dst[3] = opaque | (sourceHeight > 1
 			? r5_bilinear_alpha(alphaTop * wTop + alphaBottom * wBottom)
-			: r5_bilinear_alpha(alphaTop * 255);
+			: r5_bilinear_alpha(alphaTop * 255));
 
 		uint32 channel[3];
 		for (int i = 0; i < 3; i++) {
@@ -202,6 +202,13 @@ protected:
 	uint32					fDestinationBytesPerRow;
 	FilterInfo*				fWeightsX;
 	FilterInfo*				fWeightsY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+public:
+	// 255 when the fourth byte of the bitmap is not alpha (B_RGB32)
+	uint8					fOpaque;
+	// SPDX-SnippetEnd
 };
 
 
@@ -400,6 +407,11 @@ struct BilinearDefault :
 				} else {
 					ColorType::InterpolateLastRow(&t[0], s,  wLeft, wRight);
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				t[3] |= this->fOpaque;
+				// SPDX-SnippetEnd
 				DrawMode::Blend(d, &t[0]);
 			}
 			// last column of pixels if necessary
@@ -410,6 +422,11 @@ struct BilinearDefault :
 				uint32 t[4];
 				ColorType::InterpolateLastColumn(&t[0], s, sBottom, wTop,
 					wBottom);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				t[3] |= this->fOpaque;
+				// SPDX-SnippetEnd
 				DrawMode::Blend(d, &t[0]);
 			}
 
@@ -430,6 +447,11 @@ struct BilinearDefault :
 				const uint16 wRight = 255 - wLeft;
 				uint32 t[4];
 				ColorType::InterpolateLastRow(&t[0], s, wLeft, wRight);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				t[3] |= this->fOpaque;
+				// SPDX-SnippetEnd
 				DrawMode::Blend(d, &t[0]);
 			}
 		}
@@ -438,6 +460,11 @@ struct BilinearDefault :
 		if (yMax < y2 && xIndexMax < xIndexR) {
 			const uint8* s = src + this->fWeightsX[xIndexR].index;
 			uint32 t[4] = {s[0], s[1], s[2], s[3]};
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			t[3] |= this->fOpaque;
+			// SPDX-SnippetEnd
 			DrawMode::Blend(d, &t[0]);
 		}
 	}
@@ -476,6 +503,11 @@ struct BilinearLowFilterRatio :
 						// As above, but to prevent out of bounds
 						// on the right edge.
 						*(uint32*)d = *(uint32*)s;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						d[3] |= fOpaque;
+						// SPDX-SnippetEnd
 					} else {
 						// Only the left and right pixels are
 						// interpolated, since the top row has 100%
@@ -488,7 +520,7 @@ struct BilinearLowFilterRatio :
 						// SPDX-SnippetBegin
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
-						d[3] = r5_bilinear_alpha(
+						d[3] = fOpaque | r5_bilinear_alpha(
 							(s[3] * wLeft + s[7] * wRight) * 255);
 						// SPDX-SnippetEnd
 					}
@@ -510,7 +542,7 @@ struct BilinearLowFilterRatio :
 						// SPDX-SnippetBegin
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
-						d[3] = r5_bilinear_alpha(
+						d[3] = fOpaque | r5_bilinear_alpha(
 							(s[3] * wTop + sBottom[3] * wBottom) * 255);
 						// SPDX-SnippetEnd
 					} else {
@@ -530,7 +562,7 @@ struct BilinearLowFilterRatio :
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						// SPDX-License-Identifier: MIT
 						const uint8* bottom = s + fSourceBytesPerRow;
-						d[3] = r5_bilinear_alpha(
+						d[3] = fOpaque | r5_bilinear_alpha(
 							(s[3] * wLeft + s[7] * wRight) * wTop
 							+ (bottom[3] * wLeft + bottom[7] * wRight)
 								* wBottom);
@@ -588,7 +620,7 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 #elif defined(__x86_64__)
 			r5_bilinear_xloop_sse2(src, fDestination,
 				(const r5_filter_info*)fWeightsX, xIndexL, xIndexMax, wTop,
-				fSourceBytesPerRow, fSource->height());
+				fSourceBytesPerRow, fSource->height(), fOpaque);
 #endif
 			// increase pointer by processed pixels
 			d += (xIndexMax - xIndexL + 1) * 4;
@@ -603,7 +635,7 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				d[3] = r5_bilinear_alpha(
+				d[3] = fOpaque | r5_bilinear_alpha(
 					(s[3] * wTop + sBottom[3] * wBottom) * 255);
 				// SPDX-SnippetEnd
 			}
@@ -628,7 +660,7 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				d[3] = r5_bilinear_alpha(
+				d[3] = fOpaque | r5_bilinear_alpha(
 					(s[3] * wLeft + s[7] * wRight) * 255);
 				// SPDX-SnippetEnd
 				d += 4;
@@ -639,6 +671,11 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 		if (yMax < y2 && xIndexMax < xIndexR) {
 			const uint8* s = src + fWeightsX[xIndexR].index;
 			*(uint32*)d = *(uint32*)s;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			d[3] |= fOpaque;
+			// SPDX-SnippetEnd
 		}
 	}
 };
@@ -651,7 +688,7 @@ struct DrawBitmapBilinear {
 	void
 	Draw(const Painter* painter, PainterAggInterface& aggInterface,
 		agg::rendering_buffer& bitmap, BPoint offset,
-		double scaleX, double scaleY, BRect destinationRect)
+		double scaleX, double scaleY, BRect destinationRect, bool opaque = false)
 	{
 		//bigtime_t now = system_time();
 		uint32 dstWidth = destinationRect.IntegerWidth() + 1;
@@ -781,6 +818,11 @@ struct DrawBitmapBilinear {
 			case kUseDefaultVersion:
 			{
 				BilinearDefault<ColorType, DrawMode> bilinearPainter;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect, &bitmap,
 					filterData);
 				break;
@@ -789,6 +831,11 @@ struct DrawBitmapBilinear {
 			case kOptimizeForLowFilterRatio:
 			{
 				BilinearLowFilterRatio bilinearPainter;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect,
 					&bitmap, filterData);
 				break;
@@ -798,6 +845,11 @@ struct DrawBitmapBilinear {
 			case kUseSIMDVersion:
 			{
 				BilinearSimd bilinearPainter;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect, &bitmap,
 					filterData);
 				break;
