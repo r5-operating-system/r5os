@@ -881,9 +881,25 @@ get_buffer_route(net_domain* _domain, net_buffer* buffer, net_route** _route)
 {
 	net_domain_private* domain = (net_domain_private*)_domain;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This locks the address table, so it must come before the domain is
+	// locked: update_interface_address() adds and removes routes with the
+	// address table locked.
+	InterfaceAddress* localDest = get_interface_address(buffer->destination);
+	// SPDX-SnippetEnd
+
 	RecursiveLocker _(domain->lock);
 
 	net_route* route = get_route_internal(domain, buffer->destination);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (route == NULL && localDest != NULL)
+		localDest->ReleaseReference();
+
+	// SPDX-SnippetEnd
 	if (route == NULL)
 		return ENETUNREACH;
 
@@ -902,7 +918,6 @@ get_buffer_route(net_domain* _domain, net_buffer* buffer, net_route** _route)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	InterfaceAddress* localDest = get_interface_address(buffer->destination);
 	if (status == B_OK && localDest != NULL && localDest->local != NULL
 		&& domain->address_module->is_empty_address(source, false)) {
 		uint16 port = domain->address_module->get_port(source);
