@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Color control - keeps its size when the screen's colors change (#3918)
+
+**Problem.** The color picker in programs got larger each time the number of colors of the screen changed, or when a program saved and restored it. Its size was made larger for the font each time, also when that was done already.
+
+**What changed.** `BColorControl` takes the size of an existing control as it is.
+
+**Limits.** The switch of the screen itself was not tried; the save and restore that goes through the same code was.
+
+**Tested.** In QEMU, a small program saved and restored a color control twice, with three sizes. The size stayed the same.
+
 ## 2027-01-01 - StyledEdit - save after the folder got another name (#3842)
 
 **Problem.** When you renamed the folder of a document that was open in StyledEdit, saving gave "General system error".
