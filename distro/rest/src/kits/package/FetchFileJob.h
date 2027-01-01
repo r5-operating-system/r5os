@@ -56,6 +56,11 @@ public:
 						off_t bytesReceived, off_t bytesTotal);
 	virtual void 	RequestCompleted(BUrlRequest* request,
 						bool success);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void	HeadersReceived(BUrlRequest* request);
+// SPDX-SnippetEnd
 #endif
 
 protected:
@@ -63,6 +68,14 @@ protected:
 	virtual	void				Cleanup(status_t jobResult);
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef HAIKU_TARGET_PLATFORM_HAIKU
+			bool				_PrepareRetry(off_t previousSize,
+									int32& failedAttempts);
+#endif
+// SPDX-SnippetEnd
 			BString				fFileURL;
 			BEntry				fTargetEntry;
 			BFile				fTargetFile;
@@ -73,6 +86,12 @@ private:
 
 #ifdef HAIKU_TARGET_PLATFORM_HAIKU
 			BUrlRequest*			fUrlRequest;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fIsHttpError;
+									// the server answered with an error page
+// SPDX-SnippetEnd
 #endif
 };
 

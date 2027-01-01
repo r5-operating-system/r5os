@@ -34,6 +34,15 @@ namespace BPrivate {
 
 #ifdef HAIKU_TARGET_PLATFORM_HAIKU
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A download that gets no further stops after this many attempts.
+static const int32 kMaxFailedAttempts = 5;
+static const bigtime_t kFirstRetryDelay = 1000000;
+// SPDX-SnippetEnd
+
+
 FetchFileJob::FetchFileJob(const BContext& context, const BString& title,
 	const BString& fileURL, const BEntry& targetEntry)
 	:
@@ -42,13 +51,26 @@ FetchFileJob::FetchFileJob(const BContext& context, const BString& title,
 	fTargetEntry(targetEntry),
 	fTargetFile(&targetEntry, B_CREATE_FILE | B_WRITE_ONLY),
 	fError(B_ERROR),
-	fDownloadProgress(0.0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fDownloadProgress(0.0),
+	fBytes(0),
+	fTotalBytes(0),
+	fUrlRequest(NULL),
+	fIsHttpError(false)
+	// SPDX-SnippetEnd
 {
 }
 
 
 FetchFileJob::~FetchFileJob()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete fUrlRequest;
+	// SPDX-SnippetEnd
 }
 
 
@@ -101,31 +123,44 @@ FetchFileJob::Execute()
 			DownloadFileName(), strerror(result));
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 failedAttempts = 0;
+	bool tryAgain;
 	do {
+		fIsHttpError = false;
+		delete fUrlRequest;
 		fUrlRequest = BUrlProtocolRoster::MakeRequest(fFileURL.String(),
 			&fTargetFile, this);
 		if (fUrlRequest == NULL)
 			return B_BAD_VALUE;
 
 		// Try to resume the download where we left off
-		off_t currentPosition;
+		off_t currentPosition = 0;
+		if (fTargetFile.GetSize(&currentPosition) != B_OK)
+			currentPosition = 0;
+
 		BHttpRequest* http = dynamic_cast<BHttpRequest*>(fUrlRequest);
-		if (http != NULL && fTargetFile.GetSize(&currentPosition) == B_OK
-			&& currentPosition > 0) {
+		if (http == NULL && currentPosition > 0) {
+			// Only HTTP can send the rest of a file.
+			fTargetFile.SetSize(0);
+			currentPosition = 0;
+		} else if (currentPosition > 0)
 			http->SetRangeStart(currentPosition);
-			fTargetFile.Seek(0, SEEK_END);
-		}
+		fTargetFile.Seek(currentPosition, SEEK_SET);
 
 		thread_id thread = fUrlRequest->Run();
 		wait_for_thread(thread, NULL);
 
-		if (fError != B_IO_ERROR && fError != B_DEV_TIMEOUT && fError != B_OK) {
-			// Something went wrong with the download and it's not just a
-			// timeout. Remove whatever we wrote to the file, since the content
-			// returned by the server was probably not part of the file.
+		if (fIsHttpError) {
+			// What came in is the server's error page, not a part of the file.
 			fTargetFile.SetSize(currentPosition);
 		}
-	} while (fError == B_IO_ERROR || fError == B_DEV_TIMEOUT);
+
+		tryAgain = _PrepareRetry(currentPosition, failedAttempts);
+	} while (tryAgain);
+	// SPDX-SnippetEnd
 
 	if (fError == B_OK) {
 		result = FetchUtils::MarkDownloadComplete(fTargetFile);
@@ -157,6 +192,19 @@ FetchFileJob::RequestCompleted(BUrlRequest* request, bool success)
 {
 	fError = request->Status();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// BHttpRequest gives an error of its own for a 404, with the page written.
+	const BHttpResult* answer
+		= dynamic_cast<const BHttpResult*>(&request->Result());
+	if (answer != NULL) {
+		uint16 answerClass = BHttpRequest::StatusCodeClass(answer->StatusCode());
+		fIsHttpError = answerClass == B_HTTP_STATUS_CLASS_CLIENT_ERROR
+			|| answerClass == B_HTTP_STATUS_CLASS_SERVER_ERROR;
+	}
+	// SPDX-SnippetEnd
+
 	if (success) {
 		const BHttpResult* httpResult = dynamic_cast<const BHttpResult*>
 			(&request->Result());
@@ -165,10 +213,17 @@ FetchFileJob::RequestCompleted(BUrlRequest* request, bool success)
 			uint16 codeClass = BHttpRequest::StatusCodeClass(code);
 
 			switch (codeClass) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				case B_HTTP_STATUS_CLASS_CLIENT_ERROR:
+					// The same question gets the same answer.
+					fError = B_ERROR;
+					break;
 				case B_HTTP_STATUS_CLASS_SERVER_ERROR:
 					fError = B_IO_ERROR;
 					break;
+				// SPDX-SnippetEnd
 				default:
 					fError = B_OK;
 					break;
@@ -211,6 +266,52 @@ FetchFileJob::RequestCompleted(BUrlRequest* request, bool success)
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A server may ignore the range that we asked for, and send the whole file.
+	That has to replace what we have, not follow it.
+*/
+void
+FetchFileJob::HeadersReceived(BUrlRequest* request)
+{
+	const BHttpResult* result
+		= dynamic_cast<const BHttpResult*>(&request->Result());
+	if (result != NULL && result->StatusCode() == B_HTTP_STATUS_OK) {
+		fTargetFile.SetSize(0);
+		fTargetFile.Seek(0, SEEK_SET);
+	}
+}
+
+
+/*!	Returns whether the download should go on, after a pause. An attempt that
+	brought new data doesn't count as failed: a large file over a bad line may
+	need many of them.
+*/
+bool
+FetchFileJob::_PrepareRetry(off_t previousSize, int32& failedAttempts)
+{
+	if (fError == B_RESULT_NOT_REPRESENTABLE && previousSize > 0) {
+		// What we have is not a part of this file: start over.
+		fTargetFile.SetSize(0);
+		return true;
+	}
+
+	if (fError != B_IO_ERROR && fError != B_DEV_TIMEOUT)
+		return false;
+
+	off_t size;
+	if (fTargetFile.GetSize(&size) == B_OK && size > previousSize)
+		failedAttempts = 0;
+	else if (++failedAttempts >= kMaxFailedAttempts)
+		return false;
+
+	snooze(kFirstRetryDelay << failedAttempts);
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 void

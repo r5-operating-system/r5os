@@ -706,6 +706,11 @@ BPackageManager::_PreparePackageChanges(
 			= dynamic_cast<RemoteRepository*>(package->Repository());
 		if (remoteRepository != NULL) {
 			bool reusingDownload = false;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BString reusedFile;
+			// SPDX-SnippetEnd
 
 			// Check for matching files in already existing transaction
 			// directories
@@ -735,6 +740,11 @@ BPackageManager::_PreparePackageChanges(
 					if (bestFile != NULL && BCopyEngine().CopyEntry(bestFile,
 						path.Path()) == B_OK) {
 						reusingDownload = true;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						reusedFile = bestFile;
+						// SPDX-SnippetEnd
 						printf("Re-using download '%s' from previous "
 							"transaction%s\n", bestFile,
 							FetchUtils::IsDownloadCompleted(
@@ -765,6 +775,12 @@ retryDownload:
 						printf("\nPrevious download '%s' was invalid. Redownloading.\n",
 							path.Path());
 						reusingDownload = false;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// or it is picked again the next time
+						BEntry(reusedFile).Remove();
+						// SPDX-SnippetEnd
 						goto retryDownload;
 					}
 				}
