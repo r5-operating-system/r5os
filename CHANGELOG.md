@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - libroot - wide text groups numbers in every language (#3586)
+
+**Problem.** `swprintf()` with the `'` flag left out the separator in languages where that is more than one byte, such as the narrow space in French or the apostrophe in Swiss German.
+
+**What changed.** libroot reads the whole separator now. It only looked at the first byte.
+
+**Tested.** In QEMU, a whole number and one with decimals in English, German, French, Swiss German and Dutch. All came out the same as with `printf()`.
+
 ## 2027-01-01 - libroot - a character can be read in parts from a copied state (#3739)
 
 **Problem.** `mbrtowc()` can read a character that arrives in parts and keeps what it has in an `mbstate_t`. A program may copy that state and go on with the copy. In R5 the copy forgot the first bytes, and the character was lost.
