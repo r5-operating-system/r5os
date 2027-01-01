@@ -1273,40 +1273,6 @@ Journal::_TagSize() const
 }
 
 
-/*!	Whether \a data, a block of the log, is what was written for \a tag. */
-bool
-Journal::_CheckTag(const LogTag& tag, const uint8* data, uint32 commitID) const
-{
-	if (!fChecksumEnabled)
-		return true;
-
-	const uint32 sequence = B_HOST_TO_BENDIAN_INT32(commitID);
-	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)&sequence,
-		sizeof(sequence));
-	checksum = calculate_crc32c(checksum, (uint8*)data, fBlockSize);
-	return tag.checksum == (fChecksumV3Enabled ? checksum : checksum & 0xffff);
-}
-
-
-bool
-Journal::_CheckCommit(const JournalHeader* header) const
-{
-	// Behind the header are the type and the size of the checksum, and it is at
-	// 16. It counts as zero itself.
-	const size_t offset = 16;
-	const uint32 zero = 0;
-	const uint8* data = (const uint8*)header;
-	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)data, offset);
-	checksum = calculate_crc32c(checksum, (uint8*)&zero, sizeof(zero));
-	checksum = calculate_crc32c(checksum,
-		(uint8*)data + offset + sizeof(zero),
-		fBlockSize - offset - sizeof(zero));
-	uint32 stored;
-	memcpy(&stored, data + offset, sizeof(stored));
-	return B_BENDIAN_TO_HOST_INT32(stored) == checksum;
-}
-
-
 /*!	Takes the blocks that a transaction freed from the log. */
 status_t
 Journal::_ScanRevokeBlock(const JournalHeader* header, uint32 commitID)
@@ -1364,6 +1330,40 @@ Journal::_ReplayBlock(const LogTag& tag, uint8* data)
 	}
 	block_cache_put(fFilesystemBlockCache, tag.block);
 	return B_OK;
+}
+
+
+/*!	Whether \a data, a block of the log, is what was written for \a tag. */
+bool
+Journal::_CheckTag(const LogTag& tag, const uint8* data, uint32 commitID) const
+{
+	if (!fChecksumEnabled)
+		return true;
+
+	const uint32 sequence = B_HOST_TO_BENDIAN_INT32(commitID);
+	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)&sequence,
+		sizeof(sequence));
+	checksum = calculate_crc32c(checksum, (uint8*)data, fBlockSize);
+	return tag.checksum == (fChecksumV3Enabled ? checksum : checksum & 0xffff);
+}
+
+
+bool
+Journal::_CheckCommit(const JournalHeader* header) const
+{
+	// Behind the header are the type and the size of the checksum, and it is at
+	// 16. It counts as zero itself.
+	const size_t offset = 16;
+	const uint32 zero = 0;
+	const uint8* data = (const uint8*)header;
+	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)data, offset);
+	checksum = calculate_crc32c(checksum, (uint8*)&zero, sizeof(zero));
+	checksum = calculate_crc32c(checksum,
+		(uint8*)data + offset + sizeof(zero),
+		fBlockSize - offset - sizeof(zero));
+	uint32 stored;
+	memcpy(&stored, data + offset, sizeof(stored));
+	return B_BENDIAN_TO_HOST_INT32(stored) == checksum;
 }
 // SPDX-SnippetEnd
 
