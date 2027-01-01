@@ -1553,8 +1553,14 @@ mode_bits(const vnode* bsdNode, mode_t* mode)
 
 	*mode = S_IRUSR | S_IRGRP | S_IROTH;
 
-	if ((fatNode->de_Attributes & ATTR_READONLY) == 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Windows sets this bit on a folder with its own icon or view. It does not mean that nothing
+	// can be made in it, so it counts for files only, as in the exFAT driver.
+	if (bsdNode->v_type == VDIR || (fatNode->de_Attributes & ATTR_READONLY) == 0)
 		*mode |= S_IWUSR;
+	// SPDX-SnippetEnd
 
 	// In FAT, there is no place to store an executable flag on disk. FreeBSD makes all FAT files
 	// executable, but Tracker will complain if, for example, a text file is executable.

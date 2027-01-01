@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - FAT: files can be added to a folder that Windows gave its own icon (#5923)
+
+- **Problem:** Windows sets the read-only bit on a folder with its own icon or view. R5 took it to mean that nothing may change in the folder, so a person could not add, rename or delete a file there.
+- **What changed:** the bit counts for files only, as it already did on exFAT (#5703). R5 leaves the bit on the folder as it is.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
