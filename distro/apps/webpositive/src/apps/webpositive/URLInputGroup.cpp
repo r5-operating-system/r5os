@@ -701,10 +701,18 @@ URLInputGroup::DrawAfterChildren(BRect updateRect)
 	// Do not overwrite the focus rectangle of the Go button if it is focused
 	if (fGoButton->IsFocus())
 		ClipToInverseRect(fGoButton->Frame());
-		
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The R5 Modern look fills the field as well, over the icon, the address
+	// and the Go button (#6417). Only the two pixels of the border are ours.
+	PushState();
+	ClipToInverseRect(bounds.InsetByCopy(2, 2));
 	be_control_look->DrawTextControlBorder(this, bounds, updateRect, base,
 		flags);
+	PopState();
+	// SPDX-SnippetEnd
 }
 
 
