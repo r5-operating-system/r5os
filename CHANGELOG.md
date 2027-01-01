@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Network: an IPv6 address stays reachable when another one goes (#6622, part)
+
+- **Problem 1:** another computer finds an IPv6 address by asking a group that is made from its last 24 bits. The address that a computer makes for itself often ends the same as its link-local one, so both share a group. Removing one left the group for both, and nobody found the other one any more.
+- **Problem 2:** an address that was set while the interface was down never joined its group, because the interface counts as busy while it goes up. For the same reason an interface that went down did not leave its groups.
+- **Problem 3:** with two network cards, the answer to such a question could leave through the wrong card, so on one of the networks nobody found the computer over IPv6. The question comes to a group, and then the buffer has no interface address, only the number of the device. The answer then followed the routing table.
+- **What changed:** neighbour discovery only leaves the group when no other address of the interface needs it (`ndp_shares_group()`). `Interface::fBusy` now holds the thread that takes the interface up or down, and that thread can use the interface. `ndp_receive_solicitation()` takes the interface from the device number. `Interface::SetDown()` closes the device after all protocols, so that they can still leave their groups.
+- **Problem 4:** `virtio_net` resets the card when the last user closes it, and then forgot that it has to let the messages for groups through. That lasted until every program had left its groups.
+- **Also changed:** `virtio_net_open()` sets the receive filter again, as after a sleep. `ipv6_datagram` writes a line in the log when an address can't join its group.
+- **Still open in the issue:** PPP, which is not in the build, and a tunnel with an open connection that can't be added again.
+
 ## 2027-01-01 - WebPositive: Restart in the Downloads window no longer opens an empty window (#6417, part)
 
 - **Problem:** the Restart button opened a new window for every download, because WebKit needs a page for the cookies. That window stayed open with nothing in it.
