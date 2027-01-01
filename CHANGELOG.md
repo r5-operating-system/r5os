@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Icon-O-Matic - Delete removes the chosen transformer (#3199)
+
+**Problem.** Choose a transformer, press Delete, and its name was gone instead of the transformer. The program went to the name field each time you chose one.
+
+**What changed.** Choosing a transformer leaves the keyboard with the list.
+
+**Tested.** In QEMU: Delete and Backspace both remove a chosen Stroke, and undo brings it back.
+
 ## 2027-01-02 - Network - secure pages work through a proxy (#3697)
 
 **Problem.** With a proxy in the network settings, http pages worked and https pages did not. R5 looked up the address of the site itself, which a network with a proxy often does not allow, and then asked the proxy for a number instead of a name.
