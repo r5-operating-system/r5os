@@ -2393,7 +2393,11 @@ thread_exit(void)
 				childSignal.SetStatus(team->exit.signal);
 				childSignal.SetSendingUser(team->exit.signaling_user);
 			}
-			send_signal_to_team(parent, childSignal, B_DO_NOT_RESCHEDULE);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			send_child_signal(parent, childSignal, B_DO_NOT_RESCHEDULE);
+			// SPDX-SnippetEnd
 
 			// also unlock the parent
 			parent->Unlock();
