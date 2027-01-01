@@ -1308,7 +1308,7 @@ Journal::_CheckCommit(const JournalHeader* header) const
 // SPDX-SnippetEnd
 
 
-status_t
+/*virtual*/ status_t
 Journal::Recover()
 {
 	TRACE("Journal::Recover()\n");
