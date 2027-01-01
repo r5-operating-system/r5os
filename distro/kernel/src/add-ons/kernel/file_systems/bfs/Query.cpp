@@ -289,6 +289,14 @@ struct Query::QueryPolicy {
 		if (status != B_OK) {
 			REPORT_ERROR(status);
 			FATAL(("could not get inode %" B_PRIdOFF " in index!\n", iterator->offset));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The query parser leaves the file out and goes on; the answer says
+			// at the end that one is missing (#6696).
+			if (status == B_IO_ERROR && context->fMissed == B_OK)
+				context->fMissed = status;
+			// SPDX-SnippetEnd
 			return status;
 		}
 

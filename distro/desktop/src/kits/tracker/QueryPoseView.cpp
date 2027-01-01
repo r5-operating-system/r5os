@@ -233,6 +233,12 @@ BQueryPoseView::Refresh()
 	fRefFilter->SetQueryListContainer(NULL);
 
 	fCreateOldPoseList = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the files that couldn't be opened are tried again
+	fZombieList->MakeEmpty();
+	// SPDX-SnippetEnd
 	AddPoses(TargetModel());
 	TargetModel()->CloseNode();
 
@@ -261,12 +267,36 @@ BQueryPoseView::AddPosesCompleted()
 	// SPDX-License-Identifier: MIT
 	BQueryContainerWindow* window
 		= dynamic_cast<BQueryContainerWindow*>(Window());
-	if (window != NULL)
-		window->ShowStoppedEarly(fQueryListContainer->StoppedEarly());
+	if (window != NULL) {
+		window->ShowStoppedEarly(fQueryListContainer->StoppedEarly()
+			|| _HasUnreadableFiles());
+	}
 	// SPDX-SnippetEnd
 
 	_inherited::AddPosesCompleted();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The search can find a file that then can't be opened, because the disk gives
+	an error there (#6696). One that was deleted in the meantime doesn't count.
+*/
+bool
+BQueryPoseView::_HasUnreadableFiles() const
+{
+	for (int32 i = fZombieList->CountItems(); i-- > 0;) {
+		status_t status = fZombieList->ItemAt(i)->InitCheck();
+		if (status == B_IO_ERROR
+			|| (status >= B_DEVICE_ERROR_BASE && status < B_ERRORS_END)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 // When using dynamic dates, such as "today", need to refresh the query

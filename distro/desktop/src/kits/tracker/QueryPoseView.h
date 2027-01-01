@@ -85,6 +85,12 @@ protected:
 	virtual void AddPosesCompleted();
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool _HasUnreadableFiles() const;
+// SPDX-SnippetEnd
+
 		// list of all the queries this PoseView represents
 		// typically there will be one query per volume specified
 		// QueryEntryListCollection provides the abstraction layer
