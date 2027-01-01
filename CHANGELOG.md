@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - keep every letter in the mail you send (#3606)
+
+**Problem.** Letters such as the Japanese ones were lost in a message from Mail. The subject went out in a Western European encoding, and the text did not say which encoding it was in. "Encoding" in the settings was empty too. The number that R5 uses for Unicode also means "nothing chosen" in Mail.
+
+**What changed.** Mail uses Unicode (UTF-8) when nothing was chosen.
+
+**Limits.** If you chose another encoding in the settings, it stays.
+
+**Tested.** In QEMU with a small mail server: a message with German, Czech and Japanese letters and a euro sign arrives in UTF-8, in the subject and in the text, and says so. The same message from the older image had lost the Japanese letters.
+
 ## 2027-01-01 - PowerStatus - one message for a low battery, not one every time (#3443)
 
 **Problem.** The message "Battery low" came back again and again. R5 also looks at the time that is left, and that goes up and down with what the computer does.
