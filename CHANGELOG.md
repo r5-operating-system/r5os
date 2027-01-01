@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ext2, ext3, ext4: a program can't wipe blocks with a test call any more (#5856, part)
+
+- **Problem:** `ext2_ioctl()` had a test for the block allocator (call 56742) in the normal driver. It took all free blocks, filled them with zeros and never gave them back. It also counted the start of the block group twice, so it cleared blocks that are in use. Every program that could open a file on the disk could call it.
+- **What changed:** the call is gone. Nothing in R5 used it. BFS has the same test, but only in a debug build.
+- Two more points of #5856 turned out to be solved already: a new file has its change time, and `ext2_write_stat()` returns the error when it can't fill the new part of a file.
+
 ## 2027-01-01 - Online accounts: a new account works at once after signing in (#6429)
 
 - **Problem:** the account was put in the list first and its token stored after that. A program such as Postan saw the account, asked for the token, did not find it and said "You have to sign in again."
