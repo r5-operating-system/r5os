@@ -25,17 +25,20 @@ DecisionProvider::YesNoDecisionNeeded(const BString& description,
 	if (description.Length() > 0)
 		printf("%s\n", description.String());
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With -y nothing is asked, so there is no question to show either.
+	if (!fInteractive)
+		return true;
+	// SPDX-SnippetEnd
+
 	bool haveDefault = defaultChoice.Length() > 0;
 
 	while (true) {
 		printf("%s [%s/%s]%s: ", question.String(), yes.String(), no.String(),
 			haveDefault
 				? (BString(" (") << defaultChoice << ") ").String() : "");
-
-		if (!fInteractive) {
-			printf("%s\n", yes.String());
-			return true;
-		}
 
 		char buffer[32];
 		if (fgets(buffer, 32, stdin)) {
