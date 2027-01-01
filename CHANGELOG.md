@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - What's new: build 10136
+
+- **What changed:** What's new has a section for package files in Appsolutely (#5933), Pe (#5242), the sliders for Epson printers (#5105) and the dates in Find (#6658). The build number goes to 10136.
+- **Limits:** the prints themselves were not tried on a real Epson printer. The other three were tried in QEMU with their own pull requests.
+
 ## 2027-01-01 - NTFS: a full disk says so, and a deleted file is gone at once (#6494)
 
 - **Problem 1:** a program could write more to an NTFS disk than fits, without an error. In QEMU `dd` wrote 3.5 GB to a disk of 3 GB before it stopped, and then with "I/O error". The file only got a hole at the end, and its clusters came later, from the file cache, when no program could be told that they did not fit. What did not fit was lost.
