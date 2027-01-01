@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - R5 Setup for Windows shows the name of the release (#5520)
+
+- The overview had "R5 2026.1 · Build 10102", without "Alpha 1". R5 Setup takes the name from the tag of the release now (`r5-2026.1-alpha1-build10102`), so it does not have to ask GitHub for anything more.
+- #5519 is not needed any more: Stop ends the download at once since #6436.
+
 ## 2027-01-01 - Appsolutely: the version and size of an app stay whole in a narrow window (#6010)
 
 - **Problem:** the facts under the name of an app were cut to the same width. In a narrow window Koder showed "0.6…" and "494…".
