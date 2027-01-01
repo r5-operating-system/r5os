@@ -46,6 +46,9 @@ struct StoreApp {
 			bool				desktop;
 				// an app a person starts, not a library or a tool
 			bool				installed;
+			bool				canOpen;
+				// the installed package has a program in Deskbar's menu,
+				// what Open starts
 			BPackageKit::BPackageVersion
 								installedVersion;
 			off_t				installedSize;

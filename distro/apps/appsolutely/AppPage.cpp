@@ -1124,7 +1124,9 @@ AppPage::UpdateInstallState()
 			note.ReplaceAll("%source%", source);
 		}
 	} else if (app->installed || (!busy && (state == ACTIVATED || state == INSTALLED))) {
-		label = B_TRANSLATE("Open");
+		// a package without a program has nothing to open
+		enabled = app->canOpen || !app->installed;
+		label = enabled ? B_TRANSLATE("Open") : B_TRANSLATE("Installed");
 		message = new BMessage(MSG_STORE_OPEN);
 	} else {
 		label = B_TRANSLATE("Install");
@@ -1716,9 +1718,11 @@ AppPage::_FillVersions(const StoreApp& app)
 				|| source->Identifier() == app.installedSourceId
 				|| source->Identifier() == LOCAL_DEPOT_IDENTIFIER);
 		bool canInstall = StoreCatalog::CanInstallFrom(*fModel, depot);
-		if (installedThis)
-			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
-		else if (canInstall)
+		if (installedThis) {
+			item->AddAction(app.canOpen ? B_TRANSLATE("Open")
+				: B_TRANSLATE("Installed"), MSG_STORE_OPEN);
+			item->SetActionsEnabled(app.canOpen);
+		} else if (canInstall)
 			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, i == 0);
 
 		if (i == 0) {
