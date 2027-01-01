@@ -742,8 +742,17 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 		mreq.ipv6mr_interface = protocol->interface->index;
 
 		if (sIPv6Protocol != NULL) {
-			sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6,
-				IPV6_JOIN_GROUP, &mreq, sizeof(mreq));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t joined = sIPv6Module->setsockopt(sIPv6Protocol,
+				IPPROTO_IPV6, IPV6_JOIN_GROUP, &mreq, sizeof(mreq));
+			if (joined != B_OK) {
+				dprintf("ipv6_datagram: %s could not join the group of an "
+					"address, others may not find it: %s\n", interface->name,
+					strerror(joined));
+			}
+			// SPDX-SnippetEnd
 		}
 	}
 
