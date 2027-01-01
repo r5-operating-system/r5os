@@ -40,7 +40,6 @@ namespace BPrivate {
 // A download that gets no further stops after this many attempts.
 static const int32 kMaxFailedAttempts = 5;
 static const bigtime_t kFirstRetryDelay = 1000000;
-// SPDX-SnippetEnd
 
 
 FetchFileJob::FetchFileJob(const BContext& context, const BString& title,
@@ -51,17 +50,14 @@ FetchFileJob::FetchFileJob(const BContext& context, const BString& title,
 	fTargetEntry(targetEntry),
 	fTargetFile(&targetEntry, B_CREATE_FILE | B_WRITE_ONLY),
 	fError(B_ERROR),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	fDownloadProgress(0.0),
 	fBytes(0),
 	fTotalBytes(0),
 	fUrlRequest(NULL),
 	fIsHttpError(false)
-	// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 FetchFileJob::~FetchFileJob()
