@@ -3024,10 +3024,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = font.GetGlyphShapes(charArray, numChars, shapes);
 				if (status == B_OK) {
 					fLink.StartMessage(B_OK);
-					for (int32 i = 0; i < numChars && status == B_OK; i++) {
-						status = fLink.AttachShape(*shapes[i]);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// every shape is deleted, also after one did not fit
+					for (int32 i = 0; i < numChars; i++) {
+						if (status == B_OK)
+							status = fLink.AttachShape(*shapes[i]);
 						delete shapes[i];
 					}
+					// SPDX-SnippetEnd
 				}
 			}
 
