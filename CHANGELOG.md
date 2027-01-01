@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - R5 Setup for Windows: your own file works without internet (#6415)
+
+- **Problem:** R5 Setup has "I already have the file", but only on the last screen before the install. Without a connection to GitHub the check before it stopped, because it asked GitHub how large the image is. Once a file was chosen, there was no way back to the download either.
+- **What changed:** when GitHub can't be reached, the check screen has the link as well. The size comes from the file itself: of an `.iso.xz` from its index, with the new tool `download size <file>`. After a choice the link says "Download R5 instead". That starts the checks again, as a download needs more disk space.
+- As before, `SHA256SUMS` and `SHA256SUMS.sig` have to be next to the file.
+- **Left in the issue:** how `sudo_server` compares the start entry, and the panel that was black once.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.

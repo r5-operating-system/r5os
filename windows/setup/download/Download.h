@@ -71,5 +71,12 @@ int		r5_release_verify(const std::string& folder, const std::string& file,
 			const std::string& workFolder, std::string& imagePath,
 			const ProgressFunction& progress, std::string& error);
 
+/*!	The size of the image in \a path, a file of the person's own: of an .iso
+	the file's own size, of an .iso.xz what it is unpacked. Needs no internet
+	and checks nothing else. Returns 0, or 1 with \a error in words.
+*/
+int		r5_file_image_bytes(const std::string& path, int64_t& imageBytes,
+			std::string& error);
+
 
 #endif	// R5_SETUP_DOWNLOAD_H

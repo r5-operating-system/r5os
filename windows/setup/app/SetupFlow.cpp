@@ -298,6 +298,16 @@ SetupFlow::_Check()
 		fModel.releaseBuild = r5_tool_value(result.lines, "R5_RELEASE_BUILD");
 		fModel.imageBytes = number(result.lines, "R5_IMAGE_BYTES");
 		fModel.haveRelease = fModel.imageBytes > 0;
+	} else {
+		// The person's own file says it itself, so this needs no internet.
+		if (!r5_tool_spawn({ "download", "size", fModel.offlineFile }, "",
+				result)
+			|| result.exitCode != 0) {
+			_Post(true, 1, L"", 0, "R5 Setup can't use that file.",
+				last_error_line(result));
+			return 1;
+		}
+		fModel.imageBytes = number(result.lines, "R5_IMAGE_BYTES");
 	}
 	// The download goes to the Windows partition before that gets smaller.
 	// Of a file of the person's own only the unpacked image does.
