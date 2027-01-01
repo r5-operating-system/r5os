@@ -54,6 +54,15 @@ private:
 struct IORequestArgs {
 	io_request*		fRequest;
 	Inode*			fInode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	QueuedWrite		fWrite;
+
+	// NULL for a read
+	QueuedWrite*	Write()
+		{ return io_request_is_write(fRequest) ? &fWrite : NULL; }
+	// SPDX-SnippetEnd
 };
 
 struct WorkQueueEntry : public DoublyLinkedListLinkImpl<WorkQueueEntry> {
