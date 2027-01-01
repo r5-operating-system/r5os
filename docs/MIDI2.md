@@ -96,6 +96,42 @@ MyConsumer::Data(uchar* data, size_t length, bool atomic, bigtime_t time)
 
 `midi_server` reads `B_MIDI_READ_UMP` from a MIDI 2.0 port and sprays that packet, so `Data` on a connected consumer has the same full value. The 7-bit hooks still run. A port that does not implement the ioctl is read as MIDI 1.0 bytes, as before. `read()` expands one packet from that queue into MIDI 1.0 bytes. `midi_server` uses the ioctl for a MIDI 2.0 port and does not also `read()` it, so each packet is sprayed once. `ioctl()` returns -1 and sets `errno`; `midi_server` reads the status from `errno` (before build 10055 it compared the return value and stopped reading every port on the first call).
 
+### MIDI 1.0 devices as packets
+
+`Data()` gets the bytes of a MIDI 1.0 device as they are, as in Haiku. A MIDI 2.0 program can turn them into packets, so that it reads every device in the same way. Nothing changes for other programs.
+
+```cpp
+MyConsumer::MyConsumer()
+{
+	midi2_input_init(&fInput);
+}
+
+
+void
+MyConsumer::Data(uchar* data, size_t length, bool atomic, bigtime_t time)
+{
+	uint32 words[4];
+	size_t count = 0;
+	if (midi2_ump_from_payload(data, length, words, 4, &count) == B_OK) {
+		Packet(words, count, time);
+		return;
+	}
+	while (length > 0) {
+		size_t used = 0;
+		if (midi2_input_add(&fInput, data, length, &used, words, &count) != B_OK)
+			return;
+		if (count > 0)
+			Packet(words, count, time);
+		data += used;
+		length -= used;
+	}
+}
+```
+
+`midi2_input_init()` chooses what channel messages become. With `B_MIDI2_INPUT_MIDI2`, the default, they are type 0x4, with the values scaled up as the MIDI specification describes. The bank goes with the program change, and a registered or assignable controller is one packet. With `B_MIDI2_INPUT_MIDI1` they are type 0x2, with their values unchanged. System messages are type 0x1, and SysEx is type 0x3. The group is 0.
+
+`midi2_input_add()` reads until it has one packet. `_used` is the number of bytes it read, and `_wordCount` is 0 when they were not enough for a packet. A message may be spread over several calls. A `midi2_input` belongs to one producer: use one for each when a consumer is connected to more of them, and use it from one thread.
+
 ## Property Exchange
 
 Property Exchange is MIDI-CI System Exclusive. The payload is the bytes between `F0` and `F7`. Those bytes travel as SysEx7: `midi2_encode_sysex` turns them into type 0x3 packets, and `SystemExclusive` hands the same bytes back when the message is complete. `usb_midi` already carries that SysEx. There is no separate Property Exchange transport.
@@ -204,7 +240,7 @@ On a version 1.0 endpoint, a type 0x3 packet is sent as USB MIDI CIN SysEx. A ty
 
 - **The `UMP1` marker.** A UMP travels through `BMidiLocalProducer::SprayEvent` as a normal MIDI buffer that starts with `B_MIDI2_UMP_MAGIC` (`55 4D 50 31`) and the word count. A MIDI 1.0 buffer that starts with those four data bytes (running status) is taken for a UMP. MIDI 1.0 buffers start with a status byte (`0x80` or higher) in practice, so this does not happen with the drivers and programs in R5. The marker stays as it is: changing it would break programs built against the kit.
 - **Manufacturer ID.** The identity in MIDI-CI (DeviceInfo) and in the UMP Device Identity belongs to the program, not to R5: R5 itself never presents itself to a MIDI device. `midi2_pe_catalog_init` and `midi2_endpoint_init` start with `B_MIDI2_NONCOMMERCIAL_ID` (`0x7D`, educational and non-commercial use). A program that is published sets its own SysEx ID from the MIDI Association with `midi2_pe_catalog_set_identity` and `midi2_endpoint_set_identity` (`<Midi2Identity.h>`, `midi2_identity`). A free hobby program may keep `0x7D`. Names in DeviceInfo may not contain `"`, `\` or control characters.
-- **MIDI 1.0 devices.** `B_MIDI_READ_UMP` returns `B_UNSUPPORTED` on a USB MIDI 1.0 endpoint, so `midi_server` reads it as MIDI 1.0 bytes and a consumer's `Data()` gets those bytes, as in Haiku. A MIDI 2.0 program receives such a device through the 7-bit hooks or by reading the bytes.
+- **MIDI 1.0 devices.** `B_MIDI_READ_UMP` returns `B_UNSUPPORTED` on a USB MIDI 1.0 endpoint, so `midi_server` reads it as MIDI 1.0 bytes and a consumer's `Data()` gets those bytes, as in Haiku. A MIDI 2.0 program that wants packets from such a device as well translates the bytes itself with `midi2_input_add()` ("MIDI 1.0 devices as packets").
 - **Unplug.** A port that is unplugged while a program has it open stays allocated until that program closes it. `read()`, `write()` and `ioctl()` then return an error.
 
 On the VirtualBox guest, `midi2test` printed `all checks passed` on 3 Nov 2026 (reported at 10:55 Europe/Amsterdam). That run includes per-note controllers, profiles, endpoint and function-block discovery, the USB descriptor helpers, Property Exchange, and the earlier MIDI 1.0 and UMP checks. No USB MIDI device was attached. A physical MIDI 2.0 interface is not a tested path. The program name is `midi2test`.
