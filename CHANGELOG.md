@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Headers - netinet/ip6.h can be used on its own (#3350)
+
+**Problem.** A program that includes `netinet/ip6.h` first did not compile: the header uses types from two others without including them.
+
+**What changed.** It includes `netinet/in.h` and `stdint.h`.
+
+**Tested.** A file with only this header compiles as C99, C11 and GNU C11. The other public C headers were tried the same way and were fine.
+
 ## 2027-01-01 - ramfs - shows how large it is and how much is used (#3346)
 
 **Problem.** `df` showed 0 bytes in total for a disk in memory, and never any used space. Programs that look at the space before they copy did not trust it.
