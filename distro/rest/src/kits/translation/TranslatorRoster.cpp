@@ -134,8 +134,11 @@ BTranslatorRoster::Private::Private()
 	fLazyScanning(true),
 	fSafeMode(false)
 {
-	fSafeMode = __get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
-		|| __get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSafeMode = __get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false);
+	// SPDX-SnippetEnd
 
 	// We might run in compatibility mode on a system with a different ABI. The
 	// translators matching our ABI can usually be found in respective
@@ -333,8 +336,19 @@ BTranslatorRoster::Private::AddDefaultPaths()
 		B_SYSTEM_ADDONS_DIRECTORY,
 	};
 
-	for (uint32 i = fSafeMode ? 3 : 0; i < sizeof(paths) / sizeof(paths[0]);
-			i++) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same choice as AddOnMonitorHandler::AddAddOnDirectories(): without
+	// user add-ons, the ones an administrator installed for everyone stay.
+	uint32 start = 0;
+	if (fSafeMode)
+		start = 3;
+	else if (__get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS, false))
+		start = 2;
+	// SPDX-SnippetEnd
+
+	for (uint32 i = start; i < sizeof(paths) / sizeof(paths[0]); i++) {
 		BPath path;
 		status_t status = find_directory(paths[i], &path, true);
 		if (status == B_OK && path.Append("Translators") == B_OK) {
@@ -367,7 +381,11 @@ BTranslatorRoster::Private::AddPaths(const char* paths)
 		BString path;
 
 		if (end != NULL) {
-			path.SetTo(paths, end - 1 - paths);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			path.SetTo(paths, end - paths);
+			// SPDX-SnippetEnd
 			paths = end + 1;
 		} else {
 			path.SetTo(paths);
@@ -377,7 +395,11 @@ BTranslatorRoster::Private::AddPaths(const char* paths)
 		// Keep the last error that occured, and return it
 		// but don't overwrite it, if the last path was
 		// added successfully.
-		int32 count;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32 count = 0;
+		// SPDX-SnippetEnd
 		status_t error = AddPath(path.String(), &count);
 		if (error != B_NO_ERROR)
 			status = error;
