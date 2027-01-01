@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2027-01-01 - Godot: a project file has its own icon (#5592)
 
 - **What changed:** `project.godot` shows Haiku's empty sheet with Godot's logo on it in Tracker (owner's choice), in place of the sheet without a picture. `scripts/generate-godot-icon.py` writes it into `distro/godot/x-godot-project.rdef`, from the same board as the program icon.
-- **The package:** the type is part of the package `godot`, so it needs revision 3 (`distro/godot/pack-godot.sh`). That package is not online yet.
+- **The package:** the type is part of the package `godot`, so it needs revision 3 (`distro/godot/pack-godot.sh`). It is online as `godot` 4.8-3: the programs are those of 4.8-2, packed again with the new type. Its `.PackageInfo` names the commit of godot-r5 as it is on GitHub now.
 
 ## 2027-01-01 - What's new: build 10137
 
