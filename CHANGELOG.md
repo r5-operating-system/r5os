@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Settings: the list and the window grow with larger text (#6008)
+
+- **Problem:** the list was 200 wide and the window 1030 by 610 whatever the size of the text. At 2560x1600 R5 uses text of 18 points, and names such as Personalization and Date and time were cut off.
+- **What changed:** both sizes, and the smallest size of the window, are for text of 12 points and grow with larger text (owner's choice from two mockups). At 18 points the list is 300 wide and the window opens at 1545 by 915. The window gets no larger than the screen has room for, and the page keeps at least 560. An open window follows when the size of the text changes.
+- **Not changed:** with text of 12 points or smaller everything has the size it had.
+
 ## 2027-01-01 - Godot: a project file has its own icon (#5592)
 
 - **What changed:** `project.godot` shows Haiku's empty sheet with Godot's logo on it in Tracker (owner's choice), in place of the sheet without a picture. `scripts/generate-godot-icon.py` writes it into `distro/godot/x-godot-project.rdef`, from the same board as the program icon.
