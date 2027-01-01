@@ -209,9 +209,13 @@ do_io(void* cookie, IOOperation* operation)
 	// SPDX-License-Identifier: MIT
 	R5SleepGateLocker sleepLocker(info->sleepGate);
 	// SPDX-SnippetEnd
-	MutexTryLocker locker(&info->lock);
-	if (!locker.IsLocked())
-		return B_BUSY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A flush may have it. (The scheduler does not look at a B_BUSY from here,
+	// so the operation would never end.)
+	MutexLocker locker(&info->lock);
+	// SPDX-SnippetEnd
 
 	BStackOrHeapArray<physical_entry, 16> entries(operation->VecCount() + 2);
 
@@ -268,6 +272,60 @@ do_io(void* cookie, IOOperation* operation)
 		bytesTransferred);
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Has the host write what it still holds in its cache. The feature tells it
+	that the guest asks for this, and a host may keep writes in its cache from
+	then on. Without the feature a write is on the disk when it is done.
+*/
+static status_t
+virtio_block_flush(virtio_block_driver_info* info)
+{
+	if ((info->features & VIRTIO_BLK_F_FLUSH) == 0)
+		return B_OK;
+
+	R5SleepGateLocker sleepLocker(info->sleepGate);
+	MutexLocker locker(&info->lock);
+
+	struct virtio_blk_outhdr* header
+		= (struct virtio_blk_outhdr*)info->bufferAddr;
+	header->type = VIRTIO_BLK_T_FLUSH;
+	header->sector = 0;
+	header->ioprio = 0;
+
+	uint8* ack = (uint8*)info->bufferAddr + sizeof(struct virtio_blk_outhdr);
+	*ack = 0xff;
+
+	physical_entry entries[2];
+	entries[0].address = info->bufferPhysAddr;
+	entries[0].size = sizeof(struct virtio_blk_outhdr);
+	entries[1].address = entries[0].address + sizeof(struct virtio_blk_outhdr);
+	entries[1].size = sizeof(uint8);
+
+	atomic_add(&info->currentRequest, 1);
+
+	ConditionVariableEntry entry;
+	info->interruptCondition.Add(&entry);
+
+	status_t status = info->virtio->queue_request_v(info->virtio_queue,
+		entries, 1, 1, (void*)(addr_t)info->currentRequest);
+	if (status == B_OK) {
+		// the host may have a lot to write
+		status = entry.Wait(B_RELATIVE_TIMEOUT, 30 * 1000 * 1000);
+	}
+	if (status != B_OK) {
+		ERROR("flush failed: %s\n", strerror(status));
+		return B_IO_ERROR;
+	}
+
+	if (*ack == VIRTIO_BLK_S_OK)
+		return B_OK;
+	return *ack == VIRTIO_BLK_S_UNSUPP ? B_NOT_SUPPORTED : B_IO_ERROR;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - device module API
@@ -451,8 +509,12 @@ virtio_block_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 			return user_memcpy(buffer, &iconData, sizeof(device_icon));
 		}
 
-		/*case B_FLUSH_DRIVE_CACHE:
-			return synchronize_cache(info);*/
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_FLUSH_DRIVE_CACHE:
+			return virtio_block_flush(info);
+		// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;
