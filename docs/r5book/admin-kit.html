@@ -115,6 +115,12 @@
 				live medium's passwordless account in by a check of its own, not through this call. A locked account (<code class="inline">!</code> or
 				<code class="inline">*</code>) is refused. After a wrong password it sleeps one second, and it never
 				logs the password. Added 2 Dec 2026.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_has_no_password(const char* userName);</div>
+				<p>True when the account exists and has no password stored, like the one of Try R5.
+				<code class="inline">r5_admin_verify_password()</code> refuses such an account whatever is typed, so ask
+				this first and tell the person why. A locked account has a password. It reads
+				<code class="inline">/etc/shadow</code>, so only a program of uid 0 gets an answer; for others it is false.
+				Added 1 Jan 2027.</p></div>
 			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
 				<p>Returns a <code class="inline">BMessageFilter</code> for
 				<code class="inline">BWindow::AddCommonFilter()</code>; the caller owns it. The filter refuses

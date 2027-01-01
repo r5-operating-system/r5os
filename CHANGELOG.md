@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Try R5: the account without a password can get one, and sudo says why it refuses (#6610)
+
+- **Problem:** Try R5 signs in with an account that has no password. Settings asked for its current password and then said "That password is not right.", whatever was typed, and `sudo` said "Sorry, try again.".
+- **The first password:** "Change password…" in Settings, Users and accounts no longer asks for a current password when there is none. The lock has to be open. Otherwise any program could give the account a password by itself and use that with `sudo`; the lock asks a person for a Yes.
+- **sudo** says "Your account has no password yet. Set one in Settings, Users and accounts." and does not ask for one. The administrator prompt says the same when such an account is chosen in it.
+- **Not changed:** an account without a password still cannot use `sudo` or `su` (9 Dec 2026). The guest gets no password this way.
+- **Shared code:** `r5_admin_has_no_password()` in `libr5admin.so` (`docs/LIBR5.md`). Login's own copy of that check is gone.
+
 ## 2026-12-31 - Writing to the raw disk of a disk image no longer cuts off its file
 
 - **Problem:** after `dd of=/dev/disk/virtual/files/N/raw` the file behind that disk was only as large as what `dd` had written. Seen in QEMU on BFS and exFAT: 2.5 GB before, 256 MB after. The rest of the disk was gone.
