@@ -13,6 +13,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h> //for struct timeval
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -36,7 +42,18 @@
 // SPDX-License-Identifier: MIT
 // far more than the headers of a browser; PoorMan takes no uploads
 static const size_t kMaxRequestSize = 64 * 1024;
+
+
+/*!	Only the system itself may use the usual port 80. PoorMan runs as the
+	person who started it, and takes the port that is common for that.
+*/
+static unsigned short
+web_port()
+{
+	return geteuid() == 0 ? 80 : 8080;
+}
 // SPDX-SnippetEnd
+
 
 PoorManServer::PoorManServer(const char* webDir,
 	int32 maxConns,	bool listDir,const char* idxName)
@@ -66,6 +83,12 @@ PoorManServer::PoorManServer(const char* webDir,
 		0//no_empty_referers
 	);
 	
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHttpdServer->port = web_port();
+	// SPDX-SnippetEnd
+
 	strcpy(fIndexName, idxName);
 	
 	size_t cwdLen = strlen(fHttpdServer->cwd);
@@ -101,19 +124,38 @@ status_t PoorManServer::Run()
 	httpd_sockaddr sa4;
 	memset(&sa4, 0, sizeof(httpd_sockaddr));
 	sa4.sa_in.sin_family = AF_INET;
-	sa4.sa_in.sin_port = htons(80);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sa4.sa_in.sin_port = htons(web_port());
+	// SPDX-SnippetEnd
 	sa4.sa_in.sin_addr.s_addr = htonl(INADDR_ANY);
 	fHttpdServer->listen4_fd = httpd_initialize_listen_socket(&sa4);
 
 	httpd_sockaddr sa6;
 	memset(&sa6, 0, sizeof(httpd_sockaddr));
 	sa6.sa_in.sin_family = AF_INET6;
-	sa6.sa_in.sin_port = htons(80);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sa6.sa_in.sin_port = htons(web_port());
+	// SPDX-SnippetEnd
 	sa6.sa_in.sin_addr.s_addr = htonl(INADDR_ANY);
 	fHttpdServer->listen6_fd = httpd_initialize_listen_socket(&sa6);
 
 	if (fHttpdServer->listen4_fd == -1 && fHttpdServer->listen6_fd == -1)
 		return B_ERROR;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (web_port() != 80) {
+		// without it in the address, a browser does not find the page
+		char text[64];
+		snprintf(text, sizeof(text), "http://localhost:%u ", web_port());
+		poorman_log(text, false);
+	}
+	// SPDX-SnippetEnd
 
 	fListenerTid = spawn_thread(
 		PoorManServer::_Listener,
