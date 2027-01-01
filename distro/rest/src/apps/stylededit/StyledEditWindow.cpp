@@ -2213,6 +2213,25 @@ StyledEditWindow::_HandleNodeMonitorEvent(BMessage *message)
 	if (message->FindInt32("opcode", &opcode) != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (opcode == B_ENTRY_MOVED && fSaveMessage != NULL
+		&& message->GetInt64("node", -1) == fFolderNodeRef.node
+		&& message->GetInt32("device", -1) == fFolderNodeRef.device) {
+		// The folder of the document has a new name or place. Its old
+		// entry_ref would make saving fail.
+		BDirectory folder(&fFolderNodeRef);
+		BEntry entry;
+		entry_ref ref;
+		if (folder.GetEntry(&entry) == B_OK && entry.GetRef(&ref) == B_OK) {
+			fSaveMessage->ReplaceRef("directory", &ref);
+			PostMessage(UPDATE_STATUS_REF);
+		}
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	if (opcode != B_ENTRY_CREATED
 		&& message->FindInt64("node") != fNodeRef.node)
 		// bypass foreign nodes' event
@@ -2369,5 +2388,9 @@ StyledEditWindow::_SwitchNodeMonitor(bool on, entry_ref* ref)
 	folderEntry.GetNodeRef(&fFolderNodeRef);
 
 	watch_node(&fNodeRef, B_WATCH_STAT, this);
-	watch_node(&fFolderNodeRef, B_WATCH_DIRECTORY, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	watch_node(&fFolderNodeRef, B_WATCH_DIRECTORY | B_WATCH_NAME, this);
+	// SPDX-SnippetEnd
 }
