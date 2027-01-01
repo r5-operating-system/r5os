@@ -33,6 +33,7 @@
 
 #include <NetServer.h>
 
+#include "AirPlayMessages.h"
 #include "MdnsPacing.h"
 
 
@@ -45,12 +46,16 @@ static const char* kMdnsAddr4 = "224.0.0.251";
 static const char* kMdnsAddr6 = "ff02::fb";
 static const uint32 kAnnounceUsec = 120 * 1000000;
 static const uint16 kAirPlayPort = 7000;
+// how long others may remember a name, in seconds
+static const uint8_t kTTL = 120;
 static const char* kDiscoverySettings = "network/discovery";
 static const uint32 kServiceSSH = 0x01;
 static const uint32 kServiceFTP = 0x02;
 
 // what is announced besides AirPlay (kService*)
 static uint32 sServices = 0;
+// whether a device can connect to AirPlay here
+static bool sAirPlay = false;
 
 
 static size_t
@@ -169,7 +174,7 @@ decode_dns_name(const uint8_t* msg, size_t len, size_t off, char* out,
 
 static size_t
 put_rr_header(uint8_t* out, size_t cap, size_t off, const char* name,
-	uint16_t type, uint16_t rdlen)
+	uint16_t type, uint16_t rdlen, uint8_t ttl = kTTL)
 {
 	off = put_dns_name(out, cap, off, name);
 	if (off == 0 || off + 10 + rdlen > cap)
@@ -181,7 +186,7 @@ put_rr_header(uint8_t* out, size_t cap, size_t off, const char* name,
 	out[off++] = 0;
 	out[off++] = 0;
 	out[off++] = 0;
-	out[off++] = 120;
+	out[off++] = ttl;
 	out[off++] = (uint8_t)(rdlen >> 8);
 	out[off++] = (uint8_t)rdlen;
 	return off;
@@ -214,13 +219,13 @@ put_aaaa(uint8_t* out, size_t cap, size_t off, const char* name,
 
 static size_t
 put_ptr(uint8_t* out, size_t cap, size_t off, const char* owner,
-	const char* target)
+	const char* target, uint8_t ttl = kTTL)
 {
 	uint8_t tmp[256];
 	size_t n = put_dns_name(tmp, sizeof(tmp), 0, target);
 	if (n == 0)
 		return 0;
-	off = put_rr_header(out, cap, off, owner, 12, (uint16_t)n);
+	off = put_rr_header(out, cap, off, owner, 12, (uint16_t)n, ttl);
 	if (off == 0)
 		return 0;
 	memcpy(out + off, tmp, n);
@@ -416,6 +421,48 @@ service_matches(const char* qname, const char* host, const char* type)
 }
 
 
+// The names AirPlay has on the network
+static void
+airplay_instances(const uint8_t* mac, const char* host, char* raopInst,
+	size_t raopSize, char* airInst, size_t airSize)
+{
+	char shortHost[128];
+	strlcpy(shortHost, host, sizeof(shortHost));
+	size_t n = strlen(shortHost);
+	if (n > 6 && strcasecmp(shortHost + n - 6, ".local") == 0)
+		shortHost[n - 6] = '\0';
+	snprintf(raopInst, raopSize,
+		"%02X%02X%02X%02X%02X%02X@%s._raop._tcp.local",
+		mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], shortHost);
+	snprintf(airInst, airSize, "%s._airplay._tcp.local", shortHost);
+}
+
+
+/*!	Takes back AirPlay's names: the same records with no time left (RFC 6762,
+	section 10.1). A phone drops them within a second.
+*/
+static size_t
+build_airplay_goodbye(uint8_t* out, size_t cap, const char* host)
+{
+	uint8_t mac[6];
+	char raopInst[128];
+	char airInst[128];
+	first_mac(mac);
+	airplay_instances(mac, host, raopInst, sizeof(raopInst), airInst,
+		sizeof(airInst));
+
+	if (cap < 64)
+		return 0;
+	memset(out, 0, 12);
+	out[2] = 0x84;
+	out[7] = 2;
+	size_t off = put_ptr(out, cap, 12, "_raop._tcp.local", raopInst, 0);
+	if (off == 0)
+		return 0;
+	return put_ptr(out, cap, off, "_airplay._tcp.local", airInst, 0);
+}
+
+
 static size_t
 build_response(uint8_t* out, size_t cap, const char* host)
 {
@@ -435,17 +482,8 @@ build_response(uint8_t* out, size_t cap, const char* host)
 	n4 = collect_ipv4(v4, 8);
 	n6 = collect_ipv6(v6, 8);
 	first_mac(mac);
-	{
-		char shortHost[128];
-		strlcpy(shortHost, host, sizeof(shortHost));
-		size_t n = strlen(shortHost);
-		if (n > 6 && strcasecmp(shortHost + n - 6, ".local") == 0)
-			shortHost[n - 6] = '\0';
-		snprintf(raopInst, sizeof(raopInst),
-			"%02X%02X%02X%02X%02X%02X@%s._raop._tcp.local",
-			mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], shortHost);
-		snprintf(airInst, sizeof(airInst), "%s._airplay._tcp.local", shortHost);
-	}
+	airplay_instances(mac, host, raopInst, sizeof(raopInst), airInst,
+		sizeof(airInst));
 	snprintf(deviceid, sizeof(deviceid), "%02X:%02X:%02X:%02X:%02X:%02X",
 		mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 	snprintf(pkPair, sizeof(pkPair), "deviceid=%s", deviceid);
@@ -500,31 +538,33 @@ build_response(uint8_t* out, size_t cap, const char* host)
 		nrr++;
 	}
 
-	off = put_ptr(out, cap, off, "_raop._tcp.local", raopInst);
-	if (off == 0)
-		return 0;
-	nrr++;
-	off = put_srv(out, cap, off, raopInst, host, kAirPlayPort);
-	if (off == 0)
-		return 0;
-	nrr++;
-	off = put_txt(out, cap, off, raopInst, raopTxt);
-	if (off == 0)
-		return 0;
-	nrr++;
+	if (sAirPlay) {
+		off = put_ptr(out, cap, off, "_raop._tcp.local", raopInst);
+		if (off == 0)
+			return 0;
+		nrr++;
+		off = put_srv(out, cap, off, raopInst, host, kAirPlayPort);
+		if (off == 0)
+			return 0;
+		nrr++;
+		off = put_txt(out, cap, off, raopInst, raopTxt);
+		if (off == 0)
+			return 0;
+		nrr++;
 
-	off = put_ptr(out, cap, off, "_airplay._tcp.local", airInst);
-	if (off == 0)
-		return 0;
-	nrr++;
-	off = put_srv(out, cap, off, airInst, host, kAirPlayPort);
-	if (off == 0)
-		return 0;
-	nrr++;
-	off = put_txt(out, cap, off, airInst, airTxt);
-	if (off == 0)
-		return 0;
-	nrr++;
+		off = put_ptr(out, cap, off, "_airplay._tcp.local", airInst);
+		if (off == 0)
+			return 0;
+		nrr++;
+		off = put_srv(out, cap, off, airInst, host, kAirPlayPort);
+		if (off == 0)
+			return 0;
+		nrr++;
+		off = put_txt(out, cap, off, airInst, airTxt);
+		if (off == 0)
+			return 0;
+		nrr++;
+	}
 
 	struct {
 		uint32		flag;
@@ -573,17 +613,8 @@ query_is_ours(const uint8_t* msg, size_t len, const char* host)
 		return false;
 
 	first_mac(mac);
-	{
-		char shortHost[128];
-		strlcpy(shortHost, host, sizeof(shortHost));
-		size_t n = strlen(shortHost);
-		if (n > 6 && strcasecmp(shortHost + n - 6, ".local") == 0)
-			shortHost[n - 6] = '\0';
-		snprintf(raopInst, sizeof(raopInst),
-			"%02X%02X%02X%02X%02X%02X@%s._raop._tcp.local",
-			mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], shortHost);
-		snprintf(airInst, sizeof(airInst), "%s._airplay._tcp.local", shortHost);
-	}
+	airplay_instances(mac, host, raopInst, sizeof(raopInst), airInst,
+		sizeof(airInst));
 
 	qd = (uint16_t)((msg[4] << 8) | msg[5]);
 	for (i = 0; i < qd; i++) {
@@ -597,12 +628,15 @@ query_is_ours(const uint8_t* msg, size_t len, const char* host)
 		type = (uint16_t)((msg[off] << 8) | msg[off + 1]);
 		off += 4;
 		(void)type;
-		if (strcasecmp(qname, host) == 0
-			|| strcasecmp(qname, "_raop._tcp.local") == 0
-			|| strcasecmp(qname, "_airplay._tcp.local") == 0
-			|| strcasecmp(qname, raopInst) == 0
-			|| strcasecmp(qname, airInst) == 0)
+		if (strcasecmp(qname, host) == 0)
 			return true;
+		if (sAirPlay
+			&& (strcasecmp(qname, "_raop._tcp.local") == 0
+				|| strcasecmp(qname, "_airplay._tcp.local") == 0
+				|| strcasecmp(qname, raopInst) == 0
+				|| strcasecmp(qname, airInst) == 0)) {
+			return true;
+		}
 		if ((sServices & kServiceSSH) != 0
 			&& service_matches(qname, host, "_ssh._tcp.local"))
 			return true;
@@ -1100,6 +1134,21 @@ mdns_thread(void* /*data*/)
 			if (services != sServices)
 				nextAnnounce = 0;
 			sServices = services;
+		}
+
+		// airplay_server has this port while a device can connect to it. It
+		// goes by itself when that server ends.
+		const bool airPlay = find_port(kAirPlayListenPort) >= 0;
+		if (airPlay != sAirPlay) {
+			sAirPlay = airPlay;
+			if (airPlay)
+				nextAnnounce = 0;
+			else if (discoverable) {
+				const size_t length = build_airplay_goodbye(buf, sizeof(buf),
+					fqdn);
+				if (length > 0)
+					send_announce(sock4, sock6, buf, length);
+			}
 		}
 
 		bigtime_t now = system_time();
