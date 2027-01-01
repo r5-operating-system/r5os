@@ -38,6 +38,9 @@ OldKeyStoreWindow::OldKeyStoreWindow(KeyStoreServer* server)
 	fSkipButton(NULL),
 	fUnlockButton(NULL)
 {
+	// in front of the program that asked, as the other windows of the key store
+	SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+
 	BStringView* heading = new BStringView("heading",
 		"Do you still know your old password?");
 	BFont bold(be_bold_font);

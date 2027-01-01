@@ -114,6 +114,46 @@ see(const struct r5_screen_buffer* picture, unsigned int first)
 }
 
 
+/*	i915 lists only the panel's own size. It has to take the smaller ones too, and make
+	them as large as fits without another shape. */
+static void
+show_small_sizes(const struct r5_screen_connector* panel)
+{
+	struct r5_screen_commit commit = sCommit;
+	int sizes = 0;
+	int i;
+
+	commit.outputs[0].buffer = sPictures[0].number;
+	for (i = 1; i < panel->mode_count; i++) {
+		const struct r5_screen_mode* mode = &panel->modes[i];
+		const int width = mode->h_active, height = mode->v_active;
+		unsigned int size;
+
+		if (width == INTEL_PANEL_WIDTH && height == INTEL_PANEL_HEIGHT)
+			continue;
+		commit.outputs[0].mode = *mode;
+		if (r5_drm_screen_commit(sScreen, &commit, 1) != R5_CORE_OK
+				|| r5_drm_screen_commit(sScreen, &commit, 0) != R5_CORE_OK) {
+			printk("i915: %d x %d is refused\n", width, height);
+			host_fail("i915 refuses a smaller size");
+		}
+		lx_haiku_snooze(40000);
+		CHECK(intel_card_pixel(width - 1, height - 1) == 1000
+			+ (height - 1) * (sPictures[0].bytes_per_row / 4) + width - 1);
+		CHECK(intel_card_pixel(0, height) == 0xdead0004);
+		size = intel_card_scales();
+		printk("i915: %d x %d as %u x %u\n", width, height, size >> 16,
+			size & 0xffff);
+		CHECK(size >> 16 == INTEL_PANEL_WIDTH
+			|| (size & 0xffff) == INTEL_PANEL_HEIGHT);
+		CHECK(abs((int)(size >> 16) * height - (int)(size & 0xffff) * width)
+			<= 2 * width);
+		sizes++;
+	}
+	CHECK(sizes >= 8);
+}
+
+
 static void
 show_a_picture(void)
 {
@@ -129,7 +169,6 @@ show_a_picture(void)
 	sCommit.outputs[0].mode = panel->modes[0];
 	CHECK(panel->modes[0].h_active == INTEL_PANEL_WIDTH
 		&& panel->modes[0].v_active == INTEL_PANEL_HEIGHT);
-	kfree(panel);
 
 	for (i = 0; i < 2; i++) {
 		sPictures[i] = (struct r5_screen_buffer){ .width = INTEL_PANEL_WIDTH,
@@ -142,6 +181,8 @@ show_a_picture(void)
 	}
 	/* what app_server draws into */
 	sCommit.main_buffer = sPictures[1].number;
+	show_small_sizes(panel);
+	kfree(panel);
 	for (i = 0; i < 4; i++) {
 		sCommit.outputs[0].buffer = sPictures[i % 2].number;
 		CHECK(r5_drm_screen_commit(sScreen, &sCommit, 1) == R5_CORE_OK);
@@ -150,6 +191,7 @@ show_a_picture(void)
 		lx_haiku_snooze(40000);
 		see(&sPictures[i % 2], 1000 + i % 2);
 	}
+	CHECK(intel_card_scales() == 0);
 	CHECK(intel_card_panel(&light));
 	printk("i915: the panel is on, its light at %d of 1000\n", light);
 	CHECK(light > 0);
@@ -511,21 +553,20 @@ look(void* unused)
 
 /*	Cards that i915 knows and that cannot be used here: Cherryview (no cache in
 	common with the processor), Haswell (graphics version 7) and DG2 (memory of
-	its own), and without video Gemini Lake, Jasper Lake and Meteor Lake. i915 must not start on
-	them, so nothing touches the card. */
+	its own), with video and without. i915 must not start on them, so nothing touches
+	the card. */
 static void
 refuse_by_id(void)
 {
-	static const unsigned short kDevices[] = { 0x3185, 0x4e55, 0x7d55,
-		0x22b0, 0x0412, 0x56a0 };
+	static const unsigned short kDevices[] = { 0x22b0, 0x0412, 0x56a0 };
 	struct r5_core_card* card = NULL;
 	int i;
 
 	CHECK(lx_layer_start() == 0);
-	for (i = 0; i < ARRAY_SIZE(kDevices); i++) {
+	for (i = 0; i < 2 * ARRAY_SIZE(kDevices); i++) {
 		intel_card_plug(SCREEN, SCREEN_SIZE);
-		intel_card_set_device(kDevices[i]);
-		sHost.video = i >= 3;
+		intel_card_set_device(kDevices[i / 2]);
+		sHost.video = i % 2;
 		CHECK(r5_i915_start(&sHost, &card) == R5_CORE_NOT_SUPPORTED);
 		CHECK(card == NULL && intel_card_mapped() == 0);
 		intel_card_unplug();
@@ -566,8 +607,7 @@ layer_test(int seconds, int rounds, int repeats)
 		return;
 	}
 	refuse_by_id();
-	/* a card without a cache in common is only for the start with video */
-	shell_card_video(!intel_card_kind()->hasCache, 0, INTEL_FILES_GOOD);
+	shell_card_video(0, 0, INTEL_FILES_GOOD);
 	for (i = 0; i < 2; i++) {
 		const int threads = host_threads_left();
 

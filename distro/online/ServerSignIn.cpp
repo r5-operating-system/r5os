@@ -761,13 +761,21 @@ BServerSignInRequest::_Keep(const BString& server, const BString& address,
 
 	server_secret old;
 	bool hadOld = !add && load_server_secret(account.ID(), old) == B_OK;
-	status_t status = roster->_Store(account, add);
-	if (status != B_OK)
-		return status;
-	status = store_server_secret(account.ID(), secret);
+	// The token of a new account first: a program sees the account as soon as
+	// it is in the list, and asks for its token right away (#6429).
+	status_t status;
+	if (add) {
+		account.fID = new_account_id();
+		status = account.fID.IsEmpty() ? B_ERROR : B_OK;
+	} else
+		status = roster->_Store(account, false);
+	if (status == B_OK)
+		status = store_server_secret(account.ID(), secret);
+	if (status == B_OK && add)
+		status = roster->_Store(account, true);
 	if (status != B_OK) {
 		if (add)
-			roster->RemoveAccount(account.ID());
+			remove_secrets(account.ID());
 		return status;
 	}
 	// The token from before is of no use to anybody now.

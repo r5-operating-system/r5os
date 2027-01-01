@@ -256,7 +256,14 @@ Header::Write(int fd)
 		++index;
 	}
 	PartitionMapWriter writer(fd, fBlockSize);
-	writer.WriteMBR(&partitionMap, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing else is written yet, so the disk keeps the map it had.
+	const status_t mbrStatus = writer.WriteMBR(&partitionMap, true);
+	if (mbrStatus != B_OK)
+		return mbrStatus;
+	// SPDX-SnippetEnd
 		// We also write the bootcode, so we can boot GPT disks from BIOS
 
 	// Clear the iso header (present if initializing a device containing a hybrid iso/image)

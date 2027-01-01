@@ -20,6 +20,7 @@
 
 #include <r5_amd_pmc.h>
 #include <r5_gpu_maker.h>
+#include <r5_gpu_picture.h>
 #include <r5_sleep.h>
 
 #include "Driver.h"
@@ -53,19 +54,30 @@ radeon_hd_is_there()
 }
 
 
-/*!	The first such card, as in radeon_hd: there is one render node.
+/*!	One card: there is one render node. In a computer with two it is the one that the
+	firmware shows its picture on, because the screen is there. A laptop often has the
+	other one first on the bus, without a screen. When the picture is in a card of
+	another maker, this driver is not on without the setting (Tested.cpp).
 */
 static status_t
-find_card(pci_module_info* pci, bool isDefault, pci_info& info)
+find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
 {
+	status_t status = B_ENTRY_NOT_FOUND;
+	pci_info info;
 	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.vendor_id == kVendorAmd && info.class_base == PCI_display
-			&& (!isDefault
-				|| r5_gpu_maker_is_default(info.vendor_id, info.device_id))) {
-			return B_OK;
+		if (info.vendor_id != kVendorAmd || info.class_base != PCI_display
+			|| (isDefault && !r5_gpu_maker_takes(info.vendor_id, info.device_id,
+				info.class_base, info.class_sub))) {
+			continue;
 		}
+		const bool shows = r5_gpu_shows_picture(info);
+		if (status != B_OK || shows)
+			_info = info;
+		status = B_OK;
+		if (shows)
+			break;
 	}
-	return B_ENTRY_NOT_FOUND;
+	return status;
 }
 
 
@@ -155,6 +167,7 @@ const gpu_driver_maker kMaker = {
 	"amdgpu",
 	"radeon_hd",
 	0x1002,
+	true,
 	&kAmdgpuCore,
 	amd_take,
 	amd_give_back,

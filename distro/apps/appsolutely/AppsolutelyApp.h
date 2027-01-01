@@ -7,6 +7,7 @@
 
 
 #include <Application.h>
+#include <Message.h>
 #include <SupportDefs.h>
 
 
@@ -25,6 +26,7 @@ public:
 
 	virtual	void				ReadyToRun();
 	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				RefsReceived(BMessage* message);
 
 private:
 			bool				_CheckWorkingFiles();
@@ -37,6 +39,8 @@ private:
 
 private:
 			StoreWindow*		fWindow;
+			BMessage			fRefs;
+				// files to open once there is a window
 };
 
 

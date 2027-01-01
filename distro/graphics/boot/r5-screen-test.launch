@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# Only on a test stick (plant-m10-stick.sh hang with INTEL_GPU_SCREEN): the test of
+# Only on a test stick (plant-m10-stick.sh hang with its own INTEL_GPU_SCREEN): the test of
 # "intel-next streaks" (#5649), by the system launch_daemon, because it has to be uid 0.
 # It ends at once unless the driver of that start has the node for it.
 

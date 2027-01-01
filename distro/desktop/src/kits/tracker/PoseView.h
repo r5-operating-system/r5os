@@ -62,6 +62,11 @@ All rights reserved.
 #include <Directory.h>
 #include <FilePanel.h>
 #include <HashSet.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+// SPDX-SnippetEnd
 #include <MessageRunner.h>
 #include <String.h>
 #include <ScrollBar.h>
@@ -138,6 +143,13 @@ public:
 	// directory and this is a desktop pose view.
 	virtual bool Represents(const node_ref*) const;
 	virtual bool Represents(const entry_ref*) const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+
+	// The folder that is shown, for a thread without the lock of the window.
+	void GetTarget(node_ref* _node, entry_ref* _entry) const;
+	// SPDX-SnippetEnd
 
 	BContainerWindow* ContainerWindow() const;
 	const char* ViewStateAttributeName() const;
@@ -907,6 +919,9 @@ private:
 // SPDX-License-Identifier: MIT
 	std::map<node_ref, bigtime_t> fAwaitingPoseInfo;
 		// see _AwaitPoseInfo()
+	mutable BLocker fModelLock;
+		// Held to replace or rename fModel, and to read it without the lock of
+		// the window. Nothing else is locked inside it.
 // SPDX-SnippetEnd
 	BStringList fMimeTypesInSelectionCache;
 		// used for mime string based icon highliting during a drag

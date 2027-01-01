@@ -1426,6 +1426,17 @@ private:
 			}
 		}
 
+		// No password that is typed will do, so say it before one is asked.
+		if (allowed && needsPassword
+			&& r5_admin_has_no_password(callerName.String())) {
+			remove_password(request);
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			reply->AddBool("allowed", false);
+			reply->AddString("error", "Your account has no password yet. Set "
+				"one in Settings, Users and accounts.");
+			return;
+		}
+
 		if (request->what == kMsgSudoCheck) {
 			reply->AddInt32("status", allowed ? B_OK : B_NOT_ALLOWED);
 			reply->AddBool("allowed", allowed);

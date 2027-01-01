@@ -1,3 +1,23 @@
+R5 2026.1-alpha1 Build 10138 - USB sticks open right away
+
+Plug in a USB stick and it opens, without a question first. Settings now grows along with large text, so the names in the list fit.
+
+R5 2026.1-alpha1 Build 10137 - One question for your passwords
+
+When an app wants to use your saved passwords, R5 now asks once instead of twice. And Find tells you when it could not search a whole disk.
+
+R5 2026.1-alpha1 Build 10136 - Open a package file
+
+Did you download a package for R5? Double-click it, and Appsolutely shows what it is and installs it for you.
+
+The text editor Pe works again. If you have an Epson printer, you can set the brightness, contrast and color of a print. Find can look for files you changed a few minutes ago.
+
+R5 2026.1-alpha1 Build 10135 - A new MediaPlayer
+
+MediaPlayer has a new look. It shows the cover of your music, and in full screen the controls disappear when you stop moving the mouse.
+
+Search in the Deskbar menu shows results from the first letter. If you use two screens, you can choose a resolution for each one.
+
 R5 2026.1-alpha1 Build 10134 - Atomic Tanks, and AMD's own driver
 
 Atomic Tanks is now available in Appsolutely. Aim, fire, and buy something bigger for the next round. It first came out for BeOS in 2000 and has been remade for R5.

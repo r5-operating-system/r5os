@@ -56,6 +56,11 @@
 #include "WindowList.h"
 #include "Workspace.h"
 #include "WorkspacePrivate.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_display_outputs.h>
+// SPDX-SnippetEnd
 
 
 class BMessage;
@@ -121,6 +126,23 @@ public:
 									int32& chosen, int32& recommended,
 									int32* steps, int32& count);
 			status_t			R5SetScale(int32 screenID, int32 percent);
+			// AS_R5_GET_SCREEN_HDR
+			struct screen_hdr {
+				bool			supported;
+				bool			canSwitch;
+				bool			on;
+				int32			white;
+				int32			chosenWhite;
+				int32			mostWhite;
+			};
+			status_t			R5GetHDR(int32 screenID, screen_hdr& hdr);
+			// AS_R5_SET_SCREEN_HDR and AS_R5_SET_SCREEN_WHITE
+			status_t			R5SetHDR(int32 screenID, bool on);
+			status_t			R5SetWhite(int32 screenID, int32 white,
+									bool store);
+			// All windows locked: a program began or stopped to write into
+			// the screen's memory itself.
+			void				R5DirectAccessChanged();
 			// All windows locked: the pointer is at \a where, in units, and
 			// takes the size of the screen there.
 			void				R5PointerMoved(BPoint where);
@@ -486,6 +508,16 @@ private:
 									float& main);
 			bool				_R5HasWantedScales();
 			bool				_R5AdoptScale();
+			// HDR (docs/design/HDR.md), all windows locked
+			Screen*				_R5ScreenForClient(int32 clientID);
+			status_t			_R5SetWhite(int32 screenID, int32 white,
+									bool store);
+			int32				_R5White(::HWInterface* screen,
+									const r5_display_hdr_info& light) const;
+			status_t			_R5AdoptHDR();
+			void				_R5PauseHDR(bool pause);
+			int32				fR5HDRPaused = 0;
+			bool				fR5HDRWaits = false;
 			void				_R5SetHome(Window* window);
 			bool				_R5FollowDefaultFonts(bool scaled);
 			void				_R5ReadLargeFontSize();

@@ -104,6 +104,10 @@ static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
 static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
+// Disk images of someone who logged out that were still in use
+static const uint32 kMsgR5ReleaseImages = 'r5ri';
+static const bigtime_t kR5FirstImageDelay = 3 * 1000000LL;
+static const bigtime_t kR5MaxImageDelay = 60 * 1000000LL;
 // The settings in uid 0's settings folder, read and written without
 // following a link (root services audit R19). The file holds the modes and
 // the volumes that were mounted, a few KB.
@@ -180,6 +184,21 @@ r5_is_personal_volume(BPartition* partition)
 	// A USB stick, a memory card or removable media, not the start disk
 	// (libr5storage, the same rule recovery uses for its copy targets).
 	return r5_is_external_disk(partition->Device());
+}
+
+
+// File systems R5 writes without asking first (#4667): FAT, and exFAT
+// since R5's own driver writes it (#4655, tested with fsck and power cuts).
+// The content type is the module's pretty name; compare without case, as
+// r5_is_personal_volume() does.
+static bool
+r5_writes_without_question(const char* type)
+{
+	return type != NULL
+		&& (strcasecmp(type, kPartitionTypeFAT12) == 0
+			|| strcasecmp(type, kPartitionTypeFAT16) == 0
+			|| strcasecmp(type, kPartitionTypeFAT32) == 0
+			|| strcasecmp(type, kPartitionTypeEXFAT) == 0);
 }
 
 
@@ -777,7 +796,9 @@ AutoMounter::AutoMounter()
 	,
 	fArchiveMounts(NULL),
 	fDiskImages(NULL),
-	fAdminPort(-1)
+	fAdminPort(-1),
+	fImageRetryPending(false),
+	fImageRetryDelay(kR5FirstImageDelay)
 	// SPDX-SnippetEnd
 {
 	set_thread_priority(Thread(), B_LOW_PRIORITY);
@@ -992,6 +1013,18 @@ AutoMounter::MessageReceived(BMessage* message)
 		case kMsgR5UpdateOwners:
 			_UpdateVolumeOwners();
 			break;
+
+		case kMsgR5ReleaseImages:
+		{
+			fImageRetryPending = false;
+			uid_t signedIn[kR5MaxSignedIn + 1];
+			int32 people;
+			if (_SignedIn(signedIn, people))
+				_ReleaseDiskImages(signedIn, people);
+			else
+				_RetryDiskImages();
+			break;
+		}
 		// SPDX-SnippetEnd
 
 #if 0
@@ -1199,6 +1232,54 @@ AutoMounter::_WatchSessions()
 }
 
 
+// Who is signed in, the person shown too. The array has room for
+// kR5MaxSignedIn + 1. False when the list could not be read.
+bool
+AutoMounter::_SignedIn(uid_t* signedIn, int32& _count)
+{
+	_count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
+	uid_t uid;
+	gid_t gid;
+	const bool shown = r5_shown_person(&uid, &gid);
+	if (_count <= 0 && shown)
+		return false;
+	if (_count < 0)
+		_count = 0;
+	if (shown)
+		signedIn[_count++] = uid;
+	return true;
+}
+
+
+void
+AutoMounter::_ReleaseDiskImages(const uid_t* signedIn, int32 count)
+{
+	if (fDiskImages == NULL)
+		return;
+	if (fDiskImages->KeepSignedIn(signedIn, count))
+		_RetryDiskImages();
+	else
+		fImageRetryDelay = kR5FirstImageDelay;
+}
+
+
+// A program that was started from an image can run on for a while after its
+// owner logged out. This looper does not wait for it.
+void
+AutoMounter::_RetryDiskImages()
+{
+	if (fImageRetryPending)
+		return;
+	BMessage retry(kMsgR5ReleaseImages);
+	if (BMessageRunner::StartSending(this, &retry, fImageRetryDelay, 1)
+			!= B_OK) {
+		return;
+	}
+	fImageRetryPending = true;
+	fImageRetryDelay = min_c(fImageRetryDelay * 2, kR5MaxImageDelay);
+}
+
+
 void
 AutoMounter::_UpdateVolumeOwners()
 {
@@ -1220,8 +1301,7 @@ AutoMounter::_UpdateVolumeOwners()
 		int32 people = count;
 		if (shown)
 			signedIn[people++] = uid;
-		if (fDiskImages != NULL)
-			fDiskImages->KeepSignedIn(signedIn, people);
+		_ReleaseDiskImages(signedIn, people);
 		if (fNetworkShares != NULL)
 			fNetworkShares->SetSignedIn(signedIn, people);
 	}
@@ -1702,6 +1782,9 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (r5_writes_without_question(partition->ContentType()))
+		askReadOnly = false;
+
 	// A Windows volume on the installation medium: read-only, without the
 	// question (r5_mount_partition() makes it read-only in any case).
 	if (askReadOnly && r5_read_only_on_live_medium(partition)) {
@@ -1733,11 +1816,28 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// R5: the product's name, not Haiku's (AGENTS.md, "Name"; audit
-		// A15).
-		string << B_TRANSLATE("The file system on this volume is not the "
-			"Be file system. It is recommended to mount it in read-only "
-			"mode, to prevent unintentional data loss because of bugs "
-			"in R5.");
+		// A15). The reason names the real risk of the file system (#4667).
+		// The drivers protect a volume themselves: NTFS mounts a Windows
+		// that is hibernated or used Fast Startup read-only
+		// (NTFS_MNT_MAY_RDONLY), ext2 refuses to write a volume with
+		// read-only features it does not know (_UnsupportedReadOnlyFeatures()).
+		const char* type = partition->ContentType();
+		if (type != NULL && strcasecmp(type, "NT File System") == 0) {
+			string << B_TRANSLATE("This is a Windows (NTFS) drive. When "
+				"Windows is hibernated or used Fast Startup, R5 opens it "
+				"read-only by itself. Writing to NTFS is still new in R5, so "
+				"mount it read-only unless you need to change files on it.");
+		} else if (type != NULL
+			&& strcasecmp(type, "Linux Extended File System 2/3/4") == 0) {
+			string << B_TRANSLATE("This is a Linux (ext2, ext3 or ext4) "
+				"drive. R5 writes only the ext4 features it knows, and "
+				"writing is still new in R5, so mount it read-only unless "
+				"you need to change files on it.");
+		} else {
+			string << B_TRANSLATE("R5 cannot yet write to this file "
+				"system as safely as to its own. It is recommended to "
+				"mount it read-only, to prevent unintentional data loss.");
+		}
 		// SPDX-SnippetEnd
 
 		BAlert* alert = new BAlert(B_TRANSLATE("Mount warning"),

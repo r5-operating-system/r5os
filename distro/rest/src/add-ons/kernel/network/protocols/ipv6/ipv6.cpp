@@ -213,10 +213,11 @@ struct ipv6_protocol : net_protocol {
 	{
 	}
 
-	~ipv6_protocol()
-	{
-		delete raw;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	~ipv6_protocol();
+	// SPDX-SnippetEnd
 
 	RawSocket	*raw;
 	uint8		service_type;
@@ -267,6 +268,11 @@ static mutex sMulticastGroupsLock;
 
 typedef MultiHashTable<MulticastStateHash> MulticastState;
 static MulticastState* sMulticastState;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
 
 static net_protocol_module_info* sReceivingProtocol[256];
 static mutex sReceivingProtocolLock;
@@ -952,7 +958,11 @@ fill_sockaddr_in6(sockaddr_in6* target, const in6_addr &address)
 status_t
 IPv6Multicast::JoinGroup(IPv6GroupInterface* state)
 {
-	MutexLocker _(sMulticastGroupsLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ASSERT_LOCKED_MUTEX(&sMulticastGroupsLock);
+	// SPDX-SnippetEnd
 
 	sockaddr_in6 groupAddr;
 	status_t status = sDatalinkModule->join_multicast(state->Interface(),
@@ -968,7 +978,11 @@ IPv6Multicast::JoinGroup(IPv6GroupInterface* state)
 status_t
 IPv6Multicast::LeaveGroup(IPv6GroupInterface* state)
 {
-	MutexLocker _(sMulticastGroupsLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ASSERT_LOCKED_MUTEX(&sMulticastGroupsLock);
+	// SPDX-SnippetEnd
 
 	sMulticastState->Remove(state);
 
@@ -1019,6 +1033,15 @@ ipv6_delta_membership(ipv6_protocol* protocol, int option,
 	net_interface* interface, const in6_addr* groupAddr,
 	const in6_addr* sourceAddr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The groups of a socket, and of NDP, which has one protocol for all
+	// interfaces, change under this lock. The interface was looked up without
+	// it: that takes the lock of the interface list.
+	MutexLocker _(sMulticastGroupsLock);
+
+	// SPDX-SnippetEnd
 	IPv6MulticastFilter &filter = protocol->multicast_filter;
 	IPv6GroupInterface* state = NULL;
 	status_t status = B_OK;
@@ -1062,6 +1085,35 @@ ipv6_delta_membership(ipv6_protocol* protocol, int option,
 	sDatalinkModule->put_interface(interface);
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Leaves all groups that were joined on \a interface, which is being
+	removed: a group has a pointer to its interface, but no reference. See
+	net_interface_listener.
+*/
+static void
+ipv6_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker _(sMulticastGroupsLock);
+
+	MulticastState::Iterator iterator = sMulticastState->GetIterator();
+	while (iterator.HasNext()) {
+		IPv6GroupInterface* state = iterator.Next();
+		if (state->Interface() != interface)
+			continue;
+
+		state->Drop();
+		state->Parent()->ReturnState(state);
+
+		// the table may have been resized
+		iterator = sMulticastState->GetIterator();
+	}
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1129,6 +1181,19 @@ ipv6_uninit_protocol(net_protocol* _protocol)
 	delete protocol;
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+ipv6_protocol::~ipv6_protocol()
+{
+	delete raw;
+
+	MutexLocker _(sMulticastGroupsLock);
+	multicast_filter.ClearStates();
+}
+// SPDX-SnippetEnd
 
 
 /*!	Since open() is only called on the top level protocol, when we get here
@@ -2224,6 +2289,13 @@ init_ipv6()
 	if (status != B_OK)
 		goto err3;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInterfaceListener.interface_removed = ipv6_interface_removed;
+	gStackModule->add_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	TRACE("init_ipv6: OK");
 	return B_OK;
 
@@ -2244,6 +2316,12 @@ err1:
 status_t
 uninit_ipv6()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	gStackModule->remove_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	mutex_lock(&sReceivingProtocolLock);
 
 	// put all the domain receiving protocols we gathered so far

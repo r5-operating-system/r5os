@@ -115,6 +115,12 @@
 				live medium's passwordless account in by a check of its own, not through this call. A locked account (<code class="inline">!</code> or
 				<code class="inline">*</code>) is refused. After a wrong password it sleeps one second, and it never
 				logs the password. Added 2 Dec 2026.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_has_no_password(const char* userName);</div>
+				<p>True when the account exists and has no password stored, like the one of Try R5.
+				<code class="inline">r5_admin_verify_password()</code> refuses such an account whatever is typed, so ask
+				this first and tell the person why. A locked account has a password. It reads
+				<code class="inline">/etc/shadow</code>, so only a program of uid 0 gets an answer; for others it is false.
+				Added 1 Jan 2027.</p></div>
 			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
 				<p>Returns a <code class="inline">BMessageFilter</code> for
 				<code class="inline">BWindow::AddCommonFilter()</code>; the caller owns it. The filter refuses
@@ -727,7 +733,7 @@ admin_request(BMessage* request, const r5_admin_sender&amp; sender,
 			transactions (<code class="inline">CreateTransaction</code> and <code class="inline">CommitTransaction</code>)
 			only on its admin port. It checks the sender with <code class="inline">r5_admin_sender_elevated()</code>
 			and makes the transaction directory owned by the calling administrator. Anyone else gets a message that
-			says only an administrator can do this. HaikuDepot, SoftwareUpdater and <code class="inline">pkgman</code>
+			says only an administrator can do this. Appsolutely, SoftwareUpdater and <code class="inline">pkgman</code>
 			all reach it through <code class="inline">BDaemonClient</code> in <code class="inline">libpackage</code>.</p>
 			<p><code class="inline">sudo_server</code> runs commands as uid 0 for <code class="inline">sudo</code> in
 			Terminal. When the Installer runs from a live desktop, it also sets the owners of the installed files
@@ -759,7 +765,7 @@ sudo -i                  # start an interactive root login shell (HOME=/boot/sys
 sudo -s                  # start a root shell in the current directory
 sudo -v                  # verify credentials without running a command</code></pre>
 			<div class="note">A standard account or the guest gets <code class="inline">Only an administrator can do this.</code>
-			from <code class="inline">sudo</code>. <code class="inline">pkgman</code>, HaikuDepot and SoftwareUpdater
+			from <code class="inline">sudo</code>. <code class="inline">pkgman</code>, Appsolutely and SoftwareUpdater
 			answer them with <code class="inline">Only an administrator can install or update system packages.</code></div>
 		</section>
 	</main>

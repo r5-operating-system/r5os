@@ -63,6 +63,9 @@ enum {
 	kSlotTomb = 2
 };
 
+// The table of pages is not made smaller than this (96 KiB).
+static const uint32 kSmallestShrunkTable = 4096;
+
 struct r5_direct_job {
 	phys_addr_t*		pages;
 	uint8*				created;
@@ -163,19 +166,29 @@ r5_ref_unaccount(uint32 pages, uint32 tables)
 }
 
 
+//!	\a pages is what the table has to hold. The caller holds sDirectLock.
+static bool
+r5_refs_too_large(uint64 pages)
+{
+	return sRefSlots > kSmallestShrunkTable && pages * 8 < sRefSlots;
+}
+
+
 /*!	The hash has to hold every live page plus every page a prepare has
  *	reserved but not inserted yet. malloc runs without sDirectLock: the
  *	caller of apply() already holds the address-space write lock, and the
  *	kernel heap takes that same lock when it grows.
- *	The table never shrinks. It has two to four slots of 24 bytes for each
- *	page of the largest use so far: 12 MiB after 1 GiB of write-combined
- *	memory at once.
+ *	The table has two to four slots of 24 bytes for each page when it grows:
+ *	12 MiB for 1 GiB of write-combined memory. Once less than one slot in
+ *	eight is needed, the next prepare makes it smaller, with four to eight
+ *	slots for each page. So it can hold twice as many again before it grows.
  */
 static status_t
 r5_ensure_refs(uint32 heapFlags)
 {
 	for (;;) {
 		uint32 need = 16;
+		bool enough = false;
 		{
 			MutexLocker locker(sDirectLock);
 			uint64 sum = (uint64)sRefLive + (uint64)sRefReserved;
@@ -185,9 +198,13 @@ r5_ensure_refs(uint32 heapFlags)
 			if (twice > need)
 				need = twice;
 			bool needRehash = sRefSlots > 0 && sRefTombs > (sRefSlots / 4);
-			if (sRefSlots >= need && !needRehash)
+			bool tooLarge = r5_refs_too_large(sum);
+			enough = sRefSlots >= need;
+			if (enough && !needRehash && !tooLarge)
 				return B_OK;
-			if (needRehash && sRefSlots > need)
+			if (tooLarge)
+				need = max_c((uint32)(sum * 4), kSmallestShrunkTable);
+			else if (needRehash && sRefSlots > need)
 				need = sRefSlots;
 		}
 
@@ -199,8 +216,10 @@ r5_ensure_refs(uint32 heapFlags)
 		}
 
 		r5_ref* grown = (r5_ref*)malloc_etc(sizeof(r5_ref) * slots, heapFlags);
-		if (grown == NULL)
-			return B_NO_MEMORY;
+		if (grown == NULL) {
+			// The table that is there has room for every page.
+			return enough ? B_OK : B_NO_MEMORY;
+		}
 		memset(grown, 0, sizeof(r5_ref) * slots);
 
 		r5_ref* retired = NULL;
@@ -217,7 +236,8 @@ r5_ensure_refs(uint32 heapFlags)
 				if (needNow < 16)
 					needNow = 16;
 				bool needRehash = sRefSlots > 0 && sRefTombs > (sRefSlots / 4);
-				if (sRefSlots >= needNow && !needRehash) {
+				if (sRefSlots >= needNow && !needRehash
+					&& !r5_refs_too_large(sum)) {
 					retired = grown;
 					done = true;
 				} else if (slots < needNow) {
@@ -1668,6 +1688,14 @@ r5_wc_readers_stop(thread_id* threads, uint32 count)
 }
 
 
+static uint32
+r5_wc_table_slots()
+{
+	MutexLocker locker(sDirectLock);
+	return sRefSlots;
+}
+
+
 extern "C" status_t
 r5_wc_direct_map_selftest(int rounds)
 {
@@ -1704,8 +1732,13 @@ r5_wc_direct_map_selftest(int rounds)
 	}
 	if (status == B_OK)
 		status = r5_wc_big();
+	const uint32 bigTable = r5_wc_table_slots();
 	if (status == B_OK)
 		status = r5_wc_clone();
+	// The clone test is small. Its prepare made the table smaller, unless
+	// drivers have many of these pages at the moment.
+	dprintf("R5 VM: wc direct map table %" B_PRIu32 " slots after 64 MiB, %"
+		B_PRIu32 " later\n", bigTable, r5_wc_table_slots());
 
 	r5_wc_readers_stop(readers, readerCount);
 	int32 most = 0;

@@ -128,6 +128,11 @@ caches are visible to every pull request. So:
    Haiku file is a copy of one; the summary lists the targets with the
    reason for each, the time, the cache hits, the ccache statistics and the
    first error lines.
+5. New warnings: `new-warnings.py` reads jam's output and fails the check for
+   every compiler warning on a line that the pull request adds or changes. It
+   marks the line. A line that Haiku's own file has too does not count, so a
+   Haiku file can be copied to `distro/` with its old warnings. A warning that
+   the change causes on a line it does not touch is not found.
 7. `scripts/check-package-requires.py` reads the requires of every package
    R5 pins by sha256 (`pin-mesa-packages.sh`, the image lines of
    `distro/packages/packages.sha256`, r5servo) from the package files

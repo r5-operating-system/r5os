@@ -168,6 +168,10 @@ jobs:
       - name: Get the newest R5 release with R5 Setup
         run: |
           ./build/R5Setup.exe --tool download release | tee release-info.txt
+          # "r5-2026.1-alpha1-build10102" is "2026.1 Alpha 1" for the person.
+          if grep -q "^R5_RELEASE_TAG=r5-[0-9.]*-alpha1-build" release-info.txt; then
+            grep -q "^R5_RELEASE_VERSION=[0-9.]* Alpha 1" release-info.txt
+          fi
           grep -q "^R5_IMAGE_BYTES=[1-9]" release-info.txt
           code=0
           ./build/R5Setup.exe --tool download get release > download.txt \
@@ -180,6 +184,11 @@ jobs:
           # The same answer as the image's size in the .xz's index.
           size=$(stat -c %s release/r5-os-anyboot-x86_64.iso)
           grep -q "^R5_IMAGE_BYTES=$size$" release-info.txt
+          # A file of one's own says the same, without GitHub.
+          for file in r5-os-anyboot-x86_64.iso.xz r5-os-anyboot-x86_64.iso; do
+            ./build/R5Setup.exe --tool download size "release/$file" \
+              | grep -q "^R5_IMAGE_BYTES=$size"
+          done
           # And as sha256sum, on its own.
           cd release && grep "r5-os-anyboot-x86_64.iso" SHA256SUMS | sha256sum -c -
           # Started again, nothing is downloaded twice.

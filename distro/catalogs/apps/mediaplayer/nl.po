@@ -174,11 +174,6 @@ msgctxt "MediaPlayer-SettingsWindow"
 msgid "Medium"
 msgstr "Gemiddeld"
 
-#, fuzzy
-msgctxt "MediaPlayer-PlayOn"
-msgid "Play on"
-msgstr "Afspelen op"
-
 msgctxt "MediaPlayer-SettingsWindow"
 msgid "Play mode"
 msgstr "Afspeelmodus"
@@ -530,11 +525,6 @@ msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr "Instellingen..."
 
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr "min"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
 msgstr "Opslaan afspeellijst is mislukt:\n\nFout:"
@@ -706,11 +696,66 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr "400% schaal"
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr "u"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr "Oké"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Previous"
+msgstr "Vorige"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Next"
+msgstr "Volgende"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Rewind"
+msgstr "Terugspoelen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Forward"
+msgstr "Vooruitspoelen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play"
+msgstr "Afspelen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Pause"
+msgstr "Pauzeren"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Stop"
+msgstr "Stoppen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Leave full screen"
+msgstr "Volledig scherm verlaten"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Mute"
+msgstr "Geluid uit"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Unmute"
+msgstr "Geluid aan"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play on"
+msgstr "Afspelen op"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Show peak meter"
+msgstr "Piekmeter tonen"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "HDR, shown as an ordinary picture"
+msgstr "HDR, getoond als gewoon beeld"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"

@@ -224,10 +224,13 @@ load_settings()
 		"gpu_app_server_fail", false, false);
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
-	// On by default (30 Dec 2026) on an AMD card of the release: that is a card
-	// that AMD's own driver has, the only one whose flips were seen on a card.
+	// On by default on a card of the release whose maker's own driver has the screens:
+	// AMD since 30 Dec 2026, Intel since 31 Dec. Both were seen on a card.
+	const bool screens = GPUNode::IsIntelWithScreens();
 	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip",
-		release_default() && GPUNode::IsAmd(), true);
+		release_default() && (GPUNode::IsAmd() || screens), true);
+	const bool scanout = get_driver_boolean_parameter(handle,
+		"gpu_compositor_scanout", release_default() && screens, true);
 	sMultiScanout = get_driver_boolean_parameter(handle, "gpu_multi_scanout",
 		false, true);
 	const bool refused = !get_driver_boolean_parameter(handle,
@@ -238,10 +241,11 @@ load_settings()
 	// CPU copy stays, and the compositor's scanout with it, which imports
 	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
 	// With the maker's own driver the compositor can still have both buffers: it
-	// copies with Vulkan, which works on every card. Only when a setting says so.
+	// copies with Vulkan, which works on every card. On by default where Intel's own
+	// driver has the screens; elsewhere only when a setting says so.
 	const bool copies = GPUNode::IsAmd() && is_graphics_9_3();
 	sShareOnly = !copies && !refused
-		&& GPUNode::NamedTrue("gpu_compositor_scanout") && is_makers_driver();
+		&& scanout && is_makers_driver();
 	if (sWant && !copies) {
 		sWant = false;
 		fprintf(stderr, "app_server: gpu copy not on %s: AMD graphics "
@@ -950,12 +954,12 @@ GPUCopy::ExportDesktopForCompositor(RenderingBuffer* back, uint32 mainWidth,
 
 bool
 GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
-	bool cpu, Scanout* scanout)
+	bool cpu, Scanout* scanout, bool deep, bool always)
 {
 	load_settings();
 	memset(scanout, 0, sizeof(*scanout));
 	scanout->area = -1;
-	if (!has_buffers())
+	if (!has_buffers() && !always)
 		return false;
 	pthread_mutex_lock(&sScanLock);
 	if (!open_node()) {
@@ -969,7 +973,7 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 	scan.width = width;
 	scan.height = height;
 	scan.bytes_per_row = bytesPerRow;
-	scan.format = (uint32)B_RGB32;
+	scan.format = deep ? R5_GPU_SCANOUT_RGB10 : (uint32)B_RGB32;
 	int result = ioctl(sFd, R5_GPU_SCANOUT_BO, &scan, sizeof(scan));
 	int error = errno;
 	pthread_mutex_unlock(&sScanLock);
@@ -990,6 +994,11 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 	scanout->bytesPerRow = bytesPerRow;
 	scanout->displayOffset = scan.display_offset;
 	scanout->bytes = scan.bytes;
+	if (deep && scan.format != R5_GPU_SCANOUT_RGB10) {
+		// a driver that does not know the format gives an ordinary one
+		FreeScanout(scanout);
+		return false;
+	}
 	if (cpu) {
 		r5_gpu_bo bo;
 		memset(&bo, 0, sizeof(bo));
@@ -1034,6 +1043,21 @@ GPUCopy::ExportScanout(const Scanout& scanout, uint8 token[16])
 		return false;
 	pthread_mutex_lock(&sScanLock);
 	bool ok = export_bo(scanout.handle, token);
+	pthread_mutex_unlock(&sScanLock);
+	return ok;
+}
+
+
+bool
+GPUCopy::ExportFront(uint32 width, uint32 height, uint32 bytesPerRow,
+	uint8 token[16])
+{
+	load_settings();
+	pthread_mutex_lock(&sScanLock);
+	r5_gpu_scanout scan;
+	bool ok = open_node() && ensure_scanout_sized(width, height, 0, &scan)
+		&& scan.width == width && scan.height == height
+		&& scan.bytes_per_row == bytesPerRow && export_bo(sScanHandle, token);
 	pthread_mutex_unlock(&sScanLock);
 	return ok;
 }

@@ -107,6 +107,12 @@ struct legacy_driver {
 		// came with the boot loader and could not start before the boot
 		// volume was there: tried once more, see retry_preloaded_drivers()
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	bool			stays;
+		// asks to stay in memory until the computer restarts ("r5_driver_stays")
+	// SPDX-SnippetEnd
 	int32			priority;
 	DeviceList		devices;
 
@@ -454,6 +460,14 @@ load_driver(legacy_driver* driver)
 	// The driver has successfully been initialized, now we can
 	// finally publish its device entries
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	int32* stays;
+	driver->stays = get_image_symbol(image, "r5_driver_stays", B_SYMBOL_TYPE_DATA,
+		(void**)&stays) == B_OK && *stays != 0;
+	// SPDX-SnippetEnd
+
 	driver->image = image;
 	return republish_driver(driver);
 
@@ -655,6 +669,11 @@ add_driver(const char* path, image_id image)
 	// SPDX-License-Identifier: MIT
 	driver->preload_retry = false;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	driver->stays = false;
+	// SPDX-SnippetEnd
 	driver->priority = priority;
 
 	driver->api_version = 1;
@@ -691,6 +710,19 @@ load_driver_symbols(const char* driverName)
 static status_t
 reload_driver(legacy_driver* driver)
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// An update put another file in its place. That one is for the kernel of the next
+	// start, and the card may not start twice.
+	if (driver->image >= 0 && driver->stays) {
+		driver->binary_updated = false;
+		dprintf("devfs: driver \"%s\" has a new file, for the next start of the "
+			"computer\n", driver->name);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	dprintf("devfs: reload driver \"%s\" (%" B_PRIdDEV ", %" B_PRIdINO ")\n",
 		driver->name, driver->device, driver->node);
 

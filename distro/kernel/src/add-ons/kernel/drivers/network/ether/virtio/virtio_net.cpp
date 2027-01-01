@@ -309,6 +309,26 @@ vtnet_set_allmulti(virtio_net_driver_info* info, bool on)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A reset forgets what the control queue has set. */
+static status_t
+virtio_net_restore_filter(virtio_net_driver_info* info)
+{
+	status_t status = B_OK;
+	if (info->promiscuous)
+		status = virtio_net_set_promisc(info, true);
+	if (info->multiCount > 0) {
+		status_t multicastStatus = vtnet_set_allmulti(info, true);
+		if (status == B_OK)
+			status = multicastStatus;
+	}
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 #define ROUND_TO_PAGE_SIZE(x) (((x) + (B_PAGE_SIZE) - 1) & ~((B_PAGE_SIZE) - 1))
 
 
@@ -635,6 +655,15 @@ virtio_net_open(void* _info, const char* path, int openMode, void** _cookie)
 
 	for (int i = 0; i < info->rxSizes[0]; i++)
 		virtio_net_rx_enqueue_buf(info, info->rxBufInfos[i]);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device was reset when it was closed, but the groups stay: a program
+	// can be in one while the interface is off.
+	if (virtio_net_restore_filter(info) != B_OK)
+		ERROR("could not set the receive filter again\n");
+	// SPDX-SnippetEnd
 
 	*_cookie = handle;
 	return B_OK;
@@ -1284,16 +1313,7 @@ virtio_net_resume(void* _cookie)
 		}
 	}
 
-	// a reset forgets what the control queue has set
-	status_t status = B_OK;
-	if (info->promiscuous)
-		status = virtio_net_set_promisc(info, true);
-	if (info->multiCount > 0) {
-		status_t multicastStatus = vtnet_set_allmulti(info, true);
-		if (status == B_OK)
-			status = multicastStatus;
-	}
-	return status;
+	return virtio_net_restore_filter(info);
 }
 // SPDX-SnippetEnd
 

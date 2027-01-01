@@ -864,6 +864,9 @@ SetupWindow::_Layout()
 
 	float body = _BodyTop();
 	float width = kPanelWidth - 2 * kPad;
+	// The same link is the way back to the download.
+	SetDlgItemTextW(fWindow, IDC_CHANGE_FILE, fModel.offlineFile.empty()
+		? L"I already have the file" : L"Download R5 instead");
 	switch (fScreen) {
 		case SCREEN_CHECK:
 		{
@@ -892,6 +895,13 @@ SetupWindow::_Layout()
 						y + 9 - 2, buttonWidth, 28 + 4);
 				}
 				y += height + 18 + 1;
+			}
+			// Without internet, a file the person has is another way on.
+			if (!fModel.haveChecks && !fChecking && !fError.empty()) {
+				float linkWidth = Painter::TextWidth(
+					window_text(GetDlgItem(fWindow, IDC_CHANGE_FILE)).c_str(),
+					TextStyle(12, TEXT_BOLD, kLink)) + 4;
+				_Place(IDC_CHANGE_FILE, kPad, y + 1 + kBodyGap, linkWidth, 18);
 			}
 			break;
 		}
@@ -2186,8 +2196,24 @@ SetupWindow::_ChooseFile()
 	if (!GetOpenFileNameW(&open))
 		return;
 	fModel.offlineFile = r5_utf8(path);
+	_FileChanged();
+}
+
+
+/*!	The person chose their own file, or the download again. The download needs
+	more free disk space than a file that is already there, so going back to it
+	starts the checks again.
+*/
+void
+SetupWindow::_FileChanged()
+{
+	if (!fModel.haveChecks || fModel.offlineFile.empty()) {
+		fModel.haveChecks = false;
+		ShowScreen(SCREEN_CHECK);
+		return;
+	}
+	_Layout();
 	InvalidateRect(fWindow, NULL, FALSE);
-	_UpdateNext();
 }
 
 
@@ -2559,7 +2585,12 @@ SetupWindow::_Command(int id, int code)
 			_UpdateNext();
 			break;
 		case IDC_CHANGE_FILE:
-			_ChooseFile();
+			if (fModel.offlineFile.empty())
+				_ChooseFile();
+			else {
+				fModel.offlineFile.clear();
+				_FileChanged();
+			}
 			break;
 		case IDC_CHANGE_ROOM:
 			ShowScreen(SCREEN_ROOM);

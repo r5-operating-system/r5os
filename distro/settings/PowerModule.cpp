@@ -22,6 +22,7 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <DurationFormat.h>
 #include <Entry.h>
 #include <GridLayout.h>
 #include <GroupView.h>
@@ -133,13 +134,11 @@ minutes_label(int32 minutes)
 static BString
 duration(bigtime_t seconds)
 {
-	int32 hours = (int32)(seconds / 3600);
-	int32 minutes = (int32)((seconds % 3600) / 60);
+	// whole minutes, and at least one, as the format leaves out a zero
+	const bigtime_t minutes = std::max<bigtime_t>(seconds / 60, 1);
 	BString text;
-	if (hours > 0)
-		text.SetToFormat("%" B_PRId32 " h %" B_PRId32 " min", hours, minutes);
-	else
-		text.SetToFormat("%" B_PRId32 " min", minutes);
+	BDurationFormat(" ", B_TIME_UNIT_ABBREVIATED).Format(text, 0,
+		minutes * 60 * 1000000);
 	return text;
 }
 

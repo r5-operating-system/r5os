@@ -698,13 +698,12 @@ static bool password_matches_hash(const char* password,
 	const BString& required);
 
 
+//! What the passwd or shadow file has as the password of \a userName.
 static bool
-verify_password_once(const char* userName, const char* password)
+stored_password(const char* userName, BString& required)
 {
 	if (userName == NULL || userName[0] == '\0')
 		return false;
-	if (password == NULL)
-		password = "";
 
 	struct passwd pwEntry;
 	struct passwd* pwd = NULL;
@@ -714,7 +713,7 @@ verify_password_once(const char* userName, const char* password)
 		return false;
 	}
 
-	BString required;
+	required.Truncate(0);
 	if (pwd->pw_passwd != NULL && strcmp(pwd->pw_passwd, "x") == 0) {
 		struct spwd spEntry;
 		struct spwd* sp = NULL;
@@ -728,6 +727,18 @@ verify_password_once(const char* userName, const char* password)
 	} else if (pwd->pw_passwd != NULL) {
 		required.SetTo(pwd->pw_passwd);
 	}
+	return true;
+}
+
+
+static bool
+verify_password_once(const char* userName, const char* password)
+{
+	if (password == NULL)
+		password = "";
+	BString required;
+	if (!stored_password(userName, required))
+		return false;
 
 	// Owner's decision of 9 Dec 2026: an account without a stored password
 	// is refused here, also on the live medium, so sudo, the administrator
@@ -2417,4 +2428,15 @@ r5_admin_forget_sessions()
 			status = errno;
 	}
 	return status;
+}
+
+
+// #pragma mark - an account without a password (1 Jan 2027)
+
+
+bool
+r5_admin_has_no_password(const char* userName)
+{
+	BString required;
+	return stored_password(userName, required) && required.IsEmpty();
 }

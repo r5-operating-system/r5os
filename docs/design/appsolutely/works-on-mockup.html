@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Appsolutely, the line "Works on" (docs/design/APPSOLUTELY-MAKERS.md). The style is that of dependencies-mockup.html. All apps and results are made up. -->
+<html lang="en"><head><meta charset="utf-8"><title>Appsolutely - works on</title>
+<style>
+:root{--ink:#1b2230;--sub:#5d6675;--line:#b9c2cf;--hair:rgba(30,50,80,.16);--glass:rgba(226,234,246,.82);--card:#fff;--sel:#0a7cff;--panel:#eef1f6;--field:#fff}
+.dark{--ink:#e7ecf4;--sub:#9aa4b5;--line:#4a5366;--hair:rgba(255,255,255,.12);--glass:rgba(38,44,58,.86);--card:#2b3140;--panel:#262b37;--field:#1e2330}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:14px 18px;font:12.5px/1.45 Manrope,"Noto Sans",sans-serif;color:var(--ink);
+background:radial-gradient(ellipse 1400px 420px at 30% 120%,#7aa0e0 0 55%,transparent 56%),radial-gradient(ellipse 1500px 460px at 85% 100%,#a6c4f2 0 50%,transparent 51%),linear-gradient(#c4d8f6,#b4cdf3)}
+body.dark{background:radial-gradient(ellipse 1400px 420px at 30% 120%,#23324f 0 55%,transparent 56%),radial-gradient(ellipse 1500px 460px at 85% 100%,#2c3d5e 0 50%,transparent 51%),linear-gradient(#1a2236,#151c2d)}
+.bar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;font-family:system-ui}
+.bar button{font:600 11px system-ui;padding:4px 10px;border-radius:12px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.7);cursor:pointer}
+.bar button.on{background:#ffd633;border-color:#b8960f}.bar .gap{width:12px}
+.tab{display:inline-flex;align-items:center;gap:10px;height:31px;width:250px;padding:0 8px 0 10px;background:linear-gradient(#ffd84a,#ffcf26);border:1px solid #c9a200;border-bottom:0;font-weight:700;font-size:13px;color:#111}
+.tab .cb{width:15px;height:15px;border:1px solid #b18f00;background:#fff3b5}
+.tab .zb{margin-left:auto;width:16px;height:16px;position:relative}.tab .zb::before,.tab .zb::after{content:"";position:absolute;border:1px solid #9a7c00;background:#fff3b5}
+.tab .zb::before{left:0;top:0;width:10px;height:10px}.tab .zb::after{right:0;bottom:0;width:10px;height:10px}
+.win{max-width:1180px;border:1px solid #8f9bb0;background:var(--glass);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 14px 40px rgba(20,40,80,.35);display:flex;flex-direction:column;height:max(600px,calc(100vh - 150px))}
+/* the bottom bar is always visible: only the page between menu bar and bottom bar scrolls (owner, 20 Dec 2026) */
+.flat .win{background:var(--panel);backdrop-filter:none;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.flat *{animation:none!important;transition:none!important}
+.menu{display:flex;gap:2px;padding:3px 6px;border-bottom:1px solid var(--hair)}.menu span{padding:2px 8px}
+main{padding:12px;flex:1;min-height:0;overflow:auto}
+main::-webkit-scrollbar{width:12px}main::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--sub) 35%,transparent);border-radius:6px;border:3px solid transparent;background-clip:padding-box}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line)}
+.banner{display:grid;grid-template-columns:1fr 1.25fr;height:250px;overflow:hidden;position:relative}
+.banner .t{padding:18px 20px;display:flex;flex-direction:column;justify-content:center}
+.kick{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--sub)}
+.banner h1{margin:2px 0 4px;font-size:24px;font-weight:800}
+.banner p{margin:0 0 14px;color:var(--sub)}
+.banner .pic{position:relative;overflow:hidden;border-left:1px solid var(--line);background:#cfdcf0}
+.banner .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;transition:opacity .45s}
+.banner .fade{opacity:0}
+.dots{position:absolute;left:20px;bottom:12px;display:flex;gap:5px}.dots i{width:6px;height:6px;border-radius:3px;background:#c3cad6;cursor:pointer;transition:width .3s}.dots i.on{width:18px;background:var(--sel)}
+.row{display:flex;gap:8px;align-items:center}
+.acc{font:700 12.5px Manrope,sans-serif;padding:6px 22px;border-radius:4px;border:1px solid #0a62c9;background:linear-gradient(#2f93ff,#0a7cff);color:#fff;cursor:pointer}
+.btn{font:600 12.5px Manrope,sans-serif;padding:6px 18px;border-radius:4px;border:1px solid #a9b1be;background:linear-gradient(#fff,#eceff3);color:#1b2230}
+.tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;background:rgba(120,135,160,.12);color:var(--sub)}
+/* labels: soft tints, coloured text (owner: much subtler) */
+.made{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;color:#8a6a00;white-space:nowrap;
+background:linear-gradient(110deg,#fff6d1,#fffbe8 30%,#fff6d1 45%,#fff6d1);background-size:300% 100%;animation:holo 6s linear infinite;box-shadow:inset 0 0 0 1px #f0dc8a}
+.made::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0b400}
+.dark .made{color:#f3d36b;background:rgba(255,214,51,.12);box-shadow:inset 0 0 0 1px rgba(255,214,51,.28);animation:none}.dark .tag{background:rgba(255,255,255,.08)}
+@keyframes holo{to{background-position:-300% 0}}
+.flat .made{background:#fff6d1}
+/* on cards and lists the label nearly fades into the background; only the install block keeps the tinted label (owner, 20 Dec 2026) */
+main .made:not(.hlabels .made){background:none;box-shadow:none;animation:none;color:var(--sub);font-weight:600;padding:0 6px 0 0}
+main .made:not(.hlabels .made)::before{background:#e8c440;opacity:.8}.dark.flat .made{background:rgba(255,214,51,.12)}
+.seg{display:inline-flex;margin:12px 0 0;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+.seg span{padding:4px 14px;border-radius:3px;font-weight:600}.seg span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
+h2{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:800;margin:16px 0 8px}
+h2 a{font-size:11.5px;color:var(--sel);text-decoration:none;font-weight:600}
+.rail{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.app{background:var(--card);border:1px solid var(--line);cursor:pointer}
+.app:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.app .pic{height:128px;overflow:hidden;border-bottom:1px solid var(--line);background:#cfdcf0}
+.app .pic img{width:100%;height:100%;object-fit:cover;object-position:top}
+.app .b{display:flex;gap:10px;padding:9px 10px 10px}
+.ic{width:32px;height:32px;flex:none;object-fit:contain}
+.app .n{font-weight:800;font-size:13px}.app .s{color:var(--sub);font-size:11.5px;margin:1px 0 5px}
+.chrome{display:flex;align-items:center;gap:4px;padding:6px 8px;border-top:1px solid var(--hair)}
+.tb{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;font-weight:600;white-space:nowrap;position:relative}
+.tb.on{background:var(--sel);color:#fff;box-shadow:none} /* chosen button: the accent colour, like the chosen category */
+.tb img{width:20px;height:20px}
+.tb .cnt{font:800 9.5px/15px Manrope;min-width:15px;padding:0 4px;border-radius:8px;background:#e0413a;color:#fff;text-align:center}
+.sepv{width:1px;height:20px;background:var(--hair);margin:0 4px}
+.field{flex:1;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--field);color:var(--sub);margin:0 6px}
+.field.typing{color:var(--ink);border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.field .hint{margin-left:auto;font-size:11px;color:var(--sub)}
+.lens{width:11px;height:11px;border:1.6px solid currentColor;border-radius:50%;position:relative;flex:none}.lens::after{content:"";position:absolute;width:5px;height:1.6px;background:currentColor;right:-5px;bottom:-2px;transform:rotate(45deg)}
+.results{display:grid;grid-template-columns:200px 1fr;gap:0;border:1px solid var(--line);background:var(--card);min-height:520px}
+.src{border-right:1px solid var(--line);background:var(--panel);padding:8px 0}
+.src h4{margin:8px 12px 4px;font-size:10.5px;font-weight:800;letter-spacing:.06em;color:var(--sub)}
+.src label{display:flex;align-items:center;gap:7px;padding:3px 14px}
+.cbx{width:14px;height:14px;border:1px solid #8d96a5;border-radius:2px;background:linear-gradient(#fff,#e9ecf0);display:grid;place-items:center;font-size:10px;font-weight:900;color:#0a7cff}
+.rad{width:14px;height:14px;border:1px solid #8d96a5;border-radius:50%;background:#fff;display:grid;place-items:center}.rad.on::after{content:"";width:6px;height:6px;border-radius:50%;background:#0a7cff}
+.colh{display:grid;grid-template-columns:1fr 250px 90px;padding:3px 12px;border-bottom:1px solid var(--line);background:linear-gradient(var(--card),var(--panel));font-size:11px;color:var(--sub)}
+.res{display:grid;grid-template-columns:1fr 250px 90px;align-items:center;padding:8px 12px;border-bottom:1px solid #e3e7ee}
+.res.sel{background:#e6f0ff}
+.dark .res{border-color:#353c4c}.dark .res.sel{background:#22344f}
+.res .who{display:flex;gap:10px;align-items:center}.res .ic{width:40px;height:40px}
+.res .n{font-weight:800}.res .s{color:var(--sub);font-size:11.5px}
+.res .shots{display:flex;gap:6px}.res .shots img{width:118px;height:70px;object-fit:cover;object-position:top;border:1px solid var(--line)}
+mark{background:#fff0a6;color:inherit;padding:0 1px}
+.found{padding:8px 12px;color:var(--sub)}
+.ph{display:flex;align-items:center;gap:14px;padding:14px 18px}
+.ph h1{margin:0;font-size:22px;font-weight:800}.ph .d{color:var(--sub)}
+.ph .big{width:64px;height:64px;margin-left:auto}
+.noicon{display:grid;place-items:center;text-align:center;border:1px dashed var(--line);color:var(--sub);font-size:10px;line-height:1.2}
+.actrow{display:flex;align-items:center;gap:12px;margin:10px 0}
+.seg2{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}.seg2 span{padding:3px 12px;border-radius:3px;font-weight:600}.seg2 span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
+.ring{display:inline-flex;align-items:center;gap:8px;color:var(--sub)}
+.ring .r{--p:0%;position:relative;width:30px;height:30px;border-radius:50%;background:conic-gradient(#0a7cff var(--p),#d3d9e2 0);display:grid;place-items:center}
+.ring .r::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--card)}
+.ring .r::after{content:"";position:absolute;width:8px;height:8px;background:#0a7cff;border-radius:1px}
+.viewer{display:grid;grid-template-columns:1fr 180px;gap:8px}
+.viewer .big2{height:372px;background:#1a1f2b;display:grid;place-items:center;border:1px solid var(--line)}
+.viewer .big2{overflow:hidden}.viewer .big2 img{width:100%;height:100%;object-fit:cover}
+.strip{display:flex;flex-direction:column;gap:8px}.strip img{width:100%;height:87px;object-fit:cover;object-position:top;border:1px solid var(--line);opacity:.7}.strip img.on{opacity:1;outline:2px solid var(--sel);outline-offset:-2px}
+.tabs{display:flex;gap:0;margin-top:14px;padding-left:6px}
+.tabs span{padding:4px 16px;border:1px solid var(--line);border-bottom:0;border-radius:4px 4px 0 0;background:linear-gradient(#e9edf3,#d8dee7);margin-right:-1px;font-weight:600}
+.dark .tabs span{background:linear-gradient(#3a4252,#303746)}
+.tabs span.on{background:var(--card);font-weight:800;position:relative;top:1px}
+.tabbody{border:1px solid var(--line);background:var(--card);padding:14px 16px;display:grid;grid-template-columns:1.3fr 1fr;gap:20px}
+.tabbody h3{margin:0 0 6px;font-size:13px;font-weight:800}
+.rate{display:flex;gap:10px;align-items:center}.rate b{font-size:30px;line-height:1}.stars{color:#f0a020;letter-spacing:1px}
+.rev{border-top:1px solid #e3e7ee;padding:7px 0;margin-top:7px}.rev p{margin:2px 0}.rev span{font-size:11px;color:var(--sub)}
+
+/* R5 Modern (docs/design/R5-MODERN-DECORATOR.md): tab top corners 18, 32 visible plus 14 under the window; window corners 18;
+   BCard and cards corners 8 (THEMING S1); selection pills; rounder fields and buttons */
+.modern .tab{border-radius:18px 18px 0 0;height:46px;padding-bottom:14px;margin-bottom:-14px;border:0;background:linear-gradient(#ffe066,#ffd633)}
+.modern .tab .cb{border-radius:0}
+.modern .win{border-radius:18px;overflow:hidden;position:relative;border-color:rgba(255,255,255,.75)}
+.modern .card,.modern .app,.modern .results,.modern .tabbody{border-radius:8px;overflow:hidden}
+.modern .banner .pic{border-radius:0 8px 8px 0}
+.modern .app .pic{border-radius:8px 8px 0 0}
+.modern .seg,.modern .seg2{border-radius:8px}.modern .seg span,.modern .seg2 span{border-radius:6px}
+.modern .acc,.modern .btn{border-radius:7px}
+.modern .field{border-radius:7px}
+.modern .tb{border-radius:7px}
+.modern .viewer .big2{border-radius:8px;overflow:hidden}.modern .strip img{border-radius:6px}
+.modern .res .shots img{border-radius:5px}
+.modern .tabs span{border-radius:7px 7px 0 0}
+.modern .chrome{padding:8px 12px 10px}
+
+/* Categories: BActionCard grid as on Settings home (icon, title, summary, small labels); the twelve categories of Haiku's server */
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.cat{display:flex;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--line);cursor:pointer;min-height:112px}
+.cat:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:linear-gradient(var(--card),#f3f8ff)}
+.dark .cat:hover{background:var(--card)}
+.cat img{width:40px;height:40px;flex:none}
+/* chosen category: the accent colour, as the chosen card on Settings home */
+.cat.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:color-mix(in srgb,var(--sel) 9%,var(--card))}
+.cat.sel .n{color:var(--sel)}
+.cat .n{font-weight:800;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}.cat .n span{font-weight:600;color:var(--sub);font-size:11.5px}
+.cat .s{color:var(--sub);font-size:11.5px;margin:1px 0 6px}
+.cat .tg{display:flex;flex-wrap:wrap;gap:4px}
+.modern .cat{border-radius:8px}
+
+/* app page tabs at the top: BSegmentedControl over a BCardLayout, as on the Tracker page in Settings */
+.pills{display:flex;width:max-content;margin:12px auto 2px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.pills span{padding:4px 26px;border-radius:5px;color:var(--sub);cursor:pointer}
+.pills span.on{background:var(--card);color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.dark .pills span.on{background:#4a5263}
+.vers{padding:4px 16px;margin-top:10px}.vers>div{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.vers>div:last-child{border:0}
+.vers img{width:28px;height:28px}.vers p{margin:0;flex:1;display:flex;flex-direction:column}.vers b{font-weight:800}.vers p span{color:var(--sub);font-size:11.5px}
+.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.hwa{font-size:11px;font-weight:600;padding:2px 8px;border-radius:9px;color:var(--sub);background:rgba(120,135,160,.12);white-space:nowrap}
+.req{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px;white-space:nowrap}.req.ok{color:#17733a;background:#dff3e5}.req.no{color:#9a3412;background:#fde7d9}.req.any{color:var(--sub);background:var(--panel)}
+.dark .req.ok{color:#8fe0a8;background:#1e3a2a}.dark .req.no{color:#ffb38a;background:#40281c}
+.vers .btn:disabled{opacity:.5}.vnote a{color:var(--sel)}
+.vnote{color:var(--sub);font-size:11.5px}
+.revs{padding:14px 16px;margin-top:10px}.revtop{display:flex;align-items:center;gap:28px;padding-bottom:12px}
+.score{display:flex;flex-direction:column;align-items:center;min-width:120px}.score b{font-size:40px;line-height:1;font-weight:800}.score span{font-size:11px;color:var(--sub);margin-top:3px}
+.bars{flex:1;max-width:420px;display:flex;flex-direction:column;gap:4px}.bar5{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--sub)}
+.bar5 span{width:10px;text-align:right}.bar5 span::after{content:"★";color:#f0a020;margin-left:1px}.bar5 i{flex:1;height:7px;border-radius:4px;background:color-mix(in srgb,var(--sub) 18%,transparent);overflow:hidden}.bar5 i b{display:block;height:100%;background:#f0a020;border-radius:4px}.bar5 em{font-style:normal;width:28px}
+.revtop .btn{margin-left:auto}.rev span.stars{color:#f0a020}
+.vtab{padding:6px 16px 12px;margin-top:10px}.vtab table{width:100%;border-collapse:collapse}
+.vtab th{text-align:left;font-size:11px;font-weight:700;color:var(--sub);padding:8px 8px;border-bottom:1px solid var(--line)}
+.vtab td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.vtab tr:last-child td{border-bottom:0}
+.vtab .c{text-align:center}.vtab td.c{color:#17a34a;font-weight:800;font-size:14px}.vtab .r{text-align:right}.vtab td.no{color:#c2410c}
+.vtab .vsub{display:block;font-size:11px;color:var(--sub)}.vtab .rec{display:block;font-style:normal;font-size:11px;color:var(--sel);font-weight:700}
+.vtab tr.later td:not(.r){color:color-mix(in srgb,var(--sub) 70%,transparent)}.vtab tr.later td b{color:inherit}
+.vtab .vrow{cursor:pointer}.vtab .chev{display:inline-block;width:0;height:0;border:4px solid transparent;border-left:5px solid var(--sub);margin-right:8px;transition:transform .15s}
+.vtab .vrow.open .chev{transform:rotate(90deg) translate(2px,-1px)}
+.vtab .vrow.open td{border-bottom:0}.vtab .vnotes{display:none}.vtab .vnotes.open{display:table-row}
+.vtab .vnotes td{padding:0 8px 12px 25px;color:var(--ink)}.vtab .vnotes p{margin:2px 0 0;color:var(--sub)}.vtab .vnotes b{font-size:12px}
+.vtab .rec{margin-left:17px}
+.vtab .ib{height:28px;padding:0 18px}.vtab .btn:disabled{opacity:.5}
+/* Installed: a list like BColumnListView, one row per app; Apps or Everything (with libraries); the menu has the rest */
+.ihead{margin-left:auto;display:flex;align-items:center;gap:10px}.ihead .seg{margin:0}
+.itab .inm{display:flex;align-items:center;gap:10px}.itab .inm img{width:32px;height:32px}.itab .inm div{display:flex;flex-direction:column;align-items:flex-start}
+.itab td{padding:7px 8px}.itab .r{white-space:nowrap}.iupd{color:var(--sel);font-size:12px;font-weight:600;margin-right:12px;text-decoration:none}
+.more{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;margin-left:6px;border-radius:5px;color:var(--sub);font-weight:800;cursor:pointer;vertical-align:middle}
+.more:hover,.more.on{background:color-mix(in srgb,var(--sub) 14%,transparent)}
+.pmenu{display:none;position:absolute;right:0;top:30px;z-index:5;min-width:190px;text-align:left;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500;color:var(--ink)}
+.more.on .pmenu{display:block}.pmenu div{padding:5px 14px}.pmenu div:first-child{background:var(--sel);color:#fff}.pmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.modern .pmenu{border-radius:8px}
+.modern .card.itab{overflow:visible}
+.itab .r .sm{height:28px;padding:0 14px;margin-left:6px;font-size:12px}
+.itab .inm div{position:relative}.cmenu{position:absolute;left:46px;top:14px;z-index:5;min-width:160px;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500}
+.cmenu div{padding:5px 14px;background:var(--sel);color:#fff}.modern .cmenu{border-radius:8px;overflow:hidden}.modern .cmenu div{border-radius:0}
+/* Updates: the same list as Installed; each row opens to What's new; Update all at the top; apps that are now also in R5 are asked about (P3) */
+.uall{margin-left:auto;height:32px;padding:0 22px}.utab .inm .chev{margin-right:2px}.utab td:nth-child(2){color:var(--sub)}
+.utab .vnotes td{padding-left:58px}
+.tpage{display:none}.tpage.on{display:block}
+.about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
+.list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
+.list2 b{font-weight:800}.list2 span{color:var(--sub);font-size:11.5px;margin-left:8px}.list2 p{margin:3px 0 0}
+.info2{display:grid;grid-template-columns:90px 1fr;gap:6px 14px}.info3{border-left:1px solid var(--line);padding-left:20px}.info3 b{font-weight:700}.info2 span{color:var(--sub)}
+.modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
+
+/* app heading with facts (version, size...) like Apple's and Microsoft's stores; install block in three places (owner: a block at the right of the heading) */
+.apphead{align-items:center;gap:18px;padding:18px}.apphead .hl{height:112px;display:flex;flex-direction:column;justify-content:space-between}.apphead .facts{margin-top:0}.apphead h1{line-height:1.15}.apphead .appicon{width:112px;height:112px;margin:0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
+.facts{display:flex;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.facts div{display:flex;flex-direction:column;padding:0 18px;border-left:1px solid var(--line)}.facts div:first-child{padding-left:0;border:0}
+.facts div{flex-direction:row;align-items:center;gap:8px}.facts img{width:24px;height:24px}.facts p{margin:0;display:flex;flex-direction:column}
+.facts b{font-size:14px;font-weight:800}.facts span{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
+.inst{display:none;align-items:center;gap:10px}
+
+.ib{position:relative;overflow:hidden;font:700 13px Manrope,sans-serif;height:32px;padding:0 22px;border-radius:5px;border:1px solid #0a62c9;background:linear-gradient(#2f93ff,#0a7cff);color:#fff;cursor:pointer}
+.ib.busy{background:color-mix(in srgb,var(--sel) 18%,var(--card));color:var(--ink);border-color:var(--sel)}
+.ib.busy i{position:absolute;inset:0 auto 0 0;width:var(--p);background:color-mix(in srgb,var(--sel) 45%,var(--card));transition:width .12s}
+.ib.busy em{position:relative;font-style:normal}
+.ib.done{background:linear-gradient(#fff,#eceff3);color:#1b2230;border-color:#a9b1be}
+.dark .ib.done{background:#3a4252;color:#e8ecf2}
+.isrc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--field);font-weight:600;white-space:nowrap}
+.isrc::after{content:"";border:4px solid transparent;border-top-color:var(--sub);margin-top:4px}
+.ix{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--sub);display:none;place-items:center;font-size:12px}
+.ib.busy+.ix{display:grid}
+.isub{font-size:11px;color:var(--sub);text-align:center}.iother{font-size:11.5px;color:var(--sel);text-decoration:none;text-align:center}.iother:hover{text-decoration:underline}.irow{display:flex;align-items:center;gap:6px;width:100%}.irow .ib{flex:1}
+.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:250px;height:112px;box-sizing:border-box;padding:9px 14px 6px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.modern .hr{border-radius:8px}
+.apphead .hr{justify-content:space-between!important}.pick{display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:700;color:var(--sel);background:color-mix(in srgb,var(--sel) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sel) 22%,transparent);white-space:nowrap}.pick img{width:11px;height:11px}
+.hlabels{display:flex;flex-wrap:wrap;row-gap:4px;justify-content:center;gap:5px}
+.getA{flex-direction:column;gap:3px;width:100%}.getA .ib{width:100%}.getA .isrc{width:100%;justify-content:center}
+.ga .getA{display:flex}
+.modern .ib,.modern .isrc{border-radius:7px}
+.note{max-width:1180px;font-size:11.5px;color:#2b3650;margin:10px 0 0;font-family:system-ui}
+.dark .note{color:#b8c3d8}
+
+/* Owner, 21 Dec 2026: under R5 every control, label and picture is square;
+   only R5 Modern rounds them. The lens and the radio stay round: they are
+   drawings, not boxes. */
+body:not(.modern) main *:not(.lens):not(.rad),
+body:not(.modern) .chrome *:not(.lens) { border-radius: 0 !important; }
+body:not(.modern) .made::before { border-radius: 0 !important; }
+.modern .cats .cat, .modern .card { border-radius: 8px; }
+
+/* The category page (new): a header with the category, then a list with
+   more on every row. */
+.back{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);font:600 12px Manrope,sans-serif;cursor:pointer;margin:0 0 10px}
+.back::before{content:"";width:7px;height:7px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-left:3px}
+.chead{display:flex;align-items:center;gap:16px;padding:14px 18px}
+.chead img.ci{width:48px;height:48px;flex:none}
+.chead .t{flex:1;min-width:0}
+.chead .t h1{margin:0;font-size:22px;font-weight:800;line-height:1.15}
+.chead .t .d{color:var(--sub);margin-top:2px}
+.chead .num{display:flex;flex-direction:column;align-items:flex-end;padding:0 16px;border-left:1px solid var(--line)}
+.chead .num b{font-size:18px;font-weight:800}
+.chead .num span{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
+.chead .sort{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px}
+.chead .sort .dd{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);font-weight:600}
+.chead .sort .dd::after{content:"";border:4px solid transparent;border-top-color:currentColor;margin-top:4px}
+.clist{margin-top:10px;padding:6px 16px 12px}
+.clist .colh{display:grid;grid-template-columns:1fr 110px 80px 110px;gap:0;padding:8px 8px;font-size:11px;font-weight:700;color:var(--sub);border-bottom:1px solid var(--line)}
+.crow{display:grid;grid-template-columns:1fr 110px 80px 110px;align-items:center;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);cursor:pointer}
+.crow:last-child{border-bottom:0}
+.crow:hover{background:color-mix(in srgb,var(--sel) 5%,transparent)}
+.crow.sel{background:#e6f0ff}
+.dark .crow.sel{background:#24344d}
+.crow .who{display:flex;align-items:center;gap:12px;min-width:0}
+.crow .who img{width:40px;height:40px;flex:none}
+.crow .who .n{font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crow .who .s{color:var(--sub);font-size:11.5px;margin-top:2px;line-height:1.35}
+.crow .crate{font-size:12px}
+.crow .crate b{font-weight:800}
+.crow .crate .st{color:#0a7cff;margin-right:3px}
+.crow .crate em{font-style:normal;color:var(--sub);font-size:11px;display:block}
+.crow .size{font-size:12px;color:var(--ink)}
+.crow .act{text-align:right}
+.crow .act .acc,.crow .act .btn{height:28px;padding:0 16px;font-size:12px}
+.crow .act .inst{font-size:11.5px;color:var(--sub);font-weight:600;display:block;margin-top:3px}
+.found2{color:var(--sub);font-size:11.5px;padding:10px 8px 0}
+.cat{cursor:pointer}
+
+body{padding-bottom:30px}.win{height:auto!important}.win main{overflow:visible}
+.back{margin-bottom:10px}
+[data-app]{display:none}
+body[data-cur=scummvm] [data-app=scummvm],body[data-cur=krita] [data-app=krita],body[data-cur=vision] [data-app=vision]{display:revert}
+.viewer .big2{height:150px;color:#8fa0bd}.strip div{height:71px;border:1px solid var(--line);background:#1a1f2b}
+.along{padding:14px 16px;margin-top:10px}.along h3{margin:0 0 6px;font-size:13px;font-weight:800;display:flex;gap:10px;align-items:baseline}
+.along h3 span{font-weight:500;font-size:11.5px;color:var(--sub)}.along h3 a{margin-left:auto;cursor:pointer}
+.agrid{display:grid;grid-template-columns:repeat(3,1fr);column-gap:28px;max-height:122px;overflow:hidden}.along.open .agrid{max-height:none}
+.agrid div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 45%,transparent);min-width:0}
+.agrid b{font-weight:600}.agrid span{color:var(--sub);font-size:11.5px}
+.irow2 em{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-style:normal;font-weight:500;color:var(--sub);font-size:11.5px;margin-top:2px}.irow2.open em{display:block}.irow2 a{cursor:pointer;margin-left:6px}
+body:not([data-v=a]) .va{display:none!important}body:not([data-v=b]) .vb{display:none!important}
+.crow .size em{display:block;font-style:normal;color:var(--sub);font-size:11px}
+.clist .colh,.crow{grid-template-columns:1fr 110px 130px 110px!important}
+body[data-list="0"] .al{display:none!important}
+.askwrap{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:18px}
+.alert .awin{background:var(--panel);border:1px solid #8f9bb0;box-shadow:0 6px 20px rgba(20,40,80,.3);display:flex;gap:14px;padding:16px;min-height:128px}
+.modern .alert .awin{border-radius:14px;position:relative}
+.alert .ai{width:32px;height:32px;flex:none;background:#ffd633;border:1px solid #1b1b1b;display:grid;place-items:center;font-weight:800;color:#111}
+.alert .ax{flex:1;display:flex;flex-direction:column}.alert p{margin:0 0 6px}.alert .abt{margin-top:auto;display:flex;justify-content:flex-end;gap:8px;padding-top:10px}
+.alert .tab{width:190px}/* labels, tags, count badges, dots and tabs are round in every theme (owner, 25 Dec 2026) */
+body:not(.modern) main .pills:not(.lens):not(.rad){border-radius:8px!important}body:not(.modern) main .pills span:not(.lens):not(.rad){border-radius:6px!important}
+body:not(.modern) main .made:not(.lens):not(.rad),body:not(.modern) main .tag:not(.lens):not(.rad),body:not(.modern) main .pick:not(.lens):not(.rad){border-radius:9px!important}
+body:not(.modern) .chrome .cnt:not(.lens){border-radius:8px!important}
+.cap{color:var(--ink);font-weight:700;margin:0 0 6px}
+.dark .btn{background:linear-gradient(#444d5f,#3a4252);color:#e8ecf2;border-color:#5a6478}
+.dark .crow .act .btn{color:#e8ecf2}
+
+/* "Works on": one line in Information */
+.won{display:flex;flex-wrap:wrap;gap:3px 16px}.won em{font-style:normal;font-weight:700;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.info2 .won em.q{color:var(--sub);font-weight:500}.info2 .won em.n0{color:var(--sub);font-weight:500}
+.won svg{width:12px;height:12px;flex:none}
+.ib[disabled]{background:var(--panel);color:var(--sub);border-color:var(--line)}
+.win{width:1030px;margin-bottom:26px}.wcap{font:700 15px system-ui;margin:0 0 8px;color:var(--ink)}
+.about2{grid-template-columns:1fr 1fr}
+.tipbox{position:absolute;margin-top:4px;padding:5px 9px;background:#fffbe0;border:1px solid #c9bf8a;color:#222;font-size:11.5px;font-weight:500;white-space:nowrap}
+.adm{padding:4px 16px 10px;margin-top:0}.adm table{width:100%;border-collapse:collapse}
+.adm th{text-align:left;font-size:11px;color:var(--sub);padding:7px 8px;border-bottom:1px solid var(--line)}.adm td{padding:7px 8px;border-bottom:1px solid var(--line)}
+.adm tr:last-child td{border:0}.adm .seg2{margin:0}.adm small{color:var(--sub);font-size:11.5px}
+</style></head><body>
+<p class="wcap">1. An ordinary app</p><div class="tab"><span class="cb"></span>Appsolutely<span class="zb"></span></div>
+<div class="win"><main><div class="card row apphead"><div class="noicon appicon">Example<br>icon</div><div class="hl"><h1 style="margin:0;font-size:22px;font-weight:800">Example</h1><div style="color:var(--sub)">An ordinary app</div>
+<div class="facts"><div><p><b>1.2</b><span>version</span></p></div><div><p><b>2.1 MB</b><span>size</span></p></div><div><p><b>MIT</b><span>license</span></p></div></div></div>
+<div class="hr" style="justify-content:center!important"><div class="getA" style="display:flex"><button class="ib">Install</button><div class="isub"></div></div></div></div>
+<div class="card about2" style="overflow:visible"><div><h3>About</h3><div>The text of the maker about the app.</div></div><div class="info3"><h3>Information</h3><div class="info2"><span>Version</span><b>1.2</b><span>Made by</span><b>Name of the maker</b><span>Works on</span><div><div class="won"><em class="y"><svg viewBox="0 0 12 12"><path d="M2 6.5 5 9.5 10.5 3" fill="none" stroke="#1f9d4d" stroke-width="2"/></svg>R5</em><em class="y"><svg viewBox="0 0 12 12"><path d="M2 6.5 5 9.5 10.5 3" fill="none" stroke="#1f9d4d" stroke-width="2"/></svg>Haiku</em><em class="q"><svg viewBox="0 0 12 12"><path d="M2.5 6h7" fill="none" stroke="#9aa3b2" stroke-width="1.8"/></svg>RenkuOS</em><em class="q"><svg viewBox="0 0 12 12"><path d="M2.5 6h7" fill="none" stroke="#9aa3b2" stroke-width="1.8"/></svg>air/OS</em></div></div></div></div></div></main></div><p class="wcap">2. An app that uses the R5 kits, with the pointer on Haiku</p><div class="tab"><span class="cb"></span>Appsolutely<span class="zb"></span></div>
+<div class="win"><main><div class="card row apphead"><div class="noicon appicon">Example<br>icon</div><div class="hl"><h1 style="margin:0;font-size:22px;font-weight:800">Example</h1><div style="color:var(--sub)">An app that uses the R5 kits</div>
+<div class="facts"><div><p><b>2.0</b><span>version</span></p></div><div><p><b>2.1 MB</b><span>size</span></p></div><div><p><b>MIT</b><span>license</span></p></div></div></div>
+<div class="hr" style="justify-content:center!important"><div class="getA" style="display:flex"><button class="ib">Install</button><div class="isub"></div></div></div></div>
+<div class="card about2" style="overflow:visible"><div><h3>About</h3><div>The text of the maker about the app.</div></div><div class="info3"><h3>Information</h3><div class="info2"><span>Version</span><b>2.0</b><span>Made by</span><b>Name of the maker</b><span>Works on</span><div><div class="won"><em class="y"><svg viewBox="0 0 12 12"><path d="M2 6.5 5 9.5 10.5 3" fill="none" stroke="#1f9d4d" stroke-width="2"/></svg>R5</em><em class="n0"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="#d0532a" stroke-width="1.8"/></svg>Haiku</em><em class="n0"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="#d0532a" stroke-width="1.8"/></svg>RenkuOS</em><em class="n0"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="#d0532a" stroke-width="1.8"/></svg>air/OS</em></div><div class="tipbox" style="margin-left:46px">Haiku: it needs a part that only R5 has</div></div></div></div></div></main></div><p class="wcap">3. An old 32-bit app, seen in R5</p><div class="tab"><span class="cb"></span>Appsolutely<span class="zb"></span></div>
+<div class="win"><main><div class="card row apphead"><div class="noicon appicon">Example<br>icon</div><div class="hl"><h1 style="margin:0;font-size:22px;font-weight:800">Example</h1><div style="color:var(--sub)">An old app from the time of BeOS</div>
+<div class="facts"><div><p><b>0.9</b><span>version</span></p></div><div><p><b>2.1 MB</b><span>size</span></p></div><div><p><b>MIT</b><span>license</span></p></div></div></div>
+<div class="hr" style="justify-content:center!important"><div class="getA" style="display:flex"><button class="ib" disabled>Not for R5</button><div class="isub">It needs 32-bit Haiku</div></div></div></div>
+<div class="card about2" style="overflow:visible"><div><h3>About</h3><div>The text of the maker about the app.</div></div><div class="info3"><h3>Information</h3><div class="info2"><span>Version</span><b>0.9</b><span>Made by</span><b>Name of the maker</b><span>Works on</span><div><div class="won"><em class="n0"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="#d0532a" stroke-width="1.8"/></svg>R5</em><em class="y"><svg viewBox="0 0 12 12"><path d="M2 6.5 5 9.5 10.5 3" fill="none" stroke="#1f9d4d" stroke-width="2"/></svg>Haiku</em><em class="q"><svg viewBox="0 0 12 12"><path d="M2.5 6h7" fill="none" stroke="#9aa3b2" stroke-width="1.8"/></svg>RenkuOS</em><em class="q"><svg viewBox="0 0 12 12"><path d="M2.5 6h7" fill="none" stroke="#9aa3b2" stroke-width="1.8"/></svg>air/OS</em></div></div></div></div></div></main></div><p class="wcap">4. Sending in an app: the maker says where it works</p><div class="win"><main><div class="card adm"><table><tr><th>System</th><th>Does your app work on it?</th><th>Anything to add</th></tr><tr><td><b>R5</b></td><td><span class="seg2"><span class=on>Works</span><span>Does not work</span><span>I don't know</span></span></td><td></td></tr><tr><td><b>Haiku</b></td><td><span class="seg2"><span class=on>Works</span><span>Does not work</span><span>I don't know</span></span></td><td>64-bit</td></tr><tr><td><b>RenkuOS</b></td><td><span class="seg2"><span class=on>Works</span><span>Does not work</span><span>I don't know</span></span></td><td></td></tr><tr><td><b>air/OS</b></td><td><span class="seg2"><span>Works</span><span>Does not work</span><span class=on>I don't know</span></span></td><td></td></tr></table></div></main></div><p class="wcap">5. What R5 sees: the maker's answer next to the check</p><div class="win"><main><div class="card adm"><table><tr><th>System</th><th>The maker says</th><th>The check found</th><th>In the store</th></tr><tr><td><b>R5</b></td><td>Works</td><td><small>It starts, and all libraries are there</small></td><td><b>Works</b></td></tr><tr><td><b>Haiku</b></td><td>Works, 64-bit</td><td><small>All libraries are there</small></td><td><b>Works</b></td></tr><tr><td><b>RenkuOS</b></td><td>Works</td><td><small>A library is missing: libexample.so</small></td><td><b>Ask the maker</b></td></tr><tr><td><b>air/OS</b></td><td>I don't know</td><td><small>All libraries are there</small></td><td><b>Not checked</b></td></tr></table></div></main></div>
+<script>if(location.hash==='#dark')document.body.classList.add('dark')</script></body></html>

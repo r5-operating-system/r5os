@@ -197,6 +197,15 @@ main()
 	expect(!sTable.Lookup(slots - 1, &placement),
 		"the last unloaded slot is gone");
 
+	// The kind goes with the placement, and can change while an image loads.
+	expect(sTable.Publish(40, 3, r5_tls::kSlotDynamic)
+		&& sTable.Lookup(40, &placement) == r5_tls::kSlotDynamic
+		&& placement == 3, "a dynamic slot");
+	expect(sTable.Publish(40, 640, r5_tls::kSlotStatic)
+		&& sTable.Lookup(40, &placement) == r5_tls::kSlotStatic
+		&& placement == 640, "a dynamic slot becomes static");
+	sTable.Withdraw(40);
+
 	// Past the table: not published, and the caller takes the locked path.
 	expect(!sTable.Publish(kMaxSlots, 1), "a slot past kMaxSlots");
 	expect(!sTable.Lookup(kMaxSlots, &placement), "lookup past kMaxSlots");

@@ -201,7 +201,7 @@ jobs:
           path: ~/src/linux-7.2.11
           key: ${{ steps.dc.outputs.cache-primary-key }}
 
-      # The files of Linux for intel_gpu and amd_gpu, which apply-gpu-maker.py
+      # The files of Linux for the Intel and AMD drivers, which apply-gpu-maker.py
       # unpacks and checks. Without this it fetches Linux's release (160 MB) in
       # every run.
       - name: Restore the files of the makers' drivers
@@ -212,9 +212,11 @@ jobs:
           path: |
             ~/src/linux-7.3.11/i915
             ~/src/linux-7.3.11/i915.sha256
+            ~/src/linux-7.3.11/i915_screen
+            ~/src/linux-7.3.11/i915_screen.sha256
             ~/src/linux-7.3.11/amdgpu
             ~/src/linux-7.3.11/amdgpu.sha256
-          key: r5-linux-makers-${{ hashFiles('docs/design/gpu-linux-core/i915-7.3.11.tsv', 'docs/design/gpu-linux-core/amdgpu-7.3.11.tsv', 'scripts/apply-gpu-maker.py') }}
+          key: r5-linux-makers-${{ hashFiles('docs/design/gpu-linux-core/i915-7.3.11.tsv', 'docs/design/gpu-linux-core/i915-7.3.11-screen.tsv', 'docs/design/gpu-linux-core/amdgpu-7.3.11.tsv', 'scripts/apply-gpu-maker.py') }}
 
       - name: Restore main's ccache
         id: ccache-main
@@ -258,6 +260,8 @@ jobs:
           path: |
             ~/src/linux-7.3.11/i915
             ~/src/linux-7.3.11/i915.sha256
+            ~/src/linux-7.3.11/i915_screen
+            ~/src/linux-7.3.11/i915_screen.sha256
             ~/src/linux-7.3.11/amdgpu
             ~/src/linux-7.3.11/amdgpu.sha256
           key: ${{ steps.makers.outputs.cache-primary-key }}
@@ -289,6 +293,21 @@ jobs:
         run: |
           mapfile -t targets < "$RUNNER_TEMP/targets.txt"
           scripts/ci/compile.sh . "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/jam.log" "${targets[@]}"
+
+      # Only on lines that the pull request adds or changes: Haiku's own
+      # 2200 warnings stay (#5551). ccache repeats the warnings of a file
+      # that it does not compile again.
+      - name: Look for new compiler warnings
+        if: steps.compile.outcome == 'success' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            > "$RUNNER_TEMP/files.json"
+          python3 scripts/ci/new-warnings.py --test
+          python3 scripts/ci/new-warnings.py . "$RUNNER_TEMP/plan.json" \
+            "$RUNNER_TEMP/jam.log" "$RUNNER_TEMP/files.json"
 
       # The image's package solver needs every requirement of a package R5
       # pins by hash; this finds a missing one without building the image.

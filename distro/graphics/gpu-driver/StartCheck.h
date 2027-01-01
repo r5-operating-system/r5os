@@ -21,6 +21,12 @@
 	another version. Proof that the card does not work writes it at once. So does a
 	start that is the only one by its settings, and there it stays.
 
+	Another driver can have the same core and get the card after this one. Then the
+	second start without a good end counts for that one too, unless only the screen
+	was wrong: the fault can be in the engines, and it has one try left.
+
+	Both files are about one card: with another one they count for nothing.
+
 	StartWatch.cpp calls this, one call at a time. It has no part of the kernel in
 	it, for the test on a PC (scripts/test-gpu-start-check.cpp).
 */
@@ -30,9 +36,11 @@ public:
 	// another number for each start of the computer. All text must stay
 	// where it is.
 								StartCheck(const char* driver, const char* folder,
+									uint16 vendor, uint16 device,
 									const char* const* firmware,
 									int32 firmwareCount, const char* maker,
-									const char* version, int64 boot);
+									const char* version, int64 boot,
+									const char* next = NULL);
 
 	// Before the start. B_NOT_ALLOWED: this start must leave the card alone.
 	// Another error: the files cannot be written. "once": the next start leaves
@@ -74,11 +82,14 @@ private:
 			void				_Pass(const char* why);
 			void				_Off(const char* why);
 			void				_NoteReason(const char* why);
+			void				_CountForNext(bool count);
 			status_t			_WriteTry(const char* why);
 			bool				_ReadTry(int64& _boot, char* why,
 									size_t size) const;
 
 			const char*			fDriver;
+			uint16				fVendor;
+			uint16				fDevice;
 			const char* const*	fFirmware;
 			int32				fFirmwareCount;
 			const char*			fMaker;
@@ -86,6 +97,8 @@ private:
 			int64				fBoot;
 			char				fTryFile[B_PATH_NAME_LENGTH];
 			char				fOffFile[B_PATH_NAME_LENGTH];
+			// the first file of the next driver, or empty
+			char				fNextFile[B_PATH_NAME_LENGTH];
 			char				fText[256];
 
 			bool				fBegan;

@@ -7,10 +7,8 @@
 #include "PlayOn.h"
 
 #include <AccentButton.h>
-#include <Catalog.h>
-#include <ControlLook.h>
+#include <Button.h>
 #include <LayoutBuilder.h>
-#include <LayoutUtils.h>
 #include <Note.h>
 #include <R5Icons.h>
 
@@ -19,95 +17,8 @@
 #include <algorithm>
 
 
-#undef B_TRANSLATION_CONTEXT
-#define B_TRANSLATION_CONTEXT "MediaPlayer-PlayOn"
-
-
 using BAppearanceKit::BAccentButton;
 using BAppearanceKit::BNote;
-
-
-// #pragma mark - PlayOnButton
-
-
-PlayOnButton::PlayOnButton(BMessage* message)
-	:
-	BButton("play on", NULL, message),
-	fPlaysElsewhere(false),
-	fScale(1)
-{
-	SetToolTip(B_TRANSLATE("Play on"));
-}
-
-
-void
-PlayOnButton::Draw(BRect updateRect)
-{
-	const rgb_color panel = LowColor();
-	const bool blue = fPlaysElsewhere && IsEnabled();
-	const rgb_color base = blue ? ui_color(B_STATUS_BAR_COLOR) : panel;
-	const uint32 flags = be_control_look->Flags(this);
-	BRect rect(Bounds());
-	be_control_look->DrawButtonFrame(this, rect, updateRect, base, panel,
-		flags & ~BControlLook::B_DISABLED);
-	be_control_look->DrawButtonBackground(this, rect, updateRect, base, flags);
-
-	// The symbols beside it have this tint of the panel (SymbolButton).
-	rgb_color color = blue
-		? (base.IsLight() ? make_color(0, 0, 0) : make_color(255, 255, 255))
-		: tint_color(panel, IsEnabled() ? B_DARKEN_4_TINT : B_DARKEN_1_TINT);
-	const float side = roundf(be_plain_font->Size() * 1.35f * fScale);
-	const BPoint origin(roundf((Bounds().Width() - side) / 2),
-		roundf((Bounds().Height() - side) / 2));
-	SetDrawingMode(B_OP_OVER);
-	r5_glyph_draw(this, R5_GLYPH_AIRPLAY,
-		BRect(origin, BSize(side - 1, side - 1)), color);
-	SetDrawingMode(B_OP_COPY);
-}
-
-
-BSize
-PlayOnButton::MinSize()
-{
-	const float size = be_plain_font->Size() * fScale;
-	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
-		BSize(ceilf(size * 2.8f), ceilf(size * 1.9f)));
-}
-
-
-BSize
-PlayOnButton::MaxSize()
-{
-	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), MinSize());
-}
-
-
-BSize
-PlayOnButton::PreferredSize()
-{
-	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), MinSize());
-}
-
-
-void
-PlayOnButton::SetPlaysElsewhere(bool elsewhere)
-{
-	if (fPlaysElsewhere == elsewhere)
-		return;
-	fPlaysElsewhere = elsewhere;
-	Invalidate();
-}
-
-
-void
-PlayOnButton::SetScale(float scale)
-{
-	if (fScale == scale)
-		return;
-	fScale = scale;
-	InvalidateLayout();
-	Invalidate();
-}
 
 
 // #pragma mark - PlayOnView

@@ -151,6 +151,7 @@ def install_kernel_sources() -> None:
         # permission (docs/MULTIUSER.md, "Folders by reference")
         "headers/private/kernel/fs/r5_ref_access.h",
         "src/system/kernel/fs/node_monitor.cpp",
+        "src/system/kernel/device_manager/FileDevice.cpp",
         "src/system/kernel/device_manager/IORequest.cpp",
         "src/system/kernel/device_manager/IORequest.h",
         "src/system/kernel/debug/user_debugger.cpp",
@@ -198,6 +199,12 @@ def install_kernel_sources() -> None:
         # garbage when the options are missing or binary
         "src/system/boot/platform/efi/network.cpp",
         "src/system/kernel/debug/debug.cpp",
+        # the debugger's text on a screen in HDR (docs/design/HDR.md)
+        "headers/private/kernel/frame_buffer_console.h",
+        "src/system/kernel/debug/frame_buffer_console.cpp",
+        # the text console does not write to a picture that is gone (#6502)
+        "src/add-ons/kernel/drivers/common/console.cpp",
+        "src/add-ons/kernel/drivers/graphics/virtio/virtio_gpu.cpp",
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
         "src/add-ons/kernel/busses/scsi/ahci/ahci_port.cpp",
@@ -922,6 +929,8 @@ def install_fat() -> None:
         "src/add-ons/kernel/file_systems/fat/bsd/kern/vfs_subr.c",
         "src/add-ons/kernel/file_systems/fat/bsd/sys/vnode.h",
         "src/add-ons/kernel/file_systems/fat/debug.h",
+        # an entry of the inode map moves without new memory (#6578)
+        "src/add-ons/kernel/file_systems/fat/vcache.cpp",
         # a damaged volume refuses changes, no panic (#6066, from RenkuOS)
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_vfsops.c",
         "src/add-ons/kernel/file_systems/fat/bsd/sys/mount.h",
@@ -1014,6 +1023,7 @@ def install_iommu() -> None:
         "src/system/boot/loader/menu.cpp",
         "src/libs/compat/freebsd_network/bus_dma.cpp",
         "src/libs/compat/freebsd_network/device.c",
+        "src/libs/compat/freebsd_network/compat/sys/bus.h",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "iommu")
@@ -1059,6 +1069,8 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
+        "src/add-ons/kernel/partitioning_systems/intel/PartitionMap.cpp",
+        "src/add-ons/kernel/partitioning_systems/intel/PartitionMapWriter.cpp",
         "src/tools/fs_shell/block_cache.cpp",
         # R5: the target of a symlink that does not fit
         "src/tools/fs_shell/command_cp.cpp",

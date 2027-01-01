@@ -24,7 +24,7 @@
 
 struct ReleaseInfo {
 	std::string	tag;			// "r5-2026.1-alpha1-build10102"
-	std::string	version;		// "2026.1"
+	std::string	version;		// "2026.1 Alpha 1", or "2026.1" without a name
 	std::string	build;			// "10102"
 	int64_t		xzBytes;		// the .iso.xz
 	int64_t		imageBytes;		// the image, from the .xz's own index
@@ -70,6 +70,13 @@ int		r5_release_download(const ReleaseInfo& info, const std::string& folder,
 int		r5_release_verify(const std::string& folder, const std::string& file,
 			const std::string& workFolder, std::string& imagePath,
 			const ProgressFunction& progress, std::string& error);
+
+/*!	The size of the image in \a path, a file of the person's own: of an .iso
+	the file's own size, of an .iso.xz what it is unpacked. Needs no internet
+	and checks nothing else. Returns 0, or 1 with \a error in words.
+*/
+int		r5_file_image_bytes(const std::string& path, int64_t& imageBytes,
+			std::string& error);
 
 
 #endif	// R5_SETUP_DOWNLOAD_H

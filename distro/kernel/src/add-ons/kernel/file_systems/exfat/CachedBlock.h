@@ -119,6 +119,7 @@ CachedBlock::SetTo(off_t block)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	const void* data = NULL;
+	fVolume->Cached().Add(block);
 	fStatus = exfat_block_status(block_cache_get_etc(fVolume->BlockCache(),
 		block, &data));
 	fBlock = fStatus == B_OK ? (uint8*)data : NULL;

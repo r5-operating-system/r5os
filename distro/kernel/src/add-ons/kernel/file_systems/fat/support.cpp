@@ -1187,12 +1187,21 @@ assign_inode_and_get(mount* bsdVolume, daddr_t cluster, u_long offset, vnode** b
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	ino_t ino = DETOI(fatVolume, cluster, offset);
 	status_t status = assign_inode(bsdVolume, &ino);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// not B_ENTRY_NOT_FOUND: the file is there, we have no memory for it
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	fs_volume* fsVolume = bsdVolume->mnt_fsvolume;
 	status = get_vnode(fsVolume, ino, reinterpret_cast<void**>(bsdNode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1544,8 +1553,14 @@ mode_bits(const vnode* bsdNode, mode_t* mode)
 
 	*mode = S_IRUSR | S_IRGRP | S_IROTH;
 
-	if ((fatNode->de_Attributes & ATTR_READONLY) == 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Windows sets this bit on a folder with its own icon or view. It does not mean that nothing
+	// can be made in it, so it counts for files only, as in the exFAT driver.
+	if (bsdNode->v_type == VDIR || (fatNode->de_Attributes & ATTR_READONLY) == 0)
 		*mode |= S_IWUSR;
+	// SPDX-SnippetEnd
 
 	// In FAT, there is no place to store an executable flag on disk. FreeBSD makes all FAT files
 	// executable, but Tracker will complain if, for example, a text file is executable.

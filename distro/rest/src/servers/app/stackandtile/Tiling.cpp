@@ -69,17 +69,35 @@ SATTiling::JoinCandidates()
 	if (!fFreeAreaGroup)
 		return false;
 
-	if (!fFreeAreaGroup->AddWindow(fSATWindow, fFreeAreaLeft, fFreeAreaTop,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// AddWindow() takes the window out of its own group, which clears the
+	// candidates.
+	SATGroup* group = fFreeAreaGroup;
+	if (!group->AddWindow(fSATWindow, fFreeAreaLeft, fFreeAreaTop,
 		fFreeAreaRight, fFreeAreaBottom)) {
 		_ResetSearchResults();
 		return false;
 	}
 
-	fFreeAreaGroup->WindowAt(0)->DoGroupLayout();
+	group->WindowAt(0)->DoGroupLayout();
+// SPDX-SnippetEnd
 
 	_ResetSearchResults();
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SATTiling::ClearCandidates()
+{
+	_ResetSearchResults();
+}
+// SPDX-SnippetEnd
 
 
 void

@@ -629,7 +629,9 @@ typedef struct {
  * bytes_per_row and format are in; bytes_per_row is at least width * 4 and a
  * multiple of
  * R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
- * R5_GPU_SCANOUT_MAX_BYTES. R5's own driver refuses it without VRAM.
+ * R5_GPU_SCANOUT_MAX_BYTES. R5's own driver refuses it without VRAM. format is
+ * B_RGB32 (0 means the same), or R5_GPU_SCANOUT_RGB10 for a screen in HDR, which
+ * only a maker's own driver knows.
  *
  * Out for both: handle, gpu_va, bytes, and display_offset, the offset in
  * the VRAM window that the graphics driver's display engine reads (the
@@ -643,6 +645,9 @@ typedef struct {
 #define R5_GPU_SCANOUT_NEW 1u
 #define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
 #define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
+/* 32 bits for a pixel: 10 for red, the lowest, 10 for green, 10 for blue, 2 unused.
+ * Not B_RGB30, which has blue there. */
+#define R5_GPU_SCANOUT_RGB10 0x52350001u
 typedef struct {
 	uint32_t	size;
 	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
@@ -650,7 +655,7 @@ typedef struct {
 	uint32_t	width;		/* in (NEW) or out (MAIN) */
 	uint32_t	height;
 	uint32_t	bytes_per_row;
-	uint32_t	format;		/* B_RGB32 */
+	uint32_t	format;		/* B_RGB32 or R5_GPU_SCANOUT_RGB10 */
 	uint32_t	flags;		/* in: 0 */
 	uint64_t	gpu_va;		/* out */
 	uint64_t	bytes;		/* out */

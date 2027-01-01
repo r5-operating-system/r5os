@@ -784,6 +784,7 @@ r5_amdgpu_start(const struct r5_amdgpu_host* host, struct r5_core_card** _card)
 		| DC_DISABLE_REPLAY;
 	r5_drm_screen_set_pin(pin_for_kernel, unpin_for_kernel);
 	r5_drm_screen_set_link(r5_amdgpu_link);
+	r5_drm_screen_set_depth(r5_amdgpu_depth);
 
 	status = lx_module_drm_core_init();
 	if (status != 0)

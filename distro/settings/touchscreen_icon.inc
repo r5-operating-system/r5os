@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // The icon of the Touch screen page of Settings (owner, 25 Dec 2026): the
-// flat screen with a hand that touches the glass. It gets no wrench.
+// flat screen with a hand that touches the glass.
 // Written by scripts/generate-screen-icons.py; do not edit the bytes by
 // hand.
 static const uint8 kTouchscreenIcon[] = {

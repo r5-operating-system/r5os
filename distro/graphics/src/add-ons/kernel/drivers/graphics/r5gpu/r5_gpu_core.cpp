@@ -31,6 +31,7 @@
 #include "r5_wait.h"
 #include "r5_sched.h"
 
+#include <GraphicsDefs.h>
 #include <KernelExport.h>
 #include <OS.h>
 #include <kernel.h>
@@ -5333,6 +5334,9 @@ gpu_scanout_new(gpu_client* client, r5_gpu_scanout* in)
 		|| in->height > 16384 || in->bytes_per_row < in->width * 4u
 		|| (in->bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN) != 0)
 		return B_BAD_VALUE;
+	// R5's own screen code shows no other (r5_screens_can_hdr())
+	if (in->format != 0 && in->format != B_RGB32)
+		return B_NOT_SUPPORTED;
 	uint64 picture = (uint64)in->bytes_per_row * in->height;
 	if (picture > R5_GPU_SCANOUT_MAX_BYTES)
 		return B_BAD_VALUE;

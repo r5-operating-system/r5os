@@ -943,11 +943,10 @@ ntfs_haiku_forget_name(struct lowntfs_context* ctx, u64 parent, const char* name
 /*!	Whether something can still use the data of the file: a program that has it open,
 	or memory it is mapped to. A running program has its file mapped, not open.
 */
-BOOL
-ntfs_haiku_is_used(struct lowntfs_context* ctx)
+static bool
+is_used(volume* volume, vnode* node)
 {
-	fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
-	vnode* node = (vnode*)ctx->current_close_state_vnode;
+	fs_volume* _volume = (fs_volume*)volume->lowntfs.haiku_fs_volume;
 	if (atomic_get(&node->open_count) != 0)
 		return true;
 
@@ -962,9 +961,18 @@ ntfs_haiku_is_used(struct lowntfs_context* ctx)
 		used = !cache->areas.IsEmpty() || !cache->consumers.IsEmpty();
 		cache->ReleaseRefAndUnlock();
 	}
-	// not the last one: ntfs_haiku_get_close_state() has another
+	// not the last one: the caller has another
 	put_vnode(_volume, node->inode);
 	return used;
+}
+
+
+BOOL
+ntfs_haiku_is_used(struct lowntfs_context* ctx)
+{
+	fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
+	return is_used((volume*)_volume->private_volume,
+		(vnode*)ctx->current_close_state_vnode);
 }
 // SPDX-SnippetEnd
 
@@ -980,6 +988,24 @@ fs_can_page(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 // SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Whether the file is deleted and nobody can read it any more. The page writer
+	has references to it for as long as it has pages to write. On a full disk
+	each of those takes long and fails, and it tries them again. All that time
+	the space is not free, and the volume cannot be unmounted.
+*/
+static bool
+is_forgotten(volume* volume, vnode* node)
+{
+	ASSERT_LOCKED_MUTEX(&volume->lock);
+
+	if (!node->forgotten && S_ISREG(node->mode)
+		&& (node->lowntfs_close_state & (CLOSE_GHOST | CLOSE_UNLINKED)) != 0) {
+		node->forgotten = !is_used(volume, node);
+	}
+	return node->forgotten;
+}
+
+
 /*!	Reads or writes up to \a _length bytes at \a pos, stopping at the end of
 	the file; at or after its end, \a _length is set to 0. \a buffer must be in
 	the kernel: it is accessed with the volume locked, and without a fault
@@ -992,6 +1018,9 @@ transfer_data(fs_volume* _volume, fs_vnode* _node, off_t pos, char* buffer,
 	volume* volume = (struct volume*)_volume->private_volume;
 	MutexLocker lock(volume->lock);
 	vnode* node = (vnode*)_node->private_node;
+
+	if (write && is_forgotten(volume, node))
+		return B_OK;
 
 	const size_t length = *_length;
 	*_length = 0;
@@ -1537,6 +1566,8 @@ fs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	vnode* node = (vnode*)_node->private_node;
 	SizeLocker sizeLocker(node, (openMode & O_TRUNC) != 0);
 	MutexLocker lock(volume->lock);
+	if (node->forgotten)
+		return B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetEnd
 
 	// opening a directory read-only is allowed (but no data can be read)
@@ -1634,6 +1665,37 @@ fs_read(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Makes a file longer for data from \a pos up to \a end. The data is written
+	later, from the file cache, when nobody can be told that it did not fit. So
+	this gives the file its clusters now. What is between the old end and the
+	data stays a hole.
+*/
+static status_t
+extend_for_write(ntfs_attr* na, off_t pos, off_t end)
+{
+	// A compressed file gets its clusters when it is written.
+	if ((na->data_flags & (ATTR_COMPRESSION_MASK | ATTR_IS_ENCRYPTED)) != 0) {
+		return ntfs_attr_truncate(na, end) == 0 ? B_OK : ntfs_error(-1);
+	}
+
+	const s64 oldSize = na->data_size;
+	const off_t start = pos - pos % na->ni->vol->cluster_size;
+	if (start > oldSize && ntfs_attr_truncate(na, start) != 0)
+		return ntfs_error(-1);
+	if (ntfs_attr_truncate_solid(na, end) == 0)
+		return B_OK;
+
+	const status_t status = ntfs_error(-1);
+	if (na->data_size != oldSize)
+		ntfs_attr_truncate(na, oldSize);
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 fs_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	const void* buffer, size_t* _length)
@@ -1676,8 +1738,13 @@ fs_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 			return errno;
 		NtfsAttrCloser naCloser(na);
 
-		if (ntfs_attr_truncate(na, pos + *_length) != 0)
-			return errno;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = extend_for_write(na, pos, pos + *_length);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -1962,6 +2029,10 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	status = get_vnode_locked(_volume, ino, &node);
 	if (status != B_OK)
 		return status;
+	if (node->forgotten) {
+		put_vnode_locked(_volume, ino);
+		return B_ENTRY_NOT_FOUND;
+	}
 
 	// ntfs_fuse_rename() needs the vnode of the file that it replaces when half
 	// of the work is done. It must not be busy then.

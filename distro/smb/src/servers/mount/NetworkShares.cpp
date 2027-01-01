@@ -16,6 +16,12 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <fcntl.h>
+#include <inttypes.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <pwd.h>
 // SPDX-SnippetEnd
 #include <stdio.h>
@@ -260,6 +266,43 @@ mounted_device(const char* name)
 	closedir(directory);
 	return device;
 }
+
+
+/*!	Removes the folders of shares that are not mounted, as they stay behind when
+	R5 stops. The person can write in such a folder, and the file is then on
+	this computer and not on the server. One with something in it stays:
+	rmdir() refuses it.
+*/
+static void
+remove_empty_mount_points()
+{
+	struct stat st;
+	if (lstat(kNetworkShareFolder, &st) != 0 || !S_ISDIR(st.st_mode)
+		|| st.st_uid != 0) {
+		return;
+	}
+	DIR* directory = opendir(kNetworkShareFolder);
+	if (directory == NULL)
+		return;
+
+	while (struct dirent* entry = readdir(directory)) {
+		uint32 owner;
+		int32 id;
+		int end = 0;
+		if (sscanf(entry->d_name, "%" SCNu32 "-%" SCNd32 "%n", &owner, &id,
+				&end) != 2 || entry->d_name[end] != '\0'
+			|| entry->d_dev != st.st_dev) {
+			continue;
+		}
+		if (unlinkat(dirfd(directory), entry->d_name, AT_REMOVEDIR) != 0
+			&& errno != B_ENTRY_NOT_FOUND) {
+			syslog(LOG_NOTICE, "mount_server: the folder %s/%s of a share "
+				"stays: %s", kNetworkShareFolder, entry->d_name,
+				strerror(errno));
+		}
+	}
+	closedir(directory);
+}
 // SPDX-SnippetEnd
 
 
@@ -301,6 +344,7 @@ NetworkShares::Init()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	remove_empty_mount_points();
 	fSettingsMissing = _ReadSettings() == B_ENTRY_NOT_FOUND;
 
 	// One without an owner would be open to everyone: it waits until an
@@ -1040,6 +1084,10 @@ NetworkShares::_Release(uid_t owner)
 			// what still has it open had its time to save
 			error = _Unmount(ids[i], true);
 		}
+		// The kernel gives up after 10 seconds when a program that was started
+		// from the share still runs. Login ends their programs meanwhile.
+		for (int32 tries = 0; error == B_BUSY && tries < 3; tries++)
+			error = _Unmount(ids[i], true);
 		if (error != B_OK) {
 			syslog(LOG_ERR, "mount_server: share %" B_PRId32 " of uid %"
 				B_PRIu32 ", who logged out, was not unmounted: %s", ids[i],

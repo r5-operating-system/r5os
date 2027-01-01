@@ -143,6 +143,10 @@ HOST_TESTS = [
         "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
     ("scripts/test-mdns-rules.cpp", ["distro/zeroconf"]),
+    ("scripts/test-midi2-input.cpp", [
+        "scripts/midi2-host",
+        "distro/media/headers/os/midi2",
+        "distro/media/src/kits/midi2"]),
     ("scripts/test-rdnss-list.cpp", ["distro/network"]),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
@@ -194,7 +198,11 @@ HOST_TESTS = [
         "haiku/headers/private/graphics",
         "haiku/headers/os/add-ons/graphics",
         "haiku/headers/os/interface",
-        "haiku/headers/os/drivers"]),
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
+    ("scripts/test-fat-vcache.cpp", [
+        "scripts/fat-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-launch-job.cpp", [
         "scripts/launch-job-host",
         "haiku/src/servers/launch"]),
@@ -230,9 +238,33 @@ HOST_TESTS = [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
+    ("scripts/test-gpu-maker.cpp", [
+        "scripts/start-host",
+        "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-intel-one-driver.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/linux-layer/i915",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
+    ("scripts/test-gpu-second-card.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/headers/private/r5gpu",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-gpu-start-check.cpp", [
         "scripts/start-host",
         "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-r5-mode-list.cpp", [
+        "scripts/start-host",
+        "distro/display/lib"]),
+    ("scripts/test-r5-screens.cpp", [
+        "scripts/screens-host",
+        "distro/display/lib",
+        "distro/graphics/headers/private/graphics"]),
     ("scripts/test-start-picture.cpp", ["distro/apps/vulkanteapot"]),
     ("scripts/test-r5-late-picture.cpp", ["distro/mesa/wsi"]),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
@@ -257,7 +289,7 @@ HOST_TESTS = [
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
-    ("scripts/test-tls-generation.cpp", [
+    ("scripts/test-tls-blocks.cpp", [
         "scripts/tls-host",
         "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),
@@ -460,14 +492,13 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path,
-        undefined: str = "ubsan.supp") -> dict:
+def sanitizer_env(build: pathlib.Path) -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
     env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
         "print_suppressions=0"
-    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / undefined}:" \
+    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
         "print_stacktrace=1:halt_on_error=1"
     return env
 
@@ -2735,7 +2766,7 @@ def run_ext2(build: pathlib.Path, cc: str, cxx: str, workers: int,
     if binary is None:
         return
     count, problems = ext2_volume.run(binary, build / "ext2" / "run",
-        sanitizer_env(build, undefined="ubsan-ext2.supp"), workers)
+        sanitizer_env(build), workers)
     for problem in problems:
         result.fail(f"ext2: {problem}", "the volume, the log and e2fsck.txt "
             "are in ext2/run in the build folder")

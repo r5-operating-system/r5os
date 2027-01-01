@@ -56,6 +56,7 @@
 				<li><a href="#BSegmentedControl">BSegmentedControl</a> &mdash; Choices side by side, one chosen.</li>
 				<li><a href="#BTextField">BTextField</a> &mdash; One-line text field with the frame of the password field.</li>
 				<li><a href="#BToolButton">BToolButton</a> &mdash; A flat toolbar button, with a glyph, a label, or a picture and a label.</li>
+				<li><a href="#BThinSlider">BThinSlider</a> &mdash; A slider without a frame, for the place in a song and a volume.</li>
 				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; A spirit level for a value on two axes.</li>
 			</ul>
 		</nav>
@@ -545,6 +546,32 @@ void RemoveColorBar();</div><p>A bar under the glyph or label in that colour; an
 BAppearanceKit::BToolButton* bold = <span class="k">new</span> BAppearanceKit::BToolButton(
 	<span class="s">"bold"</span>, <span class="s">"B"</span>, <span class="k">new</span> BMessage(kMsgBold));
 bold-&gt;SetToggle(<span class="k">true</span>);</pre>
+		</section>
+
+		<!-- BThinSlider -->
+		<section class="entry" id="BThinSlider">
+			<div class="entry-header"><h2>BThinSlider</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ThinSlider.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BSlider</td></tr>
+				<tr><th>First user</th><td>MediaPlayer (the place in the file, the volume)</td></tr>
+			</table>
+			<p><code class="inline">BThinSlider</code> is a horizontal slider without a frame: a thin line, filled in the accent up to the value. Under the mouse, while it is dragged and with the keyboard focus the line gets thicker and has a round grip; the view keeps its size. A click anywhere goes there. Values, messages and keys are those of <code class="inline">BSlider</code>. It draws only with alpha, so on <a href="appearance-effects.html">glass</a> the blur shows around it. 20 high at font size 12; sizes follow the plain font.</p>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>The place in a song or a film, and a volume beside it.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A value in a form, which needs a label and limits (that is a <code class="inline">BSlider</code>). Progress that nobody can change (that is a <code class="inline">BStatusBar</code>).</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BThinSlider(const char* name, BMessage* message, int32 minValue, int32 maxValue);</div><p>Set a modification message as on any <code class="inline">BSlider</code> to follow the drag.</p></div>
+			<div class="member"><div class="sig">void SetScale(float scale);</div><p>Everything larger by this factor, for controls in full screen.</p></div>
+			<div class="member"><div class="sig">void SetFilled(bool filled);</div><p><code class="inline">false</code> leaves the line empty, as the volume of a player that is muted. The grip still shows the value.</p></div>
+			<div class="member"><div class="sig">void SetMinimumWidth(float width);</div><p>The width when there is no room to grow, at font size 12; 60 at first.</p></div>
+<pre class="code">#include &lt;ThinSlider.h&gt;
+
+BAppearanceKit::BThinSlider* place = <span class="k">new</span> BAppearanceKit::BThinSlider(
+	<span class="s">"place"</span>, <span class="k">new</span> BMessage(kMsgSeek), 0, 1000);</pre>
 		</section>
 
 		<!-- BTextField -->

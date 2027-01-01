@@ -603,18 +603,26 @@ BSignInRequest::_Run(BMessage& answer)
 	account.fSignIn = B_ONLINE_SIGN_IN_BROWSER;
 	account.fSignedInSince = real_time_clock_usecs();
 
-	status = roster->_Store(account, add);
+	// The tokens of a new account first: a program sees the account as soon as
+	// it is in the list, and asks for its token right away (#6429).
+	if (add) {
+		account.fID = new_account_id();
+		status = account.fID.IsEmpty() ? B_ERROR : B_OK;
+	} else
+		status = roster->_Store(account, false);
 	if (status == B_OK)
 		status = store_secret(account.ID(), "refresh", refreshToken.String());
 	if (status == B_OK) {
 		status = store_access_token(account.ID(), accessToken,
 			(bigtime_t)(expiresIn * 1000000));
 	}
+	if (status == B_OK && add)
+		status = roster->_Store(account, true);
 	wipe(accessToken);
 	wipe(refreshToken);
 	if (status != B_OK) {
 		if (add)
-			roster->RemoveAccount(account.ID());
+			remove_secrets(account.ID());
 		return status;
 	}
 

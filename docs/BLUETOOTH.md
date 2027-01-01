@@ -71,7 +71,7 @@ Tracker, changelog and release files:
 
 `distro/media/bluetooth_audio/` exists since step 5; `distro/input/` was never made: Classic HID went into a driver instead (step 4, "As built"). `distro/bluetooth/` has the server, the kit additions, the tests and, since step 3a, `lib/` (`libr5bt.so`).
 
-**Settings page.** Under the `Devices` category (`distro/settings/SettingsWindow.cpp`), in alphabetical order, so Bluetooth is first under Devices. The icon comes from `module_icon()` with `r5_settings_apply_prefs_overlay()`. Checked: there is already a legacy item `bluetooth` under `devices` in `distro/settings/LegacyPages.cpp` (line 205) that opens the old Bluetooth program. Step 3a replaces that item with the real page, in the same place.
+**Settings page.** Under the `Devices` category (`distro/settings/SettingsWindow.cpp`), in alphabetical order, so Bluetooth is first under Devices. The icon comes from `module_icon()`. Checked: there is already a legacy item `bluetooth` under `devices` in `distro/settings/LegacyPages.cpp` (line 205) that opens the old Bluetooth program. Step 3a replaces that item with the real page, in the same place.
 
 - Exception to the `AGENTS.md` rule that a page requiring an administrator is gray until the lock is open: on the Bluetooth page only the radio switch is system-wide. That switch stays gray while the `libr5ui` lock is closed. The rest of the page (scan, pair, connect, audio output) works for every signed-in person. Step 3a writes this down at the Bluetooth page in `docs/SETTINGS.md`.
 
@@ -135,7 +135,7 @@ Each step is its own small pull request. It is built for AMD64 with `scripts/bui
 
 ### Step 3a (PR 6): `libr5bt.so` and Settings (Devices → Bluetooth)
 
-- **What:** `distro/bluetooth/lib/` (`libr5bt.so`, `<R5Bluetooth.h>`), the Bluetooth page in alphabetical order under Devices in Settings (with `r5_settings_apply_prefs_overlay()`), and `docs/LIBR5.md`, `docs/SETTINGS.md` and an R5Book chapter.
+- **What:** `distro/bluetooth/lib/` (`libr5bt.so`, `<R5Bluetooth.h>`), the Bluetooth page in alphabetical order under Devices in Settings, and `docs/LIBR5.md`, `docs/SETTINGS.md` and an R5Book chapter.
 - **Pass:** in QEMU and VirtualBox the page is first under Devices. It shows `0 radios` in QEMU (since 16 Nov 2026, with My devices: "No Bluetooth radio was found." on the last line) and a real scan list in VirtualBox, without a `bluetooth_server` crash.
 - **As built (16 Nov 2026):**
   - `<R5Bluetooth.h>` is installed in `headers/os/interface/`, beside `R5Icons.h` and `Card.h`, so `#include <R5Bluetooth.h>` needs no extra path. `libr5bt.so` is in the regular and the minimum image; it needs `libbluetooth.so` and `libmedia.so` (the library only), which both images install (section 1).

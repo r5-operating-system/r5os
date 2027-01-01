@@ -640,6 +640,7 @@ listen_thread(void*)
 {
 	int listeners[2] = { -1, -1 };
 	const int families[2] = { AF_INET, AF_INET6 };
+	port_id listens = -1;
 	int tries = 0;
 
 	for (;;) {
@@ -664,6 +665,14 @@ listen_thread(void*)
 			}
 			// Ends every connection, and with it the sound.
 			gClients.SetClosed(true);
+		}
+
+		const bool canConnect = listeners[0] >= 0 || listeners[1] >= 0;
+		if (canConnect && listens < 0)
+			listens = create_port(1, kAirPlayListenPort);
+		else if (!canConnect && listens >= 0) {
+			delete_port(listens);
+			listens = -1;
 		}
 
 		struct pollfd descriptors[3];

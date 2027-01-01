@@ -61,10 +61,12 @@ Inode::Inode(Volume* volume, cluster_t cluster, uint32 offset)
 		// SPDX-SnippetEnd
 	} else {
 		fInitStatus = UpdateNodeFromDisk();
-		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
-			fMap = file_map_create(fVolume->ID(), ID(), Size());
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fInitStatus == B_OK)
+			EnsureCache();
+		// SPDX-SnippetEnd
 	}
 	TRACE("Inode::Inode(%" B_PRIdINO ") end\n", ID());
 }
@@ -101,10 +103,8 @@ Inode::Inode(Volume* volume, ino_t ino)
 	// SPDX-License-Identifier: MIT
 	if (fInitStatus == B_OK && ID() != 1) {
 		fInitStatus = UpdateNodeFromDisk();
-		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
-			fMap = file_map_create(fVolume->ID(), ID(), Size());
-		}
+		if (fInitStatus == B_OK)
+			EnsureCache();
 	} else if (fInitStatus == B_OK && ID() == 1) {
 		fFileEntry.file.SetAttribs(EXFAT_ENTRY_ATTRIB_SUBDIR);
 		fFileInfoEntry.file_info.SetStartCluster(Cluster());
@@ -421,9 +421,23 @@ Inode::EnsureCache()
 {
 	if (fCache != NULL || IsDirectory() || IsSymLink() || ID() == 1)
 		return;
-	fCache = file_cache_create(fVolume->ID(), ID(), Size());
+	// The map comes first: the VFS keeps its own reference to a cache once it
+	// is created.
 	if (fMap == NULL)
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+	if (fMap != NULL)
+		fCache = file_cache_create(fVolume->ID(), ID(), Size());
+}
+
+
+/*!	False for a file whose cache or map could not be made, without memory. The
+	kernel must not get such an inode.
+*/
+bool
+Inode::HasCaches() const
+{
+	return IsDirectory() || IsSymLink() || ID() == 1
+		|| (fCache != NULL && fMap != NULL);
 }
 // SPDX-SnippetEnd
 

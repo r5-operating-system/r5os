@@ -385,6 +385,14 @@ Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block, offset, numBlocks);
 		return B_BAD_DATA;
 	}
+	// the journal is read and written through its own inode
+	if (this != fVolume->JournalInode()
+		&& fVolume->IsSystemBlock(block, _count != NULL ? *_count : 1)) {
+		ERROR("Inode::FindBlock(): inode %" B_PRIdINO " has block %" B_PRIu64
+			" for offset %" B_PRIdOFF ", which belongs to the file system\n",
+			fID, block, offset);
+		return B_BAD_DATA;
+	}
 	return B_OK;
 	// SPDX-SnippetEnd
 }
@@ -822,6 +830,7 @@ Inode::FreeAttributesBlock(Transaction& transaction)
 
 	CachedBlock cached(fVolume);
 	const ext2_xattr_header* header = block < (uint64)fVolume->NumBlocks()
+			&& !fVolume->IsSystemBlock(block)
 		? (const ext2_xattr_header*)cached.SetTo(block) : NULL;
 	if (header == NULL || !header->IsValid() || header->refcount == 0) {
 		ERROR("Inode::FreeAttributesBlock(): inode %" B_PRIdINO " has block %"
@@ -879,10 +888,16 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		HTree htree(volume, parent);
 
 		status_t status = htree.Lookup(name, &entries);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status == B_ENTRY_NOT_FOUND) {
-			panic("We need to add the first node.\n");
-			return B_ERROR;
+			// Every folder has a block, for "." and "..": this one is damaged.
+			ERROR("Inode::Create(): folder %" B_PRIdINO " has no entries\n",
+				parent->ID());
+			return B_BAD_DATA;
 		}
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 		entriesDeleter.SetTo(entries);
@@ -1170,19 +1185,21 @@ Inode::CreateFileCache()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Others may only see the two together.
-	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
-	if (cache == NULL) {
-		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
+	// The map comes first: the VFS keeps its own reference to a cache once it
+	// is created. Others may only see the two together.
+	void* map = file_map_create(fVolume->ID(), ID(), Size());
+	if (map == NULL) {
+		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
 		return B_ERROR;
 	}
 
-	fMap = file_map_create(fVolume->ID(), ID(), Size());
-	if (fMap == NULL) {
-		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
-		file_cache_delete(cache);
+	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
+	if (cache == NULL) {
+		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
+		file_map_delete(map);
 		return B_ERROR;
 	}
+	fMap = map;
 	fCache = cache;
 	// SPDX-SnippetEnd
 

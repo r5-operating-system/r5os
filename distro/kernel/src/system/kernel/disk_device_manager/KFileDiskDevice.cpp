@@ -28,6 +28,12 @@
 #include <KDiskDeviceUtils.h>
 #include <KPath.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "../vm/ModifiedPageQueue.h"
+// SPDX-SnippetEnd
+
 
 static const char* kFileDevicesDir = "/dev/disk/virtual/files";
 
@@ -147,6 +153,13 @@ KFileDiskDevice::SetTo(const char* filePath, const char* devicePath)
 	error = KDiskDevice::SetTo(devicePath);
 	if (error != B_OK)
 		return error;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing is mounted yet, so the queue is still empty.
+	ModifiedQueue()->SetIsDiskImage();
+	// SPDX-SnippetEnd
 
 	// reset the B_DISK_DEVICE_IS_FILE flag -- KDiskDevice::SetTo() has cleared it
 	SetDeviceFlags(DeviceFlags() | B_DISK_DEVICE_IS_FILE);

@@ -11,6 +11,12 @@
 #define __CONTROLLER_VIEW_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Messenger.h>
+// SPDX-SnippetEnd
+
 #include "TransportControlGroup.h"
 
 
@@ -21,8 +27,14 @@ class PlaylistObserver;
 
 class ControllerView : public TransportControlGroup {
 public:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 						ControllerView(BRect frame, Controller* controller,
-							Playlist* playlist);
+							Playlist* playlist,
+							const BMessenger& player);
+							// player: the window with the menus
+// SPDX-SnippetEnd
 						~ControllerView();
 
 	// TransportControlGroup interface
@@ -31,6 +43,7 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	virtual	void		PlayOn();
+	virtual	void		ToggleFullScreen();
 // SPDX-SnippetEnd
 	virtual	void		Stop();
 	virtual	void		Rewind();
@@ -52,6 +65,11 @@ private:
 
 private:
 	Controller*			fController;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMessenger			fPlayer;
+// SPDX-SnippetEnd
 	Playlist*			fPlaylist;
 	PlaylistObserver*	fPlaylistObserver;
 };

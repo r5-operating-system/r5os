@@ -170,8 +170,17 @@ namespace BPrivate {
 int
 CompareContainerWindowNodeRef(const BContainerWindow* item1, const BContainerWindow* item2)
 {
-	const node_ref* ref1 = item1->TargetModel()->NodeRef();
-	const node_ref* ref2 = item2->TargetModel()->NodeRef();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	node_ref node1;
+	node_ref node2;
+	entry_ref entry;
+	item1->PoseView()->GetTarget(&node1, &entry);
+	item2->PoseView()->GetTarget(&node2, &entry);
+	const node_ref* ref1 = &node1;
+	const node_ref* ref2 = &node2;
+	// SPDX-SnippetEnd
 	if (*ref1 < *ref2)
 		return -1;
 	else if (*ref1 == *ref2)
@@ -2012,8 +2021,17 @@ BContainerWindow::MessageReceived(BMessage* message)
 									if (window == NULL || second == NULL)
 										continue;
 
-									const node_ref* windowRef = window->TargetModel()->NodeRef();
-									const node_ref* secondRef = second->TargetModel()->NodeRef();
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+									// SPDX-License-Identifier: MIT
+									node_ref windowNode;
+									node_ref secondNode;
+									entry_ref entry;
+									window->PoseView()->GetTarget(&windowNode, &entry);
+									second->PoseView()->GetTarget(&secondNode, &entry);
+									const node_ref* windowRef = &windowNode;
+									const node_ref* secondRef = &secondNode;
+									// SPDX-SnippetEnd
 									if (*windowRef == *secondRef) {
 										// duplicate windows found, close second window
 										// use BMessenger::SendMessage(), safer than PostMessage()

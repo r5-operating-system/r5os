@@ -53,11 +53,14 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;
 
-		AddOptionalHaikuImagePackages Welcome WebPositive Development Git ;
+		# Not Development: it only put an old GCC, binutils and the
+		# autotools in _packages_ on the medium, where nobody could install
+		# them (owner, 1 Jan 2027, #6609). HaikuPorts has newer ones.
+		AddOptionalHaikuImagePackages Welcome WebPositive DevelopmentMin Git ;
 		AddHaikuImageSystemPackages
 			openssh
 			openssl3
-			# Pe left out (owner, 10 Dec 2026): it does not work on R5 yet.
+			pe
 			vision
 			wpa_supplicant
 			# wpa_supplicant-2.11.r5.6-1, from distro/wpa_supplicant.
@@ -96,6 +99,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			libarchive
 			libarchive_tools
 			libarchive_devel
+			# makefile_engine needs these. Here, as the first place that names
+			# a package decides: OptionalPackages puts them in _packages_.
+			make
+			mkdepend
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches

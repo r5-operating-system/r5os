@@ -46,6 +46,12 @@ uint32_t r5_display_kernel_modes(struct r5_display* display, uint32_t connector,
 const char* r5_display_kernel_name(struct r5_display* display,
 	uint32_t connector);
 
+/* Whether the driver can send HDR to that screen, as r5_display_detect() found it. */
+bool r5_display_kernel_can_hdr(struct r5_display* display, uint32_t connector);
+
+/* How many bits for a colour the last commit sends there; 0: nobody knows. */
+uint32_t r5_display_kernel_depth(struct r5_display* display, uint32_t connector);
+
 /* The number of the picture that R5_GPU_SCANOUT_MAIN gives, from the next commit
  * on, whether a screen shows it or not. */
 void r5_display_kernel_set_main(struct r5_display* display, uint32_t number);

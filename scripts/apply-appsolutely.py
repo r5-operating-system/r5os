@@ -5,7 +5,8 @@
 copy of distro/apps/appsolutely (the window and the HaikuDepot engine in
 haikudepot/) into src/apps/appsolutely of the Haiku tree, its Jam
 SubInclude, its line in the regular image's app list, and the HaikuPorts
-repository info with priority 10 (P1). HaikuDepot stays as it is."""
+repository info with priority 10 (P1). HaikuDepot itself is left out
+of the image by distro/desktop/build/jam/packages/Haiku."""
 from __future__ import annotations
 
 import pathlib

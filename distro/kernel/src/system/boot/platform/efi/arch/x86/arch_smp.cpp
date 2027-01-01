@@ -516,6 +516,19 @@ arch_smp_add_safemode_menus(Menu *menu)
 			item->SetData(B_SAFEMODE_DISABLE_SMEP_SMAP);
 			item->SetHelpText("Disables using SMEP and SMAP.");
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (get_current_cpuid(&info, 7, 0) == B_OK
+			&& (info.regs.ecx & IA32_FEATURE_UMIP) != 0) {
+			menu->AddItem(item = new(nothrow) MenuItem("Disable UMIP"));
+			item->SetType(MENU_ITEM_MARKABLE);
+			item->SetData(B_SAFEMODE_DISABLE_UMIP);
+			item->SetHelpText("Lets programs use SGDT, SIDT, SLDT, SMSW and STR. "
+				"Some old programs stop with an error without them.");
+		}
+		// SPDX-SnippetEnd
 	}
 
 	cpuid_info info;

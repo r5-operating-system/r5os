@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// The last step for a screen in HDR (docs/design/HDR.md): a rectangle of the
+// ordinary picture, 8 bits a colour in sRGB, becomes BT.2020 with the PQ curve
+// in 10 bits, red lowest. The pointer gets the same colours on the processor
+// (r5_display_image_to_hdr()).
+// Compiled by scripts/gen-compositor-shaders.sh.
+
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Source {
+	uint pixels[];
+} source;
+
+layout(std430, set = 0, binding = 1) writeonly buffer Target {
+	uint pixels[];
+} target;
+
+layout(push_constant) uniform Rect {
+	uint x;
+	uint y;
+	uint width;
+	uint height;
+	uint sourceStride;	// in pixels
+	uint targetStride;
+	float white;		// ordinary white, in cd/m2
+} rect;
+
+// from BT.709 to BT.2020 (ITU-R BT.2087), by columns
+const mat3 kToBt2020 = mat3(
+	0.6274039, 0.0690973, 0.0163914,
+	0.3292830, 0.9195404, 0.0880133,
+	0.0433131, 0.0113623, 0.8955953);
+
+vec3
+srgbToLight(vec3 v)
+{
+	return mix(pow((v + 0.055) / 1.055, vec3(2.4)), v / 12.92,
+		lessThanEqual(v, vec3(0.04045)));
+}
+
+// SMPTE ST 2084, for light of 0 to 10000 cd/m2
+vec3
+lightToPq(vec3 light)
+{
+	vec3 y = pow(max(light, vec3(0.0)) / 10000.0, vec3(2610.0 / 16384.0));
+	return pow((3424.0 / 4096.0 + 2413.0 / 128.0 * y)
+		/ (1.0 + 2392.0 / 128.0 * y), vec3(2523.0 / 32.0));
+}
+
+void
+main()
+{
+	uvec2 at = gl_GlobalInvocationID.xy;
+	if (at.x >= rect.width || at.y >= rect.height)
+		return;
+	at += uvec2(rect.x, rect.y);
+
+	uint pixel = source.pixels[at.y * rect.sourceStride + at.x];
+	vec3 color = vec3((pixel >> 16) & 0xffu, (pixel >> 8) & 0xffu, pixel & 0xffu)
+		/ 255.0;
+	vec3 light = kToBt2020 * srgbToLight(color) * rect.white;
+	uvec3 number = uvec3(lightToPq(light) * 1023.0 + 0.5);
+	target.pixels[at.y * rect.targetStride + at.x] = number.r | (number.g << 10)
+		| (number.b << 20) | (3u << 30);
+}
