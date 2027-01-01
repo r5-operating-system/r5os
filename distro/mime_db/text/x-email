@@ -5,9 +5,21 @@ resource(1, "META:TYPE") "text/x-email";
 
 resource(2, "META:S:DESC") #'MSDC' "E-mail";
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 resource(3, "META:EXTENS") message(234) {
+	"extensions" = "eml",
 	"type" = "text/x-email"
 };
+
+// what a message starts with when it comes from a mail server, or is saved by
+// another mail program
+resource(7, "META:SNIFF_RULE") #'CSTR' array {
+	"0.45 ( -i \"Return-Path: \" | \"Delivered-To: \" | \"Received: from \" | "
+	"\"Received: by \" | \"X-Mozilla-Status: \" )"
+};
+// SPDX-SnippetEnd
 
 resource(4, "META:PREF_APP") #'MSIG' "application/x-vnd.Be-MAIL";
 
