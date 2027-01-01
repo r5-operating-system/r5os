@@ -5,12 +5,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Some threads read a file through mmap() while another one makes it shorter.
-// Shortening has the lock of the file, and reading a page from the disk needs
-// that lock, so neither may wait for the other (#5929). Every round first takes
-// the pages out of the cache, or there would be nothing to read from the disk.
-//
-//   mapped_shrink_test <file> <seconds>
+// mapped_shrink_test <file> <seconds>: some threads read a file through mmap()
+// while another one makes it shorter. Shortening has the lock of the file, and
+// reading a page from the disk needs that lock, so neither may wait for the
+// other (#5929). Every round first takes the pages out of the cache, or there
+// would be nothing to read from the disk.
 
 
 #include <fcntl.h>
