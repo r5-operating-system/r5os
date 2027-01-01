@@ -98,6 +98,12 @@ DataContainer::DataContainer(Volume *volume)
 
 DataContainer::~DataContainer()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fVolume != NULL)
+		fVolume->DataSizeChanged(fSize, 0);
+	// SPDX-SnippetEnd
 	if (fCache != NULL) {
 		fCache->Lock();
 		fCache->ReleaseRefAndUnlock();
@@ -192,6 +198,8 @@ DataContainer::Resize(off_t newSize)
 	// data got shorter (#6253).
 	if (!_IsCacheMode() && newSize > fSize)
 		memset(fSmallBuffer + fSize, 0, newSize - fSize);
+
+	fVolume->DataSizeChanged(fSize, newSize);
 	// SPDX-SnippetEnd
 
 	fSize = newSize;

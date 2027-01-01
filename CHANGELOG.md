@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ramfs - shows how large it is and how much is used (#3346)
+
+**Problem.** `df` showed 0 bytes in total for a disk in memory, and never any used space. Programs that look at the space before they copy did not trust it.
+
+**What changed.** The size is what its files use plus the memory that is free. Writing, shortening and deleting files changes what is used.
+
+**Limits.** The total goes up and down with the free memory, because ramfs has no size of its own.
+
+**Tested.** In QEMU, on a ramfs disk: `df` shows 1.6 GiB in total and nothing used, 3 MiB used after a file of 3 MB is written, and nothing again after it is deleted.
+
 ## 2027-01-01 - Kernel - a debug kernel accepts an address that does not fit (#3853)
 
 **Problem.** When a program asks for memory at a place where the whole area does not fit, a debug build of the kernel stopped on its own check. The address was moved by a random amount in a range that was smaller than nothing.
