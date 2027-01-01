@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Network - secure pages work through a proxy (#3697)
+
+**Problem.** With a proxy in the network settings, http pages worked and https pages did not. R5 looked up the address of the site itself, which a network with a proxy often does not allow, and then asked the proxy for a number instead of a name.
+
+**What changed.**
+
+- R5 connects to the proxy and gives it the name and the port of the site. The certificate is checked against that name.
+- The request that goes to the site itself has only its path.
+
+**Limits.** Programs with their own network code, such as Aomi, do not change.
+
+**Tested.** In QEMU with a small proxy on the host and names that only the proxy knows: an http page, an https page and an https page on another port all arrive. The log of the proxy shows the names and the right request.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
