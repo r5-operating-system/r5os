@@ -8900,10 +8900,16 @@ fs_mount(char* path, const char* device, const char* fsName, uint32 flags,
 
 	if (partition != NULL) {
 		// make sure, that the partition is not busy
-		if (partition->IsBusy()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Nor a partition on it: a whole disk is not mounted while a program
+		// holds a part of it (KDiskDeviceManager::HoldPartition()).
+		if (partition->IsBusy(true)) {
 			TRACE(("fs_mount(): Partition is busy.\n"));
 			return B_BUSY;
 		}
+		// SPDX-SnippetEnd
 
 		if (partition->IsMounted()) {
 			TRACE(("fs_mount(): Partition is already mounted.\n"));

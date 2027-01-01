@@ -343,6 +343,12 @@ R5_NEW_TEXTS = [
         "de": "Der eigene Fensterdekorator von Haiku.",
         "fr": "Le décorateur de fenêtre propre à Haiku.",
     }),
+    ("servers/registrar", "ShutdownProcess",
+        "Waiting until a partition has been changed.", {
+        "nl": "Wachten tot een partitie is aangepast.",
+        "de": "Warten, bis eine Partition geändert wurde.",
+        "fr": "Attente de la fin de la modification d'une partition.",
+    }),
 ]
 
 NAME = re.compile("haiku", re.IGNORECASE)

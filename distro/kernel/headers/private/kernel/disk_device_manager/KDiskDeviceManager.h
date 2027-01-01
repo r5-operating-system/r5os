@@ -19,6 +19,11 @@ class KDiskDevice;
 class KDiskSystem;
 class KFileDiskDevice;
 class KPartition;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class KPartitionHold;
+// SPDX-SnippetEnd
 
 class KDiskDeviceManager {
 public:
@@ -84,6 +89,10 @@ public:
 	// SPDX-License-Identifier: MIT
 	void RemoveReplacedFileDevices(const char* filePath);
 		// The manager must not be locked.
+
+	status_t HoldPartition(partition_id id, KPartitionHold*& _hold);
+		// The manager must not be locked, nor the device. The caller gets a
+		// reference to the hold.
 	// SPDX-SnippetEnd
 
 	// manager must be locked

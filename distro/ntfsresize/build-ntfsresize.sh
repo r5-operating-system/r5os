@@ -131,7 +131,8 @@ done
 # The texts the installer reads (NtfsResize.cpp) must be in the program.
 for text in "percent completed" "The read-only test run ended successfully." \
 		"Successfully resized NTFS on device" "Minsize (in MB):" \
-		"Are you sure you want to proceed"; do
+		"Are you sure you want to proceed" \
+		"Schedule chkdsk for NTFS consistency check"; do
 	grep -aq "$text" "$BIN" || { echo "ERROR: \"$text\" not in ntfsresize" >&2; exit 1; }
 done
 

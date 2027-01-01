@@ -141,7 +141,8 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddFilesToHaikuImage system non-packaged data launch : $(r5BootJobs) ;
 
 		# The installer's "next to Windows" checks as a command, for the
-		# guest test (scripts/installer-next-to-guest.sh). It only reads.
+		# guest test (scripts/installer-next-to-guest.sh). It only writes
+		# with --shrink, to a disk that is a file.
 		AddFilesToHaikuImage system non-packaged bin : installer-check ;
 
 		# The stick tools (boot-next, iommu-next, wifi-next) write the
