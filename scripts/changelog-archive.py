@@ -156,7 +156,8 @@ def main() -> int:
     if not weeks:
         new_head = head
     new_text = last_line(
-        new_head + "".join(ending(e, newline) for e in kept), newline)
+        new_head + "".join(ending(e, "\r\n" if e.endswith("\r\n") else "\n")
+            for e in kept), newline)
 
     # Only the weeks that get entries are written; an archive file keeps its
     # own line ends.
