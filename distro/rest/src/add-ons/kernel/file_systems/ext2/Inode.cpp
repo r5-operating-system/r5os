@@ -830,6 +830,7 @@ Inode::FreeAttributesBlock(Transaction& transaction)
 
 	CachedBlock cached(fVolume);
 	const ext2_xattr_header* header = block < (uint64)fVolume->NumBlocks()
+			&& !fVolume->IsSystemBlock(block)
 		? (const ext2_xattr_header*)cached.SetTo(block) : NULL;
 	if (header == NULL || !header->IsValid() || header->refcount == 0) {
 		ERROR("Inode::FreeAttributesBlock(): inode %" B_PRIdINO " has block %"

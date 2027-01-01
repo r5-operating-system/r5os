@@ -1021,6 +1021,18 @@ BlockAllocator::AllocateBlocks(Transaction& transaction, uint32 minimum,
 		B_PRIu32 ", %" B_PRIu64 "-%" B_PRIu64 "\n", bestGroup, bestStart,
 		bestStart + bestLength);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The bitmap of a damaged volume can call these free.
+	if (IsSystemBlock(bestStart, bestLength)) {
+		ERROR("BlockAllocator::AllocateBlocks(): the blocks from %" B_PRIu64
+			" on, %" B_PRIu32 " of them, are marked free, but belong to the "
+			"file system itself\n", bestStart, bestLength);
+		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
+
 	status_t status = fGroups[bestGroup].Allocate(transaction, bestStart,
 		bestLength);
 	if (status != B_OK) {
