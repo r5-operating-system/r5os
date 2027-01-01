@@ -67,6 +67,12 @@ public:
 				return;
 
 			fRequest = NULL;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Nobody has to wait for more.
+			fRunning = false;
+			// SPDX-SnippetEnd
 		}
 
 		ssize_t Write(const void* data, size_t size)

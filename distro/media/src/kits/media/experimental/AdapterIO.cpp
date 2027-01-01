@@ -102,8 +102,15 @@ public:
 		while (bufferSize < position + size) {
 			// We are not running, no luck to receive
 			// more data, let's return and avoid locking.
-			if (!fOwner->IsRunning())
-				return B_NOT_SUPPORTED;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!fOwner->IsRunning()) {
+				// The last data may have come just before it stopped.
+				GetSize(&bufferSize);
+				return bufferSize < position + size ? B_NOT_SUPPORTED : B_OK;
+			}
+			// SPDX-SnippetEnd
 
 			if (fTimeout != B_INFINITE_TIMEOUT && totalTimeOut >= fTimeout)
 				return B_TIMED_OUT;
@@ -278,9 +285,26 @@ BAdapterIO::ReadAt(off_t position, void* buffer, size_t size)
 {
 	CALLED();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// There is nothing at the end, and waiting brings nothing.
+	off_t totalSize = 0;
+	if (!fBuffer->IsMutable() && GetSize(&totalSize) == B_OK && totalSize > 0
+		&& position >= totalSize) {
+		return 0;
+	}
+	// SPDX-SnippetEnd
+
 	status_t ret = _EvaluateWait(position, size);
-	if (ret != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// B_NOT_SUPPORTED: no more will come. What is there is the end of the file,
+	// which may be less than asked for.
+	if (ret != B_OK && ret != B_NOT_SUPPORTED)
 		return ret;
+	// SPDX-SnippetEnd
 
 	return fBuffer->ReadAt(position, buffer, size);
 }
@@ -303,16 +327,30 @@ BAdapterIO::Seek(off_t position, uint32 seekMode)
 	off_t absolutePosition = 0;
 	off_t size = 0;
 
-	if (seekMode == SEEK_CUR)
-		absolutePosition = Position()+position;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (seekMode == SEEK_SET)
+		absolutePosition = position;
+	else if (seekMode == SEEK_CUR)
+		absolutePosition = Position() + position;
 	else if (seekMode == SEEK_END) {
 		if (GetSize(&size) != B_OK)
 			return B_NOT_SUPPORTED;
 
-		absolutePosition = size-position;
+		absolutePosition = size + position;
 	}
+	// SPDX-SnippetEnd
 
-	status_t ret = _EvaluateWait(absolutePosition, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever reads there waits for the data; going there does not have to.
+	GetSize(&size);
+	status_t ret = fBuffer->EvaluatePosition(absolutePosition, size);
+	if (ret == B_WOULD_BLOCK)
+		ret = B_OK;
+	// SPDX-SnippetEnd
 
 	if (ret == B_RESOURCE_UNAVAILABLE && fBuffer->IsStreaming()
 			&& fBuffer->IsSeekable()) {
@@ -329,7 +367,14 @@ BAdapterIO::Seek(off_t position, uint32 seekMode)
 	} else if (ret != B_OK)
 		return B_NOT_SUPPORTED;
 
-	return fBuffer->Seek(position, seekMode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The buffer may hold less than the whole file, so its own end and its own
+	// result are not those of the file.
+	const off_t result = fBuffer->Seek(absolutePosition, SEEK_SET);
+	return result < 0 ? result : absolutePosition;
+	// SPDX-SnippetEnd
 }
 
 

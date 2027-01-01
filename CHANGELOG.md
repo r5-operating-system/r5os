@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Films from a web address: going to another place, and the end (#6431)
+
+- **Problem:** seeking in a film from an http address did nothing. A read at the end of the film waited ten seconds and then failed, also when everything had arrived, as `HTTPMediaIO` never said that the download was over. The decoder takes that for an error, not for the end.
+- **What changed:** a read at the end gives the end at once. After the download a read gets what is there.
+- **Also, in `BAdapterIO::Seek()`:** a place counted from the end was computed the wrong way round, and counted from the end of what had arrived. A place counted from the start was not checked. Going to a place that has not arrived yet does not wait any more; reading there does.
+- **Limits:** R5 loads the whole film into memory from start to end. It does not ask the server for another part, so going far ahead while the film still loads waits ten seconds at most and then stops.
+- Haiku has the same code.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
