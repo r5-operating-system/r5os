@@ -16,6 +16,12 @@
 #include <stdio.h>
 #include <sys/sockio.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "HostPort.h"
+// SPDX-SnippetEnd
+
 
 /* The GCC builtin below only exists in > GCC 3.4
  * Benefits include faster execution time as the builtin
@@ -46,6 +52,23 @@ from_hex(char hex)
 
 	return tolower(hex) - 'a' + 10;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The host alone, without a port or brackets. A secure connection compares
+	this with the certificate.
+*/
+static BString
+host_name(const char* host)
+{
+	BString name(host);
+	BString port;
+	split_host_and_port(name, port);
+	return name;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -180,7 +203,11 @@ BNetworkAddress::SetTo(const char* host, uint16 port, uint32 flags)
 		if (status != B_OK)
 			Unset();
 	}
-	fHostName = host;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHostName = host_name(host);
+	// SPDX-SnippetEnd
 	fStatus = status;
 	return status;
 }
@@ -209,7 +236,11 @@ BNetworkAddress::SetTo(const char* host, const char* service, uint32 flags)
 		if (status != B_OK)
 			Unset();
 	}
-	fHostName = host;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHostName = host_name(host);
+	// SPDX-SnippetEnd
 	fStatus = status;
 	return status;
 }
@@ -239,7 +270,11 @@ BNetworkAddress::SetTo(int family, const char* host, uint16 port, uint32 flags)
 	status = resolver->GetNextAddress(&cookie, *this);
 	if (status != B_OK)
 		Unset();
-	fHostName = host;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHostName = host_name(host);
+	// SPDX-SnippetEnd
 	fStatus = status;
 	return status;
 }
@@ -270,7 +305,11 @@ BNetworkAddress::SetTo(int family, const char* host, const char* service,
 	status = resolver->GetNextAddress(&cookie, *this);
 	if (status != B_OK)
 		Unset();
-	fHostName = host;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHostName = host_name(host);
+	// SPDX-SnippetEnd
 	fStatus = status;
 	return status;
 }
