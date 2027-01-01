@@ -45,21 +45,21 @@ BProxySecureSocket::~BProxySecureSocket()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 status_t
 BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	return ConnectToHost(peer.HostName(), peer.Port(), timeout);
 }
-// SPDX-SnippetEnd
 
 
 status_t
 BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
 	bigtime_t timeout)
 {
+// SPDX-SnippetEnd
 	status_t status = InitCheck();
 	if (status != B_OK)
 		return status;
