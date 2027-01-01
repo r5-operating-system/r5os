@@ -210,7 +210,8 @@ ShareItem::DrawItem(BView* owner, BRect frame, bool complete)
 
 	owner->SetFont(&font);
 	if (fFailed)
-		owner->SetHighColor(ui_color(B_FAILURE_COLOR));
+		// red is hard to read on the color of a selected row
+		owner->SetHighColor(IsSelected() ? text : ui_color(B_FAILURE_COLOR));
 	else
 		owner->SetHighColor(mix_color(text, background, 96));
 	owner->DrawString(fState.String(),

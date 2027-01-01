@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Network shares: no folder stays behind, and a failed share is readable when selected (#6541)
+
+- **A folder that stayed behind:** after R5 stopped, the folder of a share in `/boot/system/var/r5-shares` was still there while the share was not mounted. A file that somebody put in it landed on this computer and not on the server. `mount_server` removes such folders when it starts. One that has something in it stays, and the syslog names it.
+- **Settings:** the red "failed" of a share was hard to read on the blue row of the selected share. It has the color of the other text there.
+- **Not changed:** Settings still asks up to three times for the keyring "Network shares". The key store asks once for each kind of access (read, add, remove), for every program.
+
 ## 2026-12-31 - What's new: build 10135
 
 - **For users:** the new MediaPlayer (#6612), search in the Deskbar menu from the first letter (#6597) and a resolution for each screen (#6603).
