@@ -416,7 +416,11 @@ run(const char* path, bool large)
 	uint64 packedLength = box.data_length;
 	int growths = 0;
 	int fit = 0;
-	for (int made = 0; made < 8000 && growths < 2; made++) {
+	// A file takes three entries of 32 bytes. This many are more than what two
+	// clusters can hold.
+	const int most = (int)((disk.block_size << disk.blocks_per_cluster_shift)
+		/ 32) + 8;
+	for (int made = 0; made < most && growths < 2; made++) {
 		char name[32];
 		snprintf(name, sizeof(name), "p%04d", made);
 		exfat_node one;
