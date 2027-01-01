@@ -272,8 +272,20 @@ View::AddChild(View* view)
 
 	view->UpdateVisibleDeep(fVisible);
 
-	if (view->IsVisible())
-		RebuildClipping(false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (view->IsVisible()) {
+		// Only the new child changes the clipping. To go over all children for
+		// every one that is added takes very long with thousands (#3451).
+		if ((fFlags & B_DRAW_ON_CHILDREN) == 0
+			&& (view->fFlags & B_TRANSPARENT_BACKGROUND) == 0) {
+			fLocalClipping.Exclude((clipping_rect)view->Frame());
+		}
+		fScreenAndUserClipping.SetTo(NULL);
+		fScreenClippingValid = false;
+	}
+	// SPDX-SnippetEnd
 
 	if (fWindow) {
 		view->AttachedToWindow(fWindow);
@@ -502,6 +514,15 @@ View::SetFlags(uint32 flags)
 			!= ((fFlags & B_TRANSPARENT_BACKGROUND) != 0))) {
 		fParent->RebuildClipping(false);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fWindow != NULL
+		&& ((oldFlags ^ fFlags) & B_DRAW_ON_CHILDREN) != 0) {
+		RebuildClipping(false);
+	}
+	// SPDX-SnippetEnd
 
 	fDrawState->SetSubPixelPrecise(fFlags & B_SUBPIXEL_PRECISE);
 }
