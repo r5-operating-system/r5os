@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Spelling: the personal word list survives a full disk (#6518)
+
+- **Problem:** the list was emptied and then written again. When the disk was full, or the computer stopped in between, the words were gone.
+- **What changed:** the new list is written next to the old one, brought to the disk and then put in its place. If that fails, the old list stays.
+- **For programs:** `r5_save_file()` in `libr5storage.so` does this (`docs/LIBR5.md`). Bluetooth, Aomi and the Skia cache each have their own code for the same thing. They keep it, as it works.
+- `libr5spell.so` links `libr5storage.so` now.
+
 ## 2027-01-01 - app_server: a cursor is no longer deleted with its twin, and three smaller faults (#6525)
 
 - **Cursors:** two `BCursor`s made from the same data were one cursor in app_server. When a program deleted one, the other was gone too. Each is its own now. Ported from RenkuOS #2462 (DruSatori).
