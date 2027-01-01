@@ -2089,6 +2089,63 @@ enable_xsavemask(void* dummy, int cpu)
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The first microcode of Intel with the branch predictor barrier, of January
+	2018, could restart the computer when the barrier was used. Intel took it
+	back; a later one is good. The versions are the ones Linux v6.12 knows
+	(arch/x86/kernel/cpu/intel.c), from Intel's revision guidance.
+*/
+static bool
+has_bad_ibpb_microcode(const cpu_ent* cpu)
+{
+	static const struct {
+		uint8	model;
+		uint8	stepping;
+		uint32	lastBadRevision;
+	} kBadMicrocode[] = {
+		{ 0x9e, 0x0b, 0x80 },		// Kaby Lake, Coffee Lake
+		{ 0x9e, 0x0a, 0x80 },
+		{ 0x9e, 0x09, 0x80 },
+		{ 0x8e, 0x0a, 0x80 },
+		{ 0x8e, 0x09, 0x80 },
+		{ 0x55, 0x03, 0x0100013e },	// Skylake server
+		{ 0x55, 0x04, 0x0200003c },
+		{ 0x3d, 0x04, 0x28 },		// Broadwell
+		{ 0x47, 0x01, 0x1b },
+		{ 0x56, 0x02, 0x14 },
+		{ 0x56, 0x03, 0x07000011 },
+		{ 0x4f, 0x01, 0x0b000025 },
+		{ 0x45, 0x01, 0x21 },		// Haswell
+		{ 0x46, 0x01, 0x18 },
+		{ 0x3c, 0x03, 0x23 },
+		{ 0x3f, 0x02, 0x3b },
+		{ 0x3f, 0x04, 0x10 },
+		{ 0x3e, 0x04, 0x42a },		// Ivy Bridge server
+		{ 0x2d, 0x06, 0x61b },		// Sandy Bridge server
+		{ 0x2d, 0x07, 0x712 }
+	};
+
+	// A virtual machine does not tell the real revision.
+	if (cpu->arch.vendor != VENDOR_INTEL || cpu->arch.family != 6
+		|| cpu->arch.extended_family != 0
+		|| (cpu->arch.feature[FEATURE_EXT] & IA32_FEATURE_EXT_HYPERVISOR) != 0)
+		return false;
+
+	int model = (cpu->arch.extended_model << 4) | cpu->arch.model;
+	for (size_t i = 0; i < B_COUNT_OF(kBadMicrocode); i++) {
+		if (kBadMicrocode[i].model == model
+			&& kBadMicrocode[i].stepping == cpu->arch.stepping) {
+			return cpu->arch.patch_level
+				<= kBadMicrocode[i].lastBadRevision;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 arch_cpu_init_post_vm(kernel_args* args)
 {
@@ -2174,6 +2231,11 @@ arch_cpu_init_post_vm(kernel_args* args)
 	// same (IA32_MSR_PRED_CMD). Used by arch_thread_context_switch().
 	gHasIBPB = x86_check_feature(IA32_FEATURE_IBRS, FEATURE_7_EDX)
 		|| x86_check_feature(IA32_FEATURE_IBPB, FEATURE_EXT_8_EBX);
+	if (gHasIBPB && has_bad_ibpb_microcode(&gCPU[0])) {
+		dprintf("branch predictor barrier off: microcode 0x%" B_PRIx32
+			" can restart the computer\n", gCPU[0].arch.patch_level);
+		gHasIBPB = false;
+	}
 	if (gHasIBPB)
 		dprintf("branch predictor barrier between accounts\n");
 	// SPDX-SnippetEnd
