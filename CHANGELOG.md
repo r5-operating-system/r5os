@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Key store: one question for reading and saving (#6429)
+
+- **Problem:** signing in to an online account for the first time gave two questions, one after the other: may the program get keys, and may it add one.
+- **What changed:** a program that wants to read or to save a key gets one question for both (owner's choice). "Allow always" stores both. After "Allow once" the other half goes without a question one time, for the same running program and keyring, within a minute.
+- **Not changed:** removing keys, listing all keys and everything about keyrings are still asked on their own. So a program that replaces a key that is already there still asks to remove the old one.
+
 ## 2027-01-01 - Games: the screen stays on while you play (#5543)
 
 - **Problem:** the code that keeps the screen on for SDL 3 programs was written on 15 December (#5537), but the package in the image was still the one from before it.

@@ -118,6 +118,17 @@ static const uint32 kDefaultAppFlags = kFlagGetKey | kFlagEnumerateKeys
 	| kFlagEnumerateMasterKeyrings | kFlagQueryLockState | kFlagLockKeyring
 	| kFlagEnumerateApplications | kFlagRemoveApplications;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A program that signs somebody in reads a key and then saves one. That is one
+// question (owner, 1 Jan 2027, #6429). Everything else is asked on its own.
+static const uint32 kFlagsReadAndSave = kFlagGetKey | kFlagAddKey;
+
+// "Allow once" answers for both. This is how long the second one may take.
+static const bigtime_t kAllowOnceTime = 60 * 1000000LL;
+// SPDX-SnippetEnd
+
 
 KeyStoreServer::KeyStoreServer()
 	:
@@ -131,7 +142,10 @@ KeyStoreServer::KeyStoreServer()
 	fPublicPort(-1),
 	fProxyThread(-1),
 	fStoreUnlocked(false),
-	fMemoryOnly(false)
+	fMemoryOnly(false),
+	fOnceFlags(0),
+	fOnceTeam(-1),
+	fOnceUntil(0)
 {
 	memset(fKeyStoreId, 0, sizeof(fKeyStoreId));
 	memset(fProxySecret, 0, sizeof(fProxySecret));
@@ -898,6 +912,12 @@ const char*
 KeyStoreServer::_AccessStringFor(uint32 accessFlag) const
 {
 	switch (accessFlag) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case kFlagsReadAndSave:
+			return "Read keys from the keyring and save keys in it.";
+		// SPDX-SnippetEnd
 		case kFlagGetKey:
 			return "Get keys from the keyring.";
 		case kFlagEnumerateKeys:
@@ -1181,10 +1201,39 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 	if ((accessFlags & appFlags) == accessFlags)
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The other half of a question that was answered with "Allow once": for
+	// the same running program and keyring, one time and not much later.
+	const bigtime_t now = system_time();
+	if (fOnceFlags == accessFlags && fOnceTeam == appInfo.team
+		&& fOnceKeyring == keyring.Name() && fOnceChecksum == checksum) {
+		fOnceFlags = 0;
+		if (now < fOnceUntil)
+			return B_OK;
+	}
+
+	const uint32 askedFor = accessFlags;
+	if ((accessFlags & kFlagsReadAndSave) != 0)
+		accessFlags |= kFlagsReadAndSave;
+	// SPDX-SnippetEnd
+
 	const char* accessString = _AccessStringFor(accessFlags);
 	bool allowAlways = false;
 	result = _RequestAppAccess(keyring.Name(), appInfo.signature, path.Path(),
 		accessString, appIsNew, appWasUpdated, accessFlags, allowAlways);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (result == B_OK && !allowAlways) {
+		fOnceFlags = accessFlags & ~(askedFor | appFlags);
+		fOnceTeam = appInfo.team;
+		fOnceKeyring = keyring.Name();
+		fOnceChecksum = checksum;
+		fOnceUntil = system_time() + kAllowOnceTime;
+	}
+	// SPDX-SnippetEnd
 	if (result != B_OK || !allowAlways)
 		return result;
 
