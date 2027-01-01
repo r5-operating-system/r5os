@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - WebPositive: Restart in the Downloads window no longer opens an empty window (#6417, part)
+
+- **Problem:** the Restart button opened a new window for every download, because WebKit needs a page for the cookies. That window stayed open with nothing in it.
+- **What changed:** the application gives the download to a page that is already open (`DOWNLOAD_URL`, `BWebPage::RequestDownload()`). The page keeps showing what it shows. A new window only opens when there is no browser window left.
+
 ## 2027-01-01 - NFS4: old data no longer comes back after a file was made shorter (#5938)
 
 - **Problem:** the pages of a file go to the server through a queue. A file could become shorter while such a write waited, and then longer again with a hole. The old data then still went to the server, and came back where zeros should be.
