@@ -394,9 +394,10 @@ status_t	r5_install_file(const char* sourcePath, const char* targetDirectory,
 // or the disk is full halfway. The data go to a hidden file in the same
 // folder, which is written to the disk and then renamed over "path". On an
 // error the old file is untouched. A new file gets "mode"; one that is
-// replaced keeps its own mode, and its owner when root saves it. When "path" is a link, the file it points to is
-// replaced. The attributes of the old file are not kept, and the folder has to
-// exist. For small files a program keeps in memory, such as its settings.
+// replaced keeps its own mode, and its owner when root saves it. When "path"
+// is a link, the file it points to is replaced. The attributes of the old file
+// are not kept, and the folder has to exist. For small files a program keeps
+// in memory, such as its settings.
 status_t	r5_save_file(const char* path, const void* data, size_t size,
 				mode_t mode = 0644);
 
