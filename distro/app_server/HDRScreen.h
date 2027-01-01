@@ -51,6 +51,9 @@ public:
 	// and the settings of the graphics driver say gpu_hdr_desktop true.
 	static	bool				CanSwitch(const HWInterface* screen,
 									r5_display_hdr_info* light = NULL);
+	// Only what the screen says of its light; no settings are read.
+	static	void				GetLight(const HWInterface* screen,
+									r5_display_hdr_info& light);
 	// Whether it is to be on: what was last asked, or else the computer's settings.
 	static	bool				Wanted(const HWInterface* screen);
 	// The switch in Settings; it stays until app_server ends.

@@ -5752,13 +5752,27 @@ Desktop::R5SetHDR(int32 screenID, bool on)
 status_t
 Desktop::R5SetWhite(int32 screenID, int32 white, bool store)
 {
-	AutoWriteLocker windows(fWindowLock);
+	// Each step of the slider comes here (#6625): only the last one, that is
+	// kept, changes something of the desktop.
+	if (store) {
+		AutoWriteLocker windows(fWindowLock);
+		return _R5SetWhite(screenID, white, true);
+	}
+	AutoReadLocker windows(fWindowLock);
+	return _R5SetWhite(screenID, white, false);
+}
+
+
+//!	fWindowLock is held, for writing when the choice is kept.
+status_t
+Desktop::_R5SetWhite(int32 screenID, int32 white, bool store)
+{
 	Screen* screen = _R5ScreenForClient(screenID);
 	if (screen == NULL)
 		return B_BAD_VALUE;
 	::HWInterface* interface = screen->HWInterface();
 	r5_display_hdr_info light;
-	HDRScreen::CanSwitch(interface, &light);
+	HDRScreen::GetLight(interface, light);
 	if (white != 0) {
 		white = min_c(max_c(white, (int32)HDRScreen::kLeastWhite),
 			(int32)light.brightestFull);
@@ -5854,7 +5868,7 @@ Desktop::_R5AdoptHDR()
 		if (!wanted)
 			continue;
 		r5_display_hdr_info light;
-		HDRScreen::CanSwitch(screen, &light);
+		HDRScreen::GetLight(screen, light);
 		const int32 white = _R5White(screen, light);
 		if (on) {
 			HDRScreen::Update(screen, white, fMessagePort);
@@ -7029,10 +7043,18 @@ Desktop::_SetCurrentWorkspaceConfiguration()
 		fWorkspaces[fCurrentWorkspace].CurrentScreenConfiguration(),
 		&changedScreens);
 
-	for (int32 i = 0; changedScreens != 0; i++, changedScreens /= 2) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku's loop moved the bits and the test for them, so a new mode on the
+	// second screen was never seen. All bits are set when it is not known which.
+	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
 		if ((changedScreens & (1 << i)) != 0)
 			_ScreenChanged(fVirtualScreen.ScreenAt(i));
 	}
+	// a mode that did not go in ended HDR all the same (#6625)
+	_R5AdoptHDR();
+// SPDX-SnippetEnd
 }
 
 

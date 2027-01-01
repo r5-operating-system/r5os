@@ -234,6 +234,13 @@ HDRScreen::CanSwitch(const HWInterface* screen, r5_display_hdr_info* _light)
 }
 
 
+/*static*/ void
+HDRScreen::GetLight(const HWInterface* screen, r5_display_hdr_info& light)
+{
+	get_light(screen, light);
+}
+
+
 /*static*/ bool
 HDRScreen::Wanted(const HWInterface* screen)
 {
