@@ -101,7 +101,16 @@ BColorControl::_InitData(color_control_layout layout, float size,
 	fColumns = layout;
 	fRows = 256 / fColumns;
 
-	_SetCellSize(size);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With data, the size is the one of an existing control, which the font
+	// already made larger.
+	if (data != NULL)
+		fCellSize = std::max(kMinCellSize, size);
+	else
+		_SetCellSize(size);
+	// SPDX-SnippetEnd
 
 	fSelectedPaletteColorIndex = -1;
 	fPreviousSelectedPaletteColorIndex = -1;
