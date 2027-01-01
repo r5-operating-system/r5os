@@ -1461,6 +1461,20 @@ CommitTransactionHandler::_AddGlobalWritableFiles(Package* package)
 
 	for (int32 i = 0; const BGlobalWritableFileInfo* file = files.ItemAt(i);
 		i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A file that the package names but does not hold is a fault of the
+		// package. Only that file is left out: with a failure here the setup of
+		// the first start never counts as done, and runs at every start (#4007).
+		if (file->IsIncluded()
+			&& !BEntry(&extractedFilesDirectory, file->Path()).Exists()) {
+			ERROR("Package %s has no \"%s\", which it names as a writable "
+				"file.\n", package->FileName().String(),
+				file->Path().String());
+			continue;
+		}
+		// SPDX-SnippetEnd
 		if (file->IsIncluded()) {
 			_AddGlobalWritableFile(package, *file, rootDirectory,
 				extractedFilesDirectory);
