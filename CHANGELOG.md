@@ -13,6 +13,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - What's new: build 10137
+
+- **What changed:** What's new has a section for build 10137: one question for reading and saving passwords (#6429), and the note in Find (#6257). `distro/BUILD` is 10137.
+
 ## 2027-01-01 - Tracker: Find says when files can be missing (#6257)
 
 - **Problem:** when a disk gives an error halfway a search, the list was just shorter. Programs can see that since #6285, but Tracker's Find window did not show it.
