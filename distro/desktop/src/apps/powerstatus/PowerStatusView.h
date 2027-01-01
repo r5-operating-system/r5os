@@ -75,6 +75,11 @@ protected:
 			bool			fHasBattery;
 
 			bool			fHasNotifiedLowBattery;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool			fHasNotifiedLowTime;
+			// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
