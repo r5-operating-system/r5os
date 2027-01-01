@@ -45,7 +45,8 @@ HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 
 # The package revisions: raise one when the same Godot version is packed
 # again with a change. godot_templates 4.8-1 was the templates of
-# r5-4.8-keep-on 2dacb22 (#5591); 4.8-2 is the release build at this pin.
+# r5-4.8-keep-on 2dacb22 (#5591); 4.8-2 is the release build at this pin; godot
+# 4.8-3 is that build with the icon of project.godot.
 EDITOR_REVISION=3
 TEMPLATES_REVISION=2
 
