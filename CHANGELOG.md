@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Network - a multicast socket only gets its own port (#3682)
+
+**Problem.** A UDP socket that joined a multicast group got every packet for that group, also those for another port. Two programs that used the same group with different ports got each other's packets.
+
+**What changed.** `UdpEndpoint::DeliverData()` checks what the rest of UDP checks already: the port, the address that the socket is connected to, and the interface it is bound to. Before this, only the group was looked at, because joining is done in the IP layer, which has no ports.
+
+**Limits.** The check for the interface has not been tried by itself: the test computer has one network card.
+
+**Tested.** In QEMU, three sockets in one group: each of the two on port 5001 got the 3 packets that were sent there, and the one on port 5002 got none. An independent review found that the interface was missing; that is the second commit.
+
 ## 2027-01-01 - Fonts - a font comes back when its double is removed (#3847)
 
 **Problem.** When two font files have the same family and style, app_server uses the first and leaves out the other. After the first was removed, the font was gone until the next start, although the second file was still there.
