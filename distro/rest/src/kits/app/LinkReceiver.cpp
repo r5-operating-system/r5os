@@ -20,6 +20,11 @@
 #include <new>
 
 #include <AppMisc.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <AutoDeleter.h>
+// SPDX-SnippetEnd
 #include <ServerProtocol.h>
 #include <String.h>
 #include <Region.h>
@@ -502,6 +507,14 @@ LinkReceiver::ReadShape(BShape* shape)
 	int32 opCount = 0, ptCount = 0;
 	Read(&opCount, sizeof(int32));
 	Read(&ptCount, sizeof(int32));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fReadError != 0)
+		return fReadError;
+	if (opCount < 0 || ptCount < 0)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	BStackOrHeapArray<uint32, 64> opList(opCount);
 	if (opCount > 0)
@@ -556,7 +569,13 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 	if (!gradient)
 		return B_NO_MEMORY;
 
-	*_gradient = gradient;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The caller gets it when it is complete, and has nothing to delete
+	// otherwise.
+	ObjectDeleter<BGradient> deleter(gradient);
+	// SPDX-SnippetEnd
 
 	if (colorsCount > 0) {
 		BGradient::ColorStop stop;
@@ -580,7 +599,12 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 				return status;
 			linear->SetStart(start);
 			linear->SetEnd(end);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			*_gradient = deleter.Detach();
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 		case BGradient::TYPE_RADIAL:
 		{
@@ -593,7 +617,12 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 				return status;
 			radial->SetCenter(center);
 			radial->SetRadius(radius);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			*_gradient = deleter.Detach();
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 		case BGradient::TYPE_RADIAL_FOCUS:
 		{
@@ -610,7 +639,12 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 			radialFocus->SetCenter(center);
 			radialFocus->SetFocal(focal);
 			radialFocus->SetRadius(radius);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			*_gradient = deleter.Detach();
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 		case BGradient::TYPE_DIAMOND:
 		{
@@ -620,7 +654,12 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 			if ((status = Read(&center, sizeof(BPoint))) != B_OK)
 				return status;
 			diamond->SetCenter(center);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			*_gradient = deleter.Detach();
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 		case BGradient::TYPE_CONIC:
 		{
@@ -633,7 +672,12 @@ LinkReceiver::ReadGradient(BGradient** _gradient)
 				return status;
 			conic->SetCenter(center);
 			conic->SetAngle(angle);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			*_gradient = deleter.Detach();
 			return B_OK;
+			// SPDX-SnippetEnd
 		}
 		case BGradient::TYPE_NONE:
 		{

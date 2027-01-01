@@ -122,7 +122,7 @@ The files stay Haiku's, MIT, copyright the authors named in each file. Ported fr
 
 ### Picture and text request fixes from RenkuOS
 
-Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
+Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`, `CursorManager.cpp`, `CursorManager.h`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `89d3310e68` (#2433) and `ad6dd7ac1a` (#2462), copyright 2026 DruSatori, marked in SPDX snippets.
 

@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - app_server: a cursor is no longer deleted with its twin, and three smaller faults (#6525)
+
+- **Cursors:** two `BCursor`s made from the same data were one cursor in app_server. When a program deleted one, the other was gone too. Each is its own now. Ported from RenkuOS #2462 (DruSatori).
+- **Gradients:** `LinkReceiver::ReadGradient()` lost the gradient when a message stopped halfway. It gives the gradient to the caller only when it is complete, and deletes it otherwise.
+- **Glyph shapes:** app_server lost the other shapes when one did not fit in the answer.
+- **Shapes:** `LinkReceiver::ReadShape()` refuses a negative number of points.
+- **Still open in #6525:** the picture that a window is still recording, and the notice that a window with a full port misses.
+
 ## 2027-01-01 - AirPlay: the name is on the network only while a device can connect (#6534)
 
 - **Problem:** the computer showed its AirPlay name while nobody was signed in or the screen was locked. A phone that chose it got no connection.
