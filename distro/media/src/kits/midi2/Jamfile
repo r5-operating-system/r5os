@@ -20,6 +20,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			MidiRoster.cpp
 			MidiRosterLooper.cpp
 			Midi2Library.cpp
+			Midi2Input.cpp
 			:
 			be [ TargetLibsupc++ ]
 			;

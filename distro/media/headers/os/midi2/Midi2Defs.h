@@ -393,6 +393,7 @@ midi2_sysex_payload(const uint32* words, size_t wordCount, uint8* _status,
 #include <Midi2Profile.h>
 #include <Midi2Stream.h>
 #include <Midi2Usb.h>
+#include <Midi2Input.h>
 
 
 #endif // _MIDI2_DEFS_H
