@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ext2, ext3, ext4: three spots of undefined behaviour are gone (#5839)
+
+- **Bit masks:** `BitmapBlock.cpp` made its masks with a signed `1`, which overflows at bit 31. They are unsigned now.
+- **Block numbers of a file:** the copy of the inode in memory (`Inode::fNode`) is a packed structure, and could stand at any address. `DataStream` has 32-bit pointers into it, so it is aligned now.
+- **Array of zero elements:** this one in `ExtentStream.cpp` was already gone since the repair of the extents.
+- None of the three was seen to give a wrong result. The host test of ext2 no longer hides them: `scripts/quality/ubsan-ext2.supp` is removed.
+
 ## 2027-01-01: Network - changing an address can't freeze the network any more (#6622, parts 1 and 5)
 
 - **Two locks in both orders.** `update_interface_address()` adds and removes routes while it holds the lock of the address table, so it takes the lock of the domain second. `get_buffer_route()`, which runs for every packet that is sent, took the same two the other way around. An address that changed while a packet was sent could stop both threads for good, and with them the network. `get_buffer_route()` now looks up the address before it locks the domain.
