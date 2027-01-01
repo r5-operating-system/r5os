@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
+
+- **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.
+- **What changed:** the manager takes a reference to the disk, lets its lock go and looks up the path after that. This is so when an image is found, removed or registered a second time.
+- `_RemoveDevice()` changed the list of disks without the manager's lock. It takes it now, after the lock of the disk, as `KPartition::RemoveChild()` does.
+- **Left:** registering an image for the first time still opens its file with the lock held. `FindFileDevice()` already works with the node alone.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
