@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Network: a secure connection to an address with a port or in brackets works (#6489)
+
+- **Cause 1:** `BNetworkAddress("192.0.2.1:465", ...)` connected, as the resolver takes the port off, but `HostName()` still had the port. `BSecureSocket` checks the certificate against that name and refused it. `HostName()` is now the host alone.
+- **Cause 2:** the brackets of `https://[2001:db8::1]/` went to `getaddrinfo()`, which does not take them. They are removed now.
+- `BProxySecureSocket` puts the brackets back in its request to the proxy, where they are needed before the port.
+- **For programs:** `BNetworkAddress::HostName()` no longer has the port in it. `Port()` has it, as before.
+- **Tested:** the split of host and port, 15 cases on the build computer. Not against a server.
+
 ## 2027-01-01 - Tracker: two older lock problems in folder windows (#6545)
 
 Found by reading, in Haiku's code as well. Neither was seen in use.
