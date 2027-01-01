@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
+
+- **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.
+- **What changed:** the manager takes a reference to the disk, lets its lock go and looks up the path after that. This is so when an image is found, removed or registered a second time.
+- `_RemoveDevice()` changed the list of disks without the manager's lock. It takes it now, after the lock of the disk, as `KPartition::RemoveChild()` does.
+- **Left:** registering an image for the first time still opens its file with the lock held. `FindFileDevice()` already works with the node alone.
+
 ## 2027-01-01 - Kernel: memory stays reserved when a program frees a piece in the middle of an area (#5920)
 
 - **Problem:** R5 reserves memory for what a program may write to. When a program had changed the access rights of part of an area and then freed a piece in the middle, the last part became an area of its own, and its reservation was computed before it had its access rights. Only the pages that were present counted, so memory the program could write to was not reserved any more. Haiku has the same code.
