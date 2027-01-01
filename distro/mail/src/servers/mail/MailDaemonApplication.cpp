@@ -29,6 +29,11 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <fs_index.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fs_query.h>
+// SPDX-SnippetEnd
 #include <IconUtils.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
@@ -77,6 +82,17 @@ is_own_mail(BNode& node)
 	struct stat st;
 	return node.GetStat(&st) == B_OK && S_ISREG(st.st_mode)
 		&& st.st_uid == geteuid();
+}
+
+
+/*!	The folder that \a ref is in, or was in. */
+static status_t
+get_folder_entry(const entry_ref& ref, BEntry& _entry)
+{
+	node_ref folderRef;
+	folderRef.device = ref.device;
+	folderRef.node = ref.directory;
+	return BDirectory(&folderRef).GetEntry(&_entry);
 }
 // SPDX-SnippetEnd
 static const uint32 kMsgAutoCheck = 'moto';
@@ -481,6 +497,14 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 					}
 // SPDX-SnippetEnd
 					BEntry entry(&ref);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// BDirectory::Contains() is false for what is gone.
+					if (opcode == B_ENTRY_REMOVED
+						&& get_folder_entry(ref, entry) != B_OK)
+						return;
+					// SPDX-SnippetEnd
 
 					if (!_IsEntryInTrash(entry)) {
 						if (opcode == B_ENTRY_CREATED)
@@ -490,6 +514,42 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 					}
 					break;
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				case B_ENTRY_MOVED:
+				{
+					// Not a new message: it only counts when it goes to the
+					// trash, or comes back from there.
+					entry_ref from;
+					entry_ref to;
+					const char* name;
+					if (msg->FindInt32("device", &from.device) != B_OK
+						|| msg->FindInt64("from directory", &from.directory)
+							!= B_OK
+						|| msg->FindInt64("to directory", &to.directory) != B_OK
+						|| msg->FindString("name", &name) != B_OK)
+						return;
+					to.device = from.device;
+					to.set_name(name);
+
+					BNode node(&to);
+					if (!is_own_mail(node))
+						return;
+
+					// (the message is not in the old folder any more)
+					BEntry fromEntry;
+					BEntry toEntry(&to);
+					if (get_folder_entry(from, fromEntry) == B_OK
+						&& _IsEntryInTrash(fromEntry))
+						fNewMessages++;
+					if (_IsEntryInTrash(toEntry))
+						fNewMessages--;
+					previousCount = fNewMessages;
+						// never announced
+					break;
+				}
+				// SPDX-SnippetEnd
 				default:
 					return;
 			}
@@ -962,6 +1022,13 @@ MailDaemonApplication::_InitNewMessagesCount()
 		BQuery* query = new BQuery;
 
 		query->SetTarget(this);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// with this, a moved message comes as B_ENTRY_MOVED, and not as one that
+		// is gone and a new one (#3725)
+		query->SetFlags(B_QUERY_WATCH_ALL);
+		// SPDX-SnippetEnd
 		query->SetVolume(&volume);
 		query->PushAttr(B_MAIL_ATTR_STATUS);
 		query->PushString("New");

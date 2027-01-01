@@ -41,6 +41,11 @@
 #include <Path.h>
 
 #include <NodeMessage.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <mail_util.h>
+// SPDX-SnippetEnd
 
 #include "IMAPProtocol.h"
 // SPDX-SnippetBegin
@@ -695,6 +700,7 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 	// the rename failed, with a full disk for example. And a rule that moves
 	// the message gives another folder, while the file stays in this one.
 	bool exists = BEntry(&ref).Exists();
+	const ino_t ruleTarget = ref.directory;
 	if (!exists) {
 		entry_ref renamedRef(storedRef.device, storedRef.directory, ref.name);
 		if (BEntry(&storedRef).Exists())
@@ -732,6 +738,22 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 			fStoredUIDsChanged = true;
 		// A check that is under way may have listed it before it came in.
 		fSynchronizedUIDsSet.insert(uid);
+
+		// BodyStored() moves it, when the message is complete.
+		if (exists && action == B_MOVE_MAIL_ACTION
+			&& ruleTarget != storedRef.directory) {
+			fRuleTargets[uid] = ruleTarget;
+		}
+	}
+
+	// A rule marked it as read: the server has to know.
+	if (exists && (flags & IMAP::kSeen) == 0
+		&& attributes.GetInt32(B_MAIL_ATTR_READ, B_UNREAD) == B_READ) {
+		{
+			MutexLocker locker(fLock);
+			fFlagsMap[uid] = flags;
+		}
+		fProtocol.MarkMessageAsRead(ref, B_READ);
 	}
 // SPDX-SnippetEnd
 }
@@ -811,6 +833,29 @@ IMAPFolder::BodyStored(entry_ref& ref, BFile& file, uint32 uid)
 	BMessage attributes;
 	fProtocol.MessageStored(*this, ref, file, IMAP::kFetchBody, attributes);
 	file.Unset();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A rule of the person names another folder. From here on it is as if the
+	// person moved the message there.
+	ino_t target = -1;
+	{
+		MutexLocker locker(fLock);
+		std::map<uint32, ino_t>::iterator found = fRuleTargets.find(uid);
+		if (found != fRuleTargets.end()) {
+			target = found->second;
+			fRuleTargets.erase(found);
+		}
+	}
+	if (target >= 0) {
+		status_t status = move_mail(ref, target);
+		if (status != B_OK) {
+			fprintf(stderr, "IMAP: Could not move %s: %s\n", ref.name,
+				strerror(status));
+		}
+	}
+	// SPDX-SnippetEnd
 
 	_NotifyStoredBody(ref, uid, B_OK);
 }

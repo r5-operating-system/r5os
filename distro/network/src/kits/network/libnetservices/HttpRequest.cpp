@@ -439,7 +439,8 @@ BHttpRequest::_ProtocolLoop()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
-		if (fContext->UseProxy() && !fSSL) {
+		// Also for https: the proxy looks up the other name (#3697).
+		if (fContext->UseProxy()) {
 			host = fContext->GetProxyHost();
 			port = fContext->GetProxyPort();
 		}
@@ -595,7 +596,16 @@ BHttpRequest::_MakeRequest()
 
 	_EmitDebug(B_URL_PROTOCOL_DEBUG_TEXT, "Connection to %s on port %d.",
 		fUrl.Authority().String(), fRemoteAddr.Port());
-	status_t connectError = fSocket->Connect(fRemoteAddr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t connectError;
+	if (fSSL && fContext->UseProxy()) {
+		connectError = static_cast<BProxySecureSocket*>(fSocket)->ConnectToHost(
+			fUrl.Host(), fUrl.HasPort() ? fUrl.Port() : 443);
+	} else
+		connectError = fSocket->Connect(fRemoteAddr);
+	// SPDX-SnippetEnd
 
 	if (connectError != B_OK) {
 		_EmitDebug(B_URL_PROTOCOL_DEBUG_ERROR, "Socket connection error %s",
@@ -1030,13 +1040,19 @@ BHttpRequest::_SerializeRequest()
 	BString request(fRequestMethod);
 	request << ' ';
 
-	if (fContext->UseProxy()) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A secure request goes to the site itself, through the proxy's tunnel.
+	const bool requestToProxy = fContext->UseProxy() && !fSSL;
+	if (requestToProxy) {
 		// When there is a proxy, the request must include the host and port so
 		// the proxy knows where to send the request.
 		request << Url().Protocol() << "://" << Url().Host();
 		if (Url().HasPort())
 			request << ':' << Url().Port();
 	}
+	// SPDX-SnippetEnd
 
 	if (Url().HasPath() && Url().Path().Length() > 0)
 		request << Url().Path();

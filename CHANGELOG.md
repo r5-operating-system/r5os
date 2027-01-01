@@ -13,6 +13,155 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Icon-O-Matic - an object keeps its name when you clear it (#3198)
+
+**Problem.** A shape, path or style with an empty name is an empty line in the list, hard to see and hard to choose.
+
+**What changed.** When you leave the name empty, the old name comes back.
+
+**Tested.** In QEMU: clear the name in the properties and press Return, and the old name is there again.
+
+## 2027-01-02 - Icon-O-Matic - Delete removes the chosen transformer (#3199)
+
+**Problem.** Choose a transformer, press Delete, and its name was gone instead of the transformer. The program went to the name field each time you chose one.
+
+**What changed.** Choosing a transformer leaves the keyboard with the list.
+
+**Tested.** In QEMU: Delete and Backspace both remove a chosen Stroke, and undo brings it back.
+
+## 2027-01-02 - Network - secure pages work through a proxy (#3697)
+
+**Problem.** With a proxy in the network settings, http pages worked and https pages did not. R5 looked up the address of the site itself, which a network with a proxy often does not allow, and then asked the proxy for a number instead of a name.
+
+**What changed.**
+
+- R5 connects to the proxy and gives it the name and the port of the site. The certificate is checked against that name.
+- The request that goes to the site itself has only its path.
+
+**Limits.** Programs with their own network code, such as Aomi, do not change.
+
+**Tested.** In QEMU with a small proxy on the host and names that only the proxy knows: an http page, an https page and an https page on another port all arrive. The log of the proxy shows the names and the right request.
+
+## 2027-01-02 - PoorMan - answers browsers that send more than 600 bytes (#3578)
+
+**Problem.** PoorMan, the small web server, read a request once, with room for 600 bytes. Browsers send more than that, with cookies and a long name for themselves, and then got no page. Also, a person who is not the system cannot use port 80, so PoorMan did not start for them.
+
+**What changed.**
+
+- PoorMan reads on until the request is complete, up to 64 KiB.
+- It uses port 8080 when it may not use port 80, and shows the address with that number.
+
+**Limits.** A request that is larger is refused.
+
+**Tested.** In QEMU, signed in as a normal person: PoorMan starts on port 8080, and `wget` gets the page with a short request, with a header of 3,000 bytes and with one of 30,000 bytes.
+
+## 2027-01-02 - Mail - a reply can use the account the message came to (#3526)
+
+**Problem.** Mail has the setting "Account from mail" for replies. It never worked: Mail read the name of the account as if it was a number, and then took the default account.
+
+**What changed.**
+
+- Mail reads the number of the account, which R5 stores with every message.
+- A sent message shows the name of its account.
+- A mail rule that answers with a certain account is followed again.
+
+**Limits.** The setting itself does not change: a reply uses the default account until you choose otherwise.
+
+**Tested.** In QEMU with two accounts and the setting on: a reply to a message of the first account is from the first, and a reply to a message of the second is from the second. The rule that chooses an account only compiles.
+
+## 2027-01-02 - Mail - moving an unread message no longer says new mail (#3725)
+
+**Problem.** Dragging an unread message to another folder gave the notice of a new message. The mail service saw the message leave one folder and come into another, and took it for a new one.
+
+**What changed.** The mail service asks for real moves now, and leaves a message alone that it already knew.
+
+**Limits.** A message that goes to another disk is a new file, and is still announced.
+
+**Tested.** In QEMU: a new message is announced once; moving it to another folder and to the Trash says nothing, and the number of new messages stays right when the Trash is emptied.
+
+## 2027-01-02 - Mail - rules for incoming messages work (#3150)
+
+**Problem.** In the E-mail settings you can add a rule: move a message with a certain subject, or set it as read. The rules did nothing. They looked for a field called "Subject" in a place where it has another name, and the message got its place before the rule had its turn.
+
+**What changed.**
+
+- A rule reads the field from the message itself, so every field works, also `List-Id`.
+- "spam" is found in the middle of a subject too. `*` and `?` still work, and `REGEX:` does as well.
+- The message really goes to the folder of the rule, and keeps its name unless that one is taken there.
+- "Set as read" stays set.
+
+**Limits.** The folder must be on the same disk as the mail. The part for IMAP compiles, and was not tried with an IMAP server.
+
+**Tested.** In QEMU with a small POP3 server and four messages: two with "spam" in the subject (one of them encoded) went to `mail/spam`, one from "boss" was set as read, and one stayed new in `mail/in`. The next check did not fetch them again.
+
+## 2027-01-02 - app_server - windows with thousands of parts open fast (#3451)
+
+**Problem.** Every new view in a window made the window server go over all the views that were already there. With 4,000 of them that took 27 seconds.
+
+**What changed.** A new view only takes its own place out of its parent's. The rest is not looked at again.
+
+**Tested.** In QEMU with a test program that adds views to one parent: 1,000 take 8 ms instead of 1 s, 4,000 take 51 ms instead of 27 s, and 8,000 take 206 ms.
+
+## 2027-01-01 - PowerStatus - one message for a low battery, not one every time (#3443)
+
+**Problem.** The message "Battery low" came back again and again. R5 also looks at the time that is left, and that goes up and down with what the computer does.
+
+**What changed.** There is one message for the charge and one for the time. After that it is quiet until the battery charges again. A time that is not known no longer counts as low.
+
+**Tested.** It compiles. It was not tried on a laptop.
+
+## 2027-01-01 - Kernel - the system cannot be unmounted, not even by force (#3696)
+
+**Problem.** `unmount -f /boot/system` took the running system away. After that not even `ls` worked, and R5 could not shut down the normal way.
+
+**What changed.** The kernel answers "busy" for the system, the disk R5 started from and the root, also with force.
+
+**Limits.** A start disk that is pulled out is still handled as before.
+
+**Tested.** In QEMU, as root: `unmount -f /boot/system` and `unmount -f /boot` answer "Device/File/Resource busy", and the computer shuts down as usual. Without this change the system was gone and `ls` no longer worked.
+
+## 2027-01-01 - Headers - netinet/ip6.h can be used on its own (#3350)
+
+**Problem.** A program that includes `netinet/ip6.h` first did not compile: the header uses types from two others without including them.
+
+**What changed.** It includes `netinet/in.h` and `stdint.h`.
+
+**Tested.** A file with only this header compiles as C99, C11 and GNU C11. The other public C headers were tried the same way and were fine.
+
+## 2027-01-01 - ramfs - shows how large it is and how much is used (#3346)
+
+**Problem.** `df` showed 0 bytes in total for a disk in memory, and never any used space. Programs that look at the space before they copy did not trust it.
+
+**What changed.** The size is what its files use plus the memory that is free. Writing, shortening and deleting files changes what is used.
+
+**Limits.** The total goes up and down with the free memory, because ramfs has no size of its own.
+
+**Tested.** In QEMU, on a ramfs disk: `df` shows 1.6 GiB in total and nothing used, 3 MiB used after a file of 3 MB is written, and nothing again after it is deleted.
+
+## 2027-01-01 - Kernel - a debug kernel accepts an address that does not fit (#3853)
+
+**Problem.** When a program asks for memory at a place where the whole area does not fit, a debug build of the kernel stopped on its own check. The address was moved by a random amount in a range that was smaller than nothing.
+
+**What changed.** The kernel only picks a random place when there is room for one. The program gets "no memory" or another place, as it asked.
+
+**Limits.** The normal R5 does not have that check, and did not stop.
+
+**Tested.** It compiles, and in QEMU the test program that asks for such addresses ends without an error. A debug kernel was not built.
+
+## 2027-01-01 - Kernel - a program gets the result of every child it started (#6704)
+
+**Problem.** A program that started many others and only then waited for them did not get all results: of 200 children, `waitpid()` gave 35. After that it said that there were none.
+
+**What changed.**
+
+- The kernel kept at most 32 ended children for a program and then threw the oldest away. That is 4096 now. An entry goes away when the program asks for it, so the limit only matters for a program that never asks.
+- A child whose parent is gone belongs to the kernel, and nobody asks for its result. There the limit stays 32.
+- After `waitpid()` for one child, the kernel searched its list once more for the same child. It no longer does.
+
+**Limits.** A program that never waits keeps up to 4096 small entries until it ends.
+
+**Tested.** In QEMU: 200 children started, and 200 results.
+
 ## 2027-01-01 - Kernel - no branch predictor barrier on bad early microcode (#6581)
 
 **Problem.** In January 2018 Intel brought out microcode with a new barrier against Spectre. On some processors it could restart the computer, and Intel took it back. R5 would use the barrier on a computer that still has that version.

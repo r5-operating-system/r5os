@@ -140,6 +140,11 @@ PowerStatusView::_Init()
 	fTimeLeft = 0;
 
 	fHasNotifiedLowBattery = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fHasNotifiedLowTime = false;
+	// SPDX-SnippetEnd
 
 	add_system_beep_event("Battery critical");
 	add_system_beep_event("Battery low");
@@ -591,19 +596,32 @@ PowerStatusView::Update(bool force, bool notify)
 	if (fBatteryID >= 0)
 		return;
 
-	if (fPercent > kLowBatteryPercentage && fTimeLeft > kLowBatteryTimeLeft)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One message for the charge and one for the time, and no more until the
+	// battery is charged again: both go up and down a little, the time with
+	// what the computer does (#3443). A time of 0 or -1 is one that is not known.
+	if ((fBatteryInfo.state & BATTERY_CHARGING) != 0) {
 		fHasNotifiedLowBattery = false;
+		fHasNotifiedLowTime = false;
+	}
 
-	bool justTurnedLowBattery = (previousPercent > kLowBatteryPercentage
-			&& fPercent <= kLowBatteryPercentage)
-		|| (fTimeLeft <= kLowBatteryTimeLeft
-			&& previousTimeLeft > kLowBatteryTimeLeft);
+	const bool lowCharge = previousPercent > kLowBatteryPercentage
+		&& fPercent <= kLowBatteryPercentage && !fHasNotifiedLowBattery;
+	const bool lowTime = previousTimeLeft > kLowBatteryTimeLeft && fTimeLeft > 0
+		&& fTimeLeft <= kLowBatteryTimeLeft && !fHasNotifiedLowTime
+		&& !fHasNotifiedLowBattery;
 
 	if ((fBatteryInfo.state & BATTERY_DISCHARGING) != 0 && notify && fHasBattery
-		&& !fHasNotifiedLowBattery && justTurnedLowBattery) {
+		&& (lowCharge || lowTime)) {
 		_NotifyLowBattery();
-		fHasNotifiedLowBattery = true;
+		if (lowCharge)
+			fHasNotifiedLowBattery = true;
+		else
+			fHasNotifiedLowTime = true;
 	}
+	// SPDX-SnippetEnd
 
 	if ((fBatteryInfo.state & BATTERY_CHARGING) != 0 && fPercent >= kFullBatteryPercentage
 		&& previousPercent < kFullBatteryPercentage) {

@@ -12,6 +12,10 @@ import sys
 
 FILES = (
     "src/kits/mail/mail_util.cpp",
+    # The mail rules (Haiku #18491).
+    "headers/private/mail/mail_util.h",
+    "src/add-ons/mail_daemon/inbound_filters/match_header/RuleFilter.cpp",
+    "src/add-ons/mail_daemon/inbound_filters/match_header/RuleFilter.h",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/POP3.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/ConfigView.cpp",
