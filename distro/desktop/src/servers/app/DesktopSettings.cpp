@@ -27,6 +27,11 @@
 #include "FontCacheEntry.h"
 #include "GlobalFontManager.h"
 #include "GlobalSubpixelSettings.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5Scale.h"
+// SPDX-SnippetEnd
 #include "ServerConfig.h"
 #include "SystemPalette.h"
 // SPDX-SnippetBegin
@@ -312,6 +317,8 @@ DesktopSettingsPrivate::_Load()
 {
 	// TODO: add support for old app_server_settings file as well
 
+	fFontSettingsLoadStatus = B_NO_INIT;
+
 	BPath basePath;
 	status_t status = _GetPath(basePath);
 	if (status < B_OK)
@@ -372,6 +379,7 @@ DesktopSettingsPrivate::_Load()
 			const char* family;
 			const char* style;
 			float size;
+			status_t status = B_OK;
 
 			if (settings.FindString("plain family", &family) == B_OK
 				&& settings.FindString("plain style", &style) == B_OK
@@ -379,7 +387,8 @@ DesktopSettingsPrivate::_Load()
 				FontStyle* fontStyle = gFontManager->GetStyle(family, style);
 				fPlainFont.SetStyle(fontStyle);
 				fPlainFont.SetSize(size);
-			}
+			} else
+				status = B_ERROR;
 
 			if (settings.FindString("bold family", &family) == B_OK
 				&& settings.FindString("bold style", &style) == B_OK
@@ -387,7 +396,8 @@ DesktopSettingsPrivate::_Load()
 				FontStyle* fontStyle = gFontManager->GetStyle(family, style);
 				fBoldFont.SetStyle(fontStyle);
 				fBoldFont.SetSize(size);
-			}
+			} else
+				status = B_ERROR;
 
 			if (settings.FindString("fixed family", &family) == B_OK
 				&& settings.FindString("fixed style", &style) == B_OK
@@ -397,18 +407,16 @@ DesktopSettingsPrivate::_Load()
 						|| fontStyle->IsFullAndHalfFixed()))
 					fFixedFont.SetStyle(fontStyle);
 				fFixedFont.SetSize(size);
-			}
+			} else
+				status = B_ERROR;
 
 			int32 hinting;
 			if (settings.FindInt32("hinting", &hinting) == B_OK)
 				gDefaultHintingMode = hinting;
 
 			gFontManager->Unlock();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
-// SPDX-License-Identifier: MIT
-			fFontSettingsLoadStatus = B_OK;
-// SPDX-SnippetEnd
+
+			fFontSettingsLoadStatus = status;
 		} else
 			fFontSettingsLoadStatus = EWOULDBLOCK;
 	} else
@@ -617,6 +625,19 @@ DesktopSettingsPrivate::_Load()
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// display scaling
+
+	path = basePath;
+	path.Append("display_scale");
+
+	status = _ReadSettings(path, file);
+	if (status == B_OK && fScreenScales.Unflatten(&file) != B_OK)
+		fScreenScales.MakeEmpty();
+// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -653,6 +674,12 @@ DesktopSettingsPrivate::Save(uint32 mask)
 	}
 
 	if (mask & kFontSettings) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// chosen now: Desktop does not follow the screen with them any more
+		fFontSettingsLoadStatus = B_OK;
+// SPDX-SnippetEnd
 		BPath path(basePath);
 		if (path.Append("fonts") == B_OK) {
 			BMessage settings('asfn');
@@ -710,6 +737,16 @@ DesktopSettingsPrivate::Save(uint32 mask)
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (mask & kDisplayScaleSettings) {
+		BPath path(basePath);
+		if (path.Append("display_scale") == B_OK)
+			status = _WriteSettings(path, fScreenScales);
+	}
+
+// SPDX-SnippetEnd
 	if (mask & kAppearanceSettings) {
 		BPath path(basePath);
 		if (path.Append("appearance") == B_OK) {
@@ -1193,6 +1230,77 @@ int32
 DesktopSettingsPrivate::WindowEffectStrength() const
 {
 	return fWindowEffectStrength;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+DesktopSettingsPrivate::SetScreenScale(const char* key, int32 percent)
+{
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("scale", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) == 0)
+			fScreenScales.RemoveData("scale", i--);
+	}
+	if (percent != 0) {
+		BMessage scale;
+		scale.AddString("monitor", key);
+		scale.AddInt32("percent", percent);
+		fScreenScales.AddMessage("scale", &scale);
+	}
+	return Save(kDisplayScaleSettings);
+}
+
+
+int32
+DesktopSettingsPrivate::ScreenScale(const char* key) const
+{
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("scale", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) != 0)
+			continue;
+		int32 percent = entry.GetInt32("percent", 0);
+		return r5_scale_is_step(percent) ? percent : 0;
+	}
+	return 0;
+}
+
+
+status_t
+DesktopSettingsPrivate::SetScreenWhite(const char* key, int32 white)
+{
+	// in the same file as the scale
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("white", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) == 0)
+			fScreenScales.RemoveData("white", i--);
+	}
+	if (white != 0) {
+		BMessage light;
+		light.AddString("monitor", key);
+		light.AddInt32("light", white);
+		fScreenScales.AddMessage("white", &light);
+	}
+	return Save(kDisplayScaleSettings);
+}
+
+
+int32
+DesktopSettingsPrivate::ScreenWhite(const char* key) const
+{
+	BMessage entry;
+	for (int32 i = 0; fScreenScales.FindMessage("white", i, &entry) == B_OK;
+			i++) {
+		if (strcmp(entry.GetString("monitor", ""), key) == 0)
+			return entry.GetInt32("light", 0);
+	}
+	return 0;
 }
 // SPDX-SnippetEnd
 

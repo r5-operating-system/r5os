@@ -58,6 +58,11 @@ All rights reserved.
 #include <MenuItem.h>
 #include <MessageFilter.h>
 #include <MessagePrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 #include <Screen.h>
 
 #include <DeskbarPrivate.h>
@@ -68,6 +73,11 @@ All rights reserved.
 #include "BarView.h"
 #include "DeskbarUtils.h"
 #include "DeskbarMenu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeskbarMenuPanel.h"
+// SPDX-SnippetEnd
 #include "ExpandoMenuBar.h"
 #include "StatusView.h"
 // SPDX-SnippetBegin
@@ -110,6 +120,12 @@ TBarWindow::TBarWindow()
 	fBarView(NULL),
 	fMenusShown(0)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fIconScale = r5_sharp_scale();
+// SPDX-SnippetEnd
+
 	desk_settings* settings = fBarApp->Settings();
 	if (settings->alwaysOnTop)
 		SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
@@ -264,6 +280,17 @@ TBarWindow::MessageReceived(BMessage* message)
 			break;
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			// the views have the new fonts; the application has the icons,
+			// the metrics and the switcher
+			be_app->PostMessage(kFontsChanged);
+			BWindow::MessageReceived(message);
+			break;
+// SPDX-SnippetEnd
+
 		default:
 			BWindow::MessageReceived(message);
 			break;
@@ -363,6 +390,18 @@ TBarWindow::ScreenChanged(BRect size, color_space depth)
 
 	SetSizeLimits();
 	if (fBarView != NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// another scale of the desktop: UpdatePlacement() below gives the
+		// buttons copies of these icons
+		if (fIconScale != r5_sharp_scale()) {
+			fIconScale = r5_sharp_scale();
+			fBarApp->RenewIcons();
+			if (fBarView->BarMenuBar() != NULL)
+				fBarView->BarMenuBar()->RenewIcons();
+		}
+// SPDX-SnippetEnd
 		fBarView->DragRegion()->CalculateRegions();
 		fBarView->UpdatePlacement();
 // SPDX-SnippetBegin
@@ -398,6 +437,37 @@ TBarWindow::ShowDeskbarMenu()
 
 	if (menuBar == NULL)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The R5 styles: the menu key opens and closes the Deskbar menu panel
+	// (docs/design/DESKBAR-MENU.md)
+	if (R5Deskbar::UseMenuPanel()) {
+		R5Deskbar::ToggleMenuPanel(fBarView);
+		return;
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The menu key closes the Deskbar menu when it is open, as Escape does
+	// (Haiku #18783): the key goes to the open menu's window.
+	BMenuItem* item = menuBar->ItemAt(0);
+	BMenu* menu = item != NULL ? item->Submenu() : NULL;
+	BWindow* menuWindow = menu != NULL ? menu->Window() : NULL;
+	if (menuWindow != NULL) {
+		BMessage escape(B_KEY_DOWN);
+		escape.AddInt64("when", system_time());
+		escape.AddInt32("modifiers", 0);
+		escape.AddInt32("key", 0x01);
+		escape.AddInt32("raw_char", B_ESCAPE);
+		escape.AddInt8("byte", B_ESCAPE);
+		escape.AddString("bytes", "\x1b");
+		menuWindow->PostMessage(&escape, menu);
+		return;
+	}
+// SPDX-SnippetEnd
 
 	menuBar->StartMenuBar(0, true, true, NULL);
 }
@@ -451,8 +521,9 @@ TBarWindow::GetLocation(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The pill keeps its strip free (option A, owner 22 Nov 2026):
-	// BWindow::Zoom() trims the top or the bottom for these two.
+	// The pill keeps its strip free (option A, owner 22 Nov 2026). For
+	// BWindow::Zoom() that is TBarView::UpdateScreenEdge(); this is for
+	// the programs that ask BDeskbar.
 	deskbar_location location = DeskbarLocation();
 	if (R5Deskbar::Compact())
 		location = fBarView->Top() ? B_DESKBAR_TOP : B_DESKBAR_BOTTOM;
@@ -854,9 +925,10 @@ TBarWindow::_IsFocusMessage(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 /*!	BDeskbar::Frame() (get_deskbar_frame()) asks for the window's "Frame".
-	Floating in Default (R5), the answer includes the margin, so a zoomed
-	window (BWindow::Zoom()) and Tracker's icons keep clear of Deskbar and
-	its margin; the shadow does not count (docs/design/DESKBAR-STYLES.md).
+	Floating in Default (R5), the answer includes the margin, so Tracker's
+	icons and the notifications keep clear of Deskbar and its margin; the
+	shadow does not count (docs/design/DESKBAR-STYLES.md). BWindow::Zoom()
+	asks app_server (TBarView::UpdateScreenEdge()).
 */
 bool
 TBarWindow::_ReplyFrame(BMessage* message)

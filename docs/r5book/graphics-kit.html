@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Graphics Kit</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="graphics">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Graphics Kit</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5graphics.so</span>
+			<h1>The Graphics Kit</h1>
+			<p>A program that renders with Vulkan has to find a GPU, make a device, connect it to a window, keep a
+			few images in step with the screen and begin again when the window gets another size.
+			<code class="inline">BVulkanView</code> does that work. The program puts the view in a window and
+			writes the function that draws a frame. The Interface Kit draws through app_server; this kit draws on
+			the GPU, and without a GPU the processor does the same work. Everything is in the namespace
+			<code class="inline">BGraphicsKit</code>. For a video there is
+			<code class="inline">BVideoView</code>, which needs no Vulkan in the program.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#BVulkanView">BVulkanView</a> &mdash; The view, and how it is asked for a frame.</li>
+				<li><a href="#hooks">The drawing thread</a> &mdash; The functions that a program writes.</li>
+				<li><a href="#example">Example</a> &mdash; A view with one moving colour.</li>
+				<li><a href="#BGPUDevice">BGPUDevice</a> &mdash; The device that all parts of a program share.</li>
+				<li><a href="#queues">Queues</a> &mdash; Work from more than one thread.</li>
+				<li><a href="#features">What is always there</a> &mdash; Vulkan features you can use without asking.</li>
+				<li><a href="#lost">A lost device</a> &mdash; What happens when the GPU is reset.</li>
+				<li><a href="#BVideoView">BVideoView</a> &mdash; A view that shows a video.</li>
+				<li><a href="#BVideoPicture">BVideoPicture</a> &mdash; One picture of a video.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;GPUDevice.h&gt;, &lt;VulkanView.h&gt;, &lt;VideoPicture.h&gt;, &lt;VideoView.h&gt;; &lt;GraphicsKit.h&gt; has them all</td></tr>
+			<tr><th>Library</th><td>libr5graphics.so (link be and libr5graphics.so)</td></tr>
+			<tr><th>Source</th><td>distro/graphics/lib</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, docs/design/GRAPHICS-KIT.md</td></tr>
+		</table>
+
+		<section class="entry" id="BVulkanView">
+			<div class="entry-header"><h2>BVulkanView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;VulkanView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>BView</td></tr>
+			</table>
+			<div class="member"><div class="sig">BVulkanView(BRect frame, const char* name, uint32 resizingMode, uint32 flags, uint32 options = 0);<br>BVulkanView(const char* name, uint32 flags, uint32 options = 0);</div>
+				<p>The second constructor is for a layout. With <code class="inline">B_VULKAN_SRGB</code> the images have an sRGB format, so the GPU converts the linear colours of a shader. With <code class="inline">B_VULKAN_TRANSPARENT</code> the window shows through the view where the picture is transparent; the colours are premultiplied.</p></div>
+			<div class="member"><div class="sig">status_t InitCheck() const;</div>
+				<p>Returns <code class="inline">B_NO_INIT</code> until the view has a device. After that it is <code class="inline">B_OK</code>, or the reason why the view cannot draw.</p></div>
+			<div class="member"><div class="sig">void RequestFrame();<br>void RequestFrameAt(bigtime_t when);</div>
+				<p>Asks for a frame, as <code class="inline">Invalidate()</code> asks for <code class="inline">Draw()</code>. Any thread may call it, and several requests before the next frame give one frame. A program that always moves calls <code class="inline">RequestFrame()</code> in <code class="inline">Render()</code>, and the screen sets the pace. <code class="inline">RequestFrameAt()</code> takes a moment of <code class="inline">system_time()</code>; the earliest one counts. The view asks for a frame itself when it starts, when it gets another size and when it has a new device. A hidden view, or a view in a minimised window, draws when it comes back.</p></div>
+			<div class="member"><div class="sig">status_t SetPresentMode(VkPresentModeKHR mode);<br>VkPresentModeKHR PresentMode() const;</div>
+				<p>The view waits for the screen (<code class="inline">VK_PRESENT_MODE_FIFO_KHR</code>) unless you ask for another mode. Before the view has a device, the mode is remembered and <code class="inline">PresentMode()</code> returns it. If the view turns out not to have it, it uses FIFO. Once there is a device, a mode that is not available gives <code class="inline">B_NOT_SUPPORTED</code> and nothing changes. See <a href="vulkan.html">Vulkan</a> for the modes.</p></div>
+			<div class="member"><div class="sig">bool IsTransparent() const;</div>
+				<p>Tells whether the window shows through this view. It is false without <code class="inline">B_VULKAN_TRANSPARENT</code>.</p></div>
+			<div class="member"><div class="sig">virtual void ErrorCallback(status_t error);</div>
+				<p>Called in the thread of the window, like <code class="inline">BGLView::ErrorCallback()</code>, when the view cannot draw any more. <code class="inline">Draw()</code> can draw from then on.</p></div>
+			<p>If your class overrides <code class="inline">AttachedToWindow()</code>, <code class="inline">DetachedFromWindow()</code>, <code class="inline">FrameResized()</code>, <code class="inline">MessageReceived()</code>, <code class="inline">Show()</code> or <code class="inline">Hide()</code>, call the version of <code class="inline">BVulkanView</code> as well. Take the view out of its window with <code class="inline">RemoveSelf()</code> before you delete it.</p>
+		</section>
+
+		<section class="entry" id="hooks">
+			<div class="entry-header"><h2>The drawing thread</h2><span class="kind">hooks</span></div>
+			<p>Each view has a thread of its own, and the functions below run in it. The window is not locked. They must not wait for the window, because a window that closes waits for this thread. Return <code class="inline">B_GPU_DEVICE_LOST</code> when a Vulkan function gave <code class="inline">VK_ERROR_DEVICE_LOST</code>: every view of the program then starts again on a new device. After any other error the view stops drawing and calls <code class="inline">ErrorCallback()</code>.</p>
+			<div class="member"><div class="sig">virtual status_t DeviceConnected();</div>
+				<p>There is a device. Make the pipelines and buffers here.</p></div>
+			<div class="member"><div class="sig">virtual status_t SwapchainChanged(const vulkan_swapchain&amp; swapchain);</div>
+				<p>There are new images: at the start, and after the view got another size. Make the framebuffers here. <code class="inline">vulkan_swapchain</code> has the format, the size in pixels of the screen, the images and their image views. The GPU is done with the previous ones, which go away when this function returns.</p></div>
+			<div class="member"><div class="sig">virtual status_t Render(const vulkan_frame&amp; frame);</div>
+				<p>Records one frame in <code class="inline">frame.commands</code>, which has already begun; the view ends and submits it. <code class="inline">image_index</code> is the image to draw in. It arrives in <code class="inline">VK_IMAGE_LAYOUT_UNDEFINED</code> and has to be left in <code class="inline">VK_IMAGE_LAYOUT_PRESENT_SRC_KHR</code>. <code class="inline">slot</code> is 0 or 1: the GPU is done with the previous frame of the same slot, so a buffer for each slot can be filled again. <code class="inline">time</code> is the <code class="inline">system_time()</code> at the start of the frame.</p></div>
+			<div class="member"><div class="sig">virtual void DeviceLost();<br>virtual void DeviceDisconnected();</div>
+				<p>Destroy in <code class="inline">DeviceDisconnected()</code> everything that was made on the device. It is called once for each <code class="inline">DeviceConnected()</code>, also when the view leaves its window. <code class="inline">DeviceLost()</code> comes before it when the GPU was reset. When <code class="inline">DetachedFromWindow()</code> returns, the thread has ended and none of these functions runs any more.</p></div>
+			<div class="member"><div class="sig">BGPUDevice* Device() const;</div>
+				<p>The device, inside these functions.</p></div>
+			<div class="member"><div class="sig">status_t AddWait(VkSemaphore semaphore, uint64 value, VkPipelineStageFlags2 stages);<br>status_t AddSignal(VkSemaphore semaphore, uint64 value, VkPipelineStageFlags2 stages);</div>
+				<p>For work that is submitted somewhere else, such as a decoded picture. Call them in <code class="inline">Render()</code>. The frame starts after the wait and signals when it is done. The value belongs to a timeline semaphore and is 0 for a binary one. Something has to signal the semaphore, because the view waits for its frames before it ends.</p></div>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+			<p>A view that shows one moving colour. The program gets its Vulkan functions from the kit, so it does not link <code class="inline">libvulkan.so</code>.</p>
+<pre><code>#include &lt;GraphicsKit.h&gt;
+
+#include &lt;math.h&gt;
+
+using namespace BGraphicsKit;
+
+
+class ColorView : public BVulkanView {
+public:
+	ColorView()
+		:
+		BVulkanView("color", 0)
+	{
+	}
+
+protected:
+	virtual status_t DeviceConnected()
+	{
+		fBarrier = (PFN_vkCmdPipelineBarrier)
+			Device()-&gt;GetProcAddress("vkCmdPipelineBarrier");
+		fClear = (PFN_vkCmdClearColorImage)
+			Device()-&gt;GetProcAddress("vkCmdClearColorImage");
+		return fBarrier != NULL &amp;&amp; fClear != NULL ? B_OK : B_ERROR;
+	}
+
+	virtual status_t Render(const vulkan_frame&amp; frame)
+	{
+		VkImageMemoryBarrier barrier = {};
+		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.image = frame.swapchain-&gt;images[frame.image_index];
+		barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		barrier.subresourceRange.levelCount = 1;
+		barrier.subresourceRange.layerCount = 1;
+		fBarrier(frame.commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &amp;barrier);
+
+		VkClearColorValue color = {};
+		color.float32[2] = 0.5f + 0.5f * sinf(frame.time / 1000000.0f);
+		color.float32[3] = 1;
+		fClear(frame.commands, barrier.image, barrier.newLayout, &amp;color, 1,
+			&amp;barrier.subresourceRange);
+
+		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		barrier.dstAccessMask = 0;
+		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+		fBarrier(frame.commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1,
+			&amp;barrier);
+
+		RequestFrame();
+		return B_OK;
+	}
+
+private:
+	PFN_vkCmdPipelineBarrier	fBarrier;
+	PFN_vkCmdClearColorImage	fClear;
+};</code></pre>
+			<p>Put it in a window like any other view:</p>
+<pre><code>window-&gt;AddChild(new ColorView);</code></pre>
+			<p>And in the Jamfile:</p>
+<pre><code>Application ColorDemo :
+	ColorDemo.cpp
+	: be libr5graphics.so [ TargetLibstdc++ ]
+	;</code></pre>
+		</section>
+
+		<section class="entry" id="BGPUDevice">
+			<div class="entry-header"><h2>BGPUDevice</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;GPUDevice.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>&mdash;</td></tr>
+			</table>
+			<p>Like <code class="inline">BScreen</code>, this is an object on the stack that stands for something shared. All the objects in a program that exist at the same time have the same <code class="inline">VkDevice</code>, the one that the views draw with too. A program that only computes makes one without a view.</p>
+			<div class="member"><div class="sig">BGPUDevice();<br>status_t InitCheck() const;</div>
+				<p>Returns <code class="inline">B_OK</code>, <code class="inline">B_GPU_DEVICE_LOST</code>, or <code class="inline">B_NOT_SUPPORTED</code> when there is no Vulkan. Check it first.</p></div>
+			<div class="member"><div class="sig">explicit BGPUDevice(gpu_queue_type type);<br>bool IsForViews() const;</div>
+				<p>Use this constructor when you need a queue and not a window, for example to decode video. You get the shared device when it has a queue of this type, and otherwise another one that has it. That can be a GPU that is turned off for windows. <code class="inline">InitCheck()</code> returns <code class="inline">B_NOT_SUPPORTED</code> when no device has such a queue. <code class="inline">IsForViews()</code> tells whether the views of the program render on this device. If they do not, copy an image to memory before you give it to a view.</p></div>
+			<div class="member"><div class="sig">const char* Name() const;<br>bool IsSoftware() const;</div>
+				<p>The name of the device, and whether the processor does the work.</p></div>
+			<div class="member"><div class="sig">VkInstance Instance() const;<br>VkPhysicalDevice PhysicalDevice() const;<br>VkDevice Device() const;<br>PFN_vkVoidFunction GetProcAddress(const char* name) const;</div>
+				<p>The kit does not hide Vulkan. With these you can call all of it, and <code class="inline">GetProcAddress()</code> finds a function by name, like <code class="inline">BGLView::GetGLProcAddress()</code>.</p></div>
+			<div class="member"><div class="sig">const VkPhysicalDeviceFeatures2* Features() const;<br>bool HasExtension(const char* name) const;<br>const char* const* Extensions(int32* _count) const;<br>const char* const* InstanceExtensions(int32* _count) const;</div>
+				<p>What the kit turned on when it made the device. A library such as FFmpeg asks for these lists.</p></div>
+			<div class="member"><div class="sig">void SetLost();</div>
+				<p>Call this when a Vulkan function of your own returned <code class="inline">VK_ERROR_DEVICE_LOST</code>. The views then start again on a new device.</p></div>
+		</section>
+
+		<section class="entry" id="queues">
+			<div class="entry-header"><h2 class="plain">Queues</h2></div>
+			<div class="member"><div class="sig">const gpu_queue* Queue(gpu_queue_type type) const;</div>
+				<p>The types are <code class="inline">B_GPU_QUEUE_GRAPHICS</code>, which every device has, <code class="inline">B_GPU_QUEUE_COMPUTE</code>, <code class="inline">B_GPU_QUEUE_COPY</code> and <code class="inline">B_GPU_QUEUE_VIDEO_DECODE</code>. Returns <code class="inline">NULL</code> when the device has no queue for the type. Do not make or copy a <code class="inline">gpu_queue</code>: the struct can grow.</p></div>
+			<div class="member"><div class="sig">bool LockQueue(gpu_queue_type type);<br>void UnlockQueue(gpu_queue_type type);<br>bool LockAllQueues();<br>void UnlockAllQueues();</div>
+				<p>The views use the queues from their own threads. Hold the lock around <code class="inline">vkQueueSubmit()</code> and <code class="inline">vkQueueWaitIdle()</code>, and lock all queues for <code class="inline">vkDeviceWaitIdle()</code>. <code class="inline">LockQueue()</code> returns false, and locks nothing, when there is no queue of that type. Two types can have the same queue, and then they have the same lock. A thread that holds a lock may take it again, and unlocks it as often.</p></div>
+<pre><code>if (device.LockQueue(B_GPU_QUEUE_COMPUTE)) {
+	vkQueueSubmit(device.Queue(B_GPU_QUEUE_COMPUTE)-&gt;queue, 1, &amp;submit, fence);
+	device.UnlockQueue(B_GPU_QUEUE_COMPUTE);
+}</code></pre>
+		</section>
+
+		<section class="entry" id="features">
+			<div class="entry-header"><h2 class="plain">What is always there</h2></div>
+			<p>The kit turns on every feature that the driver has, except <code class="inline">robustBufferAccess</code>, which costs speed, and <code class="inline">bufferDeviceAddressCaptureReplay</code>, which is for debugging tools. These are there with every driver of R5, also with software rendering:</p>
+			<table class="spec">
+				<tr><th>Since</th><th>Features</th></tr>
+				<tr><td>Vulkan 1.0</td><td><code>depthClamp</code>, <code>dualSrcBlend</code>, <code>fillModeNonSolid</code>, <code>fragmentStoresAndAtomics</code>, <code>geometryShader</code>, <code>imageCubeArray</code>, <code>independentBlend</code>, <code>largePoints</code>, <code>multiDrawIndirect</code>, <code>multiViewport</code>, <code>sampleRateShading</code>, <code>samplerAnisotropy</code>, <code>shaderInt16</code>, <code>shaderInt64</code>, <code>tessellationShader</code>, <code>textureCompressionBC</code>, <code>vertexPipelineStoresAndAtomics</code>, <code>wideLines</code>.</td></tr>
+				<tr><td>Vulkan 1.1 and 1.2</td><td><code>samplerYcbcrConversion</code>, <code>shaderDrawParameters</code>, <code>bufferDeviceAddress</code>, <code>descriptorIndexing</code>, <code>drawIndirectCount</code>, <code>runtimeDescriptorArray</code>, <code>scalarBlockLayout</code>, <code>shaderInt8</code>, <code>storageBuffer8BitAccess</code>, <code>timelineSemaphore</code>.</td></tr>
+				<tr><td>Vulkan 1.3</td><td><code>dynamicRendering</code>, <code>maintenance4</code>, <code>synchronization2</code>.</td></tr>
+				<tr><td>Extensions</td><td><code>VK_KHR_push_descriptor</code>, <code>VK_EXT_shader_object</code>, and <code>VK_KHR_swapchain</code> in a view</td></tr>
+			</table>
+			<p>Ask <code class="inline">Features()</code> or <code class="inline">HasExtension()</code> for anything else, such as <code class="inline">shaderFloat64</code> or ETC2 textures. The version is at least Vulkan 1.3. Limits, such as the largest texture, differ and always have to be asked.</p>
+		</section>
+
+		<section class="entry" id="lost">
+			<div class="entry-header"><h2 class="plain">A lost device</h2></div>
+			<p>A GPU that hangs is reset, and everything that was on it is gone. Every view of the program then gets <code class="inline">DeviceLost()</code> and <code class="inline">DeviceDisconnected()</code>, each in its own thread, and after that <code class="inline">DeviceConnected()</code> with a new device. A program that makes everything in <code class="inline">DeviceConnected()</code> and <code class="inline">SwapchainChanged()</code> has nothing else to do.</p>
+			<p>A <code class="inline">BGPUDevice</code> object keeps the old device, so you can still destroy what you made on it. <code class="inline">InitCheck()</code> returns <code class="inline">B_GPU_DEVICE_LOST</code> from then on; make a new object for the new device. After three lost devices in ten seconds the program goes on without the GPU.</p>
+		</section>
+
+		<section class="entry" id="BVideoView">
+			<div class="entry-header"><h2>BVideoView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;VideoView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>BVulkanView</td></tr>
+			</table>
+			<p>Shows the pictures of a video. The GPU makes the colors and the size, and a picture that the GPU decoded is not copied. The program decides when a picture is shown: it calls <code class="inline">SetPicture()</code> at that moment. The calls below work from any thread, also before the view is in a window.</p>
+			<div class="member"><div class="sig">BVideoView(BRect frame, const char* name, uint32 resizingMode, uint32 flags);<br>BVideoView(const char* name, uint32 flags);</div>
+				<p>The second constructor is for a layout.</p></div>
+			<div class="member"><div class="sig">void SetPicture(const BVideoPicture&amp; picture);</div>
+				<p>Shows this picture until the next one. An empty one makes the view black. After a lost device the view is black until it gets a picture of the new device. <code class="inline">DeviceConnected()</code> tells you when to read one, for a film that is paused.</p></div>
+			<div class="member"><div class="sig">void SetVideoFrame(BRect frame);<br>BRect VideoFrame() const;</div>
+				<p>Where the first picture of the video goes, in the coordinates of the view. A later picture with another shape gets black bars inside that frame. With <code class="inline">BRect()</code>, as at the start, each picture is as large as fits.</p></div>
+			<div class="member"><div class="sig">void SetSmooth(bool smooth);<br>bool IsSmooth() const;</div>
+				<p>Whether pixels go over into each other when the video is shown at another size. It is on at the start.</p></div>
+			<div class="member"><div class="sig">status_t SetOverlay(const BBitmap* bitmap, BPoint where = B_ORIGIN);</div>
+				<p>Draws something over the video, such as a subtitle, with its left top at <code class="inline">where</code>. The view makes a copy of the bitmap, which is <code class="inline">B_RGBA32</code> or <code class="inline">B_RGB32</code>; another color space gives <code class="inline">B_BAD_VALUE</code>. <code class="inline">NULL</code> takes it away.</p></div>
+			<p><code class="inline">ErrorCallback()</code> is the one of <code class="inline">BVulkanView</code>. After it, show the video with <code class="inline">BMediaTrack::ReadFrames()</code> and a <code class="inline">BBitmap</code>.</p>
+		</section>
+
+		<section class="entry" id="BVideoPicture">
+			<div class="entry-header"><h2>BVideoPicture</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;VideoPicture.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>&mdash;</td></tr>
+			</table>
+			<p>One picture, as the decoder made it. A copy of the object stands for the same picture and costs nothing. The decoder gets the memory back with the last copy. Do not keep many of them, because a decoder on the GPU has room for only a few pictures. One object is for one thread at a time; its copies can be in others.</p>
+			<div class="member"><div class="sig">status_t InitCheck() const;</div>
+				<p>Returns <code class="inline">B_OK</code> when there is a picture, else <code class="inline">B_NO_INIT</code>.</p></div>
+			<div class="member"><div class="sig">status_t ReadFrom(BMediaTrack* track, media_header* header = NULL);</div>
+				<p>Reads the next picture of a video track, as <code class="inline">BMediaTrack::ReadFrames()</code> does. Call <code class="inline">BMediaTrack::DecodedFormat()</code> first; the color space and size in that format do not matter here. You can go from one call to the other at any frame. Returns <code class="inline">B_NOT_SUPPORTED</code> when the decoder can only do <code class="inline">ReadFrames()</code>. After an error the object is empty.</p></div>
+			<div class="member"><div class="sig">status_t SetTo(const BBitmap* bitmap);<br>void Unset();</div>
+				<p><code class="inline">SetTo()</code> makes a copy of a bitmap, for cover art or a video that you have as bitmaps. <code class="inline">Unset()</code> makes the object empty.</p></div>
+			<div class="member"><div class="sig">uint32 Width() const;<br>uint32 Height() const;<br>float Aspect() const;<br>bool IsOnGPU() const;</div>
+				<p>The size in pixels of the video, and its width to height as it has to be on the screen. The two can differ, because the pixels of a video are not always square.</p></div>
+<pre><code>BVideoPicture picture;
+media_header header;
+while (picture.ReadFrom(track, &amp;header) == B_OK) {
+	snooze_until(start + header.start_time, B_SYSTEM_TIMEBASE);
+	view-&gt;SetPicture(picture);
+}</code></pre>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

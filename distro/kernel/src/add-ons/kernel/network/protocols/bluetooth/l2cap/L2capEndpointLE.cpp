@@ -68,6 +68,10 @@ L2capEndpoint::_BindLE(const sockaddr* _address)
 	if (fState != CLOSED)
 		return EISCONN;
 
+	status_t queueStatus = _EnsureReceiveQueue();
+	if (queueStatus != B_OK)
+		return queueStatus;
+
 	status_t status;
 	if (address->l2cap_cid != 0) {
 		// The fixed channels carry the pairing and the GATT of every LE
@@ -125,6 +129,10 @@ L2capEndpoint::_ConnectLE(const sockaddr* _address)
 		return EISCONN;
 	if (fState != CLOSED)
 		return EALREADY;
+
+	status = _EnsureReceiveQueue();
+	if (status != B_OK)
+		return status;
 
 	// bluetooth_server makes the LE link; a channel only runs on it.
 	hci_id hid = btCoreData->RouteConnection(address->l2cap_bdaddr);

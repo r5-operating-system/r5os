@@ -223,7 +223,10 @@ int32		r5_admin_signed_in_sessions(BStringList& logins);
 // caller's) and, when "mimeType" is not NULL, that BEOS:TYPE; then fsync()
 // and rename() onto "path". On any error the temporary file is removed and
 // "path" is left as it was. "data" may be NULL only when "size" is 0.
-// libr5ui's r5_replace_file() is built on it.
+// libr5ui's r5_replace_file() is built on it. A disk that cannot store the
+// type (FAT, exFAT, NTFS, ext2) gets the file without it. One that cannot
+// store "mode" (NTFS) gets the file only when "uid" is (uid_t)-1 and "mode"
+// lets everyone read it; a private file is refused there.
 status_t	r5_admin_replace_file(const char* path, const void* data,
 				size_t size, mode_t mode, uid_t uid = (uid_t)-1,
 				gid_t gid = (gid_t)-1, const char* mimeType = NULL);
@@ -423,8 +426,12 @@ status_t	r5_admin_guard_alert(BAlert* alert);
 // refuses it, unless r5_admin_is_local() says that the service made it
 // itself. A BMessageRunner or a BMessenger of the service's own looper
 // writes to "innerPort" too: the service marks such a message with
-// r5_admin_mark_local() before it sends it, or points the messenger at
-// "publicPort" (it then arrives stamped with the service's own uid).
+// r5_admin_mark_local() before it sends it, or points a messenger for the
+// looper alone, BMessenger(NULL, looper), at "publicPort" (it then arrives
+// stamped with the service's own uid). A messenger for a handler never does
+// that: BMessage puts a message for a handler of the same team straight
+// into its looper's queue, past every port and without a stamp. For a
+// message that a kit sends to such a handler, look at what it is about.
 //
 // The proxy takes over "publicPort": delete it only through
 // r5_admin_proxy_stop(). The secret comes from /dev/urandom; when that
@@ -502,5 +509,23 @@ status_t	r5_admin_write_machine_file(const char* target, const void* data,
 // file: code that walks R5_ACCOUNT_HOMES_PATH or reads a passwd line asks
 // this before it treats a folder as somebody's home. Any caller, any uid.
 bool		r5_admin_is_account_home(const char* home);
+
+// Added 16 Dec 2026, at the end. Forgets who was signed in and who was
+// shown: removes both of Login's session files (r5_admin_active_session(),
+// r5_admin_signed_in_sessions()). For the start of the system, before any
+// program reads them. Login removes them at log out and at its own start,
+// but a start that does not go through Sign in (the welcome screen of the
+// installation media, the recovery partition) and a start after a power
+// cut kept the names of the last start, so uid 0 programs took a person
+// for shown who was not even signed in. uid 0 only (B_PERMISSION_DENIED).
+// B_OK also when neither file was there.
+status_t	r5_admin_forget_sessions();
+
+// Added 1 Jan 2027 (issue #6610), at the end. True when the account exists and
+// has no password stored, like the one of Try R5. r5_admin_verify_password()
+// refuses it whatever is typed, so a service asks this first and says why. A
+// locked account ('!' or '*') has one. Reads /etc/shadow: uid 0 only, false
+// for everyone else.
+bool		r5_admin_has_no_password(const char* userName);
 
 #endif	// R5_ADMIN_H

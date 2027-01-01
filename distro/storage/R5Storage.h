@@ -359,4 +359,47 @@ status_t	r5_find_user_folder(r5_user_folder folder, BPath* path,
 				bool create = false, uid_t user = R5_CURRENT_USER);
 
 
+// #pragma mark - Start files (added 14 Dec 2026)
+
+
+// True when the file at "path" is a boot loader of Haiku's family, Haiku's
+// or R5's: its data hold "Welcome to the Haiku boot loader!", which both
+// log at the start, or "Haiku Boot Loader", the menu title of Haiku's and
+// of older R5 loaders. R5 may replace such a loader on an EFI partition;
+// any other loader belongs to another system and is never replaced. False
+// when the file cannot be read. The Installer and the update service use
+// it. Reads only.
+bool		r5_is_haiku_loader(const char* path);
+
+
+// #pragma mark - Atomic file install (added 17 Dec 2026)
+
+
+// Move or copy the file at "sourcePath" into "targetDirectory" under the name
+// "targetName", replacing an existing file only once the whole copy has
+// succeeded. Tries a direct move first; when that fails, copies into a hidden
+// temporary file (leading dot) inside "targetDirectory" via BCopyEngine and
+// renames it onto the destination. On any error the temporary file is removed
+// and an existing destination file stays untouched. Used by the Data
+// translations Settings page and the DataTranslations launcher.
+status_t	r5_install_file(const char* sourcePath, const char* targetDirectory,
+				const char* targetName);
+
+
+// #pragma mark - Saving a file (added 1 Jan 2027)
+
+
+// Write "size" bytes at "data" to the file at "path", so that the file has
+// either the old contents or all of the new ones, also when the computer stops
+// or the disk is full halfway. The data go to a hidden file in the same
+// folder, which is written to the disk and then renamed over "path". On an
+// error the old file is untouched. A new file gets "mode"; one that is
+// replaced keeps its own mode, and its owner when root saves it. When "path"
+// is a link, the file it points to is replaced. The attributes of the old file
+// are not kept, and the folder has to exist. For small files a program keeps
+// in memory, such as its settings.
+status_t	r5_save_file(const char* path, const void* data, size_t size,
+				mode_t mode = 0644);
+
+
 #endif	// _R5_STORAGE_H

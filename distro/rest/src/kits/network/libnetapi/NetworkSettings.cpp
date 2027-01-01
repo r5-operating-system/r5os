@@ -90,10 +90,16 @@ const static settings_template kInterfaceAddressTemplate[] = {
 	{0, NULL, NULL}
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 const static settings_template kInterfaceNetworkTemplate[] = {
 	{B_STRING_TYPE, "name", NULL, true},
 	{B_STRING_TYPE, "mac", NULL},
+	{0, NULL, NULL}
+		// without this end, the search went on in the next template
 };
+// SPDX-SnippetEnd
 
 const static settings_template kInterfaceTemplate[] = {
 	{B_STRING_TYPE, "device", NULL, true},
@@ -1384,6 +1390,20 @@ bool
 BNetworkInterfaceSettings::IsAutoConfigure(int family) const
 {
 	BNetworkInterface interface(fName);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The flags below are those of the whole interface: with IPv4 from DHCP
+	// they said "automatic" for IPv6 too, also when that was static or off.
+	// So the family's own entry comes first. For IPv6 it is all there is, as
+	// no flag tells SLAAC from a static address; no entry means automatic,
+	// which is what net_server does.
+	int32 own = FindFirstAddress(family);
+	if (own >= 0 && !AddressAt(own).IsAutoConfigure())
+		return false;
+	if (family == AF_INET6)
+		return true;
+	// SPDX-SnippetEnd
 	// TODO: this needs to happen at protocol level
 	if ((interface.Flags() & (IFF_AUTO_CONFIGURED | IFF_CONFIGURING)) != 0)
 		return true;

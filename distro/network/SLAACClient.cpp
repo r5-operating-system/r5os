@@ -34,6 +34,7 @@
 #include <FindDirectory.h>
 #include <Message.h>
 #include <NetworkAddress.h>
+#include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <NetworkRoute.h>
 #include <OS.h>
@@ -380,8 +381,10 @@ SLAACClient::_BindAndJoin(int socket, uint32 ifIndex)
 	int hops = 255;
 	setsockopt(socket, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &hops, sizeof(hops));
 	setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_HOPS, &hops, sizeof(hops));
-	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &ifIndex,
-			sizeof(ifIndex)) < 0) {
+	// the number of the device, which is not that of the interface
+	uint32 deviceIndex = BNetworkDevice(Device()).Index();
+	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &deviceIndex,
+			sizeof(deviceIndex)) < 0) {
 		syslog(LOG_ERR, "slaac %s: SO_BINDTODEVICE: %s\n", Device(),
 			strerror(errno));
 		return errno;
@@ -666,12 +669,41 @@ SLAACClient::_ExpireRouters()
 
 
 void
-SLAACClient::_ApplyResolver(BMessage& resolver, int32 nameservers)
+SLAACClient::_ApplyResolver()
 {
-	if (nameservers <= 0)
-		return;
+	BMessage resolver(kMsgConfigureResolver);
+	for (int32 i = 0; i < fNameservers.CountServers(); i++)
+		resolver.AddString("nameserver", _ToString(fNameservers.ServerAt(i)));
+	resolver.AddInt32("nameserver_count", fNameservers.CountServers());
+	_SendResolver(resolver);
+}
+
+
+void
+SLAACClient::_WithdrawResolver(const in6_addr& server)
+{
+	BString text = _ToString(server);
+	syslog(LOG_INFO, "slaac %s: DNS server %s no longer counts\n", Device(),
+		text.String());
+	BMessage resolver(kMsgConfigureResolver);
+	resolver.AddString("withdrawn nameserver", text);
+	_SendResolver(resolver);
+}
+
+
+void
+SLAACClient::_ExpireResolvers()
+{
+	in6_addr server;
+	while (fNameservers.NextExpired(system_time(), server))
+		_WithdrawResolver(server);
+}
+
+
+void
+SLAACClient::_SendResolver(BMessage& resolver)
+{
 	resolver.AddString("device", Device());
-	resolver.AddInt32("nameserver_count", nameservers);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -1019,8 +1051,7 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 
 	bool havePrefix = false;
 	bool addedAddress = false;
-	BMessage resolver(kMsgConfigureResolver);
-	int32 nameservers = 0;
+	bool haveNameserver = false;
 	uint8 raFlags = ra->nd_ra_flags_reserved;
 	bool managed = (raFlags & ND_RA_FLAG_MANAGED) != 0;
 	bool other = (raFlags & ND_RA_FLAG_OTHER) != 0;
@@ -1070,15 +1101,24 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 			if (autonomous && prefixStatus == B_OK && valid > 0)
 				addedAddress = true;
 		} else if (type == kRdnsOption && bytesLen >= 24) {
+			uint32 dnsLifetime;
+			memcpy(&dnsLifetime, option + 4, sizeof(dnsLifetime));
+			dnsLifetime = ntohl(dnsLifetime);
 			const uint8* addr = option + 8;
 			const uint8* addrEnd = option + bytesLen;
 			while (addr + 16 <= addrEnd) {
 				in6_addr dns;
 				memcpy(&dns, addr, 16);
-				BString text = _ToString(dns);
-				if (text.Length() > 0) {
-					resolver.AddString("nameserver", text.String());
-					nameservers++;
+				switch (fNameservers.Update(dns, dnsLifetime,
+						system_time())) {
+					case RdnssList::kListed:
+						haveNameserver = true;
+						break;
+					case RdnssList::kWithdrawn:
+						_WithdrawResolver(dns);
+						break;
+					case RdnssList::kIgnored:
+						break;
 				}
 				addr += 16;
 			}
@@ -1087,7 +1127,8 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 		option += bytesLen;
 	}
 
-	_ApplyResolver(resolver, nameservers);
+	if (haveNameserver)
+		_ApplyResolver();
 
 	if (!havePrefix) {
 		syslog(LOG_INFO, "slaac %s: RA from %s M=%d O=%d without SLAAC /64 "
@@ -1171,6 +1212,7 @@ SLAACClient::_Run()
 	while (!_Stopped()) {
 		_ExpireRouters();
 		_ExpirePrefixes();
+		_ExpireResolvers();
 		bigtime_t now = system_time();
 		if (now >= nextSolicit && (!configured || solicits < kMaxSolicits)) {
 			_SendSolicit(socket, ifIndex);

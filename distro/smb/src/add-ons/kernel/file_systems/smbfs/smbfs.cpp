@@ -37,18 +37,12 @@
 
 #include <ctype.h>
 #include <fs_info.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-#include <Key.h>
-#include <KeyStore.h>
-// SPDX-SnippetEnd
 #include <MimeType.h>
 #include <OS.h>
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <String.h>
+#include <R5Admin.h>
 // SPDX-SnippetEnd
 
 #include <smb2/smb2.h>
@@ -116,8 +110,7 @@ static std::set<FileHandle*> sHandles;
 // SPDX-License-Identifier: MIT
 // The person the mount server mounted the share for ("owner=<uid>:<gid>",
 // root services audit R11). The files are theirs, and nobody else gets in:
-// userlandfs runs this as uid 0, and its FUSE layer leaves checking who asks
-// to the file system.
+// the FUSE layer of userlandfs leaves checking who asks to the file system.
 static bool sHasOwner = false;
 static uid_t sOwner = 0;
 static gid_t sOwnerGroup = 0;
@@ -642,6 +635,29 @@ smbfs_getattr(const char* path, struct stat* st)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The request of a readlink. libsmb2 hands the target to the callback as a
+	pointer into the server's reply, and frees the reply as soon as the
+	callback returns: it has to be copied there, not after the wait.
+*/
+struct LinkRequest : Request {
+	std::string	target;
+
+	static void Callback(smb2_context* context, int status, void* data,
+		void* cookie)
+	{
+		LinkRequest* request = (LinkRequest*)cookie;
+		if (status == 0 && data != NULL)
+			request->target = (const char*)data;
+		request->status = status;
+		request->finished = true;
+	}
+};
+// SPDX-SnippetEnd
+
+
 static int
 smbfs_readlink(const char* path, char* buffer, size_t size)
 {
@@ -657,11 +673,15 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 	const std::string serverPath = server_path(path);
 
 	return with_connection([&](Connection* connection) -> int {
-		Request request;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		LinkRequest request;
 		int status = complete(connection,
 			smb2_readlink_async(connection->Context(), serverPath.c_str(),
-				&Request::Callback, &request),
+				&LinkRequest::Callback, &request),
 			request);
+		// SPDX-SnippetEnd
 		if (status != 0)
 			return status;
 
@@ -671,8 +691,7 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 		// The server chooses the target. A cut-off target means something
 		// else, so a target that does not fit is an error, not a shorter
 		// link.
-		const char* target = request.data != NULL
-			? (const char*)request.data : "";
+		const char* target = request.target.c_str();
 		if (strlcpy(buffer, target, size) >= size)
 			return B_NAME_TOO_LONG;
 		// SPDX-SnippetEnd
@@ -1185,6 +1204,12 @@ smbfs_statfs(const char* path, struct statvfs* info)
 static int
 smbfs_flush(const char* path, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing waits here: a write() only ends when the server has the data, and
+	// it has told the program about an error.
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -1290,9 +1315,19 @@ mime_type_for(const char* path)
 	if (guessed.Type() != NULL && strcmp(guessed.Type(), B_FILE_MIME_TYPE) != 0)
 		type = guessed.Type();
 
-	pthread_mutex_lock(&sLock);
-	sTypes[extension] = type;
-	pthread_mutex_unlock(&sLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The names come from the server, so the list is not kept without end:
+	// no real extension is that long, and a full list starts again.
+	if (extension.length() <= 32) {
+		pthread_mutex_lock(&sLock);
+		if (sTypes.size() >= 1024)
+			sTypes.clear();
+		sTypes[extension] = type;
+		pthread_mutex_unlock(&sLock);
+	}
+	// SPDX-SnippetEnd
 	return type;
 }
 
@@ -1495,7 +1530,41 @@ decode(const char* value)
 		encrypt					have the traffic encrypted, SMB3 only
 		timeout=<seconds>		how long the server may take to answer
 		connections=<count>		how much may go on at once
+		password-from=<path>	the FIFO of uid 0 that has the password. The mount
+								server fills it from the person's key store
+								(NetworkSharePassword.h).
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the password out of the FIFO at \a path. The mount server has put
+	it there before the mount, so this never waits.
+*/
+static status_t
+read_password(const std::string& path, std::string& password)
+{
+	const int fd = open(path.c_str(),
+		O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+
+	char buffer[1024];
+	ssize_t bytesRead = -1;
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISFIFO(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IRWXG | S_IRWXO)) == 0) {
+		bytesRead = read(fd, buffer, sizeof(buffer));
+	}
+	close(fd);
+	if (bytesRead <= 0)
+		return B_CANCELED;
+
+	password.assign(buffer, bytesRead);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 parse_options(int argc, const char* const* argv)
 {
@@ -1506,12 +1575,27 @@ parse_options(int argc, const char* const* argv)
 	sHasOwner = false;
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	std::string passwordPath;
+	// SPDX-SnippetEnd
+
 	for (int i = 1; i < argc; i++) {
 		const char* argument = argv[i];
 		const char* equals = strchr(argument, '=');
 		const std::string key = equals != NULL
 			? std::string(argument, equals - argument) : argument;
 		const std::string value = equals != NULL ? decode(equals + 1) : "";
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (key == "password-from") {
+			passwordPath = value;
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		if (key == "server")
 			sOptions.server = value;
@@ -1587,21 +1671,25 @@ parse_options(int argc, const char* const* argv)
 	sOptions.connections = std::max(1, std::min(sOptions.connections, 8));
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Same identifier the mount server stored: smb://server/share, user name.
-	if (sOptions.password.empty() && !sOptions.user.empty()) {
-		BString identifier;
-		identifier.SetToFormat("smb://%s/%s", sOptions.server.c_str(),
-			sOptions.share.c_str());
-		// each person's own password (NetworkShares::_KeyIdentifier())
-		if (sHasOwner)
-			identifier << "#uid=" << (uint32)sOwner;
-		BKeyStore keyStore;
-		BPasswordKey key;
-		if (keyStore.GetKey(B_KEY_TYPE_PASSWORD, identifier.String(),
-				sOptions.user.c_str(), false, key) == B_OK) {
-			sOptions.password = key.Password();
+	if (!passwordPath.empty()) {
+		const status_t status = read_password(passwordPath, sOptions.password);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "smbfs: no password: %s\n", strerror(status));
+			return status;
+		}
+	}
+
+	// What a server sends is not read as uid 0. This server is for one share
+	// of one person ("smbfs:<uid>-<id>"), so it can be theirs from here on
+	// (#5151).
+	if (sHasOwner) {
+		const status_t status = r5_admin_become(sOwner);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "smbfs: could not become uid %u: %s\n",
+				(unsigned)sOwner, strerror(status));
+			return status;
 		}
 	}
 	// SPDX-SnippetEnd

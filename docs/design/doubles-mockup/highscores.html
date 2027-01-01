@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Doubles mockup: the high score list with name entry, in pixels (docs/design/DOUBLES.md). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Doubles - high scores mockup</title>
+<style>
+	body { margin: 0; width: 1360px; height: 760px; overflow: hidden; background:
+		radial-gradient(ellipse 1100px 360px at 85% 110%, #6b9fdc 0 60%, transparent 61%),
+		linear-gradient(#dce9fa, #b8d2f2); font-family: "Noto Sans", "Segoe UI", sans-serif; }
+	.label { position: absolute; font-size: 12px; font-weight: 700; color: #1c3050;
+		background: rgba(255,255,255,.75); padding: 3px 8px; border-radius: 4px; }
+	canvas { position: absolute; }
+</style>
+</head>
+<body>
+<div class="label" style="left:40px; top:12px">Light, 4 x 4: a new high score, typing the name (it blinks in the game)</div>
+<div class="label" style="left:720px; top:12px">Dark, 5 x 5: the list after Enter</div>
+<canvas id="a" width="600" height="700" style="left:40px; top:44px"></canvas>
+<canvas id="b" width="600" height="700" style="left:720px; top:44px"></canvas>
+<script>
+// A 5 x 7 pixel font of our own (one string per row, '#' is a pixel).
+const F = {
+"A":[".###.","#...#","#...#","#####","#...#","#...#","#...#"],
+"B":["####.","#...#","#...#","####.","#...#","#...#","####."],
+"C":[".###.","#...#","#....","#....","#....","#...#",".###."],
+"D":["####.","#...#","#...#","#...#","#...#","#...#","####."],
+"E":["#####","#....","#....","####.","#....","#....","#####"],
+"G":[".###.","#...#","#....","#.###","#...#","#...#",".###."],
+"H":["#...#","#...#","#...#","#####","#...#","#...#","#...#"],
+"I":[".###.","..#..","..#..","..#..","..#..","..#..",".###."],
+"J":["..###","...#.","...#.","...#.","#..#.","#..#.",".##.."],
+"K":["#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"],
+"L":["#....","#....","#....","#....","#....","#....","#####"],
+"M":["#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"],
+"N":["#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"],
+"O":[".###.","#...#","#...#","#...#","#...#","#...#",".###."],
+"P":["####.","#...#","#...#","####.","#....","#....","#...."],
+"R":["####.","#...#","#...#","####.","#.#..","#..#.","#...#"],
+"S":[".####","#....","#....",".###.","....#","....#","####."],
+"T":["#####","..#..","..#..","..#..","..#..","..#..","..#.."],
+"U":["#...#","#...#","#...#","#...#","#...#","#...#",".###."],
+"W":["#...#","#...#","#...#","#.#.#","#.#.#","#.#.#",".#.#."],
+"X":["#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"],
+"Y":["#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."],
+"0":[".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+"1":["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+"2":[".###.","#...#","....#","...#.","..#..",".#...","#####"],
+"3":["####.","....#","....#",".###.","....#","....#","####."],
+"4":["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."],
+"5":["#####","#....","####.","....#","....#","#...#",".###."],
+"6":[".###.","#....","#....","####.","#...#","#...#",".###."],
+"7":["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+"8":[".###.","#...#","#...#",".###.","#...#","#...#",".###."],
+"9":[".###.","#...#","#...#",".####","....#","....#",".###."],
+".":[".....",".....",".....",".....",".....",".##..",".##.."],
+"x":[".....",".....","#...#",".#.#.","..#..",".#.#.","#...#"],
+"=":[".....",".....","#####",".....","#####",".....","....."],
+"_":[".....",".....",".....",".....",".....",".....","#####"],
+"?":[".###.","#...#","....#","...#.","..#..",".....","..#.."],
+"!":["..#..","..#..","..#..","..#..","..#..",".....","..#.."],
+" ":[".....",".....",".....",".....",".....",".....","....."]};
+function text(c, s, x, y, p, color, shadow) {
+	for (const ch of s) {
+		const g = F[ch] || F["?"];
+		for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) if (g[r][k] == "#") {
+			if (shadow) { c.fillStyle = shadow; c.fillRect(x + k * p + p / 2, y + r * p + p / 2, p, p); }
+			c.fillStyle = color; c.fillRect(x + k * p, y + r * p, p, p);
+		}
+		x += 6 * p;
+	}
+}
+function width(s, p) { return s.length * 6 * p - p; }
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+function win(id, dark, title, rows, entry) {
+	const cv = document.getElementById(id), c = cv.getContext("2d");
+	// tab and window
+	c.fillStyle = "#ffd633"; rr(c, 0, 0, 120, 26, [4, 4, 0, 0]); c.fill();
+	c.fillStyle = "#1d1d1d"; c.font = "600 13px Noto Sans, Segoe UI"; c.fillText("Doubles", 30, 18);
+	c.strokeStyle = "#8a700b"; c.strokeRect(9.5, 7.5, 12, 12);
+	c.fillStyle = dark ? "rgba(26,31,40,.82)" : "rgba(246,249,253,.72)";
+	rr(c, 0, 26, 600, 674, [0, 8, 8, 8]); c.fill();
+	// the header, as in the game
+	c.fillStyle = dark ? "#e8edf5" : "#1c2430"; c.font = "800 30px Noto Sans, Segoe UI"; c.fillText("Doubles", 18, 82);
+	c.font = "600 12px Noto Sans, Segoe UI";
+	c.fillStyle = "#3296ff"; rr(c, 18, 98, 88, 26, 6); c.fill(); c.fillStyle = "#fff"; c.fillText("New game", 34, 115);
+	c.fillStyle = dark ? "rgba(255,255,255,.1)" : "rgba(255,255,255,.8)"; rr(c, 114, 98, 70, 26, 6); c.fill();
+	c.fillStyle = dark ? "#e8edf5" : "#1c2430"; c.fillText("Undo", 134, 115);
+	c.fillStyle = dark ? "rgba(255,255,255,.1)" : "rgba(255,255,255,.8)"; rr(c, 470, 98, 112, 26, 6); c.fill();
+	c.fillStyle = dark ? "#e8edf5" : "#1c2430"; c.fillText("High scores", 492, 115);
+	// the high score card: the same frosted glass as the window, a thin light edge
+	c.fillStyle = dark ? "rgba(30,41,59,.72)" : "rgba(255,255,255,.62)"; rr(c, 18, 136, 564, 548, 8); c.fill();
+	c.strokeStyle = dark ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.9)"; c.lineWidth = 1; rr(c, 18.5, 136.5, 563, 547, 8); c.stroke();
+	const gold = dark ? "#ffb800" : "#d98e00", white = dark ? "#e2e8f0" : "#1e293b",
+		blue = dark ? "#3898ff" : "#0084ff", sh = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.9)";
+	text(c, title, 300 - width(title, 4) / 2, 178, 4, dark ? "#ffb800" : "#0f172a", sh);
+	let y = 236;
+	text(c, "NO.  NAME          SCORE  TILE", 64, y, 2, blue); y += 30;
+	rows.forEach((row, i) => {
+		const [name, score, tile] = row, mine = entry && i == entry.row;
+		const col = mine ? gold : white;
+		if (mine) { c.fillStyle = "rgba(255,184,0,.18)"; rr(c, 56, y - 6, 488, 32, 4); c.fill(); }
+		text(c, String(i + 1).padStart(2, " ") + ".", 64, y, 3, col, sh);
+		text(c, mine ? entry.text : name, 136, y, 3, col, sh);
+		const sc = String(score); text(c, sc, 420 - width(sc, 3), y, 3, col, sh);
+		const t = String(tile); text(c, t, 530 - width(t, 3), y, 3, mine ? gold : blue, sh);
+		y += 35;
+	});
+	const foot = entry ? "TYPE YOUR NAME  ENTER = OK" : "ENTER = NEW GAME   ESC = CLOSE";
+	text(c, foot, 300 - width(foot, 2) / 2, 638, 2, blue);
+}
+win("a", false, "HIGH SCORES 4x4", [
+	["ANNA", 41208, 2048], ["BOB", 36512, 2048], ["R5 USER", 31540, 2048], ["", 20112, 2048],
+	["MARIT", 16884, 1024], ["JOOST", 12240, 1024], ["ANNA", 9320, 512], ["BOB", 7716, 512],
+	["SAM", 5124, 512], ["R5 USER", 3288, 256]], { row: 3, text: "LOTTE_" });
+win("b", true, "HIGH SCORES 5x5", [
+	["LOTTE", 88412, 4096], ["ANNA", 61880, 2048], ["R5 USER", 52300, 2048], ["BOB", 40112, 2048],
+	["SAM", 28772, 1024], ["MARIT", 22180, 1024], ["JOOST", 18044, 1024], ["ANNA", 12708, 512],
+	["BOB", 9988, 512], ["SAM", 6120, 512]], null);
+</script>
+</body>
+</html>

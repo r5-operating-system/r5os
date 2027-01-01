@@ -16,6 +16,7 @@
  */
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "r5_isolation_ib.h"
 
 #include <OS.h>
@@ -32,25 +33,32 @@
 static int sIntel = 0;
 
 
+// The render node by the rule every R5 GPU program uses (r5_gpu_node.h).
+// The command buffers exist for AMD and Intel; another driver's node is
+// not opened, so no AMD packet reaches it.
 static int
 gpu_open(void)
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
-	if (fd >= 0) {
+	char node[256];
+	char driver[64];
+	if (r5_gpu_render_node(node, sizeof(node), driver, sizeof(driver)) != 0)
+		return -1;
+	if (strcmp(driver, R5_GPU_FIRST_DRIVER) == 0)
 		sIntel = 0;
-		return fd;
-	}
-	fd = open("/dev/gpu/intel_extreme/0", O_RDWR);
-	if (fd >= 0)
+	else if (strcmp(driver, "intel_extreme") == 0)
 		sIntel = 1;
-	return fd;
+	else {
+		printf("r5-gpu-isolation: no command buffer for %s\n", driver);
+		return -1;
+	}
+	return open(node, O_RDWR);
 }
 
 
 static uint32_t
 ib_dwords(void)
 {
-	return sIntel ? R5_ISOLATION_INTEL_DWORDS : 14;
+	return sIntel ? R5_ISOLATION_INTEL_DWORDS : R5_ISOLATION_AMD_DWORDS;
 }
 
 
@@ -128,7 +136,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 	ib.dwords = dwords;
 	memset(&cs, 0, sizeof(cs));
 	cs.size = (uint32_t)sizeof(cs);
-	cs.version = 1;
+	cs.version = R5_GPU_SEQUENCE_VERSION;
 	cs.context = 1;
 	cs.ib_count = 1;
 	cs.ibs = (uint64_t)(uintptr_t)&ib;
@@ -136,7 +144,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 		return -1;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = cs.sequence;
 	fence.timeout_us = 5000000;
 	return ioctl(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence));
@@ -249,12 +257,12 @@ foreign(void)
 			|| va_map(mine, ibHandle, ibVa, kCommandFlags) != 0)
 			_exit(4);
 		fill_ib((uint32_t*)ibCpu, foreignVa, ibVa + 256ull);
+		volatile uint32_t* readBack
+			= (volatile uint32_t*)((uint8_t*)ibCpu + 256);
+		*readBack = 0xffffffffu;
 		if (sIntel) {
 			/* The job runs to its end in this file's own space: the
 			 * readback is the scratch page's 0, never the owner's 0x5a. */
-			volatile uint32_t* readBack
-				= (volatile uint32_t*)((uint8_t*)ibCpu + 256);
-			*readBack = 0xffffffffu;
 			if (submit_write(mine, ibVa, ib_dwords()) != 0) {
 				fprintf(stderr, "client errno %d\n", errno);
 				_exit(7);
@@ -263,8 +271,13 @@ foreign(void)
 			fflush(stdout);
 			_exit(*readBack == 0 ? 0 : 8);
 		}
-		if (submit_write(mine, ibVa, 14) == 0)
-			_exit(5);
+		if (submit_write(mine, ibVa, ib_dwords()) == 0) {
+			/* AMD's own driver can let the job go on after the fault. Then
+			 * it must not have seen the owner's page. */
+			fprintf(stdout, "client read 0x%08x\n", (unsigned)*readBack);
+			fflush(stdout);
+			_exit(*readBack != 0x5a5a5a5au ? 0 : 5);
+		}
 		fprintf(stderr, "client errno %d\n", errno);
 		// M10: the faulting job stalls the ring; the watchdog then resets
 		// the GPU and marks this context lost (ECANCELED). The client's own

@@ -30,7 +30,7 @@ HaikuDepot_StarBlue artwork (data/artwork/icons), the overlay that marks the
 default printer on the Printers page. This notice covers those bytes too.
 
 The files in haiku-file-icons/ are unmodified HVIF exports of Haiku's
-File_Image_3, File_Video and File_Audio artwork (data/artwork/icons, from the
+File_Image_3 and File_Audio artwork (data/artwork/icons, from the
 haiku-icons collection, commit e67ecc1ac7). user_folder_icons.inc is written
 by scripts/generate-user-folder-icons.py from those files, from Haiku's PDF
 document icon (src/data/mime_db/application/pdf) and from Tracker's folder

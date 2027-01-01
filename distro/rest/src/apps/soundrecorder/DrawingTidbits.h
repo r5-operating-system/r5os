@@ -9,6 +9,11 @@
 #define __DRAWING_TIBITS__
 
 #include <GraphicsDefs.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Rect.h>
+// SPDX-SnippetEnd
 
 rgb_color ShiftColor(rgb_color , float );
 
@@ -55,6 +60,25 @@ void ReplaceTransparentColor(BBitmap *bitmap, rgb_color with);
 // line stays.
 void GrooveColors(rgb_color& shadow, rgb_color& darkShadow, rgb_color& light,
 	rgb_color& lightShadow);
+
+// A thumb of the track or volume slider, a B_CMAP8 picture. In the light
+// colours Draw() draws the original picture, as before. In the dark mode it
+// draws a B_RGBA32 copy whose grays are tints of the panel colour, made again
+// when the panel colour changes, so the thumb follows the groove.
+class BBitmap;
+class BView;
+class ThemedBitmap {
+public:
+						ThemedBitmap(const BBitmap& original);
+						~ThemedBitmap();
+
+			void		Draw(BView* view, BRect source, BRect destination);
+
+private:
+			const BBitmap&	fOriginal;
+			BBitmap*	fDark;
+			rgb_color	fDarkPanel;
+};
 // SPDX-SnippetEnd
 
 #endif

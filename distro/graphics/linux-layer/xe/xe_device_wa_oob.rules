@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The same as xe_wa_oob.rules, for what belongs to the whole card. Linux's file of
+# this name has no licence text and was not opened.
+
+# Not known, and on for all chips from version 20: four writes to a register that
+# does nothing before each read. It costs time and does no harm.
+15015404425	PLATFORM(LUNARLAKE)
+		PLATFORM(BATTLEMAGE)
+		PLATFORM(PANTHERLAKE)
+		PLATFORM(NOVALAKE_S)
+		PLATFORM(NOVALAKE_P)
+
+# i915's i915/intel_clock_gating.c
+22010954014	PLATFORM(DG2)
+# The comment in pc_adjust_freq_bounds() (xe_guc_pc.c): "BMG G21 WA will apply min
+# frequency for both GT0(Graphics) and GT1(Media)".
+14022085890	SUBPLATFORM(BATTLEMAGE, G21)
+
+# Off, because the chips that R5 takes, Lunar Lake and Arc B, do not have it. Intel's
+# own test programs (IGT, MIT, lib/intel_pat.c) use memory type 19 on a chip with this
+# fault. On version 20 and 30 type 19 is reserved; only 35.10 has it (xe_pat.c).
+14026539277	FUNC(r5_xe_not_needed)
+# Off, because it is only for the counters inside the card (xe_oa.c), which R5 does
+# not have.
+14026633728	FUNC(r5_xe_not_needed)
+14026746987	FUNC(r5_xe_not_needed)
+14026779378	FUNC(r5_xe_not_needed)

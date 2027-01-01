@@ -2,9 +2,12 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * R5 GPU interface, version 1.0. The calls are vendor-neutral.
+ * R5 GPU interface, version 2.0. The calls are vendor-neutral.
  * AMD data lives only in the vendor block and in the command stream.
- * A shipped call does not change. A new call is added at the end.
+ * A new call is added at the end. Until the first release candidate a
+ * call changes whenever that is the right fix, together with every caller
+ * in this repository (docs/GPU-ARCHITECTURE.md); from then on, a shipped
+ * call does not change.
  */
 
 #ifndef R5_GPU_H
@@ -12,8 +15,19 @@
 
 #include <stdint.h>
 
-#define R5_GPU_API_MAJOR 1u
+/* 2 (15 Dec 2026, docs/design/GPU-SUBMIT-QUEUE.md): CS_SUBMIT queues the
+ * job and returns a scheduler number at once. Every sequence a program
+ * sees (CS_SUBMIT, FENCE_WAIT, syncobj points, sync files, BO marks, the
+ * fence page) is a scheduler number, no longer a ring number. r5_gpu_cs
+ * and r5_gpu_fence carry version 2; the kernel refuses version 1 with
+ * B_MISMATCHED_VALUES. A library that reads another api_major in GET_INFO does
+ * not use the device. */
+#define R5_GPU_API_MAJOR 2u
+/* 0: the calls of 1.1 (GET_SENSORS, GET_ACTIVITY, GET_CLIENTS). A reader
+ * still tries those and treats an error as "not there". */
 #define R5_GPU_API_MINOR 0u
+/* The struct version of r5_gpu_cs and r5_gpu_fence since API 2. */
+#define R5_GPU_SEQUENCE_VERSION 2u
 
 /* Haiku Drivers.h: B_DEVICE_OP_CODES_END is 9999. The numbers below are
  * that value plus 0x5000, then one fixed number per call. Never reuse one. */
@@ -72,7 +86,26 @@ enum {
 	/* The fence page of this file: read-only, so a wait that is already
 	 * decided needs no call (r5_gpu_fence_page below). Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
-	R5_GPU_FENCE_PAGE = R5_GPU_OP_BASE + 34
+	R5_GPU_FENCE_PAGE = R5_GPU_OP_BASE + 34,
+	/* GPU sensors (docs/design/GPU-SENSORS.md, 13 Dec 2026): temperatures,
+	 * clocks and load, as r5_gpu_sensors below. Answered on the render node
+	 * and on the read-only sensor node /dev/sensors/gpu/<driver>/<n>.
+	 * Older callers never send these opcodes; an older kernel returns an
+	 * error, which a reader treats as "no sensors". */
+	R5_GPU_GET_SENSORS = R5_GPU_OP_BASE + 35,
+	/* Activity of the whole GPU: busy time per engine, memory in use
+	 * (r5_gpu_activity below). */
+	R5_GPU_GET_ACTIVITY = R5_GPU_OP_BASE + 36,
+	/* One team that has the render node open, by cookie, like
+	 * get_next_team_info() (r5_gpu_client below). */
+	R5_GPU_GET_CLIENTS = R5_GPU_OP_BASE + 37,
+	/* Sync files (step I3d): the sequence a syncobj point waits for,
+	 * or a syncobj point that follows a sequence. Older callers
+	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
+	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 38,
+	/* Which job of any file still uses a shared buffer (#5586,
+	 * r5_gpu_bo_fence below). */
+	R5_GPU_BO_FENCE = R5_GPU_OP_BASE + 39
 };
 
 #define R5_GPU_CAP_RENDER 1u
@@ -120,6 +153,14 @@ typedef struct {
 
 #define R5_GPU_DOMAIN_VRAM 1u
 #define R5_GPU_DOMAIN_GTT 2u
+/* AMDGPU_GEM_DOMAIN_OA. No memory: counters inside an AMD card (GFX 11), one for
+ * each page of the size that is asked for. A driver without them refuses it. */
+#define R5_GPU_DOMAIN_OA 4u
+
+/* AMDGPU_GEM_CREATE_NO_CPU_ACCESS, bit 1. No program looks into this VRAM,
+ * so it may be where the processor cannot see it. BO_MAP of it may fail. The
+ * kernel clears the flag when it puts all VRAM where the processor sees it. */
+#define R5_GPU_BO_NO_CPU 2u
 
 /* AMDGPU_GEM_CREATE_CPU_GTT_USWC, bit 2. On a release-supported GPU the
  * kernel makes that GTT area write-combined unless gfx9_wc_gtt is false.
@@ -130,12 +171,23 @@ typedef struct {
 /* AMDGPU_GEM_CREATE_VRAM_CLEARED, bit 3. User VRAM is cleared on every
  * allocation, including a span a previous owner freed. */
 #define R5_GPU_BO_VRAM_CLEARED 8u
+/* AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED: the program is going to look into it.
+ * Only a card where the computer sees a part of its memory (visible_vram_bytes)
+ * does something with it; without it such a buffer moves at the first look. */
+#define R5_GPU_BO_CPU_ACCESS 16u
 
 #define R5_GPU_VA_READ 1u
 #define R5_GPU_VA_WRITE 2u
 #define R5_GPU_VA_EXEC 4u
 /* Linux AMDGPU_VM_PAGE_PRT. Handle 0 is valid only with this flag. */
 #define R5_GPU_VA_PRT 8u
+/* memory_type says how the card keeps this memory in its caches, as a number
+ * of the card's own table (Intel's PAT index). Only a driver whose vendor
+ * block says memory_types takes it. Without the flag the driver chooses. */
+#define R5_GPU_VA_MEMORY_TYPE 16u
+/* AMDGPU_VM_MTYPE_UC: the card does not keep it in its own cache. A driver that
+ * does not do that gives the memory all the same. */
+#define R5_GPU_VA_UNCACHED 32u
 
 /* v6.18 amdgpu_vm.h:175
  *   #define AMDGPU_VA_RESERVED_TRAP_SIZE (2ULL << 12)
@@ -175,11 +227,17 @@ typedef struct {
 	uint32_t	func;
 	uint32_t	subsystem_vendor;
 	uint32_t	subsystem_device;
-	/* Live buffer bytes. Visible VRAM is the whole BAR on this APU. */
+	/* Live buffer bytes. */
 	uint64_t	vram_usage;
 	uint64_t	visible_vram_usage;
 	uint64_t	gtt_usage;
+	/* The part of vram_bytes that the computer sees, for a card that shows its
+	 * memory through a small window; 0: all of it. */
+	uint64_t	visible_vram_bytes;
 } r5_gpu_info;
+/* GET_INFO writes r5_gpu_info, then the vendor block of vendor_block_size
+ * bytes, then r5_gpu_engine_table (below, "Rings and video formats"), as far
+ * as the caller's buffer goes. */
 
 /* AMDGPU_FAMILY_RV from libdrm amdgpu_drm.h. The vendor block below is that
  * header's drm_amdgpu_info_device, plus the firmware and HW_IP queries. */
@@ -301,6 +359,10 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	offset;
 	uint32_t	value;
+	/* drm_amdgpu_info's read_mmr_reg.instance: which of the engines of the card.
+	 * Only the driver with AMD's own core looks at it. */
+	uint32_t	instance;
+	uint32_t	_pad;
 } r5_gpu_read_reg;
 
 typedef struct {
@@ -328,8 +390,10 @@ typedef struct {
 	uint64_t	bo_offset;
 	uint64_t	map_bytes;
 	uint32_t	flags;
-	uint32_t	_pad;
+	uint32_t	memory_type;	/* with R5_GPU_VA_MEMORY_TYPE */
 } r5_gpu_va;
+/* VA_UNMAP with gpu_va, bo_offset and map_bytes 0 takes the buffer away from
+ * every address it has. */
 
 typedef struct {
 	uint64_t	gpu_va;
@@ -341,7 +405,13 @@ typedef struct {
  * is greater than 0 and point has caught up. submitted 0 means it was
  * reset or never submitted. A job stores its own sequence, and submitted
  * rises at submit time. point rises at retire. R5_GPU_CS_SYNC_BINARY
- * marks that wait or signal. */
+ * marks that wait or signal.
+ *
+ * API 2: version is R5_GPU_SEQUENCE_VERSION. sequence (out) is the job's
+ * scheduler number, handed out in order for the whole device. The job may
+ * still wait in its file's queue for its waits or for ring room; a job
+ * that fails there is done, its signal points are set, and its file is
+ * lost (CS_SUBMIT and FENCE_WAIT then return ECANCELED). */
 #define R5_GPU_CS_SYNC_BINARY 1u
 
 typedef struct {
@@ -350,6 +420,9 @@ typedef struct {
 	uint64_t	point;
 } r5_gpu_cs_sync;
 
+/* ring: 0, or another usable ring of r5_gpu_engine_table. Every indirect
+ * buffer of the job goes to that ring. Jobs on two rings run next to each
+ * other, also those of one file; only sync objects give an order. */
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
@@ -368,7 +441,8 @@ typedef struct {
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
-	uint64_t	sequence;
+	uint64_t	sequence;	/* a scheduler number; done when that job
+					 * retired or ended */
 	uint64_t	timeout_us;
 } r5_gpu_fence;
 
@@ -539,21 +613,53 @@ typedef struct {
 	uint32_t	wake;
 } r5_gpu_ih_counts;
 
-/* The scanout surface, mapped into the caller's GPU address space.
- * The kernel fills every field except size and version. handle is the
- * existing framebuffer, not a new allocation. The kernel allows the call
- * only when the calling team's executable, from the team info, is
- * app_server. Anyone else gets B_NOT_ALLOWED. */
+/* R5_GPU_SCANOUT_BO: a buffer the display can show, mapped read and write
+ * into the caller's context 1. The kernel allows the call only when the
+ * calling team's executable, from the team info, is app_server. Anyone
+ * else gets B_NOT_ALLOWED. One struct for the picture on screen and a new
+ * buffer (15 Dec 2026, page flip and one scanout buffer per screen); size
+ * is sizeof(r5_gpu_scanout). which picks the buffer:
+ *
+ * R5_GPU_SCANOUT_MAIN: the picture on screen, the frame buffer the driver
+ * already shows, borrowed. width, height, bytes_per_row and format are
+ * out.
+ * R5_GPU_SCANOUT_NEW: a new buffer in VRAM, cleared, owned by the calling
+ * file like a BO_CREATE buffer (BO_FREE gives it back) and counted in the
+ * file's VRAM, or in its shared memory on a GPU without VRAM. width, height,
+ * bytes_per_row and format are in; bytes_per_row is at least width * 4 and a
+ * multiple of
+ * R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
+ * R5_GPU_SCANOUT_MAX_BYTES. R5's own driver refuses it without VRAM. format is
+ * B_RGB32 (0 means the same), or R5_GPU_SCANOUT_RGB10 for a screen in HDR, which
+ * only a maker's own driver knows.
+ *
+ * Out for both: handle, gpu_va, bytes, and display_offset, the offset in
+ * the VRAM window that the graphics driver's display engine reads (the
+ * accelerant adds its frame buffer base). With a maker's own driver
+ * (amd_gpu) it is a number that only its accelerant knows. The kernel only hands
+ * out the
+ * buffer; showing it (a page flip at the next vertical blank) is the
+ * accelerant's. A buffer that is on screen must be replaced on screen
+ * before BO_FREE. flags is 0. */
+#define R5_GPU_SCANOUT_MAIN 0u
+#define R5_GPU_SCANOUT_NEW 1u
+#define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
+#define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
+/* 32 bits for a pixel: 10 for red, the lowest, 10 for green, 10 for blue, 2 unused.
+ * Not B_RGB30, which has blue there. */
+#define R5_GPU_SCANOUT_RGB10 0x52350001u
 typedef struct {
 	uint32_t	size;
-	uint32_t	version;
-	uint32_t	handle;
-	uint32_t	width;
+	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
+	uint32_t	handle;		/* out */
+	uint32_t	width;		/* in (NEW) or out (MAIN) */
 	uint32_t	height;
 	uint32_t	bytes_per_row;
-	uint32_t	format;
-	uint64_t	gpu_va;
-	uint64_t	bytes;
+	uint32_t	format;		/* B_RGB32 or R5_GPU_SCANOUT_RGB10 */
+	uint32_t	flags;		/* in: 0 */
+	uint64_t	gpu_va;		/* out */
+	uint64_t	bytes;		/* out */
+	uint64_t	display_offset;	/* out */
 } r5_gpu_scanout;
 
 /* M11 step 3b: sharing a buffer with app_server (docs/APP-SERVER-
@@ -593,14 +699,17 @@ typedef struct {
 } r5_gpu_bo_import;
 
 /* R5_GPU_BO_PRESENT_MARK (+ 32) */
-#define R5_GPU_MARK_SET 1u	/* exporter: record the file's last submit */
+#define R5_GPU_MARK_SET 1u	/* exporter: record the last submit on ring 0 */
 #define R5_GPU_MARK_GET 2u	/* importer: read what was recorded */
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
 	uint32_t	handle;		/* in: the caller's own handle */
 	uint32_t	op;		/* in: SET or GET */
-	uint64_t	sequence;	/* out: the ring number recorded */
+	/* out: the scheduler number recorded, 0 for none. Only ring 0
+	 * counts, the graphics ring: a job on another ring is work for a
+	 * later picture, or ring 0's job waited for it. */
+	uint64_t	sequence;
 } r5_gpu_bo_mark;
 
 
@@ -673,8 +782,10 @@ typedef struct {
 	uint32_t	flags;		/* R5_GPU_FENCE_GONE, R5_GPU_FENCE_CLOSED */
 	uint32_t	generation;	/* new for each file that gets the block */
 	uint32_t	slot_count;	/* R5_GPU_FENCE_SLOTS; handle n is slot n - 1 */
-	/* The highest sequence of this file's own jobs that the kernel has
-	 * retired. Every job up to it is done: the ring retires in order. */
+	/* The highest scheduler number of this file's own jobs that the
+	 * kernel has retired. Every job of this file up to it is done, on
+	 * every ring: when a later job on another ring is done first, this
+	 * stops before the oldest job that still runs. */
 	uint64_t	retired;
 	uint8_t		_reserved[32];
 	r5_gpu_fence_slot	slot[R5_GPU_FENCE_SLOTS];
@@ -709,7 +820,7 @@ r5_gpu_fence_wait_checked(const r5_gpu_fence_slot* slot, uint64_t target,
 		return 0;
 	if ((waitFlags & R5_GPU_WAIT_FOR_SUBMIT) != 0)
 		return 1;
-	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0)
+	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0)
 		submitted = slot->submitted > 0;
 	else
 		submitted = slot->submitted >= target;
@@ -721,7 +832,7 @@ static inline int
 r5_gpu_fence_wait_one(const r5_gpu_fence_slot* slot, uint64_t target,
 	uint32_t waitFlags)
 {
-	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0;
+	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0;
 	if ((waitFlags & R5_GPU_WAIT_AVAILABLE) != 0) {
 		/* The submitted point, never blocked by a job. */
 		if (binary)
@@ -820,8 +931,10 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
  * repeated here.
  *
  * The engines are those the kernel submits to. An engine's ring is the
- * CS_SUBMIT ring field for it. In phase 1 that is the render engine only,
- * ring 0. */
+ * CS_SUBMIT ring field for it. The render engine is ring 0. R5's own driver
+ * has only that one. Intel's driver as a core also gives the video engines,
+ * from ring 1 on, for a card that has video on in r5_gpu_maker.h, or
+ * when the settings say "gpu_maker_video true". */
 #define R5_GPU_VENDOR_INTEL 0x8086u
 #define R5_GPU_INTEL_INFO_VERSION 1u
 
@@ -842,6 +955,23 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 /* platform: the kernel's device table row. 0 is a device the table does
  * not name. */
 #define R5_GPU_INTEL_PLATFORM_COMETLAKE 1u
+#define R5_GPU_INTEL_PLATFORM_BROADWELL 2u
+#define R5_GPU_INTEL_PLATFORM_SKYLAKE 3u
+#define R5_GPU_INTEL_PLATFORM_BROXTON 4u
+#define R5_GPU_INTEL_PLATFORM_KABYLAKE 5u
+#define R5_GPU_INTEL_PLATFORM_GEMINILAKE 6u
+#define R5_GPU_INTEL_PLATFORM_COFFEELAKE 7u
+#define R5_GPU_INTEL_PLATFORM_ICELAKE 8u
+#define R5_GPU_INTEL_PLATFORM_ELKHARTLAKE 9u
+#define R5_GPU_INTEL_PLATFORM_JASPERLAKE 10u
+#define R5_GPU_INTEL_PLATFORM_TIGERLAKE 11u
+#define R5_GPU_INTEL_PLATFORM_ROCKETLAKE 12u
+#define R5_GPU_INTEL_PLATFORM_ALDERLAKE_S 13u	/* and Raptor Lake S */
+#define R5_GPU_INTEL_PLATFORM_ALDERLAKE_P 14u	/* and Raptor Lake P and U */
+#define R5_GPU_INTEL_PLATFORM_LUNARLAKE 15u
+#define R5_GPU_INTEL_PLATFORM_BATTLEMAGE 16u	/* Arc B */
+#define R5_GPU_INTEL_PLATFORM_METEORLAKE 17u	/* and Arrow Lake */
+#define R5_GPU_INTEL_PLATFORM_ALCHEMIST 18u	/* Arc A */
 
 /* flags */
 #define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */
@@ -850,6 +980,17 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
  * batch. 1 is i915's skl_mocs_table for every Gen 9 big core, unused
  * places filled with entry 1 (step T of the plan). */
 #define R5_GPU_INTEL_MOCS_GEN9 1u
+/* The other tables of i915 (get_mocs_settings()). 0: the chip has none. */
+#define R5_GPU_INTEL_MOCS_GEN9_LP 2u	/* Broxton, Gemini Lake */
+#define R5_GPU_INTEL_MOCS_GEN11 3u
+#define R5_GPU_INTEL_MOCS_TIGERLAKE 4u	/* and Rocket Lake */
+#define R5_GPU_INTEL_MOCS_GEN12 5u
+#define R5_GPU_INTEL_MOCS_METEORLAKE 6u	/* and Arrow Lake */
+
+/* huc: the small processor for video. H.265 needs it. */
+#define R5_GPU_INTEL_HUC_OFF 0u		/* the driver did not ask for it */
+#define R5_GPU_INTEL_HUC_RUNS 1u
+#define R5_GPU_INTEL_HUC_FAILED 2u	/* no firmware, or it does not start */
 
 typedef struct {
 	uint16_t	engine_class;		/* R5_GPU_INTEL_ENGINE_* */
@@ -862,7 +1003,7 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	device_id;		/* PCI device */
 	uint32_t	revision;		/* PCI revision */
-	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90 */
+	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90, 12.70 is 127 */
 	uint32_t	platform;		/* R5_GPU_INTEL_PLATFORM_* */
 	uint32_t	flags;			/* R5_GPU_INTEL_HAS_* */
 	uint32_t	mocs_version;		/* R5_GPU_INTEL_MOCS_* */
@@ -875,14 +1016,45 @@ typedef struct {
 	uint32_t	slice_mask;
 	uint32_t	subslice_mask[R5_GPU_INTEL_MAX_SLICES];
 	uint16_t	eu_mask[R5_GPU_INTEL_MAX_SLICES][R5_GPU_INTEL_MAX_SUBSLICES];
-	/* The per-file address space (full 48-bit PPGTT: 1 << 48) and the
-	 * global GTT (i915's GET_APERTURE). */
+	/* The per-file address space (1 << 48; 1 << 36 on Elkhart Lake and
+	 * Jasper Lake) and the global GTT (i915's GET_APERTURE). */
 	uint64_t	ppgtt_bytes;
 	uint64_t	ggtt_bytes;
 	uint32_t	engine_count;
-	uint32_t	_pad;
+	uint32_t	huc;			/* R5_GPU_INTEL_HUC_* */
 	r5_gpu_intel_engine	engine[R5_GPU_INTEL_MAX_ENGINES];
 } r5_gpu_intel_info;
+
+/* The cards of Intel's driver xe, graphics 20 and later (30 Dec 2026,
+ * docs/design/GPU-LINUX-CORE.md, section 18): vendor_block_version is
+ * R5_GPU_INTEL_XE_INFO_VERSION, and the block is r5_gpu_intel_xe_info with a
+ * table of table_bytes after it. It begins with r5_gpu_intel_info, whose
+ * version is the same. The masks have one bit for each part that the card has;
+ * eu_mask is about every such part. */
+#define R5_GPU_INTEL_XE_INFO_VERSION 2u
+
+/* flags */
+#define R5_GPU_INTEL_XE_HAS_L3_MASK 1u	/* l3_mask is known */
+#define R5_GPU_INTEL_XE_EU_SIMD16 2u	/* a bit of eu_mask is a wide unit */
+
+typedef struct {
+	r5_gpu_intel_info	common;
+	uint32_t	flags;			/* R5_GPU_INTEL_XE_* */
+	uint32_t	graphics_major;		/* what the card itself says it is */
+	uint32_t	graphics_minor;
+	uint32_t	graphics_revision;
+	uint32_t	va_bits;		/* of an address on the card */
+	uint32_t	min_alignment;		/* of the size of a buffer, in bytes */
+	uint32_t	memory_types;		/* numbers for r5_gpu_va.memory_type */
+	uint32_t	submission_version[3];	/* of the card's own program for jobs */
+	uint64_t	visible_vram_bytes;	/* what the processor sees of its memory */
+	uint32_t	geometry_mask[4];
+	uint32_t	compute_mask[4];
+	uint32_t	l3_mask[2];
+	uint32_t	eu_mask[2];
+	uint32_t	_pad;
+	uint32_t	table_bytes;		/* Intel's table about the chip */
+} r5_gpu_intel_xe_info;
 
 /* READ_REG on Intel: the render engine's timestamp, low and high half
  * (i915's RING_TIMESTAMP and RING_TIMESTAMP_UDW of RENDER_RING_BASE). The
@@ -890,5 +1062,226 @@ typedef struct {
  * I915_REG_READ_8B_WA does: high, low, high. */
 #define R5_GPU_INTEL_REG_TIMESTAMP 0x2358u
 #define R5_GPU_INTEL_REG_TIMESTAMP_HI 0x235cu
+
+/* GPU sensors, activity and clients (docs/design/GPU-SENSORS.md, 13 Dec
+ * 2026). Vendor-neutral: each backend fills what its card has and leaves
+ * the rest out. A kind or engine number never changes; new ones are added
+ * at the end. */
+
+/* Sensor kinds. The unit follows from the kind. */
+#define R5_GPU_SENSOR_TEMP_EDGE 1u		/* milli-degree Celsius */
+#define R5_GPU_SENSOR_TEMP_JUNCTION 2u	/* milli-degree Celsius, hottest */
+#define R5_GPU_SENSOR_TEMP_MEMORY 3u	/* milli-degree Celsius */
+#define R5_GPU_SENSOR_CLOCK_GFX 4u		/* kHz, current */
+#define R5_GPU_SENSOR_CLOCK_MEMORY 5u	/* kHz, current */
+#define R5_GPU_SENSOR_LOAD_GFX 6u		/* per mille, the firmware's figure */
+#define R5_GPU_SENSOR_POWER 7u			/* milliwatt (not filled yet) */
+#define R5_GPU_SENSOR_FAN 8u			/* rpm (not filled yet) */
+
+/* Why the GPU is slower than it could be, grouped as Linux's
+ * smu_cmn_get_indep_throttler_status() groups the firmware bits. */
+#define R5_GPU_THROTTLE_THERMAL 1u
+#define R5_GPU_THROTTLE_POWER 2u
+#define R5_GPU_THROTTLE_CURRENT 4u
+#define R5_GPU_THROTTLE_OTHER 8u
+
+#define R5_GPU_SENSOR_MAX 16u
+#define R5_GPU_SENSORS_VERSION 1u
+
+typedef struct {
+	uint32_t	kind;		/* R5_GPU_SENSOR_* */
+	uint32_t	flags;		/* 0 */
+	int64_t		value;		/* the kind's unit */
+} r5_gpu_sensor;
+
+/* R5_GPU_GET_SENSORS. The caller fills size and version. A sensor the
+ * card does not have is left out; count 0 is a valid answer. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_SENSORS_VERSION */
+	uint32_t	count;		/* out */
+	uint32_t	throttle;	/* out: R5_GPU_THROTTLE_*, 0 none or unknown */
+	uint64_t	time;		/* out: system_time() of the reading */
+	uint8_t		_reserved[32];
+	r5_gpu_sensor	sensor[R5_GPU_SENSOR_MAX];
+} r5_gpu_sensors;
+
+/* Engine classes. */
+#define R5_GPU_ENGINE_3D 1u
+#define R5_GPU_ENGINE_COMPUTE 2u
+#define R5_GPU_ENGINE_COPY 3u
+#define R5_GPU_ENGINE_VIDEO_DEC 4u
+#define R5_GPU_ENGINE_VIDEO_ENC 5u
+#define R5_GPU_ENGINE_MAX 8u
+
+/* busy_ns is measured by the R5 GPU core from its own jobs. */
+#define R5_GPU_ACTIVITY_MEASURED 1u
+/* percent_x100 is the firmware's own figure. */
+#define R5_GPU_ACTIVITY_FIRMWARE 2u
+
+#define R5_GPU_ACTIVITY_VERSION 1u
+
+typedef struct {
+	uint32_t	engine;		/* R5_GPU_ENGINE_* */
+	uint32_t	flags;		/* R5_GPU_ACTIVITY_* */
+	uint64_t	busy_ns;	/* rises only; 0 at driver start */
+	int32_t		percent_x100;	/* firmware figure, -1 when none */
+	uint32_t	_pad;
+} r5_gpu_engine_activity;
+
+/* R5_GPU_GET_ACTIVITY. Load is the rise of busy_ns between two readings
+ * over the time between them. Only engines the core submits to, or that
+ * have a firmware figure, are listed. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_ACTIVITY_VERSION */
+	uint32_t	engine_count;	/* out */
+	uint32_t	capabilities;	/* out: R5_GPU_CAP_* as GET_INFO */
+	uint32_t	vendor;		/* out: PCI vendor */
+	uint32_t	device;		/* out: PCI device */
+	uint64_t	time;		/* out: system_time() of the reading */
+	uint64_t	vram_total;	/* out: bytes */
+	uint64_t	vram_used;
+	uint64_t	shared_total;	/* out: GART the GPU may use, bytes */
+	uint64_t	shared_used;
+	char		name[64];	/* out: the card, from the device table */
+	/* out: the maker's driver that draws, "i915" or "amdgpu"; empty when
+	 * R5's own driver draws. Since 29 Dec 2026; reserved and 0 before. */
+	char		driver[32];
+	r5_gpu_engine_activity	engine[R5_GPU_ENGINE_MAX];
+} r5_gpu_activity;
+
+#define R5_GPU_CLIENT_VERSION 1u
+
+/* R5_GPU_GET_CLIENTS. Start with cookie 0. Each call returns the next team
+ * that has the render node open and moves cookie on; B_BAD_VALUE when there
+ * is none left, as get_next_team_info(). busy_ns adds up the team's own
+ * jobs. A buffer counts for the team that made it. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_CLIENT_VERSION */
+	int32_t		cookie;		/* in and out */
+	int32_t		team;		/* out */
+	uint32_t	uid;		/* out */
+	uint32_t	files;		/* out: open files of the render node */
+	uint64_t	busy_ns[R5_GPU_ENGINE_MAX];	/* index = engine - 1 */
+	uint64_t	vram_bytes;
+	uint64_t	shared_bytes;
+	uint8_t		_reserved[32];
+} r5_gpu_client;
+
+/* R5_GPU_SYNCOBJ_FENCE (+ 38), added 13 Dec 2026 (step I3d of
+ * docs/design/INTEL-GPU-PLAN.md). A sync file of the R5 DRM library is a
+ * scheduler number of one device (API 2): done when that job retired or
+ * ended. The numbers belong to the device, not to a file, so any file of
+ * that device can wait for one (R5_GPU_FENCE_WAIT).
+ *
+ * GET: sequence is the scheduler number after which the syncobj handle at
+ * point (0: a binary syncobj) is signalled, 0 when it is signalled now.
+ * An unknown handle is B_ENTRY_NOT_FOUND; a point that no job and no
+ * signal has reached yet (a binary syncobj without a fence, a timeline
+ * point not submitted) is B_BAD_VALUE, as Linux's
+ * drm_syncobj_export_sync_file() returns EINVAL.
+ *
+ * SET: the syncobj handle at point (0: binary) is signalled when job
+ * sequence is done. A sequence of 0, or one already done, signals it
+ * now; a number never handed out is B_BAD_VALUE. As SYNCOBJ_TRANSFER,
+ * the point joins the job with that sequence, so a binary syncobj that a
+ * later job also lists still follows that later job. flags is 0. */
+#define R5_GPU_SYNC_FENCE_GET 1u
+#define R5_GPU_SYNC_FENCE_SET 2u
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;
+	uint32_t	op;			/* R5_GPU_SYNC_FENCE_GET or _SET */
+	uint32_t	handle;		/* in: the caller's own syncobj */
+	uint64_t	point;		/* in: 0 for a binary syncobj */
+	uint64_t	sequence;	/* GET out, SET in: a scheduler number; 0 is done */
+	uint32_t	flags;		/* in: 0 */
+	uint32_t	_pad;
+} r5_gpu_syncobj_fence;
+
+
+/* R5_GPU_BO_FENCE (+ 39), added 23 Dec 2026 (#5586): the jobs of every file
+ * that use a buffer more than one file has. What Linux keeps in the
+ * buffer's dma_resv, for the few buffers that are shared.
+ *
+ * SET: the caller's own job sequence uses the count buffers in handles.
+ * The library calls it right after CS_SUBMIT, before the program hears
+ * that its batch was submitted. A job that is done already is B_OK.
+ *
+ * GET: sequence (out) is the highest scheduler number, at most up_to, of a
+ * job not done yet that uses handles[0]; 0 when there is none. Jobs from
+ * before the buffer's last BO_EXPORT count through the exporter's last job
+ * at that moment. up_to 0 means "now", and the kernel writes the number it
+ * took back, so a caller waits for what it found with FENCE_WAIT and asks
+ * again with the same up_to until sequence is 0: files finish out of order,
+ * and work submitted after the first GET is not waited for.
+ *
+ * A caller that never sends SET (the AMD front end) changes nothing. */
+#define R5_GPU_BO_FENCE_SET 1u
+#define R5_GPU_BO_FENCE_GET 2u
+#define R5_GPU_BO_FENCE_HANDLES 16u
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* 1 */
+	uint32_t	op;			/* R5_GPU_BO_FENCE_SET or _GET */
+	uint32_t	count;		/* in: handles used; GET: 1 */
+	uint64_t	sequence;	/* SET in, GET out: a scheduler number */
+	uint64_t	up_to;		/* GET in and out; SET: 0 */
+	uint32_t	handles[R5_GPU_BO_FENCE_HANDLES];	/* the caller's own */
+} r5_gpu_bo_fence;
+
+/* Rings and video formats (docs/design/VIDEO-DECODE.md, step A2). The last
+ * part of GET_INFO's answer, at sizeof(r5_gpu_info) + vendor_block_size.
+ * After the vendor block, so that r5_gpu_info and the vendor blocks keep
+ * their places. size 0: the driver has no table; then ring 0, the 3D ring,
+ * is the only one, and there are no video formats. */
+#define R5_GPU_ENGINE_INFO_VERSION 1u
+#define R5_GPU_RING_MAX 4u
+#define R5_GPU_VIDEO_FORMAT_MAX 16u
+
+/* flags of a ring */
+#define R5_GPU_RING_USABLE 1u	/* CS_SUBMIT takes jobs for it now */
+
+typedef struct {
+	uint32_t	engine;		/* R5_GPU_ENGINE_* */
+	uint32_t	ring;		/* the number for CS_SUBMIT */
+	uint32_t	flags;		/* R5_GPU_RING_* */
+	/* What CS_SUBMIT asks of an indirect buffer, in bytes. */
+	uint32_t	address_align;
+	uint32_t	size_align;
+	uint32_t	_pad;
+} r5_gpu_ring;
+
+#define R5_GPU_VIDEO_H264 1u
+#define R5_GPU_VIDEO_H265 2u
+#define R5_GPU_VIDEO_VP9 3u
+#define R5_GPU_VIDEO_AV1 4u
+
+/* bits: bit n is set when the engine takes n + 1 bits per sample, so
+ * these two are 8 and 10 bits. */
+#define R5_GPU_VIDEO_8BIT (1u << 7)
+#define R5_GPU_VIDEO_10BIT (1u << 9)
+
+typedef struct {
+	uint32_t	codec;		/* R5_GPU_VIDEO_* */
+	uint32_t	engine;		/* R5_GPU_ENGINE_VIDEO_DEC or _ENC */
+	uint32_t	bits;
+	uint32_t	max_width;
+	uint32_t	max_height;
+	/* As the codec's standard writes it (H.264 5.2 is 52, H.265 6.2 is
+	 * 186). 0: the driver names none. */
+	uint32_t	max_level;
+} r5_gpu_video_format;
+
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;
+	uint32_t	ring_count;
+	uint32_t	format_count;
+	r5_gpu_ring		ring[R5_GPU_RING_MAX];
+	r5_gpu_video_format	format[R5_GPU_VIDEO_FORMAT_MAX];
+} r5_gpu_engine_table;
 
 #endif

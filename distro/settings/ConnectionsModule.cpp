@@ -58,6 +58,8 @@
 #include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
+#include <NetServer.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
@@ -81,6 +83,7 @@
 #include <vector>
 
 #include "AccountAdmin.h"
+#include <AdminLock.h>
 #include "IPAddressControl.h"
 #include "MediaTypes.h"
 
@@ -148,18 +151,21 @@ struct AddressSetup {
 struct InterfaceSetup {
 	BString		name;
 	bool		up;
+	bool		disabled;	// in the settings file: off after a start too
 	AddressSetup ipv4;
 	AddressSetup ipv6;
 
 	InterfaceSetup()
 		:
-		up(true)
+		up(true),
+		disabled(false)
 	{
 	}
 
 	bool operator==(const InterfaceSetup& other) const
 	{
-		return up == other.up && ipv4 == other.ipv4 && ipv6 == other.ipv6;
+		return up == other.up && disabled == other.disabled
+			&& ipv4 == other.ipv4 && ipv6 == other.ipv6;
 	}
 
 	bool operator!=(const InterfaceSetup& other) const
@@ -657,7 +663,8 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 	else
 		interface.AddAddress(address);
 
-	message.MakeEmpty();
+	// The rest of the entry stays: "disabled", and the networks to join.
+	message.RemoveName("address");
 	status_t status = interface.GetMessage(message);
 	if (status != B_OK)
 		return status;
@@ -665,15 +672,46 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 }
 
 
-// The Disable button of the Network program.
+static bool
+read_disabled(const char* name)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	return settings.GetInterface(name, message) == B_OK
+		&& message.GetBool("disabled", false);
+}
+
+
+// net_server leaves a card with this mark down and without an address, and
+// sets it up as soon as the mark is gone.
+static status_t
+apply_disabled(const char* name, bool disabled)
+{
+	BNetworkSettings settings;
+	BMessage message;
+	settings.GetInterface(name, message);
+	message.RemoveName("disabled");
+	status_t status = message.SetString("device", name);
+	if (status == B_OK && disabled)
+		status = message.AddBool("disabled", true);
+	if (status != B_OK)
+		return status;
+	return settings.AddInterface(message);
+}
+
+
+// The Disable button of the Network program. net_server does it, because the
+// kernel lets only root do it. On, it also removes "disabled" from the file.
 static status_t
 apply_up(const char* name, bool up)
 {
-	BNetworkInterface interface(name);
-	uint32 flags = interface.Flags();
-	if (((flags & IFF_UP) != 0) == up)
-		return B_OK;
-	return interface.SetFlags(up ? flags | IFF_UP : flags & ~IFF_UP);
+	BMessage request(kMsgSetInterfaceUp);
+	request.AddString("device", name);
+	request.AddBool("up", up);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kNetServerSignature), &request,
+		&reply);
+	return status == B_OK ? reply.GetInt32("status", B_ERROR) : status;
 }
 
 
@@ -1098,7 +1136,8 @@ DnsWindow::_ShowHint(const char* text, bool problem)
 class ConnectionsView;
 
 
-class ConnectionsModule : public SettingsModule {
+class ConnectionsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ConnectionsModule();
 
@@ -1107,8 +1146,8 @@ public:
 									{ return B_TRANSLATE("Connections"); }
 	virtual	const char*			Category() const { return "network"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Wired connections, "
-										"addresses, and DNS"); }
+									{ return B_TRANSLATE("Ethernet, IP addresses "
+										"and DNS"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("network ethernet ip "
 										"ipv4 ipv6 dhcp dns address router",
@@ -1124,6 +1163,8 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	bool				CanRemakePage(BView* page) const;
 
 			void				ClearView() { fView = NULL; }
 			SettingsContext*	Context() const { return fContext; }
@@ -1179,6 +1220,8 @@ public:
 			void				SyncList();
 			// One line under DNS; empty clears it.
 			void				ShowProblem(const char* text);
+			// An address was typed and waits for Apply.
+			bool				HasTypedAddress() const;
 
 private:
 			BBox*				_Box(const char* name, const char* title,
@@ -1195,7 +1238,8 @@ private:
 			void				_ShowLive();
 			void				_UpdateEnabled();
 			void				_ShowManualRows(const InterfaceSetup& setup);
-			void				_ReadFields(int family, AddressSetup& setup);
+			void				_ReadFields(int family,
+									AddressSetup& setup) const;
 			void				_FillManual6(const char* name);
 			const InterfaceSetup* _Selected() const;
 
@@ -1252,8 +1296,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 		grid);
 	fList = new BListView("connections list");
 	fList->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("connections scroll", fList, 0,
-		false, false);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("connections scroll", fList);
 	grid->GridLayout()->AddView(scroll, 0, 0);
 	// What is wrong, or what failed, under the list: the room the list
 	// leaves free, so the page does not grow (it fits 1030 by 610). It
@@ -1317,7 +1361,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	// IPv4 and IPv6 are built as InterfaceAddressView of the Network
 	// program builds them: the labels right-aligned through the layout
-	// builder, Apply in its own row under the grid.
+	// builder, Apply in its own row under the grid. The rows stand as close
+	// as in the card above, so the page fits 1030 by 610 with Apply (#5921).
 	float minimumWidth = be_control_look->DefaultItemSpacing() * 15;
 
 	// IPv4
@@ -1336,12 +1381,13 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply4->AddInt32("family", AF_INET);
 	fApply4 = new BButton("apply4", B_TRANSLATE("Apply"), apply4);
 	BLayoutBuilder::Group<>(group4)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode4, 0, 0, B_ALIGN_RIGHT)
 			.AddTextControl(fAddress4, 0, 1, B_ALIGN_RIGHT)
 			.AddTextControl(fMask4, 0, 2, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter4, 0, 3, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply4)
@@ -1370,7 +1416,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply6->AddInt32("family", AF_INET6);
 	fApply6 = new BButton("apply6", B_TRANSLATE("Apply"), apply6);
 	BLayoutBuilder::Group<>(group6)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode6, 0, 0, B_ALIGN_RIGHT)
 			.Add(fAddressesLabel, 0, 1)
 			.Add(fAddresses6, 1, 1)
@@ -1378,6 +1424,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 			.AddTextControl(fMask6, 0, 3, B_ALIGN_RIGHT)
 			.AddTextControl(fRouter6, 0, 4, B_ALIGN_RIGHT)
 			.End()
+		.AddStrut(u * 6)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fApply6)
@@ -1423,13 +1470,16 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, u * 12)
 		.Add(listBox)
-		.AddGroup(B_VERTICAL, u * 12)
-			.Add(fDeviceBox)
-			.AddGroup(B_HORIZONTAL, u * 12)
-				.Add(box4, 1)
-				.Add(box6, 1)
+		// the glue in a group of its own, or there is another 12 below DNS
+		.AddGroup(B_VERTICAL, 0)
+			.AddGroup(B_VERTICAL, u * 12)
+				.Add(fDeviceBox)
+				.AddGroup(B_HORIZONTAL, u * 12)
+					.Add(box4, 1)
+					.Add(box6, 1)
+					.End()
+				.Add(boxDns)
 				.End()
-			.Add(boxDns)
 			.AddGlue()
 			.End();
 }
@@ -1465,7 +1515,7 @@ ConnectionsView::_AddressBox(const char* name, const char* title,
 	float u = network_unit();
 	BBox* box = new FilledBox(name);
 	box->SetLabel(new BoxTitle(title));
-	group = new BGroupView(B_VERTICAL, u * 6);
+	group = new BGroupView(B_VERTICAL, 0);
 	group->SetViewColor(network_box_fill());
 	group->GroupLayout()->SetInsets(u * 12, u * 8, u * 12, u * 12);
 	box->AddChild(group);
@@ -1624,6 +1674,7 @@ ConnectionsView::SyncList()
 			fList->Select(select);
 	}
 	_ShowLive();
+	_UpdateEnabled();
 }
 
 
@@ -1712,12 +1763,13 @@ ConnectionsView::_ShowSelected()
 {
 	ConnectionItem* item = dynamic_cast<ConnectionItem*>(
 		fList->ItemAt(fList->CurrentSelection()));
-	if (item == NULL)
-		return;
-	fSelected = item->Name();
+	if (item != NULL)
+		fSelected = item->Name();
 	const InterfaceSetup* setup = _Selected();
-	if (setup == NULL)
+	if (item == NULL || setup == NULL) {
+		_UpdateEnabled();
 		return;
+	}
 
 	fUp->SetLabel(kind_of(setup->name));
 	fUp->SetValue(setup->up ? B_CONTROL_ON : B_CONTROL_OFF);
@@ -1823,34 +1875,37 @@ ConnectionsView::_ShowLive()
 }
 
 
-// The Settings window grays a locked page. While the lock is closed the
-// page leaves the controls alone; the window sends kMsgRefreshPage when
-// it opens.
+// The Settings window grays and marks what is still enabled on a locked page,
+// so this also says, with the lock closed, what an open lock would not enable:
+// the fields of an automatic address, and everything of a card when none is
+// selected.
 void
 ConnectionsView::_UpdateEnabled()
 {
 	SettingsContext* context = fModule->Context();
-	if (context == NULL || !context->AdminChangeAllowed())
-		return;
+	bool unlocked = context != NULL && context->AdminChangeAllowed();
 	const InterfaceSetup* setup = _Selected();
-	if (setup == NULL)
-		return;
 
-	bool manual4 = setup->ipv4.mode == kModeManual;
-	bool manual6 = setup->ipv6.mode == kModeManual;
-	fAddress4->SetEnabled(manual4);
-	fMask4->SetEnabled(manual4);
-	fRouter4->SetEnabled(manual4);
-	fApply4->SetEnabled(manual4);
-	fAddress6->SetEnabled(manual6);
-	fMask6->SetEnabled(manual6);
-	fRouter6->SetEnabled(manual6);
-	fApply6->SetEnabled(manual6);
+	r5_admin_enable_locked(fUp, setup != NULL, unlocked);
+	r5_admin_enable_locked(fMode4, setup != NULL, unlocked);
+	r5_admin_enable_locked(fMode6, setup != NULL, unlocked);
+
+	bool manual4 = setup != NULL && setup->ipv4.mode == kModeManual;
+	bool manual6 = setup != NULL && setup->ipv6.mode == kModeManual;
+	r5_admin_enable_locked(fAddress4, manual4, unlocked);
+	r5_admin_enable_locked(fMask4, manual4, unlocked);
+	r5_admin_enable_locked(fRouter4, manual4, unlocked);
+	r5_admin_enable_locked(fApply4, manual4, unlocked);
+	r5_admin_enable_locked(fAddress6, manual6, unlocked);
+	r5_admin_enable_locked(fMask6, manual6, unlocked);
+	r5_admin_enable_locked(fRouter6, manual6, unlocked);
+	r5_admin_enable_locked(fApply6, manual6, unlocked);
 
 	// For a card that is on and gets its IPv4 address automatically: with a
 	// manual or Off IPv4 there is nothing to renegotiate. net_server restarts
 	// only IPv4 (DHCP); IPv6 stays as it is.
-	fRenegotiate->SetEnabled(setup->up && setup->ipv4.mode == kModeAuto);
+	r5_admin_enable_locked(fRenegotiate, setup != NULL && setup->up
+		&& setup->ipv4.mode == kModeAuto, unlocked);
 }
 
 
@@ -1879,7 +1934,7 @@ ConnectionsView::_FillManual6(const char* name)
 
 
 void
-ConnectionsView::_ReadFields(int family, AddressSetup& setup)
+ConnectionsView::_ReadFields(int family, AddressSetup& setup) const
 {
 	if (family == AF_INET) {
 		setup.address = fAddress4->Text();
@@ -1893,6 +1948,23 @@ ConnectionsView::_ReadFields(int family, AddressSetup& setup)
 	setup.address.Trim();
 	setup.mask.Trim();
 	setup.router.Trim();
+}
+
+
+bool
+ConnectionsView::HasTypedAddress() const
+{
+	const InterfaceSetup* setup = _Selected();
+	if (setup == NULL)
+		return false;
+	// the addresses are compared for kModeManual only
+	AddressSetup typed = setup->ipv4;
+	_ReadFields(AF_INET, typed);
+	if (!(typed == setup->ipv4))
+		return true;
+	typed = setup->ipv6;
+	_ReadFields(AF_INET6, typed);
+	return !(typed == setup->ipv6);
 }
 
 
@@ -1962,6 +2034,8 @@ ConnectionsView::MessageReceived(BMessage* message)
 				break;
 			InterfaceSetup setup = *current;
 			setup.up = fUp->Value() == B_CONTROL_ON;
+			if (setup.up)
+				setup.disabled = false;
 			fModule->UserEdited(setup, true);
 			_ShowSelected();
 			break;
@@ -2104,6 +2178,7 @@ read_interfaces(std::vector<InterfaceSetup>& setups)
 		InterfaceSetup setup;
 		setup.name = interface.Name();
 		setup.up = (interface.Flags() & IFF_UP) != 0;
+		setup.disabled = read_disabled(setup.name);
 		setup.ipv4 = read_address(setup.name, AF_INET);
 		setup.ipv6 = read_address(setup.name, AF_INET6);
 		setups.push_back(setup);
@@ -2154,7 +2229,10 @@ status_t
 ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 {
 	status_t status = B_OK;
-	if (from.up != to.up)
+	const bool enable = from.disabled && !to.disabled && to.up;
+	if (from.disabled != to.disabled && !enable)
+		status = apply_disabled(to.name, to.disabled);
+	if (status == B_OK && (enable || from.up != to.up))
 		status = apply_up(to.name, to.up);
 	if (status == B_OK && from.ipv4 != to.ipv4)
 		status = apply_address(to.name, AF_INET, to.ipv4);
@@ -2211,6 +2289,14 @@ ConnectionsModule::_Changed()
 {
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
+}
+
+
+bool
+ConnectionsModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return fView == NULL || !fView->HasTypedAddress();
 }
 
 

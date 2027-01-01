@@ -286,12 +286,16 @@ TTimeView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kChangeTime:
 		{
-			// launch the time prefs app
-			be_roster->Launch("application/x-vnd.Haiku-Time");
-			// tell Time preflet to switch to the clock tab
-			BMessenger messenger("application/x-vnd.Haiku-Time");
-			BMessage switchToClock('SlCk');
-			messenger.SendMessage(&switchToClock);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The Time preferences are the Date and time page of Settings
+			// (#5666): open it on its Clock tab.
+			const char* arguments[] = { "--page", "datetime", "--tab",
+				"clock", NULL };
+			be_roster->Launch("application/x-vnd.R5OS-Settings", 4,
+				arguments);
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -618,8 +622,12 @@ TTimeView::ShowTimeOptions(BPoint point)
 	menu->SetFont(be_plain_font);
 	BMenuItem* item;
 
-	item = new BMenuItem(B_TRANSLATE("Time preferences" B_UTF8_ELLIPSIS),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	item = new BMenuItem(B_TRANSLATE("Date and time" B_UTF8_ELLIPSIS),
 		new BMessage(kChangeTime));
+// SPDX-SnippetEnd
 	menu->AddItem(item);
 
 	item = new BMenuItem(B_TRANSLATE("Hide clock"),

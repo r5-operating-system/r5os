@@ -6,13 +6,19 @@
 
 #include "R5Storage.h"
 
+#include <errno.h>
 #include <pwd.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include <CopyEngine.h>
 #include <Directory.h>
 #include <DiskDevice.h>
 #include <Entry.h>
+#include <File.h>
 #include <FindDirectory.h>
 #include <fs_info.h>
 #include <Path.h>
@@ -199,4 +205,145 @@ r5_find_user_folder(r5_user_folder folder, BPath* path, bool create,
 	if (name == NULL)
 		return B_BAD_VALUE;
 	return find_home_folder(name, path, create, user);
+}
+
+
+status_t
+r5_install_file(const char* sourcePath, const char* targetDirectory,
+	const char* targetName)
+{
+	if (sourcePath == NULL || sourcePath[0] == '\0'
+		|| targetDirectory == NULL || targetDirectory[0] == '\0'
+		|| targetName == NULL || targetName[0] == '\0'
+		|| strchr(targetName, '/') != NULL) {
+		return B_BAD_VALUE;
+	}
+
+	BDirectory target(targetDirectory);
+	status_t status = target.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	BEntry sourceEntry(sourcePath, true);
+	status = sourceEntry.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	BPath resolvedSource;
+	status = sourceEntry.GetPath(&resolvedSource);
+	if (status != B_OK)
+		return status;
+
+	BPath destPath(targetDirectory, targetName);
+	status = destPath.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	if (strcmp(resolvedSource.Path(), destPath.Path()) == 0)
+		return B_OK;
+
+	// Move atomically when on the same volume and source is writable.
+	status = sourceEntry.MoveTo(&target, targetName, true);
+	if (status == B_OK)
+		return B_OK;
+
+	// Copy into a hidden temporary file inside targetDirectory (leading dot so
+	// directory watchers such as BTranslatorRoster ignore it while copying),
+	// then atomically rename over the destination.
+	BString tempName;
+	int32 pid = (int32)getpid();
+	tempName.SetToFormat(".%s.tmp.%" B_PRId32, targetName, pid);
+	if (target.Contains(tempName.String())) {
+		for (int32 attempt = 1; attempt < 1000; attempt++) {
+			tempName.SetToFormat(".%s.tmp.%" B_PRId32 ".%" B_PRId32,
+				targetName, pid, attempt);
+			if (!target.Contains(tempName.String()))
+				break;
+		}
+	}
+
+	BPath tempPath(targetDirectory, tempName.String());
+	status = tempPath.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	status = BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
+		.CopyEntry(resolvedSource.Path(), tempPath.Path());
+	if (status != B_OK) {
+		unlink(tempPath.Path());
+		return status;
+	}
+
+	if (rename(tempPath.Path(), destPath.Path()) != 0) {
+		status = errno != 0 ? errno : B_ERROR;
+		unlink(tempPath.Path());
+		return status;
+	}
+
+	return B_OK;
+}
+
+
+status_t
+r5_save_file(const char* path, const void* data, size_t size, mode_t mode)
+{
+	if (path == NULL || path[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+
+	BEntry entry(path, true);
+	BPath target;
+	status_t status = entry.GetPath(&target);
+	if (status != B_OK)
+		return status;
+	BPath folder;
+	status = target.GetParent(&folder);
+	if (status != B_OK)
+		return status;
+
+	struct stat st;
+	const bool replaces = stat(target.Path(), &st) == 0;
+	if (replaces) {
+		if (!S_ISREG(st.st_mode))
+			return B_BAD_VALUE;
+		mode = st.st_mode & 07777;
+	}
+
+	// mkstemp() gives a file that only this program has, mode 0600
+	BString temporary;
+	temporary.SetToFormat("%s/.%s.XXXXXX", folder.Path(), target.Leaf());
+	char* name = temporary.LockBuffer(temporary.Length() + 1);
+	if (name == NULL)
+		return B_NO_MEMORY;
+	const int fd = mkstemp(name);
+	const int error = errno;
+	temporary.UnlockBuffer();
+	if (fd < 0)
+		return error;
+
+	const uint8* bytes = static_cast<const uint8*>(data);
+	size_t left = size;
+	while (status == B_OK && left > 0) {
+		const ssize_t written = write(fd, bytes, left);
+		if (written > 0) {
+			bytes += written;
+			left -= written;
+		} else if (written == 0)
+			status = B_IO_ERROR;
+		else if (errno != EINTR)
+			status = errno;
+	}
+	// A service that saves somebody's file leaves it theirs. Another program
+	// may not give a file away; then it is the caller's, as a new file is.
+	if (status == B_OK && replaces)
+		(void)fchown(fd, st.st_uid, st.st_gid);
+	if (status == B_OK && fchmod(fd, mode) != 0)
+		status = errno;
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	close(fd);
+	if (status == B_OK && rename(temporary.String(), target.Path()) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temporary.String());
+	return status;
 }

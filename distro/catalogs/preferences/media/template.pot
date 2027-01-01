@@ -1,0 +1,531 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-Media\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Audio devices"
+msgid "This hardware has no controls."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Headphone Surround:"
+msgstr ""
+
+msgctxt "Media window"
+msgid "One channel strip per source, with level meters"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Output latency: %.1f ms"
+msgstr ""
+
+msgctxt "Midi View"
+msgid "There are no SoundFonts installed."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "I/O"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Input"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "4k Hz"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Could not save headphone surround."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Name:"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "In / Out"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Could not save the engine buffer."
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Test Tone"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Custom"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Lock output format"
+msgstr ""
+
+msgctxt "System name"
+msgid "Media"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "16k Hz"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Flat is built in. Choose another name."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "On"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "8k Hz"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Restarting stops all sound for a few seconds. Programs that play may need to start playing again."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Stereo (2.0)"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "On"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Low Latency (256 samples)"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Stereo"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "No audio or video devices were found."
+msgstr ""
+
+msgctxt "Media window"
+msgid "Inputs, outputs and how each device runs"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Could not change the sample rate:\n%error%"
+msgstr ""
+
+msgctxt "Media window"
+msgid "When audio drops out or stops"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Mono"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Main Out"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Video In"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Stereo Out"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Unlock to put back the engine buffer, headphone surround and USB layout."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Video Out"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The equalizer could not be started."
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Dropouts since start: %ld"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Routing"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Output: none"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Flat"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "USB Layout:"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Delete Preset"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The mixer plays to no output."
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "The latency is what the media server reports, not a measurement."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Preset:"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Device"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Output and input"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "Tidy Up"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "125 Hz"
+msgstr ""
+
+msgctxt "Media window"
+msgid "10-band graphic EQ on an output"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Could not save the USB layout."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Saved. Restart the media server to apply (Diagnostics)."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The mixer could not be connected to the output again: %s. Restart the media server (Diagnostics)."
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Restarting…"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "7.1"
+msgstr ""
+
+msgctxt "Midi View"
+msgid "SoundFonts"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "Show All"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Diagnostics"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "500 Hz"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Output latency: unknown"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Engine Buffer:"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Sample Rate"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Mixer Setup"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "Routing"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Headroom: lower the output by 3 dB"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The equalizer could not be put between the mixer and the output: %s"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Not running"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Pan control on stereo channels"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Mixer"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "A short 440 Hz tone through the system mixer to the output."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "The system mixer is not running."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Output: %s"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Output"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Dropouts since start: unknown"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "2k Hz"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "On puts the EQ between the mixer and the output. After a media server restart, turn it on again."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Sample Rate Conversion:"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "In"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Patch any output to any input"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "31 Hz"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Save Preset"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Hardware Controls"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "%d channels"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Media server"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Output"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "%.1f dB"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Unlock to change the engine buffer, headphone surround and USB layout."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "I/O Buffer Size"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "62 Hz"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Channel EQ"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Channels"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Lock input format"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Channel Mapping"
+msgstr ""
+
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Restart Media Server"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Pro Audio (128 samples)"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The system mixer is not running."
+msgstr ""
+
+msgctxt "Media window"
+msgid "The SoundFont the built-in synthesizer plays"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Automatic"
+msgstr ""
+
+#. Keeps the sound card's usual buffer
+msgctxt "Audio devices"
+msgid "Normal"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "5.1"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Media"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "250 Hz"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Bypass"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Save Preset…"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "1k Hz"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "Gain"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "Drag from an output to an input to connect. Right-click a cable to disconnect."
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "OK"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Could not make \"%device%\" the default:\n%error%"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "OK"
+msgstr ""
+
+msgctxt "Media window"
+msgid "MIDI"
+msgstr ""
+
+msgctxt "Midi View"
+msgid "Please select a SoundFont."
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Off"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The equalizer is in use."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Channel Mapping…"
+msgstr ""
+
+msgctxt "Channel EQ"
+msgid "The equalizer is not connected as expected."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Turn on \"Allow output channel remapping\" or \"Allow input channel remapping\" under Setup to map the channels."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "No program is playing through the mixer now."
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Mute"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "The media server is not running."
+msgstr ""
+
+msgctxt "Diagnostics"
+msgid "Running"
+msgstr ""
+
+msgctxt "Media window"
+msgid "Audio Devices"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Default"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "Add-ons…"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Out"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "4 channels"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "None"
+msgstr ""
+
+msgctxt "Routing page"
+msgid "OK"
+msgstr ""
+
+msgctxt "Mixer"
+msgid "Input Gain Mode:"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "Media"
+msgstr ""
+
+msgctxt "Audio devices"
+msgid "%d samples"
+msgstr ""

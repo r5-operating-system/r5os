@@ -105,6 +105,9 @@ tsc_deadline_has_errata()
 		case 0x3D: case 0x47: case 0x4F: case 0x56: // Broadwell
 		case 0x4E: case 0x55: case 0x5E: // Skylake
 			return true;
+		case 0x8E: case 0x9E: // Kaby Lake / Whiskey Lake / Comet Lake-U
+			// Linux arch/x86/kernel/apic/apic.c deadline_match[]: 0x52
+			return cpu->arch.patch_level < 0x52;
 		default:
 			return false;
 	}
@@ -291,8 +294,9 @@ apic_timer_init(struct kernel_args *args)
 	if (sUseTscDeadline)
 		sApicTimerConfigBase |= APIC_LVT_TIMER_TSC_DEADLINE;
 
-	dprintf("APIC timer: using %s mode\n",
-		sUseTscDeadline ? "TSC-deadline" : "one-shot count");
+	dprintf("APIC timer: using %s mode (ucode 0x%" B_PRIx32 ")\n",
+		sUseTscDeadline ? "TSC-deadline" : "one-shot count",
+		get_cpu_struct()->arch.patch_level);
 	// SPDX-SnippetEnd
 
 	apic_timer_per_cpu_init(args, 0);

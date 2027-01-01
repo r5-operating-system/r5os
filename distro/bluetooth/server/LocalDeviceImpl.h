@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include "R5LinkKey.h"
 #include "R5Pairing.h"
 #include "scan_log.h"
 #include <vector>
@@ -63,6 +64,18 @@ struct ServerRemoteDevice
 	// SDP runs on its own thread (BluetoothServer::R5DiscoverServices());
 	// while it does, that thread tells the profiles, not Encryption Change.
 	bool				sdp_running = false;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device paged us for the current link (Connection Request), as
+	// a HID device that reconnects by itself does. Its HID channels are
+	// then its own to open (HIDHost::DeviceReady()).
+	bool				device_started = false;
+	// A pairing started here is authenticated; the person hears that it
+	// worked once the link is encrypted (_LinkEncrypted()), or in the end
+	// that it did not.
+	R5PairingWait		pair_wait;
 	// SPDX-SnippetEnd
 	BMessage			services;
 };
@@ -147,6 +160,9 @@ private:
 public:
 	// HCI Reset, then SetupController() from its Command Complete.
 	void				ResetController();
+	// HCI Reset with no setup after it: the server quits (air/OS
+	// 244d0f223e).
+	void				ResetOnQuit();
 	// Forget a paired device (Classic and LE) and end its link.
 	bool				R5Forget(const bdaddr_t& address);
 	// BT_MSG_R5_GET_PAIRED and BT_MSG_R5_DISCONNECT (Classic and LE).
@@ -160,6 +176,13 @@ public:
 	// not been answered in time is cancelled (every 5 s, from the server's
 	// pulse).
 	void				R5NamePulse();
+	// Ends a pairing whose link did not get encrypted in time, and a link
+	// whose key size the radio did not tell (from the same pulse).
+	void				R5EncryptionPulse();
+	// SDP ended for a device (BluetoothServer::_SDPThread()): its records,
+	// kept in the saved file while it is paired.
+	void				R5SetServices(ServerRemoteDevice* rd,
+							const BMessage& services);
 private:
 	// Device names (LocalDeviceNames.cpp). A Classic device that sends no
 	// name in its inquiry answer, or connects without a known name, is
@@ -219,6 +242,32 @@ private:
 	bdaddr_t			fRemoteIOAddress;
 	uint8				fRemoteIOCapability;
 	void				_ReadRemoteHostFeatures(uint16 handle);
+
+	// The size of the key of an encrypted Classic link. The radio answers
+	// in the order of the questions.
+	struct KeySizeRequest {
+		uint16			handle;
+		bool			startServices;
+		bigtime_t		deadline;
+	};
+	std::vector<KeySizeRequest> fKeySizeRequests;
+	R5KeySizeCommand	fKeySizeCommand;
+	bool				fKeySizeLogged = false;
+	void				_ReadSupportedCommands();
+	void				_SupportedCommandsEvent(
+							const struct hci_event_header* event);
+	bool				_KeySizePending(uint16 handle) const;
+	void				_LinkEncrypted(ServerRemoteDevice* rd,
+							bool startServices);
+	void				_ReadKeySize(ServerRemoteDevice* rd,
+							bool startServices);
+	void				_DropKeySizeRequests(uint16 handle);
+	bool				_KeySizeEvent(const struct hci_event_header* event);
+	void				_KeySizeRead(uint16 handle, uint8 status,
+							uint8 keySize, bool startServices);
+	void				_RefuseLink(ServerRemoteDevice* rd);
+	void				_ForgetClassic(ServerRemoteDevice* rd, uint8 reason);
+	void				_PairingWaits(ServerRemoteDevice* rd);
 	bool				_TakeFeatureHandle(uint16 handle);
 
 	// Step 7c (LocalDeviceVoice.cpp): one voice link per radio.
@@ -238,10 +287,22 @@ private:
 	// Controller setup after a reset (SetupController()).
 	uint8				fFeatures[8];
 	bool				fHasSSP;
-	void				_IssueSetupCommand(const void* command, size_t size,
+	// The Scan Enable last written by the server (WriteScanEnable()), for
+	// its log line.
+	uint8				fScanMode;
+	status_t			_IssueSetupCommand(const void* command, size_t size,
 							uint16 opcode);
+	// The setup step after Read Buffer Size (SetupController()).
+	void				_ReadLocalFeaturesForSetup();
+	// Read Scan Enable, and Read Page Scan Activity when asked, through
+	// the server's own petitions; the answers are logged.
+	void				_ReadScanState(bool pageScanActivity);
 	void				_WriteSimplePairingMode();
 	void				_WriteEventMask();
+	// Write Default Link Policy Settings and Write Connection Accept
+	// Timeout, as Linux's init stages 2 and 3 do (#5549).
+	void				_WriteLinkSettings();
+	void				_WriteClassOfDevice();
 	// Answers a petition with this status and drops it (logged).
 	void				_RefuseRequest(BMessage* request, uint16 opcode,
 							uint8 status);

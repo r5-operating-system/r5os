@@ -429,7 +429,7 @@ fill_wireless_network(wireless_network& network,
 		IEEE80211_ADDR_LEN);
 	network.signal_strength = info.isi_rssi;
 	network.noise_level = info.isi_noise;
-	network.flags |= (info.isi_capinfo & IEEE80211_CAPINFO_PRIVACY) != 0
+	network.flags = (info.isi_capinfo & IEEE80211_CAPINFO_PRIVACY) != 0
 		? B_NETWORK_IS_ENCRYPTED : 0;
 
 	network.authentication_mode = 0;
@@ -481,7 +481,13 @@ get_scan_results(const char* device, wireless_network*& networks, uint32& count)
 	if (status != B_OK)
 		return status;
 
-	BObjectList<wireless_network> networksList(true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The list owns its records (true as the argument only set the
+	// block size): they were never freed.
+	BObjectList<wireless_network, true> networksList;
+	// SPDX-SnippetEnd
 
 	int32 bytesLeft = length;
 	uint8* entry = buffer;
@@ -496,7 +502,14 @@ get_scan_results(const char* device, wireless_network*& networks, uint32& count)
 
 		wireless_network* network = new wireless_network;
 		fill_wireless_network(*network, networkName, *result);
-		networksList.AddItem(network);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (!networksList.AddItem(network)) {
+			delete network;
+			return B_NO_MEMORY;
+		}
+		// SPDX-SnippetEnd
 
 		entry += result->isr_len;
 		bytesLeft -= result->isr_len;
@@ -601,9 +614,9 @@ get_station(const char* device, wireless_network& network, uint32 index,
 		ieee80211req_sta_info* info = (ieee80211req_sta_info*)entry;
 
 		char networkName[32];
-		get_ssid_from_ie(networkName, *info);
 		if (index == count || address != NULL
-			|| (name != NULL && !strcmp(networkName, name))) {
+				|| (name != NULL && get_ssid_from_ie(networkName, *info)
+					&& !strcmp(networkName, name))) {
 			fill_wireless_network(network, *info);
 			return B_OK;
 		}

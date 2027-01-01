@@ -1,32 +1,86 @@
 #!/usr/bin/env python3
 """Pack the R5 libdrm, RADV, ANV, Lavapipe, and the EGL library that contains Zink."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
-HAIKU = Path("/home/nickr/r5os/haiku")
+# The folders, as in distro/mesa/r5-build-paths.sh: each can be set from the
+# environment; the defaults are the shared WSL folders.
+HAIKU = Path(os.environ.get("R5_HAIKU", Path.home() / "r5os/haiku"))
 PKG = HAIKU / "generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 STRIP = HAIKU / "generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip"
 OUT = Path(__file__).resolve().parents[1] / "distro/packages/x86_64"
-SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
+SYS = Path(os.environ.get("R5_SYSROOT", Path.home() / "r5os/r5-sysroot")) / "lib"
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
-MESA_REVISION = "2"
+# Mesa -6: main's -5 (the Vulkan window wait, G5) plus the Intel work:
+# the ANV view surface, the WSI and EGL read the settings of the render
+# node's driver (#5335), the ANV import size and the sync-file present
+# (#5444, #5445, #5447). libdrm -2: the Intel front end of I3a and the
+# sync-file calls. libdrm -3: built as a release (-O2, no asserts;
+# GPU performance audit round 1, finding D1). libdrm -4: fewer kernel
+# calls (round 1, P4: D4, D6, D7). libdrm -5: GPU interface 2 (K14,
+# docs/design/GPU-SUBMIT-QUEUE.md).
+# libdrm -6: sync-file waits always ask the kernel (#5585).
+# Mesa -9: the WSI offers premultiplied alpha, so a Vulkan view on glass
+# lets the window's glass show through (#5613).
+# Mesa -10 and libdrm -7: the WSI settings and acquire fixes and the
+# r5_translate.c fix of the GPU stack review, round 1 (#5634).
+# Mesa -11 and libdrm -8: the libdrm-r5 device lookup and share fd
+# fixes and the Mesa CPU map patch of the GPU stack review, round 2
+# (#5634).
+# libdrm -10: timeline syncobj point 0 is binary and WAIT_CS takes an
+# absolute timeout with ~0 as infinite (#5630). Mesa -12 and libdrm -9:
+# libdrm-r5 stand-in fds are pipes, found by inode (#5642).
+# libdrm -11: the Intel front end waits for every program that uses a
+# shared buffer (#5586).
+# libdrm -12: a new device does not share an open file that a GPU reset
+# lost, so app_server's restart stays on the GPU (#5907).
+# Mesa -13: a Vulkan view has the size of its pixels when the desktop is
+# drawn larger (#5934).
+# libdrm -13: the Intel front end says that a part of a buffer can be
+# mapped, so ANV puts small buffers together (#6383), and HUC_STATUS says
+# whether the firmware for H.265 runs (#6428).
+# Mesa -14: the decoders of H.264 and H.265 (#6278), a late picture is kept
+# (#6316), and ANV goes on when the kernel refuses memory.
+# Mesa -15: ANV offers video when the kernel names a video engine, without
+# ANV_DEBUG=video-decode.
+# libdrm -14: r5_gpu_info and r5_gpu_read_reg are 8 bytes longer, so an older
+# library has no use of a card with this kernel (#6400); what AMD's cards of
+# other kinds need (#6400) and the names of their video engines (#6483); and
+# the front end for Intel's driver xe (#6492).
+# Mesa -16: ANV on the cards of Intel's driver xe (haiku-anv-xe.patch, #6492),
+# and a copy between two buffers keeps the cache that the kernel chose, so the
+# screen has no streaks (haiku-anv-copy-buffer.patch, #6496).
+# RADV has no change: it offers video by itself when the kernel names an engine.
+# Mesa -17: a shader that writes into a buffer from outside keeps out of the L3
+# on Intel (haiku-anv-outside-write.patch, #5649, #6493).
+# Mesa -18: an OpenGL window's visual is cleared before it is filled in
+# (haiku-egl-visual.patch, #3968).
+MESA_REVISION = "18"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "1"
+LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
-RADV = Path(f"/home/nickr/r5os/mesa-build/mesa-{MESA_VERSION}/build-radv")
-IDS = Path(f"/home/nickr/r5os/src-third/libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
-STAGE = Path("/tmp/r5-gpu-pkg")
+RADV = (Path(os.environ.get("R5_MESA_BUILD", Path.home() / "r5os/mesa-build"))
+    / f"mesa-{MESA_VERSION}/build-radv")
+IDS = (Path(os.environ.get("R5_SRC_THIRD", Path.home() / "r5os/src-third"))
+    / f"libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
+STAGE = Path(os.environ.get("R5_PKG_STAGE", "/tmp/r5-gpu-pkg"))
+# The package tool's RUNPATH names the tree it was built in. A copy in an
+# own R5_HAIKU finds its libraries next to it; the shared tree is unchanged.
+PKG_ENV = dict(os.environ)
+if "R5_HAIKU" in os.environ:
+    PKG_ENV["LD_LIBRARY_PATH"] = str(HAIKU / "generated.x86_64/objects/linux/lib")
 
 
 def drop_build_path(path):
     """A shipped file must not name the build machine. RPATH is rewritten to the system lib directory."""
     data = bytearray(path.read_bytes())
-    needle = b"/home/nickr"
+    needle = os.fsencode(Path.home())
     start = 0
     while True:
         index = data.find(needle, start)
@@ -44,9 +98,14 @@ def drop_build_path(path):
     path.write_bytes(data)
 
 
-def ship(src, dest):
+def ship(src, dest, symbols=False):
+    """symbols keeps the symbol table (only the debug sections go): Haiku's
+    profile and Debugger read function names from the file, and without it
+    a stripped driver shows only its few exported calls. X1 boot 54: ANV,
+    about 1.1 MB more (27.4 MB stripped, 28.6 MB with symbols)."""
     shutil.copy2(src, dest)
-    subprocess.check_call([str(STRIP), "--strip-unneeded", str(dest)])
+    strip = "--strip-debug" if symbols else "--strip-unneeded"
+    subprocess.check_call([str(STRIP), strip, str(dest)])
     drop_build_path(dest)
 
 
@@ -58,7 +117,8 @@ def create(root, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         dest.unlink()
-    subprocess.check_call([str(PKG), "create", "-C", str(root), str(dest)])
+    subprocess.check_call([str(PKG), "create", "-C", str(root), str(dest)],
+        env=PKG_ENV)
     print("created", dest)
 
 
@@ -150,7 +210,8 @@ def anv():
     icd = root / "add-ons/vulkan/icd.d"
     lib.mkdir(parents=True)
     icd.mkdir(parents=True)
-    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so")
+    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so",
+        symbols=True)
     (icd / "intel_icd.json").write_text(
         "{\n"
         '\t"file_format_version": "1.0.0",\n'
@@ -175,6 +236,7 @@ provides {{
 requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
 \tlib:libdrm.so.2
+\tlibdrm >= {LIBDRM_VERSION}-{LIBDRM_REVISION}
 \tlib:libz >= 1.3.1
 }}
 """)

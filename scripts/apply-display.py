@@ -16,7 +16,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "display"
 DC_ROOT = pathlib.Path(os.environ.get("R5_DC_ROOT",
@@ -59,7 +59,8 @@ def main() -> None:
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     shutil.copy2(SRC / "Jamfile", dest / "Jamfile")
-    shutil.copy2(SRC / "lib" / "r5_display.c", dest / "r5_display.c")
+    for name in ("r5_display.c", "r5_display_kernel.c"):
+        shutil.copy2(SRC / "lib" / name, dest / name)
     shutil.copytree(SRC / "amd" / "dm", dest / "amd" / "dm")
     shutil.copytree(SRC / "amd" / "compat", dest / "amd" / "compat")
     shutil.copy2(SRC / "amd" / "Jamfile", dest / "amd" / "Jamfile")
@@ -82,9 +83,24 @@ def main() -> None:
 
     headers = HAIKU / "headers" / "private" / "r5display"
     headers.mkdir(parents=True, exist_ok=True)
-    for name in ("R5Display.h", "R5DisplayAmd.h"):
+    for name in ("R5Display.h", "R5DisplayAmd.h", "R5DisplayKernel.h"):
         shutil.copy2(SRC / "lib" / name, headers / name)
-    print("copied R5Display.h, R5DisplayAmd.h to headers/private/r5display")
+    print("copied the headers of libr5display to headers/private/r5display")
+
+    # The accelerant for a card whose driver runs the screens in the kernel, and
+    # the calls between the two.
+    graphics = ROOT / "distro" / "graphics"
+    accelerant = pathlib.PurePosixPath("src/add-ons/accelerants/r5_screen")
+    if (HAIKU / accelerant).exists():
+        shutil.rmtree(HAIKU / accelerant)
+    shutil.copytree(graphics / accelerant, HAIKU / accelerant)
+    calls = pathlib.PurePosixPath("headers/private/r5gpu/r5_screen_calls.h")
+    (HAIKU / calls).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(graphics / calls, HAIKU / calls)
+    insert_once(HAIKU / "src" / "add-ons" / "accelerants" / "Jamfile",
+        "SubDir HAIKU_TOP src add-ons accelerants ;\n",
+        "SubInclude HAIKU_TOP src add-ons accelerants r5_screen ;\n",
+        "r5_screen jam")
 
     insert_once(HAIKU / "src" / "libs" / "Jamfile",
         "SubDir HAIKU_TOP src libs ;\n",

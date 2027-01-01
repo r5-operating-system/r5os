@@ -486,6 +486,11 @@ Team::Team(team_id id, bool kernel)
 
 	clear_team_debug_info(&debug_info, true);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	dead_threads_count = 0;
+	// SPDX-SnippetEnd
 	dead_threads_kernel_time = 0;
 	dead_threads_user_time = 0;
 	cpu_clock_offset = 0;
@@ -537,6 +542,11 @@ Team::~Team()
 	if (fQueuedSignalsCounter != NULL)
 		fQueuedSignalsCounter->ReleaseReference();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	dead_threads_tree.Clear();
+	// SPDX-SnippetEnd
 	while (thread_death_entry* threadDeathEntry = dead_threads.RemoveHead())
 		free(threadDeathEntry);
 
@@ -1463,8 +1473,12 @@ copy_user_process_args(const char* const* userFlatArgs, size_t flatArgsSize,
 
 	if (flatArgsSize > MAX_PROCESS_ARGS_SIZE)
 		return B_TOO_MANY_ARGS;
-	if ((argCount + envCount + 2) * sizeof(char*) > flatArgsSize)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if ((uint64)argCount + envCount + 2 > flatArgsSize / sizeof(char*))
 		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (!IS_USER_ADDRESS(userFlatArgs))
 		return B_BAD_ADDRESS;
@@ -1479,9 +1493,24 @@ copy_user_process_args(const char* const* userFlatArgs, size_t flatArgsSize,
 		return B_BAD_ADDRESS;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The callers pass on the aligned size, so the padding reaches the new
+	// program, too.
+	memset((char*)flatArgs + flatArgsSize, 0,
+		_ALIGN(flatArgsSize) - flatArgsSize);
+	// SPDX-SnippetEnd
+
 	// check and relocate the array
 	status_t error = B_OK;
-	const char* stringBase = (char*)flatArgs + argCount + envCount + 2;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The strings start after the array. One that pointed into the array would
+	// show the relocated kernel addresses to the new program.
+	const char* stringBase = (char*)(flatArgs + argCount + envCount + 2);
+	// SPDX-SnippetEnd
 	const char* stringEnd = (char*)flatArgs + flatArgsSize;
 	for (int32 i = 0; i < argCount + envCount + 2; i++) {
 		if (i == argCount || i == argCount + envCount + 1) {
@@ -1589,7 +1618,7 @@ team_create_thread_start_internal(void* args)
 	// size								| usage
 	// ---------------------------------+--------------------------------
 	// USER_MAIN_THREAD_STACK_SIZE		| actual stack
-	// TLS_SIZE							| TLS data
+	// TLS_AREA_SIZE						| TLS slots and static TLS block
 	// sizeof(user_space_program_args)	| argument structure for the runtime
 	//									| loader
 	// flat arguments size				| flat process arguments and environment
@@ -1601,8 +1630,12 @@ team_create_thread_start_internal(void* args)
 	argCount = teamArgs->arg_count;
 	envCount = teamArgs->env_count;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	programArgs = (struct user_space_program_args*)(thread->user_stack_base
-		+ thread->user_stack_size + TLS_SIZE);
+		+ thread->user_stack_size + TLS_AREA_SIZE);
+	// SPDX-SnippetEnd
 
 	userArgs = (char**)(programArgs + 1);
 	userEnv = userArgs + argCount + 1;
@@ -4064,7 +4097,7 @@ _user_exec(const char* userPath, const char* const* userFlatArgs,
 		return B_BAD_ADDRESS;
 
 	// copy and relocate the flat arguments
-	char** flatArgs;
+	char** flatArgs = NULL;
 	status_t error = copy_user_process_args(userFlatArgs, flatArgsSize,
 		argCount, envCount, flatArgs);
 

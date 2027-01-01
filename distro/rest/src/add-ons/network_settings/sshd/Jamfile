@@ -1,0 +1,24 @@
+SubDir HAIKU_TOP src add-ons network_settings sshd ;
+
+UsePublicHeaders [ FDirName add-ons network_settings ] ;
+UsePrivateHeaders app libroot net shared ;
+UseHeaders [ FDirName $(HAIKU_TOP) src preferences network ] : false ;
+
+AddResources SSHService : SSHService.rdef ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The classes shared by these add-ons are in a library, not in the Network
+# program (issue #5911, distro/network/settings).
+Addon SSHService :
+	SSHServiceAddOn.cpp
+
+	: be bnetapi shared libr5networksettings.so [ TargetLibsupc++ ]
+		[ TargetLibstdc++ ] localestub
+;
+# SPDX-SnippetEnd
+
+DoCatalogs SSHService : x-vnd.Haiku-SSHService :
+	SSHServiceAddOn.cpp
+;

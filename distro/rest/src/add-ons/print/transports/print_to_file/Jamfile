@@ -1,0 +1,27 @@
+SubDir HAIKU_TOP src add-ons print transports print_to_file ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+AddResources Print\ To\ File : PrintToFile.rdef ;
+# SPDX-SnippetEnd
+
+# In case of changing the name of this transport add-on
+# the method NeedsLocking() in src/servers/print/ResourceManager.cpp
+# has to be updated as well.
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# localestub: B_TRANSLATE. libr5storage.so: the Documents folder.
+Addon Print\ To\ File :
+	print_transport.cpp
+	FileSelector.cpp
+	: be tracker localestub libr5storage.so [ TargetLibsupc++ ]
+;
+
+DoCatalogs Print\ To\ File :
+	x-vnd.Haiku-PrintToFile
+	:
+	print_transport.cpp
+;
+# SPDX-SnippetEnd

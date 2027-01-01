@@ -78,12 +78,11 @@ using namespace BPrivate;
 	whereas the infos of registered and pre-registered applications with a
 	team ID are to be found in \a fRegisteredApps.
 
-	When an application asks whether it is pre-registered or not and there
-	are one or more instances of the application that are pre-registered, but
-	have no team ID assigned yet, the reply to the request has to be
-	postponed until the status of the requesting team is clear. The request
-	message is dequeued from the registrar's message queue and added to
-	\a fIARRequestsByID for a later reply.
+	When BRoster::Launch() asks about an application that is pre-registered,
+	but has no team ID assigned yet, the reply to the request has to be
+	postponed until the launch of that instance has completed or failed. The
+	request message is dequeued from the registrar's message queue and added
+	to \a fIARRequestsByToken for a later reply.
 
 	The field \a fActiveApp identifies the currently active application
 	and \a fLastToken is a counter used to generate unique tokens for
@@ -158,7 +157,6 @@ TRoster::TRoster()
 	fLock("roster"),
 	fRegisteredApps(),
 	fEarlyPreRegisteredApps(),
-	fIARRequestsByID(),
 	fIARRequestsByToken(),
 	fActiveApp(NULL),
 	fWatchingService(),
@@ -352,8 +350,10 @@ TRoster::HandleAddApplication(BMessage* request)
 		// R13: in the list of the account the application runs as.
 		RecentRefs recent;
 		if (_RecentFor(appUid, recent)) {
+			// with the file, as the registrar finds no app hint of an
+			// account in root's MIME database (issue #5695)
 			if (signature && signature[0] != '\0')
-				recent.apps->Add(signature, flags);
+				recent.apps->Add(signature, flags, &ref);
 			else
 				recent.apps->Add(&ref, flags);
 		}
@@ -493,6 +493,7 @@ TRoster::HandleIsAppRegistered(BMessage* request)
 	RosterAppInfo* info = NULL;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
 // SPDX-License-Identifier: MIT
 	uid_t senderUid = 0;
 	if (error == B_OK && !_SenderUID(request, &senderUid))
@@ -516,21 +517,13 @@ TRoster::HandleIsAppRegistered(BMessage* request)
 				be_app->DetachCurrentMessage();
 				_AddIARRequest(fIARRequestsByToken, token, request);
 			}
-		} else if (team >= 0
-			&& ((info = fEarlyPreRegisteredApps.InfoFor(&ref, senderUid)) != NULL
-				|| (senderUid != 0
-					&& (info = fEarlyPreRegisteredApps.InfoFor(&ref, (uid_t)0))
-						!= NULL)
-				|| (senderUid == 0
-					&& (info = fEarlyPreRegisteredApps.InfoFor(&ref)) != NULL))) {
-			PRINT("found ref in fEarlyRegisteredApps (by ref)\n");
-			// pre-registered and has no team ID assigned yet -- queue the
-			// request
-			be_app->DetachCurrentMessage();
-			_AddIARRequest(fIARRequestsByID, team, request);
 		} else {
-			PRINT("didn't find team or ref\n");
-			// team not registered, ref/token not early pre-registered
+			PRINT("didn't find team or token\n");
+			// Team not registered, token not early pre-registered. It does not
+			// matter if an instance of the same executable is early
+			// pre-registered: the team that instance gets is created by its
+			// launcher, and runs only after SetThreadAndTeam() has moved the
+			// info to fRegisteredApps.
 			_ReplyToIARRequest(request, NULL);
 		}
 	}
@@ -564,6 +557,7 @@ TRoster::HandleRemovePreRegApp(BMessage* request)
 	// remove the app
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
 // SPDX-License-Identifier: MIT
 	uid_t senderUid = 0;
 	if (error == B_OK && !_SenderUID(request, &senderUid))
@@ -576,6 +570,7 @@ TRoster::HandleRemovePreRegApp(BMessage* request)
 			} else {
 				fEarlyPreRegisteredApps.RemoveInfo(info);
 				delete info;
+				_ReplyToIARRequests(token, NULL);
 			}
 		} else {
 			SET_ERROR(error, B_REG_APP_NOT_PRE_REGISTERED);
@@ -693,6 +688,7 @@ TRoster::HandleSetThreadAndTeam(BMessage* request)
 	// update the app_info
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
 // SPDX-License-Identifier: MIT
 	uid_t senderUid = 0;
 	if (error == B_OK && !_SenderUID(request, &senderUid))
@@ -733,23 +729,7 @@ TRoster::HandleSetThreadAndTeam(BMessage* request)
 					info = NULL;
 				}
 				// handle pending IsAppRegistered() requests
-				IARRequestMap::iterator it = fIARRequestsByID.find(team);
-				if (it != fIARRequestsByID.end()) {
-					BMessageQueue* requests = it->second;
-					if (error == B_OK)
-						_ReplyToIARRequests(requests, info);
-					delete requests;
-					fIARRequestsByID.erase(it);
-				}
-
-				it = fIARRequestsByToken.find((int32)token);
-				if (it != fIARRequestsByToken.end()) {
-					BMessageQueue* requests = it->second;
-					if (error == B_OK)
-						_ReplyToIARRequests(requests, info);
-					delete requests;
-					fIARRequestsByToken.erase(it);
-				}
+				_ReplyToIARRequests(token, info);
 			}
 		} else {
 			SET_ERROR(error, B_REG_APP_NOT_PRE_REGISTERED);
@@ -1731,7 +1711,12 @@ TRoster::CheckSanity()
 
 	// remove the apps
 	for (AppInfoList::Iterator it = obsoleteApps.It(); it.IsValid(); ++it) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+		// SPDX-License-Identifier: MIT
 		fEarlyPreRegisteredApps.RemoveInfo(*it);
+		_ReplyToIARRequests((*it)->token, NULL);
+		// SPDX-SnippetEnd
 		delete *it;
 	}
 	obsoleteApps.MakeEmpty(false);
@@ -1879,6 +1864,23 @@ TRoster::AddAppInfo(AppInfoList& apps, team_id team)
 
 	return B_BAD_TEAM_ID;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether an application is running that has completed its registration: a
+	pre-registered one may still be waiting for an answer of the registrar.
+*/
+bool
+TRoster::IsAppRegistered(const char* signature)
+{
+	BAutolock _(fLock);
+
+	RosterAppInfo* info = fRegisteredApps.InfoFor(signature);
+	return info != NULL && info->state == APP_STATE_REGISTERED;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2100,21 +2102,32 @@ TRoster::_AddIARRequest(IARRequestMap& map, int32 key, BMessage* request)
 }
 
 
-/*!	\brief Invokes _ReplyToIARRequest() for all messages in the given
-		   message queue.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
+// SPDX-License-Identifier: MIT
+/*!	\brief Replies to all requests that wait for the given early
+	pre-registration token, and removes them.
 
-	\param requests The request messages to be replied to
+	\param token The token of the early pre-registered application
 	\param info The RosterAppInfo of the application in question
-		   (may be \c NULL)
+		(\c NULL, if the pre-registration is gone)
 */
 void
-TRoster::_ReplyToIARRequests(BMessageQueue* requests, const RosterAppInfo* info)
+TRoster::_ReplyToIARRequests(uint32 token, const RosterAppInfo* info)
 {
+	IARRequestMap::iterator it = fIARRequestsByToken.find((int32)token);
+	if (it == fIARRequestsByToken.end())
+		return;
+
+	BMessageQueue* requests = it->second;
 	while (BMessage* request = requests->NextMessage()) {
 		_ReplyToIARRequest(request, info);
 		delete request;
 	}
+	delete requests;
+	fIARRequestsByToken.erase(it);
 }
+// SPDX-SnippetEnd
 
 
 /*!	\brief Sends a reply message to an IsAppRegistered() request.
@@ -2398,6 +2411,9 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 	refs.documents->Clear();
 	refs.folders->Clear();
 	refs.apps->Clear();
+	// the times of the lists, by index (issue #5695)
+	std::map<uint32, bigtime_t> documentTimes;
+	std::map<uint32, bigtime_t> folderTimes;
 
 	// Now we just walk through the file and read in the info
 	while (true) {
@@ -2411,6 +2427,10 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				etDoc,
 				etFolder,
 				etApp,
+				etDocTimes,
+				etFolderTimes,
+				etAppTime,
+				etAppPath,
 				etSomethingIsAmiss,
 			} type;
 
@@ -2420,6 +2440,14 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				type = etFolder;
 			else if (strcmp(str, "RecentApp") == 0)
 				type = etApp;
+			else if (strcmp(str, "RecentDocTimes") == 0)
+				type = etDocTimes;
+			else if (strcmp(str, "RecentFolderTimes") == 0)
+				type = etFolderTimes;
+			else if (strcmp(str, "RecentAppTime") == 0)
+				type = etAppTime;
+			else if (strcmp(str, "RecentAppPath") == 0)
+				type = etAppPath;
 			else
 				type = etSomethingIsAmiss;
 
@@ -2499,6 +2527,74 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 					break;
 				}
 
+				// When each entry was last added (issue #5695): pairs of
+				// index and time, and one time per application
+				case etDocTimes:
+				case etFolderTimes:
+				{
+					std::map<uint32, bigtime_t>& times = type == etDocTimes
+						? documentTimes : folderTimes;
+					char index[B_PATH_NAME_LENGTH];
+					char time[B_PATH_NAME_LENGTH];
+					while (true) {
+						streamError = stream.GetString(index);
+						if (!streamError)
+							streamError = stream.GetString(time);
+						if (streamError)
+							break;
+						times[strtoul(index, NULL, 10)]
+							= strtoll(time, NULL, 10);
+					}
+					if (streamError != RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
+				case etAppTime:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					char time[B_PATH_NAME_LENGTH];
+					streamError = stream.GetString(app);
+					if (!streamError)
+						streamError = stream.GetString(time);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppTimes[app] = strtoll(time, NULL, 10);
+					} else if (streamError
+							!= RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
+				// the file of an application (issue #5695)
+				case etAppPath:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					char path[B_PATH_NAME_LENGTH];
+					entry_ref ref;
+					streamError = stream.GetString(app);
+					if (!streamError)
+						streamError = stream.GetString(path);
+					if (!streamError)
+						streamError = get_ref_for_path(path, &ref);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppRefs[app] = ref;
+					} else if (streamError
+							!= RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
 				default:
 					// Something was amiss; skip to the next line
 					stream.SkipLine();
@@ -2515,6 +2611,20 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 	// indices we read for each entry (largest index first)
 	refs.documents->fEntryList.sort(larger_index);
 	refs.folders->fEntryList.sort(larger_index);
+
+	// and give each entry its time back (issue #5695)
+	std::list<recent_entry*>* lists[2] = { &refs.documents->fEntryList,
+		&refs.folders->fEntryList };
+	std::map<uint32, bigtime_t>* times[2] = { &documentTimes, &folderTimes };
+	for (int32 i = 0; i < 2; i++) {
+		for (std::list<recent_entry*>::iterator item = lists[i]->begin();
+				item != lists[i]->end(); item++) {
+			std::map<uint32, bigtime_t>::iterator found
+				= times[i]->find((*item)->index);
+			if (found != times[i]->end())
+				(*item)->time = found->second;
+		}
+	}
 
 	D(
 		printf("----------------------------------------------------------------------\n");
@@ -2744,17 +2854,17 @@ TRoster::_SaveRosterSettings(const char* path)
 	if (!error) {
 		status_t saveError;
 		saveError = fRecentDocuments.Save(file, "Recent documents", "RecentDoc");
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent documents save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}
 		saveError = fRecentFolders.Save(file, "Recent folders", "RecentFolder");
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent folders save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}
 		saveError = fRecentApps.Save(file);
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent folders save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}

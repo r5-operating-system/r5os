@@ -1,0 +1,21 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Step E2 test project (docs/design/GODOT-EDITOR.md): Play in the editor,
+; the debugger, Stop. The plug-in in addons/e2 drives the editor. Run:
+; run-e2.sh
+
+config_version=5
+
+[application]
+
+config/name="R5 Godot E2 test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/e2/plugin.cfg")

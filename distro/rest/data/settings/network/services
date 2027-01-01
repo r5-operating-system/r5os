@@ -1,0 +1,18 @@
+#service telnet {
+#	launch	telnetd
+#}
+
+#service ftp {
+#	launch	ftpd
+#}
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# SSH is off until someone turns it on in Settings, Discovery (#5056).
+# That switch writes the same service block back into this file.
+#service ssh {
+#	launch	/boot/system/bin/sshd -D
+#	stand_alone
+#}
+# SPDX-SnippetEnd

@@ -20,6 +20,12 @@ Application desklink :
 	# the tray symbol of the Default (R5) Deskbar
 	libr5ui.so libr5icons.so
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# the output devices in the menu (the Sound page's calls)
+	libr5media.so
+# SPDX-SnippetEnd
 	: desklink.rdef SpeakerBox.rdef
 ;
 

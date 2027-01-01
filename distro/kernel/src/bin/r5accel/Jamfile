@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# r5accel: what the accelerometers measure (docs/design/TOUCH.md, 4.4)
+
+SubDir HAIKU_TOP src bin r5accel ;
+
+UsePrivateHeaders drivers ;
+
+Application r5accel :
+	r5accel.cpp
+	: be [ TargetLibsupc++ ]
+	;

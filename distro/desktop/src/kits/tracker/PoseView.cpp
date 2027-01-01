@@ -56,6 +56,11 @@ All rights reserved.
 
 #include <Alert.h>
 #include <Application.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
@@ -115,6 +120,11 @@ All rights reserved.
 #include "Tests.h"
 #include "Thread.h"
 #include "Tracker.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 #include "TrackerString.h"
 #include "WidgetAttributeText.h"
 // SPDX-SnippetBegin
@@ -174,7 +184,12 @@ const uint32 kFileExtensionsRefresh = 'R5xr';
 // SPDX-SnippetEnd
 const int32 kMaxAddPosesChunk = 50;
 
-const int32 kRoomForLine = 2;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const float kIconToName = 7.0f;
+	// between the icon and the name in list view, at 12 points
+// SPDX-SnippetEnd
 
 const int32 kMenuTrackMargin = 20;
 
@@ -355,19 +370,20 @@ BPoseView::BPoseView(Model* model, uint32 viewMode)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	font_height listHeight;
-	be_plain_font->GetHeight(&listHeight);
-	fListElemHeight = ceilf(listHeight.ascent + listHeight.descent
-		+ listHeight.leading);
-	if (fListElemHeight < 1)
-		fListElemHeight = 1;
+	_MeasureListRow();
 
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	fListOffset = tracker_left_line();
+	fColumnLine = -1;
+	fToday = WidgetAttributeText::Today();
+	SetFlags(Flags() | B_FRAME_EVENTS);
+		// the Name column and the scroll bars follow the size
 	fArrangePending = false;
 	fPreviewPress = false;
+	fExtendOnMouseUp = false;
 // SPDX-SnippetEnd
 	fViewState->SetViewMode(viewMode);
 	fFilterStrings.AddItem(new BString());
@@ -604,15 +620,8 @@ BPoseView::AddColumnList(BObjectList<BColumn>* list)
 {
 	list->SortItems(&CompareColumns);
 
-	float nextLeftEdge = StartOffset();
 	for (int32 columIndex = 0; columIndex < list->CountItems(); columIndex++) {
 		BColumn* column = list->ItemAt(columIndex);
-
-		// Always realign columns, since the title-view snaps on resize anyway.
-		column->SetOffset(nextLeftEdge);
-
-		nextLeftEdge = column->Offset() + column->Width()
-			- kRoomForLine / 2.0f + kTitleColumnExtraMargin;
 		fColumnList->AddItem(column);
 
 		if (!IsWatchingDateFormatChange()
@@ -620,6 +629,11 @@ BPoseView::AddColumnList(BObjectList<BColumn>* list)
 			StartWatchDateFormatChange();
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_PlaceColumns();
+// SPDX-SnippetEnd
 
 	if (fTitleView != NULL)
 		fTitleView->Reset();
@@ -762,12 +776,22 @@ BPoseView::SetupDefaultColumnsIfNeeded()
 	if (CountColumns() != 0)
 		return;
 
-	AddColumn(new BColumn(B_TRANSLATE("Name"), 145,
-		B_ALIGN_LEFT, kAttrStatName, B_STRING_TYPE, true, true));
-	AddColumn(new BColumn(B_TRANSLATE("Size"), 80,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Name takes what the window leaves; the others are as wide as their
+	// text needs (docs/LOOK.md, "Tracker").
+	BColumn* name = new BColumn(B_TRANSLATE("Name"), kTrackerNameWidth,
+		B_ALIGN_LEFT, kAttrStatName, B_STRING_TYPE, true, true);
+	name->SetGrows(true);
+	AddColumn(name);
+	AddColumn(new BColumn(B_TRANSLATE("Size"), 72,
 		B_ALIGN_RIGHT, kAttrStatSize, B_OFF_T_TYPE, true, false));
-	AddColumn(new BColumn(B_TRANSLATE("Modified"), 150,
+	AddColumn(new BColumn(B_TRANSLATE("Kind"), 128,
+		B_ALIGN_LEFT, kAttrMIMEType, B_MIME_STRING_TYPE, false, false));
+	AddColumn(new BColumn(B_TRANSLATE("Modified"), 140,
 		B_ALIGN_LEFT, kAttrStatModified, B_TIME_TYPE, true, false));
+// SPDX-SnippetEnd
 
 	if (!IsWatchingDateFormatChange())
 		StartWatchDateFormatChange();
@@ -1093,6 +1117,7 @@ BPoseView::DetachedFromWindow()
 		tracker->StopWatching(this, kAlignToGridChanged);
 		tracker->StopWatching(this, kAutoArrangeChanged);
 		tracker->StopWatching(this, kShowFileExtensionsChanged);
+		tracker->StopWatching(this, kListRowHeightChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -1128,6 +1153,18 @@ BPoseView::Pulse()
 
 	// update item count view in window if necessary
 	UpdateCount();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// After midnight "Today" is "Yesterday".
+	const int32 today = WidgetAttributeText::Today();
+	if (fToday != today) {
+		fToday = today;
+		if (ViewMode() == kListMode)
+			UpdateDateColumns(NULL);
+	}
+// SPDX-SnippetEnd
 
 	if (fAutoScrollState != kAutoScrollOff)
 		HandleAutoScroll();
@@ -1176,14 +1213,7 @@ BPoseView::AttachedToWindow()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// Row height must cover the whole glyph or the date column overlaps
-	// (Haiku #16853).
-	font_height listHeight;
-	GetFontHeight(&listHeight);
-	fListElemHeight = ceilf(listHeight.ascent + listHeight.descent
-		+ listHeight.leading);
-	if (fListElemHeight < 1)
-		fListElemHeight = 1;
+	_MeasureListRow();
 
 // SPDX-SnippetEnd
 	AddFilter(new ShortcutFilter(B_RETURN, B_OPTION_KEY, kOpenSelection, this));
@@ -1212,6 +1242,7 @@ BPoseView::AttachedToWindow()
 		tracker->StartWatching(this, kAlignToGridChanged);
 		tracker->StartWatching(this, kAutoArrangeChanged);
 		tracker->StartWatching(this, kShowFileExtensionsChanged);
+		tracker->StartWatching(this, kListRowHeightChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -1220,6 +1251,301 @@ BPoseView::AttachedToWindow()
 
 	_inherited::AttachedToWindow();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::_MeasureListRow()
+{
+	// Row height must cover the whole glyph or the date column overlaps
+	// (Haiku #16853).
+	font_height listHeight;
+	be_plain_font->GetHeight(&listHeight);
+	const float glyphs = ceilf(listHeight.ascent + listHeight.descent
+		+ listHeight.leading);
+	// the height the person chose, never less than the text or the icon
+	fListElemHeight = std::max(tracker_row_height(
+			TrackerSettings().ListRowHeight()),
+		std::max(glyphs, (float)ListIconSize() + 2));
+}
+
+
+void
+BPoseView::_ListRowHeightChanged()
+{
+	const float before = fListElemHeight;
+	_MeasureListRow();
+	if (fListElemHeight == before || ViewMode() != kListMode)
+		return;
+
+	// the row at the top stays at the top
+	CommitActivePose();
+	BPoint origin(LeftTop());
+	origin.y = floorf(origin.y / before) * fListElemHeight;
+	Invalidate();
+	DisableScrollBars();
+	ScrollTo(origin);
+	UpdateScrollRange();
+	SetScrollBarsTo(origin);
+	EnableScrollBars();
+}
+
+
+float
+BPoseView::StartOffset() const
+{
+	return fListOffset + ListIconSize() + tracker_px(kIconToName);
+}
+
+
+//!	Every column after the one before it, with the same space between them.
+void
+BPoseView::_PlaceColumns()
+{
+	const float space = 2 * tracker_column_margin();
+	float left = StartOffset();
+	for (int32 index = 0; index < fColumnList->CountItems(); index++) {
+		BColumn* column = fColumnList->ItemAt(index);
+		column->SetOffset(left);
+		left += column->Width() + space;
+	}
+
+	if (fTitleView != NULL)
+		fTitleView->Invalidate();
+}
+
+
+/*!	The column that follows the window takes what the others leave of
+	\a width pixels.
+*/
+void
+BPoseView::_FitNameColumn(float width)
+{
+	if (fColumnLine >= 0) {
+		// a column is being resized: nothing moves under the pointer
+		return;
+	}
+
+	BColumn* growing = NULL;
+	float others = StartOffset() - tracker_column_margin();
+	for (int32 index = 0; index < fColumnList->CountItems(); index++) {
+		BColumn* column = fColumnList->ItemAt(index);
+		others += 2 * tracker_column_margin();
+		if (growing == NULL && column->Grows())
+			growing = column;
+		else
+			others += column->Width();
+	}
+	if (growing == NULL)
+		return;
+
+	const float newWidth = std::max(tracker_px(kTrackerNameWidth),
+		floorf(width - others));
+	if (newWidth == growing->Width())
+		return;
+
+	growing->SetWidth(newWidth);
+	_PlaceColumns();
+	if (ViewMode() == kListMode)
+		Invalidate();
+}
+
+
+BRect
+BPoseView::NaturalExtent() const
+{
+	BRect extent(Extent());
+	if (ViewMode() != kListMode)
+		return extent;
+
+	for (int32 index = 0; index < fColumnList->CountItems(); index++) {
+		const BColumn* column = fColumnList->ItemAt(index);
+		if (column->Grows()) {
+			extent.right -= column->Width() - tracker_px(kTrackerNameWidth);
+			break;
+		}
+	}
+	return extent;
+}
+
+
+void
+BPoseView::FrameResized(float width, float height)
+{
+	_inherited::FrameResized(width, height);
+	if (!IsDesktopView())
+		UpdateScrollRange();
+}
+
+
+//!	The room the vertical scroll bar takes when it comes, 0 when it is there.
+float
+BPoseView::_HiddenScrollBarWidth() const
+{
+	if (fVScrollBar == NULL || fVScrollBar->Parent() == NULL
+		|| !fVScrollBar->Parent()->IsHidden(fVScrollBar->Parent())) {
+		return 0;
+	}
+	return fVScrollBar->Parent()->PreferredSize().width + 1;
+}
+
+
+/*!	Shows a scroll bar when the content does not fit, hides it when it does,
+	and gives the Name column the width that is left. It is decided from the
+	room of the list and the bars together, so that a bar that comes or goes
+	does not change the answer.
+*/
+void
+BPoseView::_UpdateScrollBars()
+{
+	if (fHScrollBar == NULL || fVScrollBar == NULL)
+		return;
+	BView* area = Parent();
+	BView* horizontal = fHScrollBar->Parent();
+	BView* vertical = fVScrollBar->Parent();
+	if (area == NULL || horizontal == NULL || vertical == NULL
+		|| horizontal->Parent() != area || vertical->Parent() != area) {
+		return;
+	}
+
+	const float fullWidth = area->Bounds().Width() + 1;
+	const float fullHeight = area->Bounds().Height() + 1;
+	const float barWidth = vertical->PreferredSize().width + 1;
+	const float barHeight = horizontal->PreferredSize().height + 1;
+	const bool listMode = ViewMode() == kListMode;
+	const BRect extent(NaturalExtent());
+	const BPoint origin(LeftTop());
+	const bool empty = CurrentPoseList()->IsEmpty();
+
+	bool needHorizontal = false;
+	bool needVertical = false;
+	for (int32 pass = 0; pass < 2; pass++) {
+		// one bar takes room from the other direction
+		const float width = fullWidth - (needVertical ? barWidth : 0);
+		const float height = fullHeight - (needHorizontal ? barHeight : 0);
+		if (listMode) {
+			needHorizontal = extent.right > width;
+			needVertical = extent.bottom > height;
+		} else {
+			needHorizontal = extent.left < origin.x
+				|| extent.right > origin.x + width - 1;
+			needVertical = extent.top < origin.y
+				|| extent.bottom > origin.y + height - 1;
+		}
+	}
+
+	if (listMode && origin != B_ORIGIN) {
+		// It is scrolled. Back to the start when everything fits, unless the
+		// files are still coming: then this is the place that was kept.
+		BPoint start(needHorizontal ? origin.x : 0,
+			needVertical ? origin.y : 0);
+		if (start != origin && !empty && fAddPosesThreads.empty())
+			SetScrollBarsTo(start);
+		else {
+			needHorizontal |= origin.x > 0;
+			needVertical |= origin.y > 0;
+		}
+	}
+
+	if (horizontal->IsHidden(horizontal) == needHorizontal) {
+		if (needHorizontal)
+			horizontal->Show();
+		else
+			horizontal->Hide();
+	}
+	if (vertical->IsHidden(vertical) == needVertical) {
+		if (needVertical)
+			vertical->Show();
+		else
+			vertical->Hide();
+	}
+
+	if (listMode)
+		_FitNameColumn(fullWidth - (needVertical ? barWidth : 0));
+}
+
+
+BSize
+BPoseView::ScrollBarSizes() const
+{
+	BSize sizes(0, 0);
+	if (fVScrollBar != NULL && fVScrollBar->Parent() != NULL)
+		sizes.width = fVScrollBar->Parent()->PreferredSize().width + 1;
+	if (fHScrollBar != NULL && fHScrollBar->Parent() != NULL)
+		sizes.height = fHScrollBar->Parent()->PreferredSize().height + 1;
+	return sizes;
+}
+
+
+//!	The theme has other controls: the list starts where the menu does.
+void
+BPoseView::ControlLookChanged()
+{
+	if (fListOffset != tracker_left_line())
+		_PlainFontChanged(be_plain_font->Size());
+}
+
+
+/*!	The plain font is another one; it had the size \a before. Everything this
+	view made from it once is made again, so that the window looks as it would
+	when it is opened now: the rows, the columns, the icons and their grid. An
+	icon keeps its place in the view, as it does over a restart.
+*/
+void
+BPoseView::_PlainFontChanged(float before)
+{
+	CommitActivePose();
+
+	const bool listMode = ViewMode() == kListMode;
+	const int32 poseCount = fPoseList->CountItems();
+	std::vector<BPoint> places;
+	if (!listMode) {
+		places.reserve(poseCount);
+		for (int32 index = 0; index < poseCount; index++)
+			places.push_back(fPoseList->ItemAt(index)->Location(this));
+	}
+	const float rowBefore = fListElemHeight;
+
+	be_plain_font->GetHeight(&sFontInfo);
+	sFontHeight = ceilf(sFontInfo.ascent + sFontInfo.descent) + 1;
+	_MeasureListRow();
+	fListOffset = tracker_left_line();
+	fCachedIconSizeFrom = 0;
+
+	for (int32 index = 0; index < fColumnList->CountItems(); index++)
+		fColumnList->ItemAt(index)->FontSizeChanged(before);
+	_PlaceColumns();
+
+	SetIconPoseHeight();
+	GetLayoutInfo(ViewMode(), &fGrid, &fOffset);
+
+	BPoint origin(LeftTop());
+	if (listMode)
+		origin.y = floorf(origin.y / rowBefore) * fListElemHeight;
+	else {
+		for (int32 index = 0; index < poseCount; index++) {
+			BPose* pose = fPoseList->ItemAt(index);
+			if (pose->HasLocation())
+				pose->SetLocation(places[index], this);
+		}
+		RecalcExtent();
+	}
+
+	Invalidate();
+	DisableScrollBars();
+	ScrollTo(origin);
+	ResetPosePlacementHint();
+	UpdateScrollRange();
+	SetScrollBarsTo(origin);
+	EnableScrollBars();
+
+	if (IsDesktopView() && !listMode)
+		CheckPoseVisibility();
+	_ArrangeSoon();
+}
+// SPDX-SnippetEnd
 
 
 BSize
@@ -1343,7 +1669,16 @@ BPoseView::MakeFocus(bool focused)
 	_inherited::MakeFocus(focused);
 
 	if (invalidate) {
-		BorderedView* view = dynamic_cast<BorderedView*>(Parent());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the headings, the list and the scroll bars stand in one border
+		BorderedView* view = NULL;
+		for (BView* parent = Parent(); parent != NULL && view == NULL;
+				parent = parent->Parent()) {
+			view = dynamic_cast<BorderedView*>(parent);
+		}
+// SPDX-SnippetEnd
 		if (view != NULL)
 			view->PoseViewFocused(focused);
 	}
@@ -2223,6 +2558,12 @@ BPoseView::AddPoseToList(PoseList* list, bool visibleList, bool insertionSort,
 				// slide some already drawn poses down, or at least update the
 				// rect where the new pose is.
 				BRect srcRect(Extent());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// a selected row has its band to the edge of the view
+				srcRect.right = std::max(srcRect.right, viewBounds.right);
+// SPDX-SnippetEnd
 				srcRect.top = poseBounds.top;
 				srcRect = srcRect & viewBounds;
 				BRect destRect(srcRect);
@@ -2535,6 +2876,11 @@ BPoseView::InsertPoseAfter(BPose* pose, int32* index, int32 orientation, BRect* 
 	BRect bounds(Bounds());
 	// copy the good bits in the list
 	BRect srcRect(Extent());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	srcRect.right = std::max(srcRect.right, bounds.right);
+// SPDX-SnippetEnd
 	srcRect.top = CalcPoseRectList(pose, *index).top;
 	srcRect = srcRect & bounds;
 	BRect destRect(srcRect);
@@ -2597,6 +2943,16 @@ BPoseView::MessageReceived(BMessage* message)
 		return;
 
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_PlainFontChanged(message->GetFloat("r5:old plain size",
+				be_plain_font->Size()));
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -3291,6 +3647,18 @@ BPoseView::MessageReceived(BMessage* message)
 						break;
 					}
 
+					case kListRowHeightChanged:
+					{
+						// a file panel of another program keeps its own copy
+						int32 height;
+						if (message->FindInt32("ListRowHeight", &height)
+								== B_OK) {
+							TrackerSettings().SetListRowHeight(height);
+						}
+						_ListRowHeightChanged();
+						break;
+					}
+
 // SPDX-SnippetEnd
 					case kTransparentSelectionChanged:
 					{
@@ -3381,9 +3749,6 @@ BPoseView::RemoveColumn(BColumn* columnToRemove, bool runAlert)
 	}
 
 	// column exists so remove it from list
-	int32 columnIndex = IndexOfColumn(columnToRemove);
-	float offset = columnToRemove->Offset();
-
 	int32 poseCount = fPoseList->CountItems();
 	for (int32 index = 0; index < poseCount; index++)
 		fPoseList->ItemAt(index)->RemoveWidget(this, columnToRemove);
@@ -3391,19 +3756,15 @@ BPoseView::RemoveColumn(BColumn* columnToRemove, bool runAlert)
 	fColumnList->RemoveItem(columnToRemove, false);
 	fTitleView->RemoveTitle(columnToRemove);
 
-	float attrWidth = columnToRemove->Width();
 	delete columnToRemove;
 
-	int32 count = CountColumns();
-	for (int32 index = columnIndex; index < count; index++) {
-		BColumn* column = ColumnAt(index);
-		column->SetOffset(column->Offset()
-			- (attrWidth + kTitleColumnExtraMargin));
-	}
-
-	BRect rect(Bounds());
-	rect.left = offset;
-	Invalidate(rect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_PlaceColumns();
+	Invalidate();
+	UpdateScrollRange();
+// SPDX-SnippetEnd
 
 	ContainerWindow()->MarkAttributesMenu();
 
@@ -3447,15 +3808,15 @@ BPoseView::AddColumn(BColumn* newColumn, const BColumn* after)
 		after = LastColumn();
 
 	// add new column after last column
-	float offset;
 	int32 afterColumnIndex;
-	if (after != NULL) {
-		offset = after->Offset() + after->Width() + kTitleColumnExtraMargin;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (after != NULL)
 		afterColumnIndex = IndexOfColumn(after);
-	} else {
-		offset = StartOffset();
+	else
 		afterColumnIndex = CountColumns() - 1;
-	}
+// SPDX-SnippetEnd
 
 	// add the new column
 	fColumnList->AddItem(newColumn, afterColumnIndex + 1);
@@ -3480,20 +3841,14 @@ BPoseView::AddColumn(BColumn* newColumn, const BColumn* after)
 			break;
 	}
 
-	// rearrange column titles to fit new column
-	newColumn->SetOffset(offset);
-	float attrWidth = newColumn->Width();
-
-	int32 count = CountColumns();
-	for (int32 index = afterColumnIndex + 2; index < count; index++) {
-		BColumn* column = ColumnAt(index);
-		ASSERT(newColumn != column);
-
-		column->SetOffset(column->Offset() + attrWidth + kTitleColumnExtraMargin);
-	}
-
-	rect.left = offset;
-	Invalidate(rect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_PlaceColumns();
+	Invalidate();
+	if (Window() != NULL)
+		UpdateScrollRange();
+// SPDX-SnippetEnd
 	ContainerWindow()->MarkAttributesMenu();
 
 	// Check if this is a time attribute and if so,
@@ -4298,6 +4653,15 @@ BPoseView::Cleanup(bool doAll)
 void
 BPoseView::PlacePose(BPose* pose, BRect &viewBounds)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The vertical scroll bar comes when the icons need it: its room stays
+	// free, or the last icon of a row would then be cut off.
+	const float scrollBarWidth = _HiddenScrollBarWidth();
+	viewBounds.right -= scrollBarWidth;
+// SPDX-SnippetEnd
+
 	// move pose to probable location
 	pose->SetLocation(fHintLocation, this);
 	BRect rect(pose->CalcRect(this));
@@ -4359,6 +4723,11 @@ BPoseView::PlacePose(BPose* pose, BRect &viewBounds)
 
 	pose->SetLocation(rect.LeftTop() + deltaFromBounds, this);
 	pose->SetSaveLocation();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	viewBounds.right += scrollBarWidth;
+// SPDX-SnippetEnd
 }
 
 
@@ -5087,6 +5456,9 @@ BPoseView::_LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines)
 	float width = ceilf(widest) + 4;
 	rect->left = roundf(location.x) + roundf((IconSizeInt() - width) / 2.f);
 	rect->right = rect->left + width - 1;
+	// never narrower than the short name it covers
+	rect->left = std::min(rect->left, floorf(textRect.left));
+	rect->right = std::max(rect->right, ceilf(textRect.right));
 	rect->top = textRect.top;
 	rect->bottom = rect->top + lines->CountStrings() * FontHeight() - 1;
 	return true;
@@ -5219,6 +5591,8 @@ BPoseView::_DrawLabelOverlays(BRect updateRect)
 	if (fLabelOverlays.empty() || Window() == NULL)
 		return;
 
+	const rgb_color background = LowColor();
+	const rgb_color text = HighColor();
 	PushState();
 	for (size_t index = 0; index < fLabelOverlays.size(); index++) {
 		const LabelOverlay& overlay = fLabelOverlays[index];
@@ -5227,9 +5601,13 @@ BPoseView::_DrawLabelOverlays(BRect updateRect)
 
 		if (IsDesktopView())
 			SetLowColor(ui_color(B_LIST_SELECTED_BACKGROUND_COLOR));
+		else {
+			SetLowColor(tracker_band_color(background, text,
+				overlay.active || IsDrawingSelectionRect()));
+		}
 		SetDrawingMode(B_OP_COPY);
 		FillRect(overlay.rect, B_SOLID_LOW);
-		SetHighColor(InvertColorSmart(LowColor()));
+		SetHighColor(IsDesktopView() ? InvertColorSmart(LowColor()) : text);
 		SetDrawingMode(B_OP_OVER);
 		for (int32 line = 0; line < overlay.lines.CountStrings(); line++) {
 			const char* text = overlay.lines.StringAt(line).String();
@@ -5237,18 +5615,6 @@ BPoseView::_DrawLabelOverlays(BRect updateRect)
 				+ roundf((overlay.rect.Width() + 1 - StringWidth(text)) / 2.f);
 			DrawString(text, BPoint(x, overlay.rect.top + FontInfo().ascent + 1
 				+ line * FontHeight()));
-		}
-
-		if (IsDesktopView())
-			continue;
-
-		// "reverse video", as the name in its cell
-		InvertRect(overlay.rect);
-		if (!overlay.active && !IsDrawingSelectionRect()) {
-			// grey, as an inactive selection
-			SetDrawingMode(B_OP_BLEND);
-			SetHighColor(128, 128, 128, 255);
-			FillRect(overlay.rect);
 		}
 	}
 	PopState();
@@ -7428,7 +7794,14 @@ BPoseView::EntryMoved(const BMessage* message)
 
 	// see if we need to update window title (and folder itself)
 	if (thisDirNode == itemNode) {
-		targetModel->UpdateEntryRef(&dirNode, name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			BAutolock modelLocker(fModelLock);
+			targetModel->UpdateEntryRef(&dirNode, name);
+		}
+		// SPDX-SnippetEnd
 		assert_cast<BContainerWindow*>(Window())->UpdateTitle();
 	}
 
@@ -7958,7 +8331,13 @@ BPoseView::MoveListToTrash(BObjectList<entry_ref, true>* list, bool selectNext,
 		BPose* pose = fSelectionList->ItemAt(0);
 
 		// find a point in the pose
-		BPoint pointInPose(fListOffset + 5, 5);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// (the middle of its icon: a row can be higher than the icon)
+		BPoint pointInPose(fListOffset + floorf(ListIconSize() / 2.0f),
+			floorf(fListElemHeight / 2));
+// SPDX-SnippetEnd
 		int32 index = IndexOfPose(pose);
 		pointInPose.y += fListElemHeight * index;
 
@@ -8175,7 +8554,13 @@ BPoseView::Delete(BObjectList<entry_ref, true>* list, bool selectNext, bool conf
 		BPose* pose = fSelectionList->ItemAt(0);
 
 		// find a point in the pose
-		BPoint pointInPose(fListOffset + 5, 5);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// (the middle of its icon: a row can be higher than the icon)
+		BPoint pointInPose(fListOffset + floorf(ListIconSize() / 2.0f),
+			floorf(fListElemHeight / 2));
+// SPDX-SnippetEnd
 		int32 index = IndexOfPose(pose);
 		pointInPose.y += fListElemHeight * index;
 
@@ -8216,7 +8601,13 @@ BPoseView::RestoreItemsFromTrash(BObjectList<entry_ref, true>* list, bool select
 		BPose* pose = fSelectionList->ItemAt(0);
 
 		// find a point in the pose
-		BPoint pointInPose(fListOffset + 5, 5);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// (the middle of its icon: a row can be higher than the icon)
+		BPoint pointInPose(fListOffset + floorf(ListIconSize() / 2.0f),
+			floorf(fListElemHeight / 2));
+// SPDX-SnippetEnd
 		int32 index = IndexOfPose(pose);
 		pointInPose.y += fListElemHeight * index;
 
@@ -8306,10 +8697,17 @@ BPoseView::SelectAll()
 			else
 				poseRect = pose->CalcRect(loc, this);
 
-			if (bounds.Intersects(poseRect)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the band goes under the text: a row is drawn as a whole
+			if (!iconMode)
+				Invalidate(poseRect);
+			else if (bounds.Intersects(poseRect)) {
 				pose->Draw(poseRect, bounds, this, false);
 				Flush();
 			}
+// SPDX-SnippetEnd
 		}
 
 		loc.y += fListElemHeight;
@@ -8977,7 +9375,11 @@ BPoseView::ShowContextMenu(BPoint where)
 
 	// handle pose selection
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* clickedPose = FindPoseInRow(where, &index, false);
+// SPDX-SnippetEnd
 	if (clickedPose != NULL) {
 		if (!clickedPose->IsSelected()) {
 			ClearSelection();
@@ -9133,6 +9535,15 @@ BPoseView::_EndSelectionRect()
 		fSelectionPivotPose = NULL;
 	if (fRealPivotPose && !fSelectionList->HasItem(fRealPivotPose))
 		fRealPivotPose = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	// The window follows the new selection like after a click: a file
+	// panel enables its Open button only from SelectionChanged().
+	if (fSelectionChangedHook && ContainerWindow() != NULL)
+		ContainerWindow()->SelectionChanged();
+// SPDX-SnippetEnd
 }
 
 
@@ -9246,17 +9657,32 @@ BPoseView::MouseDragged(const BMessage* message)
 	bool extendSelection = (modifiers() & B_COMMAND_KEY) != 0 && fMultipleSelection;
 
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fExtendOnMouseUp = false;
+	BPose* clickedPose = FindPoseToDrag(where, &index);
 	if (previewPress && clickedPose == NULL)
 		clickedPose = _PreviewButtonPose(&index);
 	// SPDX-SnippetEnd
 	if (clickedPose != NULL)
 		DragSelectedPoses(clickedPose, where, buttons);
-	else if (buttons == B_PRIMARY_MOUSE_BUTTON)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A rectangle selects many poses; where only one may be selected (an
+	// open panel without multiple selection) there is no rectangle, as
+	// Shift and Command do not extend the selection there either.
+	else if (buttons == B_PRIMARY_MOUSE_BUTTON && fMultipleSelection) {
+		// The press selected the row it was on, but not with Shift or
+		// Command. The rectangle starts from nothing, or adds to the
+		// selection.
+		if ((modifiers() & (B_COMMAND_KEY | B_SHIFT_KEY)) == 0)
+			ClearSelection();
+		fLastClickedPose = NULL;
 		_BeginSelectionRect(where, extendSelection);
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -9269,6 +9695,7 @@ BPoseView::MouseLongDown(const BMessage* message)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fPreviewPress = false;
+	fExtendOnMouseUp = false;
 	// SPDX-SnippetEnd
 
 	BPoint where;
@@ -9357,7 +9784,21 @@ BPoseView::MouseDown(BPoint where)
 
 // SPDX-SnippetEnd
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the right button still opens the menu of the window in the empty part
+	// after the size
+	BPose* clickedPose = FindPoseInRow(where, &index, !secondaryMouseButtonDown);
+	fExtendOnMouseUp = clickedPose != NULL && extendSelection
+		&& FindPoseToDrag(where, NULL) == NULL;
+	if (fExtendOnMouseUp) {
+		fLastClickedPose = NULL;
+		if (fTextWidgetToCheck != NULL)
+			fTextWidgetToCheck->CancelWait();
+		return;
+	}
+// SPDX-SnippetEnd
 	if (clickedPose != NULL) {
 		if (!clickedPose->IsSelected() || !secondaryMouseButtonDown)
 			AddRemoveSelectionRange(where, extendSelection, clickedPose);
@@ -9624,7 +10065,18 @@ BPoseView::MouseUp(BPoint where)
 	// SPDX-SnippetEnd
 
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* clickedPose = FindPoseInRow(where, &index, !fTrackRightMouseUp);
+	if (fExtendOnMouseUp) {
+		fExtendOnMouseUp = false;
+		if (clickedPose != NULL)
+			AddRemoveSelectionRange(where, true, clickedPose);
+		if (fSelectionChangedHook && ContainerWindow() != NULL)
+			ContainerWindow()->SelectionChanged();
+	}
+// SPDX-SnippetEnd
 	if (clickedPose != NULL && fLastClickedPose != NULL) {
 		// This handy field has been added by the tracking filter.
 		// We need to know last buttons for context-click mouse up tracking,
@@ -10082,7 +10534,15 @@ BPoseView::SelectPoses(BRect selectionRect, BList** oldList)
 		else
 			poseRect = pose->CalcRect(this);
 
-		if (selectionRect.Intersects(poseRect)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BRect hitRect(poseRect);
+		if (inListMode && LastColumn() != NULL) {
+			// the band goes on to the edge, but only the columns count
+			hitRect.right = LastColumn()->Offset() + LastColumn()->Width();
+		}
+		if (selectionRect.Intersects(hitRect)) {
 			bool selected = pose->IsSelected();
 			pose->Select(!fSelectionList->HasItem(pose));
 			newList->AddItem((void*)(addr_t)index);
@@ -10096,6 +10556,7 @@ BPoseView::SelectPoses(BRect selectionRect, BList** oldList)
 			if (fSelectionPivotPose == NULL && selected == false)
 				fSelectionPivotPose = pose;
 		}
+// SPDX-SnippetEnd
 
 		if (inListMode) {
 			listLoc.y += fListElemHeight;
@@ -10427,6 +10888,39 @@ BPoseView::FindPose(BPoint where, int32* poseIndex) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+BPose*
+BPoseView::FindPoseInRow(BPoint where, int32* index, bool wholeRow) const
+{
+	BPose* pose = FindPose(where, index);
+	if (pose != NULL || ViewMode() != kListMode || where.x < 0 || where.y < 0)
+		return pose;
+
+	pose = CurrentPoseList()->ItemAt((int32)(where.y / fListElemHeight));
+	if (pose == NULL || wholeRow)
+		return pose;
+
+	// the name, and the size when that is the column next to it
+	const BColumn* last = ColumnAt(0);
+	const BColumn* next = ColumnAt(1);
+	if (next != NULL && next->AttrHash() == AttrHashString(kAttrStatSize, B_OFF_T_TYPE))
+		last = next;
+
+	return last != NULL && where.x <= last->Offset() + last->Width() ? pose : NULL;
+}
+
+
+BPose*
+BPoseView::FindPoseToDrag(BPoint where, int32* index) const
+{
+	// a file panel drags nothing, so there a rectangle starts next to a name
+	return fDragEnabled ? FindPoseInRow(where, index, false) : FindPose(where, index);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // #3588: FindPose() at x = fListOffset lies outside the icon and name
 // rects, so it found nothing. A list row is fListElemHeight high, so the
 // pose at a height is the one at that row, clamped to the list.
@@ -10708,8 +11202,16 @@ BPoseView::SwitchDir(const entry_ref* newDirRef, AttributeStreamNode* node)
 	FolderSizes::CancelChildrenOf(fModel->NodeRef());
 // SPDX-SnippetEnd
 
-	delete fModel;
-	fModel = model;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Model* oldModel = fModel;
+	{
+		BAutolock modelLocker(fModelLock);
+		fModel = model;
+	}
+	delete oldModel;
+	// SPDX-SnippetEnd
 
 	StopWatching();
 	ClearPoses();
@@ -11379,8 +11881,11 @@ BPoseView::ListModeExtent() const
 
 	BRect rect;
 	rect.left = rect.top = 0;
-	rect.right = column->Offset() + column->Width() + kTitleColumnRightExtraMargin
-		- kRoomForLine / 2.f;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	rect.right = column->Offset() + column->Width() + tracker_column_margin();
+// SPDX-SnippetEnd
 	rect.bottom = fListElemHeight * CurrentPoseList()->CountItems();
 
 	return rect;
@@ -11453,6 +11958,11 @@ BPoseView::UpdateScrollRange()
 	if (!lock)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_UpdateScrollBars();
+// SPDX-SnippetEnd
 	BRect bounds(Bounds());
 
 	BPoint origin(LeftTop());
@@ -11463,6 +11973,12 @@ BPoseView::UpdateScrollRange()
 // SPDX-License-Identifier: MIT
 	// The window stays locked: the scroll bars below are views of this
 	// window. Haiku unlocked here and changed them without the lock.
+
+	if (ViewMode() == kListMode) {
+		// the extent of a list is its size, not its last pixel
+		extent.right -= 1;
+		extent.bottom -= 1;
+	}
 // SPDX-SnippetEnd
 
 	BPoint minVal(std::min(extent.left, origin.x),
@@ -11527,6 +12043,10 @@ BPoseView::DrawPose(BPose* pose, int32 index, bool fullDraw)
 	// block (stick 27 Nov 2026). Redraw it through the background instead.
 	else if (IsDesktopView() && WidgetTextOutline())
 		Invalidate(rect);
+	// A row is drawn as a whole: its band goes under the text and to the
+	// edge, also when only the selection changed.
+	else if (ViewMode() == kListMode)
+		Invalidate(CalcPoseRectList(pose, index));
 // SPDX-SnippetEnd
 	else
 		pose->Draw(rect, rect, this, fullDraw);
@@ -11639,6 +12159,19 @@ BPoseView::DrawViewCommon(const BRect& updateRect)
 			if (location.y >= updateRect.bottom)
 				break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+		if (fColumnLine >= 0) {
+			PushState();
+			SetDrawingMode(B_OP_OVER);
+			SetHighColor(mix_color(LowColor(), HighColor(), 76));
+			StrokeLine(BPoint(fColumnLine, updateRect.top),
+				BPoint(fColumnLine, updateRect.bottom));
+			PopState();
+		}
+// SPDX-SnippetEnd
 	} else {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -11688,76 +12221,6 @@ BPoseView::_IconPosesFrom(float top, int32& startIndex, bool& sortedByY) const
 	return CurrentPoseList();
 }
 // SPDX-SnippetEnd
-
-
-void
-BPoseView::ColumnRedraw(BRect updateRect)
-{
-	// used for dynamic column resizing using an offscreen draw buffer
-	ASSERT(ViewMode() == kListMode);
-
-#if COLUMN_MODE_ON_DESKTOP
-	if (IsDesktopView()) {
-		BScreen screen(Window());
-		rgb_color d = screen.DesktopColor();
-		SetLowColor(d);
-		SetViewColor(d);
-	}
-#endif
-
-	int32 startIndex = (int32)((updateRect.top - fListElemHeight) / fListElemHeight);
-	if (startIndex < 0)
-		startIndex = 0;
-
-	const PoseList* poseList = CurrentPoseList();
-	int32 poseCount = poseList->CountItems();
-	if (poseCount <= 0)
-		return;
-
-	PushState();
-	SetDrawingMode(B_OP_COPY);
-
-	BPoint location(0, startIndex * fListElemHeight);
-	BRect srcRect = poseList->ItemAt(0)->CalcRect(B_ORIGIN, this, false);
-	srcRect.right += 1024;	// need this to erase correctly
-	sOffscreen->BeginUsing(srcRect);
-	BView* offscreenView = sOffscreen->View();
-
-	BRegion updateRegion;
-	updateRegion.Set(updateRect);
-	ConstrainClippingRegion(&updateRegion);
-	offscreenView->SetDrawingMode(B_OP_COPY);
-	if (!TargetVolumeIsReadOnly())
-		offscreenView->SetLowUIColor(LowUIColor());
-	else
-		offscreenView->SetLowUIColor(LowUIColor(), ReadOnlyTint(LowUIColor()));
-
-	for (int32 index = startIndex; index < poseCount; index++) {
-		BPose* pose = poseList->ItemAt(index);
-		if (pose == NULL)
-			break;
-
-		offscreenView->FillRect(offscreenView->Bounds(), B_SOLID_LOW);
-		BRect dstRect = srcRect.OffsetByCopy(location);
-		BPoint offsetBy(0, -(index * ListElemHeight()));
-		pose->Draw(dstRect, updateRect, this, offscreenView, true, offsetBy, pose->IsSelected());
-
-		offscreenView->Sync();
-		DrawBitmap(sOffscreen->Bitmap(), srcRect, dstRect);
-		if (!TargetVolumeIsReadOnly())
-			offscreenView->SetLowUIColor(LowUIColor());
-		else
-			offscreenView->SetLowUIColor(LowUIColor(), ReadOnlyTint(LowUIColor()));
-
-		location.y += fListElemHeight;
-		if (location.y > updateRect.bottom)
-			break;
-	}
-
-	sOffscreen->DoneUsing();
-	ConstrainClippingRegion(0);
-	PopState();
-}
 
 
 void
@@ -12107,6 +12570,11 @@ BPoseView::ResizeColumnToWidest(BColumn* column)
 	if (maxWidth > column->Width()) {
 // SPDX-SnippetEnd
 		ResizeColumn(column, maxWidth);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		UpdateScrollRange();
+// SPDX-SnippetEnd
 		return true;
 	}
 
@@ -12114,107 +12582,65 @@ BPoseView::ResizeColumnToWidest(BColumn* column)
 }
 
 
-BPoint
-BPoseView::ResizeColumn(BColumn* column, float newSize, float* lastLineDrawPos,
-	void (*drawLineFunc)(BPoseView*, BPoint, BPoint),
-	void (*undrawLineFunc)(BPoseView*, BPoint, BPoint))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::ResizeColumn(BColumn* column, float newSize)
 {
-	BRect sourceRect(Bounds());
-	BPoint result(sourceRect.RightBottom());
+	column->SetGrows(false);
+	if (column->Width() != newSize) {
+		column->SetWidth(newSize);
+		_PlaceColumns();
 
-	BRect destRect(sourceRect);
-		// we will use sourceRect and destRect for copyBits
-	BRect invalidateRect(sourceRect);
-		// this will serve to clean up after the invalidate
-	BRect columnDrawRect(sourceRect);
-		// we will use columnDrawRect to draw the actual resized column
-
-	bool shrinking = newSize < column->Width();
-	columnDrawRect.left = column->Offset();
-	columnDrawRect.right = column->Offset() + kTitleColumnRightExtraMargin
-		- kRoomForLine + newSize;
-	sourceRect.left = column->Offset() + kTitleColumnRightExtraMargin
-		- kRoomForLine + column->Width();
-	destRect.left = columnDrawRect.right;
-	destRect.right = destRect.left + sourceRect.Width();
-	invalidateRect.left = destRect.right;
-	invalidateRect.right = sourceRect.right;
-
-	column->SetWidth(newSize);
-
-	float offset = StartOffset();
-	int32 count = fColumnList->CountItems();
-	for (int32 index = 0; index < count; index++) {
-		column = fColumnList->ItemAt(index);
-		column->SetOffset(offset);
-		BColumn* last = column;
-		offset = last->Offset() + last->Width() + kTitleColumnExtraMargin;
+		// this column and those after it
+		BRect rect(Bounds());
+		rect.left = column->Offset();
+		Invalidate(rect);
 	}
 
-	if (shrinking) {
-		ColumnRedraw(columnDrawRect);
-		// dont have to undraw when shrinking
-		CopyBits(sourceRect, destRect);
-		if (drawLineFunc != NULL) {
-			ASSERT(lastLineDrawPos != NULL);
-			(drawLineFunc)(this, BPoint(destRect.left + kRoomForLine, destRect.top),
-				BPoint(destRect.left + kRoomForLine, destRect.bottom));
-			*lastLineDrawPos = destRect.left + kRoomForLine;
-		}
-	} else {
-		CopyBits(sourceRect, destRect);
-		if (undrawLineFunc != NULL) {
-			ASSERT(lastLineDrawPos != NULL);
-			(undrawLineFunc)(this, BPoint(*lastLineDrawPos, sourceRect.top),
-				BPoint(*lastLineDrawPos, sourceRect.bottom));
-		}
-		if (drawLineFunc != NULL) {
-			ASSERT(lastLineDrawPos != NULL);
-			(drawLineFunc)(this, BPoint(destRect.left + kRoomForLine, destRect.top),
-				BPoint(destRect.left + kRoomForLine, destRect.bottom));
-			*lastLineDrawPos = destRect.left + kRoomForLine;
-		}
-		ColumnRedraw(columnDrawRect);
+	fStateNeedsSaving = true;
+}
+
+
+void
+BPoseView::SetColumnLine(float x)
+{
+	if (fColumnLine == x)
+		return;
+
+	const BRect bounds(Bounds());
+	if (fColumnLine >= 0) {
+		Invalidate(BRect(fColumnLine, bounds.top, fColumnLine,
+			bounds.bottom));
 	}
-	if (invalidateRect.left < invalidateRect.right)
-		SynchronousUpdate(invalidateRect, true);
+	fColumnLine = x;
+	if (x >= 0)
+		Invalidate(BRect(x, bounds.top, x, bounds.bottom));
+}
 
-	fStateNeedsSaving =  true;
 
-	return result;
+void
+BPoseView::ClearColumnLine()
+{
+	SetColumnLine(-1);
 }
 
 
 void
 BPoseView::MoveColumnTo(BColumn* src, BColumn* dest)
 {
-	// find the leftmost boundary of columns we are about to reshuffle
-	float miny = src->Offset();
-	if (miny > dest->Offset())
-		miny = dest->Offset();
-
 	// ensure columns are in proper order in list
 	int32 index = fColumnList->IndexOf(dest);
 	fColumnList->RemoveItem(src, false);
 	fColumnList->AddItem(src, index);
 
-	float offset = StartOffset();
-	int32 count = fColumnList->CountItems();
-	for (int32 index = 0; index < count; index++) {
-		BColumn* column = fColumnList->ItemAt(index);
-		column->SetOffset(offset);
-		BColumn* last = column;
-		offset = last->Offset() + last->Width() + kTitleColumnExtraMargin
-			- kRoomForLine / 2;
-	}
-
-	// invalidate everything to the right of miny
-	BRect bounds(Bounds());
-	bounds.left = miny;
-	Invalidate(bounds);
+	_PlaceColumns();
+	Invalidate();
 
 	fStateNeedsSaving =  true;
 }
+// SPDX-SnippetEnd
 
 
 bool
@@ -12442,8 +12868,12 @@ BPoseView::HiliteDropTarget(bool hiliteState)
 				break;
 
 			if (fDropTarget == poseList->ItemAt(index)) {
-				poseRect = fDropTarget->CalcRect(location, this, false);
-				fDropTarget->Draw(poseRect, poseRect, this, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the band goes under the text: the row is drawn as a whole
+				Invalidate(fDropTarget->CalcRect(location, this, false));
+// SPDX-SnippetEnd
 				break;
 			}
 
@@ -12683,15 +13113,38 @@ BPoseView::CalcPoseRectList(const BPose* pose, int32 index, bool firstColumnOnly
 bool
 BPoseView::Represents(const node_ref* node) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BAutolock modelLocker(fModelLock);
 	return *(fModel->NodeRef()) == *node;
+	// SPDX-SnippetEnd
 }
 
 
 bool
 BPoseView::Represents(const entry_ref* ref) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BAutolock modelLocker(fModelLock);
 	return *fModel->EntryRef() == *ref;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::GetTarget(node_ref* _node, entry_ref* _entry) const
+{
+	BAutolock modelLocker(fModelLock);
+	*_node = *fModel->NodeRef();
+	*_entry = *fModel->EntryRef();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -13095,5 +13548,4 @@ TPoseViewFilter::Filter(BMessage* message, BHandler**)
 
 float BPoseView::sFontHeight = -1;
 font_height BPoseView::sFontInfo = { 0, 0, 0 };
-OffscreenBitmap* BPoseView::sOffscreen = new OffscreenBitmap;
 BString BPoseView::sMatchString = "";

@@ -233,6 +233,11 @@ BSlider::_InitBarColor()
 void
 BSlider::_InitObject()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 	fLocation.x = 0;
 	fLocation.y = 0;
 	fInitialLocation.x = 0;
@@ -767,6 +772,15 @@ BSlider::SetValue(int32 value)
 			invalid.InsetBy(0, -1);
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The round thumb of R5 Modern is one pixel larger than ThumbFrame(), and
+	// has a shadow one pixel under it (R5ModernControlLook::DrawSliderThumb()).
+	if (Style() == B_BLOCK_THUMB)
+		invalid.InsetBy(-2, -2);
+	// SPDX-SnippetEnd
 
 	Invalidate(invalid);
 

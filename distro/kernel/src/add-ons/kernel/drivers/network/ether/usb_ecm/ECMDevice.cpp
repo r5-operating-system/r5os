@@ -3,10 +3,13 @@
 	Copyright (C) 2008 Michael Lotz <mmlr@mlotz.ch>
 	Distributed under the terms of the MIT license.
 */
-#include <ether_driver.h>
-#include <net/if_media.h>
+
 #include <string.h>
 #include <stdlib.h>
+
+#include <ether_driver.h>
+#include <net/if_media.h>
+#include <kernel.h>
 
 #include "ECMDevice.h"
 #include "Driver.h"
@@ -33,6 +36,19 @@ ECMDevice::ECMDevice(usb_device device)
 		fDownstreamSpeed(0),
 		fUpstreamSpeed(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStopNotify = 1;
+	fNotifyAddress = 0;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fConnectionNotified = false;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor *deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 
@@ -116,6 +132,24 @@ ECMDevice::Open()
 
 	// update again
 	config = gUSBModule->get_configuration(fDevice);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Setting an alternate interface replaces the pipes of that interface:
+	// the notification endpoint found in _SetupDevice() is gone now. Queueing
+	// on the stale handle failed, so notifications never arrived and every
+	// device got the hardcoded connection at 10 Mb/s below, cable or not.
+	usb_interface_info* control
+		= config->interface[fControlInterfaceIndex].active;
+	if (control->endpoint_count == 0) {
+		TRACE_ALWAYS("the control interface has no notification endpoint\n");
+		return B_ERROR;
+	}
+	fNotifyEndpoint = control->endpoint[0].handle;
+	fNotifyAddress = control->endpoint[0].descr->endpoint_address;
+	// SPDX-SnippetEnd
+
 	usb_interface_info *interface = config->interface[fDataInterfaceIndex].active;
 	if (interface->endpoint_count < 2) {
 		TRACE_ALWAYS("setting the data alternate interface failed\n");
@@ -137,9 +171,19 @@ ECMDevice::Open()
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set(&fStopNotify, 0);
+	// SPDX-SnippetEnd
 	if (gUSBModule->queue_interrupt(fNotifyEndpoint, fNotifyBuffer,
 		fNotifyBufferLength, _NotifyCallback, this) != B_OK) {
 		// we cannot use notifications - hardcode to active connection
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		TRACE_ALWAYS("cannot queue notifications, assuming a connection\n");
+		// SPDX-SnippetEnd
 		fHasConnection = true;
 		fDownstreamSpeed = 1000 * 1000 * 10; // 10Mbps
 		fUpstreamSpeed = 1000 * 1000 * 10; // 10Mbps
@@ -159,7 +203,11 @@ ECMDevice::Close()
 		return B_OK;
 	}
 
-	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopNotifications();
+	// SPDX-SnippetEnd
 	gUSBModule->cancel_queued_transfers(fReadEndpoint);
 	gUSBModule->cancel_queued_transfers(fWriteEndpoint);
 
@@ -272,11 +320,7 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		// both; a plain load or store faults on a user page under SMAP.
 		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
-			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
 		// SPDX-SnippetBegin
@@ -295,17 +339,12 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-			sem_id semaphore;
-			if (length < sizeof(semaphore))
+			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
-				return B_BAD_ADDRESS;
-			fLinkStateChangeSem = semaphore;
-		// SPDX-SnippetEnd
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 
@@ -314,7 +353,7 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			ether_link_state state;
+			ether_link_state state = {};
 			if (length < sizeof(state))
 				return B_BAD_VALUE;
 			state.media = IFM_ETHER | IFM_FULL_DUPLEX
@@ -330,7 +369,13 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		}
 
 		default:
-			TRACE_ALWAYS("unsupported ioctl %" B_PRIu32 "\n", op);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// The stack asks every driver for statistics (SIOCGIFSTATS) and
+			// more; not knowing them is not worth a syslog line each time.
+			TRACE("unsupported ioctl %" B_PRIu32 "\n", op);
+			// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;
@@ -350,10 +395,11 @@ ECMDevice::Removed()
 	// case) - so we must ensure that we are not inside the notify hook anymore
 	// before returning, as we would otherwise violate the promise not to use
 	// any of the pipes after returning from the removed hook
-	while (atomic_add(&fInsideNotify, 0) != 0)
-		snooze(100);
-
-	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopNotifications();
+	// SPDX-SnippetEnd
 	gUSBModule->cancel_queued_transfers(fReadEndpoint);
 	gUSBModule->cancel_queued_transfers(fWriteEndpoint);
 
@@ -502,7 +548,32 @@ ECMDevice::_SetupDevice()
 
 	fControlInterfaceIndex = controlIndex;
 	fNotifyEndpoint = interface->endpoint[0].handle;
-	fNotifyBufferLength = interface->endpoint[0].descr->max_packet_size;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNotifyAddress = interface->endpoint[0].descr->endpoint_address;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The buffer has to hold what the transfer asks for: a packet of the
+	// endpoint, which need not fit the 64 bytes allocated before the
+	// endpoint was known.
+	uint32 notifyLength = max_c(16,
+		interface->endpoint[0].descr->max_packet_size & 0x7ff);
+	if (notifyLength > fNotifyBufferLength || fNotifyBuffer == NULL) {
+		uint8* notifyBuffer = (uint8*)realloc(fNotifyBuffer, notifyLength);
+		if (notifyBuffer == NULL) {
+			TRACE_ALWAYS("out of memory for notify buffer allocation\n");
+			return B_NO_MEMORY;
+		}
+
+		fNotifyBuffer = notifyBuffer;
+	}
+
+	fNotifyBufferLength = notifyLength;
+	// SPDX-SnippetEnd
 
 	if (dataIndex >= config->interface_count) {
 		TRACE_ALWAYS("data interface index invalid\n");
@@ -592,16 +663,75 @@ ECMDevice::_WriteCallback(void *cookie, int32 status, void *data,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ECMDevice::_ClearHaltCallback(void* cookie, int32 status, void* data,
+	size_t actualLength)
+{
+	ECMDevice* device = (ECMDevice*)cookie;
+	const bool stop = atomic_get(&device->fStopNotify) != 0;
+	if (status == B_OK && !stop) {
+		device->_NextNotification();
+		return;
+	}
+
+	// Another try would end in the same error at once, again and again.
+	if (!stop)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&device->fInsideNotify, -1);
+}
+
+
+//!	The last step of a callback, which counts itself in fInsideNotify.
+void
+ECMDevice::_NextNotification()
+{
+	const status_t status = gUSBModule->queue_interrupt(fNotifyEndpoint,
+		fNotifyBuffer, fNotifyBufferLength, _NotifyCallback, this);
+	if (status != B_OK && atomic_get(&fStopNotify) == 0)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&fInsideNotify, -1);
+}
+
+
+/*!	After this no callback queues a notification or uses this device. Not from
+	a callback.
+*/
+void
+ECMDevice::_StopNotifications()
+{
+	atomic_set(&fStopNotify, 1);
+	// A device that does not answer a request would keep us here.
+	const bigtime_t patience = system_time() + 5000000;
+	bool canceled = false;
+	while (atomic_get(&fInsideNotify) != 0) {
+		if (!canceled && system_time() > patience) {
+			gUSBModule->cancel_queued_requests(fDevice);
+			canceled = true;
+		}
+		snooze(100);
+	}
+	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+}
+// SPDX-SnippetEnd
+
+
 void
 ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 	size_t actualLength)
 {
 	ECMDevice *device = (ECMDevice *)cookie;
 	atomic_add(&device->fInsideNotify, 1);
-	if (status == B_CANCELED || device->fRemoved) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_CANCELED || atomic_get(&device->fStopNotify) != 0) {
 		atomic_add(&device->fInsideNotify, -1);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	if (status == B_OK && actualLength >= sizeof(cdc_notification)) {
 		bool linkStateChange = false;
@@ -610,10 +740,18 @@ ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 
 		switch (notification->notification_code) {
 			case CDC_NOTIFY_NETWORK_CONNECTION:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			{
 				TRACE("connection state change to %d\n", notification->value);
-				device->fHasConnection = notification->value > 0;
-				linkStateChange = true;
+				bool hasConnection = notification->value > 0;
+				linkStateChange = hasConnection != device->fHasConnection;
+				device->fHasConnection = hasConnection;
+				device->fConnectionNotified = true;
 				break;
+			}
+			// SPDX-SnippetEnd
 
 			case CDC_NOTIFY_CONNECTION_SPEED_CHANGE:
 			{
@@ -625,13 +763,26 @@ ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 				}
 
 				cdc_connection_speed *speed;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				speed = (cdc_connection_speed *)&notification->data[0];
+				linkStateChange
+					= speed->upstream_speed != device->fUpstreamSpeed
+						|| speed->downstream_speed != device->fDownstreamSpeed;
 				device->fUpstreamSpeed = speed->upstream_speed;
 				device->fDownstreamSpeed = speed->downstream_speed;
-				device->fHasConnection = true;
-				TRACE("connection speed change to %" B_PRId32 "/%" B_PRId32 "\n",
+				// The link state comes from NetworkConnection; only a device
+				// that never reports its connection gets it from the speed.
+				if (!device->fConnectionNotified) {
+					bool hasConnection = speed->downstream_speed > 0;
+					if (hasConnection != device->fHasConnection)
+						linkStateChange = true;
+					device->fHasConnection = hasConnection;
+				}
+				TRACE("connection speed change to %" B_PRIu32 "/%" B_PRIu32 "\n",
 					speed->downstream_speed, speed->upstream_speed);
-				linkStateChange = true;
+				// SPDX-SnippetEnd
 				break;
 			}
 
@@ -641,6 +792,12 @@ ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 				break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// Realtek adapters repeat both notifications about twice a second:
+		// only a change is worth waking the stack's link checker for.
+		// SPDX-SnippetEnd
 		if (linkStateChange && device->fLinkStateChangeSem >= B_OK)
 			release_sem_etc(device->fLinkStateChangeSem, 1, B_DO_NOT_RESCHEDULE);
 	}
@@ -650,29 +807,23 @@ ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Only a stall needs clearing. Other errors mostly mean the device
-		// is going away, and a control request would hold up its removal.
-		// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
-		if (status == B_DEV_STALLED && !device->fRemoved
-			&& gUSBModule->clear_feature(device->fNotifyEndpoint,
-				USB_FEATURE_ENDPOINT_HALT) != B_OK)
-		// SPDX-SnippetEnd
-			TRACE_ALWAYS("failed to clear halt state in notify hook\n");
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
-		if (device->fRemoved) {
-			atomic_add(&device->fInsideNotify, -1);
+		// Only a stall needs clearing. This is the thread that finishes every
+		// transfer of the controller: it must not wait for the answer.
+		if (status == B_DEV_STALLED) {
+			status = gUSBModule->queue_request(device->fDevice,
+				USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+				USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+				device->fNotifyAddress, 0, NULL, _ClearHaltCallback, device);
+			if (status != B_OK)
+				_ClearHaltCallback(device, status, NULL, 0);
 			return;
 		}
 		// SPDX-SnippetEnd
 	}
 
-	// schedule next notification buffer
-	gUSBModule->queue_interrupt(device->fNotifyEndpoint, device->fNotifyBuffer,
-		device->fNotifyBufferLength, _NotifyCallback, device);
-	atomic_add(&device->fInsideNotify, -1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->_NextNotification();
+	// SPDX-SnippetEnd
 }

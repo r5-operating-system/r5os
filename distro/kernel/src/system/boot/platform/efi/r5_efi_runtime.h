@@ -17,6 +17,9 @@
 // clones that message (platform_load_ucode).
 void r5_efi_runtime_init();
 
+// Also where the ACPI NVS memory is (<boot/r5_acpi_nvs.h>), in a block of its
+// own.
+
 // What SetVirtualAddressMap returned (set in arch_mmu.cpp).
 void r5_efi_runtime_set_virtual_status(efi_status status);
 

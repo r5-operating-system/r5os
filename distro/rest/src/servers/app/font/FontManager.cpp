@@ -15,6 +15,11 @@
 
 #include <new>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Debug.h>
 
 #include "FontFamily.h"
@@ -56,6 +61,18 @@ struct FontGenerationChange {
 
 
 FT_Library gFreeTypeLibrary;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+// Protects the list of open faces in gFreeTypeLibrary. The locks of the font
+// managers can't do that, since there is one for each application, and a
+// FontStyle can be deleted without any of them.
+// This is always the last lock to be taken: it is only held during a single
+// FreeType call, which never gets back to us. So it can be taken with any other
+// lock held, like those of a font manager, the FontCache, or a FontStyle.
+static BLocker sFreeTypeLock("FreeType library");
+// SPDX-SnippetEnd
 
 
 static int
@@ -329,6 +346,35 @@ FontManager::Revision()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*static*/ FT_Error
+FontManager::OpenFace(const char* path, FT_Long index, FT_Face* _face)
+{
+	BAutolock locker(sFreeTypeLock);
+	return FT_New_Face(gFreeTypeLibrary, path, index, _face);
+}
+
+
+/*static*/ FT_Error
+FontManager::OpenMemoryFace(const FT_Byte* data, size_t size, FT_Long index,
+	FT_Face* _face)
+{
+	BAutolock locker(sFreeTypeLock);
+	return FT_New_Memory_Face(gFreeTypeLibrary, data, size, index, _face);
+}
+
+
+/*static*/ void
+FontManager::CloseFace(FT_Face face)
+{
+	BAutolock locker(sFreeTypeLock);
+	FT_Done_Face(face);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 FontManager::_AddFont(FT_Face face, node_ref nodeRef, const char* path,
 	uint16& familyID, uint16& styleID)
@@ -347,7 +393,11 @@ FontManager::_AddFont(FT_Face face, node_ref nodeRef, const char* path,
 	if (family.IsSet() && family->HasStyle(face->style_name)) {
 		// prevent adding the same style twice
 		// (this indicates a problem with the installed fonts maybe?)
-		FT_Done_Face(face);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-License-Identifier: MIT
+		CloseFace(face);
+		// SPDX-SnippetEnd
 		return B_NAME_IN_USE;
 	}
 
@@ -355,7 +405,11 @@ FontManager::_AddFont(FT_Face face, node_ref nodeRef, const char* path,
 		family.SetTo(new (std::nothrow) FontFamily(face->family_name, _NextID()), true);
 
 		if (!family.IsSet() || !fFamilies.BinaryInsert(family, compare_font_families)) {
-			FT_Done_Face(face);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
+			CloseFace(face);
+			// SPDX-SnippetEnd
 			return B_NO_MEMORY;
 		}
 	}

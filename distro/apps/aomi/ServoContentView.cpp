@@ -13,8 +13,8 @@
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Catalog.h>
-#include <Deskbar.h>
 #include <Handler.h>
+#include <Input.h>
 #include <Looper.h>
 #include <OS.h>
 #include <Directory.h>
@@ -32,8 +32,10 @@
 #include <String.h>
 #include <Window.h>
 
+#include <OverlayScrollBar.h>
 #include <R5Icons.h>
 
+#include <algorithm>
 #include <dlfcn.h>
 #include <math.h>
 #include <new>
@@ -77,11 +79,16 @@ enum {
 	// Since 0.9.0-3. The page asks to move (a, b) or resize (a by b) its
 	// window, in screen pixels.
 	R5_EV_MOVE_TO			= 22,
-	R5_EV_RESIZE_TO			= 23
+	R5_EV_RESIZE_TO			= 23,
+	// Since 0.9.0-5. text: "x y width height view_width view_height" in CSS
+	// pixels; empty when there is nothing to scroll.
+	R5_EV_SCROLL			= 24
 };
 
 // R5_EV_DIALOG kind 10 (since 0.9.0-3): registerProtocolHandler().
 static const int32 kDialogProtocol = 10;
+// r5_servo_set_scale() takes no more.
+static const float kMaxPageScale = 4.0f;
 
 struct r5_servo;
 
@@ -159,6 +166,12 @@ struct ServoApi {
 	int32		(*set_content_filter)(const char*);
 	status_t	(*add_user_script)(const char*);
 	void		(*clear_user_scripts)(void);
+	// Since r5servo 0.9.0-5; optional. Without it the page shows no scroll
+	// bars (the wheel and the keys still scroll).
+	status_t	(*scroll_to)(r5_servo*, float, float);
+	// Since r5servo 0.9.0-6; optional. input_message() calls it; that it is
+	// there says that a page can be pinched.
+	status_t	(*pinch)(r5_servo*, int32, float, float, float);
 };
 
 static ServoApi sApi = {};
@@ -198,7 +211,10 @@ struct ServoTab {
 		visible(false),
 		framePending(0),
 		parent(NULL),
-		adopted(true)
+		adopted(true),
+		scrollPending(0),
+		scrollX(0),
+		scrollY(0)
 	{
 	}
 
@@ -224,6 +240,11 @@ struct ServoTab {
 	// the tab that opened it. Destroyed with that tab if never adopted.
 	ServoTab*	parent;
 	bool		adopted;
+	// A scroll bar drag: one r5_servo_scroll_to() call waits at a time, and
+	// it takes the newest place (scrollX, scrollY under lock) when it runs.
+	int32		scrollPending;
+	int32		scrollX;
+	int32		scrollY;
 };
 
 
@@ -281,12 +302,16 @@ enum {
 	kOpSelectAll,
 	kOpTheme,
 	kOpScale,
-	kOpScreen
+	kOpScreen,
+	kOpScrollTo
 };
 
 // Messages from the engine thread to a view.
 static const uint32 kViewEvent = 'svEv';
 static const uint32 kViewFrame = 'svFr';
+// The largest scroll position or page size, in CSS pixels, taken from
+// R5_EV_SCROLL: far beyond any real page, and safe to round to int32.
+static const float kMaxScrollPixels = 1e8f;
 
 static const bigtime_t kFrameTime = 16000;
 static const bigtime_t kTickTime = 250000;
@@ -608,6 +633,19 @@ private:
 				if (sApi.set_scale != NULL)
 					sApi.set_scale(engine, message->GetFloat("value", 1.0f));
 				break;
+			case kOpScrollTo:
+			{
+				// The newest place the bar was moved to; a later move sends
+				// a new call only after this one.
+				tab->lock.Lock();
+				int32 x = tab->scrollX;
+				int32 y = tab->scrollY;
+				atomic_set(&tab->scrollPending, 0);
+				tab->lock.Unlock();
+				if (sApi.scroll_to != NULL)
+					sApi.scroll_to(engine, x, y);
+				break;
+			}
 			case kOpScreen:
 			{
 				if (sApi.set_screen == NULL)
@@ -920,6 +958,8 @@ aomi_servo_start()
 	AOMI_SYM(set_content_filter, "r5_servo_set_content_filter");
 	AOMI_SYM(add_user_script, "r5_servo_add_user_script");
 	AOMI_SYM(clear_user_scripts, "r5_servo_clear_user_scripts");
+	AOMI_SYM(scroll_to, "r5_servo_scroll_to");
+	AOMI_SYM(pinch, "r5_servo_pinch");
 #undef AOMI_SYM
 
 	// Every call is needed; an older libr5servo lacks some.
@@ -1070,6 +1110,28 @@ hidden_in_window(const BView* view)
 }
 
 
+// A scroll bar over the page (libr5ui's BOverlayScrollBar). Moved by the
+// person, it scrolls the page in Servo.
+class PageOverlayBar : public BAppearanceKit::BOverlayScrollBar {
+public:
+	PageOverlayBar(BServoContentView* page, orientation direction)
+		:
+		BAppearanceKit::BOverlayScrollBar(page, direction),
+		fPage(page)
+	{
+	}
+
+	virtual void ValueChanged(float newValue)
+	{
+		BAppearanceKit::BOverlayScrollBar::ValueChanged(newValue);
+		fPage->_ScrollBarMoved();
+	}
+
+private:
+	BServoContentView*	fPage;
+};
+
+
 BServoContentView::BServoContentView(const char* name, BWebSession* session,
 	void* adoptTab)
 	:
@@ -1083,8 +1145,13 @@ BServoContentView::BServoContentView(const char* name, BWebSession* session,
 	fPendingHTML(false),
 	fDark(false),
 	fScale(1.0f),
-	fConsoleCount(0)
+	fPixels(r5_sharp_scale()),
+	fConsoleCount(0),
+	fVScroll(NULL),
+	fHScroll(NULL)
 {
+	fVScroll = new PageOverlayBar(this, B_VERTICAL);
+	fHScroll = new PageOverlayBar(this, B_HORIZONTAL);
 	if (!sStarted)
 		aomi_servo_start();
 	if (!sAvailable)
@@ -1103,6 +1170,8 @@ BServoContentView::~BServoContentView()
 		engine_request(&request, &reply);
 		fTab = NULL;
 	}
+	delete fVScroll;
+	delete fHScroll;
 }
 
 
@@ -1110,6 +1179,8 @@ void
 BServoContentView::AttachedToWindow()
 {
 	BWebContentView::AttachedToWindow();
+	if (sApi.pinch != NULL)
+		SetEventMask(B_PINCH_EVENTS);
 	if (fTab != NULL && !fAdopted) {
 		// An engine Servo made for a page: take it over now that this view
 		// can be messaged.
@@ -1120,6 +1191,7 @@ BServoContentView::AttachedToWindow()
 		BMessage reply;
 		engine_request(&request, &reply);
 		fAdopted = true;
+		_SendSize();
 		_ApplyLook();
 	}
 	if (fHasPending) {
@@ -1155,8 +1227,9 @@ BServoContentView::_Start(const char* document, bool isHTML)
 			return B_ERROR;
 		unlock = true;
 	}
-	int32 width = (int32)Bounds().Width() + 1;
-	int32 height = (int32)Bounds().Height() + 1;
+	fPixels = r5_sharp_scale();
+	int32 width = _ToPixels(floorf(Bounds().Width()) + 1);
+	int32 height = _ToPixels(floorf(Bounds().Height()) + 1);
 	BScreen screen(window);
 	BRect frame = screen.Frame();
 	BMessage request(kEngCreate);
@@ -1167,8 +1240,9 @@ BServoContentView::_Start(const char* document, bool isHTML)
 	request.AddInt32("height", height < 16 ? 16 : height);
 	// libr5servo makes a tab's GL storage this large once; a view is never
 	// larger (surface_size() in servo-haiku engine/src/lib.rs).
-	request.AddInt32("maxWidth", (int32)frame.Width() + 1);
-	request.AddInt32("maxHeight", (int32)frame.Height() + 1);
+	// In screen pixels that is the same for every scale of the desktop.
+	request.AddInt32("maxWidth", _ToPixels(frame.Width() + 1));
+	request.AddInt32("maxHeight", _ToPixels(frame.Height() + 1));
 	request.AddBool("visible", !hidden_in_window(this));
 	// Another tab of this window: the new one shares its GL context.
 	ServoTab* sibling = NULL;
@@ -1205,7 +1279,43 @@ BServoContentView::_ApplyLook()
 	if (fTab == NULL)
 		return;
 	_Call(kOpTheme, NULL, 0, fDark);
-	_Call(kOpScale, NULL, fScale);
+	_Call(kOpScale, NULL, std::min(fScale * fPixels, kMaxPageScale));
+}
+
+
+// A length of the view in whole screen pixels, never less than it covers.
+int32
+BServoContentView::_ToPixels(float length) const
+{
+	// a length that is whole but for the rounding of a float stays whole
+	static const float kRounding = 0.01f;
+	return (int32)ceilf(length * fPixels - kRounding);
+}
+
+
+void
+BServoContentView::_SendSize()
+{
+	int32 width = _ToPixels(floorf(Bounds().Width()) + 1);
+	int32 height = _ToPixels(floorf(Bounds().Height()) + 1);
+	_Call(kOpResize, NULL, 0, false, width < 16 ? 16 : width,
+		height < 16 ? 16 : height);
+}
+
+
+// Another scale of the desktop: the page is laid out as before and drawn
+// with as many pixels as the screen has for it.
+void
+BServoContentView::_ScaleChanged()
+{
+	float pixels = r5_sharp_scale();
+	if (pixels == fPixels)
+		return;
+	fPixels = pixels;
+	_SendSize();
+	_ApplyLook();
+	UpdateScreen();
+	Invalidate();
 }
 
 
@@ -1277,9 +1387,32 @@ BServoContentView::_Input(const BMessage* event, BPoint where)
 		return;
 	BMessage input(kEngInput);
 	input.AddPointer("tab", fTab);
-	input.AddMessage("event", event);
-	input.AddFloat("x", where.x);
-	input.AddFloat("y", where.y);
+	if (fPixels != 1.0f) {
+		// The page has fPixels pixels for each unit of this view.
+		// r5_servo_input_message() takes the place from the event itself
+		// when it has one, and only else from x and y below.
+		BMessage scaled(*event);
+		BPoint place;
+		if (scaled.FindPoint("be:view_where", &place) == B_OK) {
+			scaled.ReplacePoint("be:view_where",
+				BPoint(place.x * fPixels, place.y * fPixels));
+		}
+		// A turn of the wheel, and what fingers moved on a touchpad or a
+		// touch screen, move the page as far at every scale.
+		static const char* const kDeltas[] = { "be:wheel_delta_x",
+			"be:wheel_delta_y", "be:wheel_precise_delta_x",
+			"be:wheel_precise_delta_y", "be:wheel_pixel_delta_x",
+			"be:wheel_pixel_delta_y" };
+		for (size_t i = 0; i < B_COUNT_OF(kDeltas); i++) {
+			float delta;
+			if (scaled.FindFloat(kDeltas[i], &delta) == B_OK)
+				scaled.ReplaceFloat(kDeltas[i], delta * fPixels);
+		}
+		input.AddMessage("event", &scaled);
+	} else
+		input.AddMessage("event", event);
+	input.AddFloat("x", where.x * fPixels);
+	input.AddFloat("y", where.y * fPixels);
 	sEngineMessenger.SendMessage(&input);
 }
 
@@ -1531,6 +1664,7 @@ void
 BServoContentView::Show()
 {
 	BWebContentView::Show();
+	_EndScrollBarDrag();
 	// Shown only when no parent is hidden either. The window itself does
 	// not count: a tab shown before its window appears is the visible one.
 	if (!hidden_in_window(this))
@@ -1544,7 +1678,17 @@ void
 BServoContentView::Hide()
 {
 	BWebContentView::Hide();
+	_EndScrollBarDrag();
 	_Call(kOpVisible, NULL, 0, false);
+}
+
+
+void
+BServoContentView::WindowActivated(bool active)
+{
+	BWebContentView::WindowActivated(active);
+	if (!active)
+		_EndScrollBarDrag();
 }
 
 
@@ -1566,7 +1710,21 @@ BServoContentView::Draw(BRect updateRect)
 			// top left. While a resize waits for Servo's next frame, the
 			// rest of the view keeps the page background.
 			BRect frame = page->Bounds();
-			DrawBitmap(page, frame, frame);
+			if (fPixels == 1.0f)
+				DrawBitmap(page, frame, frame);
+			else {
+				// One pixel of the frame on one pixel of the screen: its
+				// place is not whole in the view's own pixels. The small
+				// part more keeps app_server's rounding on the frame's size.
+				static const float kPart = 1.0f / 64;
+				BRect place(0, 0, (frame.Width() + 1 + kPart) / fPixels - 1,
+					(frame.Height() + 1 + kPart) / fPixels - 1);
+				uint32 flags = Flags();
+				SetFlags(flags | B_SUBPIXEL_PRECISE);
+				DrawBitmap(page, frame, place);
+				SetFlags(flags);
+				frame.Set(0, 0, ceilf(place.Width()), ceilf(place.Height()));
+			}
 			fTab->lock.Unlock();
 			SetHighColor(255, 255, 255);
 			BRect b = Bounds();
@@ -1574,6 +1732,8 @@ BServoContentView::Draw(BRect updateRect)
 				FillRect(BRect(frame.right + 1, b.top, b.right, b.bottom));
 			if (b.bottom > frame.bottom)
 				FillRect(BRect(b.left, frame.bottom + 1, frame.right, b.bottom));
+			fVScroll->Draw(updateRect);
+			fHScroll->Draw(updateRect);
 			return;
 		}
 		fTab->lock.Unlock();
@@ -1639,9 +1799,7 @@ void
 BServoContentView::FrameResized(float width, float height)
 {
 	BWebContentView::FrameResized(width, height);
-	int32 w = (int32)width + 1;
-	int32 h = (int32)height + 1;
-	_Call(kOpResize, NULL, 0, false, w < 16 ? 16 : w, h < 16 ? 16 : h);
+	_SendSize();
 	UpdateScreen();
 }
 
@@ -1660,6 +1818,9 @@ BServoContentView::MouseDown(BPoint where)
 	MakeFocus(true);
 	SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
 	fLastMouse = where;
+	// A press on a scroll bar is not for the page.
+	if (fVScroll->MouseDown(where) || fHScroll->MouseDown(where))
+		return;
 	if (Window() != NULL)
 		_Input(Window()->CurrentMessage(), where);
 }
@@ -1669,6 +1830,8 @@ void
 BServoContentView::MouseUp(BPoint where)
 {
 	fLastMouse = where;
+	if (fVScroll->MouseUp(where) || fHScroll->MouseUp(where))
+		return;
 	if (Window() != NULL)
 		_Input(Window()->CurrentMessage(), where);
 }
@@ -1680,8 +1843,108 @@ BServoContentView::MouseMoved(BPoint where, uint32 transit,
 {
 	BWebContentView::MouseMoved(where, transit, dragMessage);
 	fLastMouse = where;
+	bool dragging = fVScroll->IsTracking() || fHScroll->IsTracking();
+	fVScroll->MouseMoved(where, transit);
+	fHScroll->MouseMoved(where, transit);
+	// While a scroll bar is dragged the page does not see the pointer.
+	if (dragging)
+		return;
 	if (Window() != NULL)
 		_Input(Window()->CurrentMessage(), where);
+}
+
+
+// R5_EV_SCROLL: where the page is scrolled and how large it is, in CSS
+// pixels. A bar has a range when the page is larger than the view in its
+// direction, and shows for a moment when the page moved.
+void
+BServoContentView::_OnScroll(const char* text)
+{
+	float x = 0;
+	float y = 0;
+	float width = 0;
+	float height = 0;
+	float viewWidth = 0;
+	float viewHeight = 0;
+	if (text == NULL || sscanf(text, "%f %f %f %f %f %f", &x, &y, &width,
+			&height, &viewWidth, &viewHeight) != 6
+		|| !isfinite(x) || !isfinite(y) || !isfinite(width)
+		|| !isfinite(height) || !isfinite(viewWidth) || !isfinite(viewHeight)
+		|| viewWidth < 1 || viewHeight < 1) {
+		// Nothing to scroll, or a page's own script answered nonsense
+		// ("NaN", "Infinity").
+		x = y = 0;
+		width = viewWidth = 1;
+		height = viewHeight = 1;
+	}
+	// Every value stays well inside int32, for _ScrollBarMoved().
+	x = std::max(0.0f, std::min(x, kMaxScrollPixels));
+	y = std::max(0.0f, std::min(y, kMaxScrollPixels));
+	width = std::max(0.0f, std::min(width, kMaxScrollPixels));
+	height = std::max(0.0f, std::min(height, kMaxScrollPixels));
+	viewWidth = std::min(viewWidth, kMaxScrollPixels);
+	viewHeight = std::min(viewHeight, kMaxScrollPixels);
+	// An arrow key moves about three lines; a click beside the knob a page
+	// less one such line, as Page Down does. The line is in view pixels,
+	// the bars in CSS pixels: the page's innerWidth against the view's
+	// width gives the ratio (zoom and scale included).
+	float line = ceilf(be_plain_font->Size() * 4.0f);
+	float viewPixels = Bounds().Width() + 1;
+	if (viewWidth > 1 && viewPixels >= 1)
+		line = std::max(1.0f, roundf(line * viewWidth / viewPixels));
+	struct {
+		PageOverlayBar*	bar;
+		float			value;
+		float			size;
+		float			view;
+	} bars[2] = {
+		{ fVScroll, y, height, viewHeight },
+		{ fHScroll, x, width, viewWidth }
+	};
+	for (int32 i = 0; i < 2; i++) {
+		PageOverlayBar* bar = bars[i].bar;
+		float range = bars[i].size > bars[i].view
+			? bars[i].size - bars[i].view : 0;
+		float old = bar->Value();
+		bar->SetRange(0, range);
+		bar->SetProportion(bars[i].size > 0 ? bars[i].view / bars[i].size : 1);
+		bar->SetSteps(line, std::max(line, bars[i].view - line));
+		bar->SetValue(bars[i].value);
+		if (range > 0 && bar->Value() != old)
+			bar->Flash();
+	}
+	float hMin = 0;
+	float hMax = 0;
+	fHScroll->GetRange(&hMin, &hMax);
+	fVScroll->SetCornerSpace(hMax > hMin);
+}
+
+
+// The person moved a scroll bar.
+void
+BServoContentView::_ScrollBarMoved()
+{
+	if (fTab == NULL)
+		return;
+	// The values are within the range _OnScroll() set, which is clamped
+	// to kMaxScrollPixels. While a call waits, only the place is updated.
+	fTab->lock.Lock();
+	fTab->scrollX = (int32)roundf(fHScroll->Value());
+	fTab->scrollY = (int32)roundf(fVScroll->Value());
+	bool send = atomic_get_and_set(&fTab->scrollPending, 1) == 0;
+	fTab->lock.Unlock();
+	if (send)
+		_Call(kOpScrollTo);
+}
+
+
+// A drag of a scroll bar ends when the page goes away or the view is no
+// longer the one the person points at.
+void
+BServoContentView::_EndScrollBarDrag()
+{
+	fVScroll->CancelTracking();
+	fHScroll->CancelTracking();
 }
 
 
@@ -1730,6 +1993,7 @@ BServoContentView::MessageReceived(BMessage* message)
 			_OnEvent(message);
 			return;
 		case B_MOUSE_WHEEL_CHANGED:
+		case B_PINCH_CHANGED:
 			_Input(message, fLastMouse);
 			return;
 		// The Edit shortcuts (Alt+C, X, V, A) reach the focus view as these
@@ -1748,6 +2012,9 @@ BServoContentView::MessageReceived(BMessage* message)
 			return;
 		case B_COLORS_UPDATED:
 			Invalidate();
+			break;
+		case B_SCREEN_CHANGED:
+			_ScaleChanged();
 			break;
 	}
 	BWebContentView::MessageReceived(message);
@@ -1849,6 +2116,7 @@ BServoContentView::_OnEvent(BMessage* event)
 		case R5_EV_LOAD_STARTED:
 		{
 			fLoading = true;
+			_EndScrollBarDrag();
 			// A new page starts with an empty console.
 			fConsole.MakeEmpty();
 			fConsoleCount = 0;
@@ -2007,16 +2275,19 @@ BServoContentView::_OnEvent(BMessage* event)
 		case R5_EV_MOVE_TO:
 		{
 			BMessage message(AOMI_MOVE_WANTED);
-			message.AddInt32("x", a);
-			message.AddInt32("y", b);
+			message.AddInt32("x", (int32)roundf(a / fPixels));
+			message.AddInt32("y", (int32)roundf(b / fPixels));
 			Report(&message);
 			break;
 		}
+		case R5_EV_SCROLL:
+			_OnScroll(text);
+			break;
 		case R5_EV_RESIZE_TO:
 		{
 			BMessage message(AOMI_RESIZE_WANTED);
-			message.AddInt32("width", a);
-			message.AddInt32("height", b);
+			message.AddInt32("width", (int32)roundf(a / fPixels));
+			message.AddInt32("height", (int32)roundf(b / fPixels));
 			Report(&message);
 			break;
 		}
@@ -2048,6 +2319,8 @@ BServoContentView::_OnEvent(BMessage* event)
 					AnswerControl(event->GetInt64("control", 0), false);
 				break;
 			}
+			b = (int32)roundf(b / fPixels);
+			c = (int32)roundf(c / fPixels);
 			_Report(AOMI_DIALOG, NULL, text, 0, a, b, c);
 			if (a == AOMI_DIALOG_PERMISSION) {
 				// Denied by the engine already: Servo on R5 has no camera,
@@ -2091,42 +2364,12 @@ BServoContentView::AnswerControl(int64 control, bool accept)
 }
 
 
-// The part of the screen windows may use: the screen without the Deskbar
-// when it lies along an edge. Asked again at most every two seconds.
-static BRect
-usable_screen(const BRect& screen)
+BRect
+BServoContentView::_ToPixels(BRect rect) const
 {
-	static BLocker lock("aomi deskbar");
-	static bigtime_t asked = 0;
-	static BRect bar;
-	static deskbar_location where = B_DESKBAR_BOTTOM;
-	BAutolock locker(lock);
-	if (system_time() - asked > 2000000) {
-		BDeskbar deskbar;
-		bar = deskbar.Frame();
-		where = deskbar.Location();
-		asked = system_time();
-	}
-	BRect usable(screen);
-	if (!bar.IsValid() || !bar.Intersects(screen))
-		return usable;
-	switch (where) {
-		case B_DESKBAR_TOP:
-			usable.top = bar.bottom + 1;
-			break;
-		case B_DESKBAR_BOTTOM:
-			usable.bottom = bar.top - 1;
-			break;
-		case B_DESKBAR_LEFT_TOP:
-		case B_DESKBAR_LEFT_BOTTOM:
-			usable.left = bar.right + 1;
-			break;
-		case B_DESKBAR_RIGHT_TOP:
-		case B_DESKBAR_RIGHT_BOTTOM:
-			usable.right = bar.left - 1;
-			break;
-	}
-	return usable.IsValid() ? usable : screen;
+	return BRect(roundf(rect.left * fPixels), roundf(rect.top * fPixels),
+		roundf((rect.right + 1) * fPixels) - 1,
+		roundf((rect.bottom + 1) * fPixels) - 1);
 }
 
 
@@ -2141,12 +2384,15 @@ BServoContentView::UpdateScreen()
 	if (!screen.IsValid())
 		return B_ERROR;
 	BRect frame = screen.Frame();
+	// what a page gets as the available screen: without the Deskbar's strip
+	BRect usable = frame;
+	r5_screen_work_area(screen.ID(), &usable);
 	BMessage call(kEngCall);
 	call.AddPointer("tab", fTab);
 	call.AddInt32("op", kOpScreen);
-	call.AddRect("screen", frame);
-	call.AddRect("usable", usable_screen(frame));
-	call.AddRect("window", Window()->DecoratorFrame());
+	call.AddRect("screen", _ToPixels(frame));
+	call.AddRect("usable", _ToPixels(usable));
+	call.AddRect("window", _ToPixels(Window()->DecoratorFrame()));
 	return sEngineMessenger.SendMessage(&call);
 }
 

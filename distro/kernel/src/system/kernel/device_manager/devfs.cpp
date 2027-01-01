@@ -46,6 +46,8 @@
 #include <kernel.h>
 #include <r5_devfs_defs.h>
 #include <unistd.h>
+
+#include "flush_errors.h"
 // SPDX-SnippetEnd
 
 #include "BaseDevice.h"
@@ -113,6 +115,8 @@ struct devfs_vnode {
 	// SPDX-License-Identifier: MIT
 	bool				r5_seat;
 		// R5 (audit C1): belongs to the person whose desktop is shown
+	FlushErrors			flush_errors;
+		// of a raw device, also for its partitions
 	// SPDX-SnippetEnd
 };
 
@@ -163,6 +167,11 @@ struct devfs_dir_cookie {
 
 struct devfs_cookie {
 	void*				device_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32				flush_errors_seen;
+	// SPDX-SnippetEnd
 };
 
 // directory iteration states
@@ -265,6 +274,9 @@ static const r5_device_mode kR5DeviceModes[] = {
 	// The R5 GPU interface render node: every Vulkan and OpenGL program opens
 	// it. The driver keeps the programs apart and checks its own callers.
 	{ "gpu/", 0666, false },
+	// The temperature, the use and the driver of a graphics card. The driver
+	// opens it for reading only, and says the same on the render node.
+	{ "sensors/gpu/", 0644, false },
 	// Read by the person's own programs (battery, AC, lid, thermal, CPU
 	// speed). The buttons stay with the power service: a read takes the
 	// press away from it. The first entry that matches counts.
@@ -273,10 +285,12 @@ static const r5_device_mode kR5DeviceModes[] = {
 	{ "misc/r5_pstate", 0644, false },
 	// Seat devices, opened by the shown person's programs directly:
 	// BJoystick, BSerialPort, and BWindowScreen's clone of the graphics
-	// accelerant (app_server itself runs as root).
+	// accelerant (app_server itself runs as root), and the accelerometer
+	// (<accelerometer.h>).
 	{ "joystick/", kR5SeatMode, true },
 	{ "ports/", kR5SeatMode, true },
 	{ "graphics/", kR5SeatMode, true },
+	{ "sensor/accelerometer/", kR5SeatMode, true },
 	// USB device descriptors for Devices and listusb (BUSBDevice opens them
 	// O_RDWR). usb_raw allows only the descriptor reads to everyone; a
 	// configuration change and every transfer need root.
@@ -380,6 +394,20 @@ init_directory_vnode(struct devfs_vnode* vnode, int permissions)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A partition is on the same drive as the raw device, which it holds. */
+static FlushErrors&
+flush_errors_of(struct devfs_vnode* vnode)
+{
+	struct devfs_partition* partition = vnode->stream.u.dev.partition;
+	return partition != NULL ? partition->raw_device->flush_errors
+		: vnode->flush_errors;
+}
+// SPDX-SnippetEnd
+
+
 static struct devfs_vnode*
 devfs_create_vnode(struct devfs* fs, devfs_vnode* parent, const char* name)
 {
@@ -407,6 +435,7 @@ devfs_create_vnode(struct devfs* fs, devfs_vnode* parent, const char* name)
 	// geteuid() that account would have owned them.
 	vnode->uid = 0;
 	vnode->gid = 0;
+	vnode->flush_errors.Init();
 	// SPDX-SnippetEnd
 
 	return vnode;
@@ -444,6 +473,11 @@ devfs_delete_vnode(struct devfs* fs, struct devfs_vnode* vnode,
 		mutex_destroy(&vnode->stream.u.dir.scan_lock);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	vnode->flush_errors.Uninit();
+	// SPDX-SnippetEnd
 	free(vnode->name);
 	free(vnode);
 
@@ -1367,6 +1401,12 @@ devfs_open(fs_volume* _volume, fs_vnode* _vnode, int openMode,
 		cookie));
 
 	cookie->device_cookie = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->flush_errors_seen = S_ISCHR(vnode->stream.type)
+		? flush_errors_of(vnode).Seen() : 0;
+	// SPDX-SnippetEnd
 
 	if (S_ISCHR(vnode->stream.type)) {
 		BaseDevice* device = vnode->stream.u.dev.device;
@@ -1708,6 +1748,17 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 	// distinction between char and block devices
 	if (S_ISCHR(vnode->stream.type)) {
 		switch (op) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_FLUSH_DRIVE_CACHE:
+				return flush_errors_of(vnode).Flush(cookie->flush_errors_seen,
+					[=]() {
+						return vnode->stream.u.dev.device->Control(
+							cookie->device_cookie, op, buffer, length);
+					});
+
+			// SPDX-SnippetEnd
 			case B_GET_GEOMETRY:
 			{
 				struct devfs_partition* partition

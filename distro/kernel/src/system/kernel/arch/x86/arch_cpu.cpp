@@ -55,6 +55,11 @@
 // SPDX-License-Identifier: MIT
 #include "r5_pstate.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <arch/x86/r5_acpi_processor.h>
+// SPDX-SnippetEnd
 #include <boot/kernel_args.h>
 
 #include "paging/X86PagingStructures.h"
@@ -121,12 +126,21 @@ extern addr_t _vzeroall;
 // SPDX-License-Identifier: MIT
 extern addr_t _vzeroupper;
 // SPDX-SnippetEnd
-extern addr_t _xrstor_initial;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+extern addr_t _vzeroall_xrstor_initial;
+// SPDX-SnippetEnd
 uint64 gXsaveMask;
 uint64 gFPUSaveLength = 512;
 bool gHasXsave = false;
 bool gHasXsavec = false;
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool gHasIBPB = false;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -213,6 +227,12 @@ x86_tsc_warp_check()
 /* Some specials for the double fault handler */
 static addr_t sDoubleFaultStacks = 0;
 static const size_t kDoubleFaultStackSize = 4096;	// size per CPU
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	// The same area also holds one debug exception stack per CPU, after the
+	// double fault stacks (see x86_get_debug_exception_stack()).
+	// SPDX-SnippetEnd
 
 static x86_cpu_module_info* sCpuModule;
 
@@ -228,6 +248,12 @@ static uint32 sCacheSharingMask[CPU_MAX_CACHE_LEVEL];
 static void* sUcodeData = NULL;
 static size_t sUcodeDataSize = 0;
 static void* sLoadedUcodeUpdate;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static size_t sUcodeUpdateSize;
+	// of the update the last search found
+// SPDX-SnippetEnd
 static spinlock sUcodeUpdateLock = B_SPINLOCK_INITIALIZER;
 
 static bool sUsePAT = false;
@@ -1245,6 +1271,11 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 				"address\n");
 		// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		sUcodeUpdateSize = totalSize;
+		// SPDX-SnippetEnd
 		return header;
 	}
 	return NULL;
@@ -1425,6 +1456,11 @@ find_microcode_amd(addr_t data, size_t size, uint32 patchLevel)
 			dprintf("find_microcode_amd patch copied to an aligned buffer\n");
 			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		sUcodeUpdateSize = section->size;
+		// SPDX-SnippetEnd
 
 		return header;
 	}
@@ -1797,6 +1833,22 @@ x86_get_double_fault_stack(int32 cpu, size_t* _size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
+/*!	Returns the stack the debug exception (vector 1) starts on. Its handler
+	leaves it at once (see debug_exception_entry in interrupts.S).
+*/
+void*
+x86_get_debug_exception_stack(int32 cpu, size_t* _size)
+{
+	*_size = kDoubleFaultStackSize;
+	return (void*)(sDoubleFaultStacks
+		+ kDoubleFaultStackSize * (smp_get_num_cpus() + cpu));
+}
+// SPDX-SnippetEnd
+
+
 /*!	If on a double fault stack, returns the index of the current CPU.
 	Otherwise, returns -1.
 */
@@ -1822,8 +1874,12 @@ arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
 
 	if (cpu == 0) {
 		// We can't allocate pages at this stage in the boot process, only virtual addresses.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		sDoubleFaultStacks = vm_allocate_early(args,
-			kDoubleFaultStackSize * smp_get_num_cpus(), 0, 0, 0);
+			kDoubleFaultStackSize * 2 * smp_get_num_cpus(), 0, 0, 0);
+		// SPDX-SnippetEnd
 	}
 
 	// SPDX-SnippetBegin
@@ -2037,10 +2093,14 @@ status_t
 arch_cpu_init_post_vm(kernel_args* args)
 {
 	// allocate the area for the double fault stacks
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	area_id stacks = create_area("double fault stacks",
 		(void**)&sDoubleFaultStacks, B_EXACT_ADDRESS,
-		kDoubleFaultStackSize * smp_get_num_cpus(),
+		kDoubleFaultStackSize * 2 * smp_get_num_cpus(),
 		B_FULL_LOCK, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	// SPDX-SnippetEnd
 	if (stacks < B_OK)
 		panic("failed to create double fault stacks area: %" B_PRId32, stacks);
 
@@ -2097,6 +2157,27 @@ arch_cpu_init_post_vm(kernel_args* args)
 			dprintf("SMAP disabled per safemode setting\n");
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// if available enable UMIP (User-Mode Instruction Prevention): a program
+	// cannot read where the kernel's descriptor tables are
+	if (x86_check_feature(IA32_FEATURE_UMIP, FEATURE_7_ECX)) {
+		if (!get_safemode_boolean(B_SAFEMODE_DISABLE_UMIP, false)) {
+			dprintf("enable UMIP\n");
+			call_all_cpus_sync(add_to_cr4, (void*)IA32_CR4_UMIP);
+		} else
+			dprintf("UMIP disabled per safemode setting\n");
+	}
+
+	// Intel names it together with IBRS, AMD by itself; the register is the
+	// same (IA32_MSR_PRED_CMD). Used by arch_thread_context_switch().
+	gHasIBPB = x86_check_feature(IA32_FEATURE_IBRS, FEATURE_7_EDX)
+		|| x86_check_feature(IA32_FEATURE_IBPB, FEATURE_EXT_8_EBX);
+	if (gHasIBPB)
+		dprintf("branch predictor barrier between accounts\n");
+	// SPDX-SnippetEnd
+
 	// if available enable XSAVE (XSAVE and extended states)
 	gHasXsave = x86_check_feature(IA32_FEATURE_EXT_XSAVE, FEATURE_EXT);
 	if (gHasXsave) {
@@ -2138,9 +2219,15 @@ arch_cpu_init_post_vm(kernel_args* args)
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_CLEAR_FPU,
 					&_vzeroall, 3);
 			} else {
-				// Otherwise, use XRSTOR to reset every supported state.
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				// Otherwise, VZEROALL and an XRSTOR that resets the state
+				// components past AVX: one of every component would also
+				// reset MXCSR and the x87 control word (#167).
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_CLEAR_FPU,
-					&_xrstor_initial, 24);
+					&_vzeroall_xrstor_initial, 27);
+				// SPDX-SnippetEnd
 			}
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -2163,6 +2250,58 @@ arch_cpu_init_post_vm(kernel_args* args)
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Keeps the microcode update that was loaded, for the way back from S3: the
+	file it came from goes away with the kernel args.
+*/
+static void
+keep_microcode_update()
+{
+	if (sLoadedUcodeUpdate == NULL || sUcodeUpdateSize == 0)
+		return;
+
+	void* copy = memalign(B_PAGE_SIZE, sUcodeUpdateSize);
+	if (copy != NULL)
+		memcpy(copy, sLoadedUcodeUpdate, sUcodeUpdateSize);
+	else
+		dprintf("CPU: no memory to keep the microcode update\n");
+	sLoadedUcodeUpdate = copy;
+}
+
+
+/*!	Sets up again what arch_cpu_init_percpu() set up and S3 forgot, apart from
+	the registers r5_suspend.cpp saved. Interrupts are off.
+*/
+void
+x86_cpu_resume_percpu(int cpu)
+{
+	if (sLoadedUcodeUpdate != NULL)
+		load_microcode(cpu);
+
+#ifdef __x86_64__
+	cpu_ent* cpuEnt = &gCPU[cpu];
+	if (cpuEnt->arch.vendor == VENDOR_AMD) {
+		uint32 family = cpuEnt->arch.family + cpuEnt->arch.extended_family;
+		if (family >= 0x10 && family != 0x11) {
+			uint64 value = x86_read_msr(MSR_F10H_DE_CFG);
+			if ((value & DE_CFG_SERIALIZE_LFENCE) == 0)
+				x86_write_msr(MSR_F10H_DE_CFG, value | DE_CFG_SERIALIZE_LFENCE);
+		}
+	}
+#endif
+
+	if (x86_check_feature(IA32_FEATURE_APERFMPERF, FEATURE_6_ECX)) {
+		gCPU[cpu].arch.mperf_prev = x86_read_msr(IA32_MSR_MPERF);
+		gCPU[cpu].arch.aperf_prev = x86_read_msr(IA32_MSR_APERF);
+		gCPU[cpu].arch.perf_timestamp = 0;
+	}
+	__x86_patch_errata_percpu(cpu);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2188,6 +2327,20 @@ arch_cpu_init_post_modules(kernel_args* args)
 		sCpuRendezvous = sCpuRendezvous2 = 0;
 		call_all_cpus(&init_mtrrs, NULL);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The ACPI processor handshake (#5614): once, before cpu.cpp loads the
+	// cpufreq module (which may enable HWP) and the cpuidle module.
+	r5_acpi_processor_handshake();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	keep_microcode_update();
+	// SPDX-SnippetEnd
 
 	size_t threadExitLen = (addr_t)x86_end_userspace_thread_exit
 		- (addr_t)x86_userspace_thread_exit;
@@ -2336,7 +2489,12 @@ arch_cpu_shutdown(bool rebootSystem)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_shutdown_trail("hw_reset_cf9_kbc_triple", false);
-	sync();
+	// Not from the kernel debugger (its "reboot" command, the restart after
+	// a panic), where sync() would block and panic again, and not after a
+	// shutdown step ran out of time (air/OS 48b5d91: a restart from the
+	// kernel debugger must not block)
+	if (r5_shutdown_can_sync())
+		sync();
 	// SPDX-SnippetEnd
 
 	cpu_status state = disable_interrupts();

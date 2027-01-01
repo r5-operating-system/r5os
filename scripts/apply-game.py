@@ -6,7 +6,8 @@ option B; docs/BLUETOOTH.md, step 8). Idempotent copy into the Haiku tree:
 
 - the two RenkuOS joystick fixes and R5_JOYSTICK_GET_INFO: joystick_driver.h,
   libdevice's Joystick.cpp, hid_shared's JoystickProtocolHandler, and the
-  HIDDevice of usb_hid and hyperv/hid, and usb_hid's QuirkyDevices.cpp with
+  HIDDevice of usb_hid and hyperv/hid, the Driver.cpp of both (#6233, #6228, #6238), and
+  usb_hid's QuirkyDevices.cpp with
   the R5 descriptors of the Switch Pro Controller and GIP (phase 2) (i2c_hid comes with
   apply-kernel-bugs.py, bluetooth_hid with apply-bluetooth.py);
 - libr5game.so (distro/game/lib) into src/preferences/r5game and its
@@ -96,9 +97,12 @@ def main() -> int:
         "src/add-ons/kernel/drivers/input/hid_shared/JoystickProtocolHandler.cpp",
         "src/add-ons/kernel/drivers/input/hid_shared/JoystickProtocolHandler.h",
         "src/add-ons/kernel/drivers/input/hid_shared/R5HIDReports.h",
+        "src/add-ons/kernel/drivers/input/usb_hid/Driver.cpp",
         "src/add-ons/kernel/drivers/input/usb_hid/HIDDevice.cpp",
         "src/add-ons/kernel/drivers/input/usb_hid/HIDDevice.h",
         "src/add-ons/kernel/drivers/input/usb_hid/QuirkyDevices.cpp",
+        "src/add-ons/kernel/drivers/input/hyperv/hid/Driver.cpp",
+        "src/add-ons/kernel/drivers/input/hyperv/hid/HIDDevice.cpp",
         "src/add-ons/kernel/drivers/input/hyperv/hid/HIDDevice.h",
     ]
     install_all([(KERNEL / f, HAIKU / f) for f in kernel_files],
@@ -118,11 +122,20 @@ def main() -> int:
         "GameControllerView.cpp", "Jamfile", "libr5game.rdef",
         "GameControllerReports.cpp", "GameControllerReports.h",
         "GameControllerMotionView.cpp", "GameControllerFeel.cpp",
-        "GameControllerFeel.h")],
+        "GameControllerFeel.h",
+        # The pieces a game needs (namespace BGameKit, 15 Dec 2026).
+        "HighScoreList.cpp", "HighScoreView.cpp", "PartyEffect.cpp",
+        "PixelFont.cpp", "RumblePlayer.cpp",
+        # The card wave of Patience (15 Dec 2026).
+        "WaveEffect.cpp",
+        # The clock text of a game (16 Dec 2026).
+        "GameTime.cpp")],
         "libr5game")
     install_all([(GAME / "lib" / name, HAIKU / "headers/os/device" / name)
         for name in ("GameController.h", "GameControllerView.h",
-            "GameControllerMotionView.h")],
+            "GameControllerMotionView.h", "HighScoreList.h",
+            "HighScoreView.h", "PartyEffect.h", "PixelFont.h",
+            "RumblePlayer.h", "WaveEffect.h", "GameTime.h")],
         "libr5game header")
     insert_once(HAIKU / "src/preferences/Jamfile",
         "SubInclude HAIKU_TOP src preferences r5ui ;\n",

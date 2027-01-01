@@ -34,6 +34,7 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <StringList.h>
 #include <Window.h>
 
@@ -85,6 +86,7 @@ struct BChoiceCard::Data {
 	BMessage*	corner;
 	bool		cornerPressed;
 	bool		dashed;
+	BSize		beside;
 
 	Data()
 		:
@@ -99,7 +101,8 @@ struct BChoiceCard::Data {
 		picture(NULL),
 		corner(NULL),
 		cornerPressed(false),
-		dashed(false)
+		dashed(false),
+		beside(0, 0)
 	{
 	}
 
@@ -238,6 +241,9 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 	fData->marker = archive->GetBool("r5:marker", false);
 	fData->iconAbove = archive->GetBool("r5:iconAbove", false);
 	fData->dashed = archive->GetBool("r5:dashed", false);
+	BSize beside;
+	if (archive->FindSize("r5:beside", &beside) == B_OK)
+		fData->beside = beside;
 	fData->system = archive->GetFloat("r5:system", -1);
 	fData->used = archive->GetFloat("r5:used", -1);
 	// BControl does not archive its icon; the card keeps the plain one.
@@ -304,6 +310,8 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			status = archive->AddBool("r5:iconAbove", true);
 		if (status == B_OK && fData->dashed)
 			status = archive->AddBool("r5:dashed", true);
+		if (status == B_OK && fData->beside.width > 0)
+			status = archive->AddSize("r5:beside", fData->beside);
 		if (status == B_OK && fData->used >= 0) {
 			status = archive->AddFloat("r5:system", fData->system);
 			if (status == B_OK)
@@ -404,14 +412,7 @@ BChoiceCard::SetPicture(const BBitmap* picture)
 	if (fData == NULL)
 		return;
 	delete fData->picture;
-	fData->picture = NULL;
-	if (picture != NULL && picture->IsValid()) {
-		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
-		if (fData->picture != NULL && !fData->picture->IsValid()) {
-			delete fData->picture;
-			fData->picture = NULL;
-		}
-	}
+	fData->picture = r5_bitmap_copy(picture);
 	InvalidateLayout();
 	Invalidate();
 }
@@ -607,6 +608,18 @@ BChoiceCard::_HeightFor(float width)
 {
 	if (fData == NULL)
 		return px(40);
+	if (fData->beside.width > 0 && fData->beside.height > 0) {
+		// SetPictureBeside(): as high as BCardStrip's card, its picture or
+		// its two lines of text, 5 strip units above and below.
+		float u = r5ui_strip_unit();
+		font_height bold;
+		be_bold_font->GetHeight(&bold);
+		font_height small;
+		r5ui_strip_small_font().GetHeight(&small);
+		float text = ceilf(bold.ascent + bold.descent) + roundf(3 * u)
+			+ ceilf(small.ascent + small.descent);
+		return std::max(fData->beside.height, text) + 2 * roundf(5 * u);
+	}
 	if (fData->picture != NULL) {
 		// SetPicture(): the picture, then one line of title and one of
 		// summary.
@@ -695,6 +708,17 @@ BChoiceCard::Draw(BRect updateRect)
 	if (fData == NULL)
 		return;
 	BRect bounds = Bounds();
+	if (fData->beside.width > 0 && fData->beside.height > 0) {
+		// SetPictureBeside(): the card of BCardStrip, by its routine.
+		bool chosen = Value() == B_CONTROL_ON;
+		bool focused = IsFocus()
+			|| (Parent() != NULL && Parent()->IsFocus());
+		rgb_color base = r5ui_draw_strip_card_face(this, bounds, chosen,
+			focused);
+		r5ui_draw_strip_card_content(this, bounds, base, fData->picture,
+			fData->beside, Label(), fData->summary.String());
+		return;
+	}
 	_HeightFor(bounds.Width() + 1);
 	metrics m = metrics_for(fData->marker);
 	float u = unit();
@@ -726,17 +750,19 @@ BChoiceCard::Draw(BRect updateRect)
 	// The corners outside the round card show the parent, glass too
 	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
 	// The line is a filled ring, so its arcs match the sides.
-	if (enabled && (chosen || focused)) {
+	if (enabled && chosen) {
 		// The mockup's selection: a 1 px border and a 1 px ring.
-		rgb_color ring = chosen ? accent
-			: ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-		r5ui_fill_framed(this, bounds, radius, ring, base, 2);
+		r5ui_fill_framed(this, bounds, radius, accent, base, 2);
 	} else if (fData->dashed) {
 		r5ui_fill_round_rect(this, bounds, radius, base);
 		SetHighColor(border);
 		r5ui_stroke_dashed_round(this, bounds, radius);
 	} else
 		r5ui_fill_framed(this, bounds, radius, border, base);
+	// The keyboard focus has a ring of its own inside the card, so a card
+	// that only has the focus does not look chosen (#5810).
+	if (enabled && focused)
+		r5ui_draw_card_focus(this, bounds, radius, base);
 
 	if (fData->picture != NULL) {
 		// SetPicture(): the picture across the top, scaled to the card's
@@ -958,7 +984,7 @@ BChoiceCard::Draw(BRect updateRect)
 		rgb_color tagFill = mix_color(base, tint_color(panel,
 			B_DARKEN_1_TINT), 200);
 		r5ui_draw_tag(this, tag, tagText.String(), tagFont, px(8),
-			tagFill, second, r5ui_modern_controls());
+			tagFill, second);
 	}
 
 	y += ceilf(titleHeight.descent);
@@ -1138,6 +1164,9 @@ BChoiceCard::GetPreferredSize(float* width, float* height)
 {
 	// A picture card is one of a grid (the Theme page has five in a row).
 	float w = fData != NULL && fData->picture != NULL ? px(146) : px(320);
+	// A card beside its picture is as wide as BCardStrip's card.
+	if (fData != NULL && fData->beside.width > 0)
+		w = roundf(182 * r5ui_strip_unit());
 	if (width != NULL)
 		*width = w;
 	if (height != NULL)
@@ -1220,6 +1249,24 @@ BChoiceCard::GetHeightForWidth(float width, float* min, float* max,
 		*max = maxHeight;
 	if (preferred != NULL)
 		*preferred = preferredHeight;
+}
+
+
+void
+BChoiceCard::SetPictureBeside(BSize pictureSize)
+{
+	if (fData == NULL)
+		return;
+	fData->beside = pictureSize;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+BSize
+BChoiceCard::PictureBeside() const
+{
+	return fData != NULL ? fData->beside : BSize(0, 0);
 }
 
 

@@ -45,6 +45,11 @@
 #include <RecentItems.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <ScrollView.h>
 #include <String.h>
 #include <SupportDefs.h>
@@ -112,6 +117,16 @@ enum {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	kMsgPlayOn					= 'mPlO',
+	kMsgPlayOnChosen			= 'mPlC'
+};
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -- ShowImageWindow
 
 
@@ -142,6 +157,12 @@ ShowImageWindow::ShowImageWindow(BRect frame, const entry_ref& ref,
 	fSlideShowDelay(kDefaultSlideShowDelay),
 	fQuietLoadRunner(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCastRequest = NULL;
+	fCastSession = -1;
+	// SPDX-SnippetEnd
 	_ApplySettings();
 
 	SetLayout(new BGroupLayout(B_VERTICAL, 0));
@@ -302,6 +323,14 @@ ShowImageWindow::~ShowImageWindow()
 	_StopSlideShow();
 
 	delete fPrintSettings;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The picture stays on the TV: the Deskbar can stop it.
+	delete fCastRequest;
+	if (fCastSession >= 0)
+		fCastPlayer.StopWatching(BMessenger(this));
+	// SPDX-SnippetEnd
 }
 
 
@@ -437,6 +466,12 @@ ShowImageWindow::_AddMenus(BMenuBar* bar)
 		// Fill Save As submenu with all types that can be converted
 		// to from the Be bitmap image format
 	menu->AddItem(menuSaveAs);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_AddItemMenu(menu, B_TRANSLATE("Play on" B_UTF8_ELLIPSIS), kMsgPlayOn, 0,
+		0, this);
+	// SPDX-SnippetEnd
 	_AddItemMenu(menu, B_TRANSLATE("Move to Trash"), kMsgDeleteCurrentFile, 'T', 0, this);
 	_AddItemMenu(menu, B_TRANSLATE("Use as background" B_UTF8_ELLIPSIS),
 		MSG_DESKTOP_BACKGROUND, 0, 0, this);
@@ -541,17 +576,39 @@ ShowImageWindow::_ResizeWindowToImage()
 	float width = r.Width() + fVScrollBar->PreferredSize().width;
 	float height = r.Height() + 1 + fBar->Frame().Height() + fHScrollBar->PreferredSize().height;
 
-	BRect frame = screen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The part of the screen beside the Deskbar, as BWindow::Zoom(), less the
+	// tab. A window that was behind the Deskbar moves out from under it.
+	BScreen windowScreen(this);
+	BRect frame = windowScreen.Frame();
+	r5_screen_work_area(windowScreen.ID(), &frame);
+	BRect decorator = DecoratorFrame();
+	frame.left += Frame().left - decorator.left;
+	frame.top += Frame().top - decorator.top;
+// SPDX-SnippetEnd
 	const float windowBorder = 5;
-	// dimensions so that window does not reach outside of screen
-	float maxWidth = frame.Width() + 1 - windowBorder - Frame().left;
-	float maxHeight = frame.Height() + 1 - windowBorder - Frame().top;
 
 	// We have to check size limits manually, otherwise
 	// menu bar will be too short for small images.
 
 	float minW, maxW, minH, maxH;
 	GetSizeLimits(&minW, &maxW, &minH, &maxH);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPoint leftTop = Frame().LeftTop();
+	leftTop.x = std::max(frame.left,
+		std::min(leftTop.x, frame.right - windowBorder - minW));
+	leftTop.y = std::max(frame.top,
+		std::min(leftTop.y, frame.bottom - windowBorder - minH));
+	if (leftTop != Frame().LeftTop())
+		MoveTo(leftTop);
+	// dimensions so that window does not reach outside of screen
+	float maxWidth = frame.right + 1 - windowBorder - leftTop.x;
+	float maxHeight = frame.bottom + 1 - windowBorder - leftTop.y;
+// SPDX-SnippetEnd
 	if (maxWidth > maxW)
 		maxWidth = maxW;
 	if (maxHeight > maxH)
@@ -741,6 +798,22 @@ ShowImageWindow::MessageReceived(BMessage* message)
 			// If image has been modified due to a Cut or Paste
 			fModified = true;
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case kMsgPlayOn:
+			_ChooseCastDevice();
+			break;
+
+		case kMsgPlayOnChosen:
+			_CastDeviceChosen(message);
+			break;
+
+		case BCastKit::B_CAST_STATUS_CHANGED:
+			_CastStatusChanged(message);
+			break;
+		// SPDX-SnippetEnd
 
 		case MSG_OUTPUT_TYPE:
 			// User clicked Save As then choose an output format
@@ -1799,3 +1872,103 @@ ShowImageWindow::QuitRequested()
 
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - Play on
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "Play on"
+
+
+void
+ShowImageWindow::_ChooseCastDevice()
+{
+	if (fCastRequest == NULL) {
+		fCastRef = fNavigator.CurrentRef();
+		fCastRequest = new BCastKit::BCastRequest(fCastRef,
+			fCastSession >= 0 ? fCastDevice.ID() : NULL);
+		fCastRequest->SetParent(this);
+	}
+	// Brings the window to the front when it is open.
+	const status_t status = fCastRequest->Go(
+		new BInvoker(new BMessage(kMsgPlayOnChosen), this));
+	if (status == B_OK || status == B_BUSY)
+		return;
+	// No answer comes.
+	delete fCastRequest;
+	fCastRequest = NULL;
+	BString text(B_TRANSLATE("This file can't be played on another device."));
+	text << "\n" << strerror(status);
+	_CastFailed(text);
+}
+
+
+void
+ShowImageWindow::_CastDeviceChosen(BMessage* message)
+{
+	delete fCastRequest;
+	fCastRequest = NULL;
+	if (message->GetInt32("status", B_ERROR) != B_OK)
+		return;
+	BMessage archive;
+	if (message->FindMessage("device", &archive) != B_OK) {
+		// This computer shows it already.
+		if (fCastSession >= 0)
+			fCastPlayer.Stop();
+		return;
+	}
+
+	fCastDevice = BCastKit::BCastDevice(archive);
+	const status_t status = fCastPlayer.Load(fCastDevice, fCastRef, 0,
+		&fCastSession);
+	if (status == B_OK) {
+		fCastPlayer.StartWatching(BMessenger(this));
+		return;
+	}
+	if (status == B_NOT_SUPPORTED) {
+		_CastFailed(B_TRANSLATE("%device% can't show this picture"));
+		return;
+	}
+	BString text(B_TRANSLATE("The file can't be sent to %device%"));
+	text << "\n" << strerror(status);
+	_CastFailed(text);
+}
+
+
+void
+ShowImageWindow::_CastStatusChanged(BMessage* message)
+{
+	const BCastKit::BCastStatus status(*message);
+	if (fCastSession < 0 || status.Session() < fCastSession)
+		return;
+	if (status.Session() == fCastSession && status.IsActive())
+		return;
+
+	// Done, or something else has the TV now.
+	const bool failed = status.Session() == fCastSession
+		&& status.State() == BCastKit::B_CAST_FAILED;
+	fCastSession = -1;
+	fCastPlayer.StopWatching(BMessenger(this));
+	if (!failed || status.Failure() == BCastKit::B_CAST_TAKEN)
+		return;
+	_CastFailed(status.Failure() == BCastKit::B_CAST_NOT_PLAYABLE
+		? B_TRANSLATE("%device% can't show this picture")
+		: B_TRANSLATE("%device% can't be reached"));
+}
+
+
+void
+ShowImageWindow::_CastFailed(const char* text)
+{
+	BString full(text);
+	full.ReplaceFirst("%device%", fCastDevice.Name());
+	BAlert* alert = new BAlert(B_TRANSLATE("Play on"), full,
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+// SPDX-SnippetEnd

@@ -88,6 +88,14 @@ enum {
 	kRestoreDecor		= 0x4
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// To be_app from a window that went to another folder: select the node
+// "child" in the folder "parent" once it is there.
+const uint32 kSelectChildSoon = 'R5sc';
+// SPDX-SnippetEnd
+
 
 struct AddOnInfo {
 	Model*	model;
@@ -325,8 +333,6 @@ protected:
 	BGroupView* fMenuContainer;
 	BGridView* fPoseContainer;
 	BorderedView* fBorderedView;
-	BGroupView* fVScrollBarContainer;
-	BGroupView* fCountContainer;
 
 	TShortcuts*	fShortcuts;
 	BPopUpMenu* fContextMenu;
@@ -379,6 +385,13 @@ private:
 
 	void _UpdateSelectionMIMEInfo();
 	void _AddFolderIcon();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void _RenewFolderIcon();
+	void _UpdateMenuLine();
+	void _UpdateGlass();
+// SPDX-SnippetEnd
 	void _PassMessageToAddOn(BMessage*);
 	void _NewTemplateSubmenu(entry_ref);
 };
@@ -417,11 +430,25 @@ public:
 
 	void EnableBorderHighlight(bool);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void AddPoseView(BView* poseView);
+	void AddParts(BPoseView* poseView);
+		// the headings above it, its scroll bars and the status line
+// SPDX-SnippetEnd
+
 protected:
 	virtual void WindowActivated(bool);
 
 private:
 	bool fEnableBorderHighlight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BGridView* fListArea;
+		// the list with its scroll bars, which come and go
+// SPDX-SnippetEnd
 
 	typedef BGroupView _inherited;
 };

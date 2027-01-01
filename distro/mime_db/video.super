@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: Haiku, Inc.
+// SPDX-License-Identifier: MIT
+//
+// Haiku's video.super; the icon is R5's, in the MIT snippet.
+
+resource(0, "BEOS:TYPE") #'MIMS' "application/x-vnd.Be-meta-mime";
+
+resource(1, "META:TYPE") "video";
+
+resource(2, "META:L:DESC") #'MLDC' "Generic video file";
+
+resource(3, "META:S:DESC") #'MSDC' "Video file";
+
+resource(4, "META:PREF_APP") #'MSIG' "application/x-vnd.Haiku-MediaPlayer";
+
+resource(5, "META:EXTENS") message(234) {
+	"type" = "video"
+};
+
+resource(6, "META:ATTR_INFO") message(233) {
+	"attr:name" = "Media:Title",
+	"attr:name" = "Media:Year",
+	"attr:name" = "Media:Comment",
+	"attr:name" = "Media:Genre",
+	"attr:name" = "Media:Rating",
+	"attr:name" = "Media:Length",
+	"attr:name" = "Video:Bitrate",
+	"attr:public_name" = "Title",
+	"attr:public_name" = "Year",
+	"attr:public_name" = "Comment",
+	"attr:public_name" = "Genre",
+	"attr:public_name" = "Rating",
+	"attr:public_name" = "Runtime",
+	"attr:public_name" = "Video bitrate",
+	"attr:type" = 'CSTR',
+	"attr:type" = 'LONG',
+	"attr:type" = 'CSTR',
+	"attr:type" = 'CSTR',
+	"attr:type" = 'LONG',
+	"attr:type" = 'LLNG',
+	"attr:type" = 'CSTR',
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:editable" = true,
+	"attr:editable" = true,
+	"attr:editable" = true,
+	"attr:editable" = true,
+	"attr:editable" = true,
+	"attr:editable" = false,
+	"attr:editable" = false,
+	"attr:width" = 30,
+	"attr:width" = 30,
+	"attr:width" = 40,
+	"attr:width" = 30,
+	"attr:width" = 60,
+	"attr:width" = 60,
+	"attr:width" = 50,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"attr:alignment" = 1,
+	"attr:alignment" = 1,
+	"attr:display_as" = "",
+	"attr:display_as" = "",
+	"attr:display_as" = "",
+	"attr:display_as" = "",
+	"attr:display_as" = "rating",
+	"attr:display_as" = "duration",
+	"attr:display_as" = "",
+	"type" = "video"
+};
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A clapperboard (owner, 23 Dec 2026).
+// Written by scripts/generate-computer-icons.py; do not edit the bytes by hand.
+resource(7, "META:ICON") #'VICN' array {
+	$"6E63696609010000006803000000033338450320232B020006020000003A8050"
+	$"BA80500000004A0000491FD7007F838CFF444A57031C202803FFFFFF03545C6C"
+	$"03FFBE28140A06B712C361B7EAC288BBBDC0C0C9FFC7E0C927C8B94E5B0A06B6"
+	$"32B974B7BEB7E7C70CBF8FC70CCA06C57FCB93B632C3EB0A044E5BB712C361B7"
+	$"12B9D14E430A044E5BC62CC9A9C62CC0194E430A044E43B712B9D1B7EAB8F8C6"
+	$"2CC0190A04B712B9D14E434E49B712BC350A04C4CBC311C35EC25BC442C0694E"
+	$"430A04C1F1C1A4C084C0EDC168BEFCC2D5BFB20A04BF17C037BDAABF80BE8FBD"
+	$"8FBFFBBE450A04BC3DBECBBAD0BE14BBB4BC22BD21BCD80A04B964BD5EB7F6BC"
+	$"A7B8DBBAB5BA47BB6C0A06B632B681B79DB516C662B778C66DBAEEC502BC59B6"
+	$"3DB9F90A06B712B6DEB7EAB606C58D2DC58D33C4B4BB6AB712B9420A04B712B6"
+	$"DEC4B4B906C4B4BB6AB712B9420A04C431BB55C2D4BB1EC3AEB8DDC4B4B9060A"
+	$"04C177BAE7C01ABAB0C0F5B86FC251B8A60A04BEBDBA79BD61BA41BE3BB800BF"
+	$"98B8370A04BC04BA0ABAA6B9D3BB80B791BCDDB7C90A04B949B99CB7ECB965B8"
+	$"C7B723BA23B75A0A03BC6FC052C08DC489BC6FC4A0140A000100024037CE0000"
+	$"000000004037CEC43999C48CCC0A010101024037CE0000000000004037CEC439"
+	$"99C48CCC0A020102024037CE0000000000004037CEC43999C48CCC0A03010302"
+	$"4037CE0000000000004037CEC43999C48CCC0A040104024037CE000000000000"
+	$"4037CEC43999C48CCC0A050105024037CE0000000000004037CEC43999C48CCC"
+	$"0A060106024037CE0000000000004037CEC43999C48CCC0A060107024037CE00"
+	$"00000000004037CEC43999C48CCC0A060108024037CE0000000000004037CEC4"
+	$"3999C48CCC0A060109024037CE0000000000004037CEC43999C48CCC0A06010A"
+	$"024037CE0000000000004037CEC43999C48CCC0A01010B024037CE0000000000"
+	$"004037CEC43999C48CCC0A07010C024037CE0000000000004037CEC43999C48C"
+	$"CC0A05010D024037CE0000000000004037CEC43999C48CCC0A06010E024037CE"
+	$"0000000000004037CEC43999C48CCC0A06010F024037CE0000000000004037CE"
+	$"C43999C48CCC0A060110024037CE0000000000004037CEC43999C48CCC0A0601"
+	$"11024037CE0000000000004037CEC43999C48CCC0A060112024037CE00000000"
+	$"00004037CEC43999C48CCC0A080113024037CE0000000000004037CEC43999C4"
+	$"8CCC"
+};
+// SPDX-SnippetEnd

@@ -169,6 +169,14 @@ public:
 
 			generic_size_t		BlockSize() const	{ return fBlockSize; }
 			uint32				BufferCount() const { return fBufferCount; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			uint32				BounceBufferCount() const
+									{ return fBounceBufferCount; }
+			void				GetFreeBufferCounts(uint32& buffers,
+									uint32& bounceBuffers);
+			// SPDX-SnippetEnd
 
 private:
 			bool				_NeedsBoundsBuffers() const;

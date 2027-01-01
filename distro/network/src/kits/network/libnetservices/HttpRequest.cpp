@@ -13,6 +13,12 @@
 #include <HttpRequest.h>
 
 #include <arpa/inet.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <limits.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 
 #include <cstdlib>
@@ -34,6 +40,14 @@ using namespace BPrivate::Network;
 
 
 static const int32 kHttpBufferSize = 4096;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const size_t kMaxHeaderBytes = 256 * 1024;
+	// the status line and all headers of an answer; browsers take as much
+static const size_t kMaxChunkLine = 16 * 1024;
+	// the line with the size of a chunk
+// SPDX-SnippetEnd
 
 
 namespace BPrivate {
@@ -378,8 +392,8 @@ BHttpRequest::_ResetOptions()
 {
 	delete fOptPostFields;
 	delete fOptHeaders;
+	delete fOptInputData;
 
-	fOptFollowLocation = true;
 	fOptMaxRedirs = 8;
 	fOptReferer = "";
 	fOptUserAgent = "Services Kit (Haiku)";
@@ -389,10 +403,16 @@ BHttpRequest::_ResetOptions()
 		| B_HTTP_AUTHENTICATION_IE_DIGEST;
 	fOptHeaders = NULL;
 	fOptPostFields = NULL;
+	fOptInputData = NULL;
+	fOptInputDataSize = 0;
+	fOptRangeStart = -1;
+	fOptRangeEnd = -1;
 	fOptSetCookies = true;
+	fOptFollowLocation = true;
 	fOptDiscardData = false;
 	fOptDisableListener = false;
 	fOptAutoReferer = true;
+	fOptStopOnError = false;
 }
 
 
@@ -416,10 +436,14 @@ BHttpRequest::_ProtocolLoop()
 		if (fUrl.HasPort())
 			port = fUrl.Port();
 
-		if (fContext->UseProxy()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
+		if (fContext->UseProxy() && !fSSL) {
 			host = fContext->GetProxyHost();
 			port = fContext->GetProxyPort();
 		}
+		// SPDX-SnippetEnd
 
 		status_t result = fInputBuffer.InitCheck();
 		if (result != B_OK)
@@ -614,6 +638,13 @@ BHttpRequest::_MakeRequest()
 	ArrayDeleter<char> inputTempBufferDeleter(inputTempBuffer);
 	ssize_t inputTempSize = kHttpBufferSize;
 	ssize_t chunkSize = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	size_t headerBytes = 0;
+	bool chunkEnds = false;
+		// the data of a chunk was read, its closing CR+LF was not
+	// SPDX-SnippetEnd
 	DynamicBuffer decompressorStorage;
 	BDataIO* decompressingStream;
 	ObjectDeleter<BDataIO> decompressingStreamDeleter;
@@ -645,6 +676,19 @@ BHttpRequest::_MakeRequest()
 			bytesRead = 0;
 
 		previousBufferSize = fInputBuffer.Size();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A server that never ends its headers must not fill the memory.
+		if (fRequestStatus < kRequestHeadersReceived) {
+			headerBytes += bytesRead;
+			if (headerBytes > kMaxHeaderBytes) {
+				readError = B_BAD_DATA;
+				break;
+			}
+		}
+		// SPDX-SnippetEnd
 
 		if (fRequestStatus < kRequestStatusReceived) {
 			_ParseStatus();
@@ -707,6 +751,13 @@ BHttpRequest::_MakeRequest()
 				}
 
 				int32 index = fHeaders.HasHeader("Content-Length");
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// With chunks the length does not count (RFC 9112, 6.3).
+				if (readByChunks)
+					index = B_ERROR;
+				// SPDX-SnippetEnd
 				if (index != B_ERROR)
 					bytesTotal = atoll(fHeaders.HeaderAt(index).Value());
 				else
@@ -723,37 +774,52 @@ BHttpRequest::_MakeRequest()
 		}
 
 		if (fRequestStatus >= kRequestHeadersReceived) {
-			// If Transfer-Encoding is chunked, we should read a complete
-			// chunk in buffer before handling it
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A chunk is handed on in the parts in which it comes in. The
+			// server names its size, so waiting for the whole chunk would let
+			// the server choose how much memory this program uses.
+			// SPDX-SnippetEnd
 			if (readByChunks) {
 				if (chunkSize >= 0) {
-					if ((ssize_t)fInputBuffer.Size() >= chunkSize + 2) {
-							// 2 more bytes to handle the closing CR+LF
-						bytesRead = chunkSize;
-						if (inputTempSize < chunkSize + 2) {
-							inputTempSize = chunkSize + 2;
-							inputTempBuffer
-								= new(std::nothrow) char[inputTempSize];
-							inputTempBufferDeleter.SetTo(inputTempBuffer);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					bytesRead = -1;
+						// not enough data, try again later
+					if (chunkEnds) {
+						if (fInputBuffer.Size() >= 2) {
+							char lineEnd[2];
+							fInputBuffer.RemoveData(lineEnd, 2);
+							chunkEnds = false;
+							chunkSize = -1;
 						}
-
+					} else if (fInputBuffer.Size() > 0) {
+						bytesRead = std::min(chunkSize, std::min(
+							(ssize_t)fInputBuffer.Size(), inputTempSize));
 						if (inputTempBuffer == NULL) {
 							readError = B_NO_MEMORY;
 							break;
 						}
-
-						fInputBuffer.RemoveData(inputTempBuffer,
-							chunkSize + 2);
-						chunkSize = -1;
-					} else {
-						// Not enough data, try again later
-						bytesRead = -1;
+						fInputBuffer.RemoveData(inputTempBuffer, bytesRead);
+						chunkSize -= bytesRead;
+						chunkEnds = chunkSize == 0;
 					}
+					// SPDX-SnippetEnd
 				} else {
 					BString chunkHeader;
 					if (_GetLine(chunkHeader) == B_ERROR) {
 						chunkSize = -1;
 						bytesRead = -1;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (fInputBuffer.Size() > kMaxChunkLine) {
+							readError = B_BAD_DATA;
+							break;
+						}
+						// SPDX-SnippetEnd
 					} else {
 						// Format of a chunk header:
 						// <chunk size in hex>[; optional data]
@@ -765,11 +831,36 @@ BHttpRequest::_MakeRequest()
 								chunkHeader.Length() - semiColonIndex);
 						}
 
-						chunkSize = strtol(chunkHeader.String(), NULL, 16);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 wainohito
+						// SPDX-License-Identifier: MIT
+						// The size must be a hex number that leaves room
+						// for the closing CR+LF.
+						char* end = NULL;
+						errno = 0;
+						long size = strtol(chunkHeader.String(), &end, 16);
+						if (errno != 0 || end == chunkHeader.String()
+							|| size < 0 || size > (long)(SSIZE_MAX - 2)) {
+							readError = B_BAD_DATA;
+							break;
+						}
+
+						chunkSize = size;
+						// SPDX-SnippetEnd
 						if (chunkSize == 0)
 							fRequestStatus = kRequestContentReceived;
 
 						bytesRead = -1;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (chunkSize == 0) {
+							// What follows are trailers, which nobody reads. The
+							// connection is not used again.
+							fInputBuffer = BNetBuffer();
+							bytesRead = 0;
+						}
+						// SPDX-SnippetEnd
 					}
 				}
 
@@ -862,6 +953,19 @@ BHttpRequest::_MakeRequest()
 		}
 
 		parseEnd = (fInputBuffer.Size() == 0);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The server closed the connection in the middle of a line or of a
+		// chunk: what is left can never be used, and this loop would not end.
+		if (receiveEnd && ((!parseEnd
+					&& fInputBuffer.Size() == previousBufferSize)
+				|| (parseEnd && readByChunks && chunkSize > 0))) {
+			readError = B_IO_ERROR;
+			break;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	fSocket->Disconnect();

@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps patience ;
+
+# Patience, the classic card game (docs/design/PATIENCE.md).
+# scripts/apply-doubles.py copies this folder to src/apps/patience. The
+# table is a BView on the window's glass; the shared pieces (GlassTiles,
+# ControllerInput, ScoreView, GameAbout, and with Memory GameClock,
+# BestTimesCard and GameSettings) are built from src/apps/doubles, as
+# Sudoku does. The rules have a host test (scripts/test-patience-rules.sh).
+SubDirHdrs $(HAIKU_TOP) src apps doubles ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps doubles ] ;
+
+# R5Pebble.h (interface) and r5_os_version.h (system).
+UsePrivateHeaders interface system ;
+
+local sources =
+	CardArt.cpp
+	Klondike.cpp
+	PatienceApp.cpp
+	PatienceWindow.cpp
+	TableView.cpp
+	;
+
+# The card faces (English pattern deck by Dmitry Fomin, CC0 1.0), cut by
+# scripts/generate-patience-cards.py, as the raw resource 1 that CardArt
+# reads. Before Application: it sets RESFILES, which the Application rule
+# reads (as makebootable does); added after, the resource was left out.
+SEARCH on cards.png = $(SUBDIR) ;
+AddFileDataResource Patience : RAWT:1:cards : cards.png ;
+
+Application Patience :
+	$(sources)
+
+	BestTimesCard.cpp
+	ControllerInput.cpp
+	GameAbout.cpp
+	GameClock.cpp
+	GameSettings.cpp
+	GlassTiles.cpp
+	ScoreView.cpp
+	:
+	be translation localestub libr5ui.so libr5icons.so libr5game.so
+	[ TargetLibstdc++ ]
+	:
+	Patience.rdef
+	;
+
+DoCatalogs Patience :
+	x-vnd.R5-Patience
+	:
+	$(sources)
+	;

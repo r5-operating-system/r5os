@@ -25,15 +25,17 @@ UseHeaders [ FDirName $(HAIKU_TOP) src servers app stackandtile ] ;
 UseBuildFeatureHeaders freetype ;
 Includes [ FGristFiles Compositor.cpp CompositorVulkan.cpp
 	CompositorEffects.cpp CompositorAnimations.cpp CompositorShare.cpp
+	CompositorScanout.cpp HDRScreen.cpp
 	WindowBuffer.cpp WindowHWInterface.cpp
 	SkiaGpu.cpp SkiaPainter.cpp SkiaText.cpp SkiaDrawingEngine.cpp
-	DrawCompare.cpp SkiaOffscreen.cpp ]
+	DrawCompare.cpp SkiaOffscreen.cpp SkiaStartCheck.cpp ]
 	: [ BuildFeatureAttribute freetype : headers ] ;
 
 # M11: the compositor loads Vulkan at run time (VK_NO_PROTOTYPES). The
 # headers are the R5 Vulkan headers on the build host, as for r5-wsi-test.
 ObjectC++Flags Compositor.cpp CompositorVulkan.cpp CompositorEffects.cpp
-	CompositorAnimations.cpp CompositorShare.cpp :
+	CompositorAnimations.cpp CompositorShare.cpp CompositorScanout.cpp
+	HDRScreen.cpp PipelineDump.cpp :
 	-O3
 	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
@@ -60,8 +62,17 @@ local skiaFlags =
 	-Wno-attributes
 	;
 ObjectC++Flags SkiaGpu.cpp SkiaPainter.cpp SkiaText.cpp SkiaDrawingEngine.cpp
-	DrawCompare.cpp SkiaOffscreen.cpp
+	DrawCompare.cpp SkiaOffscreen.cpp SkiaStartCheck.cpp
 	: $(skiaFlags) ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# 14 Dec 2026 (performance audit, P6): the C++ blend of Skia CPU windows
+# (7 Dec) was left out of the -O3 above and built with the default
+# optimisation. It includes no Skia header, so -O3 alone.
+ObjectC++Flags SkiaRasterBlend.cpp : -O3 ;
+# SPDX-SnippetEnd
 
 StaticLibrary libaslocal.a :
 	AccelerantBuffer.cpp
@@ -71,7 +82,10 @@ StaticLibrary libaslocal.a :
 	CompositorEffects.cpp
 	CompositorAnimations.cpp
 	CompositorShare.cpp
+	CompositorScanout.cpp
 	GPUCopy.cpp
+	GPUNode.cpp
+	HDRScreen.cpp
 	R5OutputHWInterface.cpp
 	WindowBuffer.cpp
 	WindowHWInterface.cpp
@@ -81,5 +95,8 @@ StaticLibrary libaslocal.a :
 	SkiaDrawingEngine.cpp
 	DrawCompare.cpp
 	SkiaOffscreen.cpp
+	SkiaStartCheck.cpp
+	r5_pixels.c
 	SkiaRasterBlend.cpp
+	PipelineDump.cpp
 ;

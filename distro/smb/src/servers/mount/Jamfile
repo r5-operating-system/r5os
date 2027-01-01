@@ -7,7 +7,13 @@ Application mount_server
 	:
 	ArchiveMounts.cpp
 	AutoMounter.cpp
+	DiskImages.cpp
 	NetworkShares.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	NetworkSharePassword.cpp
+# SPDX-SnippetEnd
 	:
 	libbe.so tracker shared bnetapi localestub libr5admin.so
 # SPDX-SnippetBegin

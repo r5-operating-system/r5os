@@ -2,11 +2,15 @@
 
 Long-term plan for a physical GPU. The architecture (kernel interface, RADV, default and fallback, Mesa updates) is `docs/GPU-ARCHITECTURE.md`. VirtualBox guest devices are `docs/VBOX-GUEST.md`. A framebuffer mode is not GPU acceleration. A Vulkan loader that only finds Lavapipe is not GPU acceleration.
 
-On the Ryzen 5 5625U the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 2026 reached the desktop through `radeon_hd`. That driver claimed `1002:15e7` and mapped the firmware framebuffer, `1920x1080`, pitch `7680`. It did not modeset DCN. The 18:11 syslog also has `skip encoder DPMS`, `command ring stays off`, and `CONFIG_MEMSIZE unused`. Acceleration below has not been shown. The desktop is software painting in `app_server`.
+**Where it stands (31 Dec 2026).** On the 5625U the GPU renders the desktop, OpenGL and Vulkan, and Display Core sets the screens (M0 to M13, `docs/GPU-ARCHITECTURE.md`). On Comet Lake GT2 Intel's own driver renders (`docs/design/GPU-LINUX-CORE.md`). Since 31 Dec 2026 AMD's own driver, `amd_gpu`, and Intel's are on by default on every card that they know, except the ones that `r5_gpu_maker.h` lists as off. Only `0x15e7` and Comet Lake GT2 have run on a real computer. `radeon_hd` leaves the cards of `amd_gpu` alone, and what this page says about `0x15e7` with it is the record (`distro/graphics/gpu-driver/README.md`, "AMD"). Much of the text up to "GFX9 ring" was written in November 2026, before that, and is kept as the record.
+
+In the beginning, on the Ryzen 5 5625U, the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 2026 reached the desktop through `radeon_hd`. That driver claimed `1002:15e7` and mapped the firmware framebuffer, `1920x1080`, pitch `7680`. It did not modeset DCN. The 18:11 syslog also has `skip encoder DPMS`, `command ring stays off`, and `CONFIG_MEMSIZE unused`. At that time the processor still rendered everything.
 
 ## What the daily image has
 
-Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
+R5 has Mesa 26.3.2 with LLVM 23 since 11 Dec 2026. Where this document names Mesa 25.3.6 or LLVM 21, it describes the build of that time.
+
+The rest of this section describes build 10018 (November 2026). OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
 
 | Piece | Role here |
 |---|---|
@@ -15,14 +19,14 @@ Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compile
 | `virtio` / `virtio_gpu` | QEMU display. Not the 5625U. |
 | `radeon` | Old Radeon, not HD / GCN / Vega. |
 | `radeon_hd` | Modesetting for many later AMD IDs, including Vega and some Navi. Not a Vulkan driver. |
-| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. R5's own copy is in `distro/graphics` (step I1a). `intel_ring true` in its driver settings (off by default) keeps the render engine free for the R5 GPU backend: no legacy ring, no 2D or overlay hooks. |
+| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. R5's own copy is in `distro/graphics` (step I1a). It drives the screen only; Intel's own driver draws (`docs/design/GPU-LINUX-CORE.md`). |
 | `nvidia` | Legacy kernel driver (`driver.c`). Not NVK, not Turing-and-newer. |
 | Accelerants | Userspace mode and blit hooks beside those drivers. |
 | `app_server` `drawing/BitmapDrawingEngine` | CPU bitmaps. Windows are not GPU surfaces. |
 | libglvnd 1.7.0 + Mesa 25.3.6 | `libGL.so.1` and llvmpipe. Headers come from `mesa_devel` 25.3.6. |
 | Lavapipe + Vulkan loader 1.4.367 | Installed. Not shown as the library an OpenGL app loaded. |
 
-There is no libdrm and no amdgpu/i915/nouveau kernel driver. OpenGL, where it runs, is Mesa software. A QEMU probe of an earlier test image reported `llvmpipe (LLVM 21.1.8, 128 bits)` and `Mesa 25.3.6`. On 2026-11-01 the VirtualBox daily showed GLTeapot drawing a teapot. That boot did not print a renderer string. It is not a GPU result.
+Build 10018 had no libdrm and no amdgpu, i915 or nouveau kernel driver. OpenGL was Mesa software there. A QEMU probe of an earlier test image reported `llvmpipe (LLVM 21.1.8, 128 bits)` and `Mesa 25.3.6`. On 2026-11-01 the VirtualBox daily showed GLTeapot drawing a teapot. That boot did not print a renderer string. It is not a GPU result.
 
 The device table that Haiku had inside `#if 0` is compiled. Linux `amdgpu_drv.c` from v6.12 is the PCI reference, and every explicit ID in that list is in the table. `1002:15e7`, `1636`, `1638` and `164c` are Renoir, DCN 2.1. `15e7` is the GPU on the Ryzen 5 5625U. DCE rows keep their DCE version. DCN rows store that version separately and leave the DCE generation at 0. After Beige Goby, Linux matches any AMD VGA, display-other, or processing-accelerator device as `CHIP_IP_DISCOVERY`. The table does the same and leaves the display version at 0. It does not read the GPU IP table. A DCN row, and the IP-discovery row, is a claim, not a modeset: the firmware scanout stays. A DCE row is a modeset. Tonga, Fiji, Carrizo, Stoney, Polaris, Vega M and Vega 10, 12 and 20 were inside `#if 0` in Haiku. They now run the DCE modeset and the Evergreen memory-controller setup. None of those families has been tested. The IP-discovery row also claims an AMD display-other device that does not drive the panel, such as the dGPU in a hybrid laptop. That case has not been tested either.
 
@@ -43,7 +47,7 @@ Reuse before rewriting. Do not paste Linux `amdgpu` into the kernel.
 - **HaikuPorts Mesa 25.3.6** is the llvmpipe already on the image, plus Lavapipe. Lavapipe is a software Vulkan implementation. A headless Lavapipe demo has been shown by Haiku developers; that is CPU Vulkan, and it was not what the OpenGL probe loaded.
 - **Vulkan loader** 1.4.367 is on the image. Loader presence is not a GPU.
 - **radeon_hd** (kallisti5 and others) is the display driver to extend for AMD, not a second modesetting stack.
-- **RADV** needs a kernel that can allocate GPU memory, submit rings, and signal fences. Haiku does not have that for Vega. Porting RADV alone cannot light the GPU.
+- **RADV** needs a kernel that can allocate GPU memory, submit rings, and signal fences. Haiku does not have that for Vega; R5 has it since M4 (`docs/GPU-ARCHITECTURE.md`).
 - **Intel `intel_extreme`** can mean a picture on older and some recent Intel iGPUs. ANV (Mesa Vulkan) is a separate kernel interface. A working panel is not 3D.
 - **NVIDIA.** The in-tree driver is the old one. Experimental Haiku work that talks about NVK or Zink is not in this tree and is not a supported path. Do not treat a forum driver as production, and do not mix it with the Mesa package until the license and the kernel boundary are written down.
 - **Zink** (OpenGL on Vulkan) is useful after a real Vulkan device exists. It does not create one.
@@ -72,6 +76,8 @@ QEMU and VirtualBox may test the software path and `virtio_gpu` / VESA / `vboxvi
 
 ## Order
 
+All seven steps are done on the reference machine. The text says how it went.
+
 1. **Name the device.** On the 5625U, record the VGA PCI ID from `r5-hardware.txt` on the anyboot EFI partition (FAT, Windows can open it; `listdev` is in that file). Confirm whether this tree’s `radeon_hd` table contains it. No driver change before that.
 2. **Picture, software stack unchanged.** If the ID matches, boot the panel with `radeon_hd` (or VESA if it does not). Desktop still painted by `app_server` on the CPU. This is the display milestone, and it is not acceleration.
 3. **Software Vulkan.** Done as a CPU test. Lavapipe’s manifest is `add-ons/vulkan/icd.d/lvp_icd.json`. On 1 Nov 2026 the user ran `vulkaninfo --summary` on the 21:36 VirtualBox image. The device was `PHYSICAL_DEVICE_TYPE_CPU`, name `llvmpipe (LLVM 21.1.8, 256 bits)`, driver `llvmpipe`, driver info `Mesa 25.3.6 (LLVM 21.1.8)`. Lavapipe is the ICD; the device string is llvmpipe, not the word Lavapipe. Keep this as the API test and the fallback. vkcube and the Vulkan-Tools mock ICD are not required for this step.
@@ -80,7 +86,7 @@ QEMU and VirtualBox may test the software path and `virtio_gpu` / VESA / `vboxvi
 6. **Present.** The same triangle on the panel, vsync noted, fallback to the software bitmap if init fails.
 7. **Desktop.** Only after (5) and (6). app_server keeps its design and its API. It gets a GPU mode next to the CPU mode, never mixed in one session: first the last copy (M8), then compositing on the GPU (M11), then the GPU drawing everything through Skia (M12). The CPU mode (Painter) stays as the fallback. Plan and rules: `docs/GPU-ARCHITECTURE.md`, "2D in app_server".
 
-OpenGL apps keep the Mesa 25 / libglvnd path. Experimental ICDs are not required to boot.
+OpenGL apps keep the Mesa and libglvnd path. Experimental ICDs are not required to boot.
 
 ## GFX9 ring on GC 9.3 (fixed)
 
@@ -91,11 +97,11 @@ This is the sequence in the code after the test scaffolding came out. The 08:11 
 3. RLC stop, clear-state buffer, F32 start. `gfx_v9_0_rlc_stop`, `gfx_v9_0_rlc_resume`. `RLC_CNTL` bit 0 is left set.
 4. MEC start. `CP_MEC_CNTL` (`0x008d`) is written 0 and the driver waits 50 µs, the same as `gfx_v9_0_cp_compute_enable(true)` inside `gfx_v9_0_kiq_resume` before `gfx_v9_0_cp_gfx_resume`. Both MEC PSP items have to return status 0. This step stays.
 5. `FB_LOCATION` is read and not written. The system aperture is widened only when it does not already cover the framebuffer. `MC_VM_MX_L1_TLB_CNTL` becomes `(read & ~0x00003879) | 0x00003859`. `VM_L2_CNTL` sets bits 0 and 1, clears bit 8 and bit 18, sets bits 19–20 to 1, and clears bits 21–25. `VM_L2_CNTL3` is `0x80130009`. The twelve golden rows are written, and the last is `GCEA_PROBE_MAP` `0x070c` = `0x0000cccc`.
-6. The ring is 914 dwords: the clear-state stream, then one `SET_UCONFIG` of scratch `0xDEADBEEF`. Doorbell qword byte `0x458`. Poll slot at the fence page plus 512. Writeback rptr at the fence page plus 256. `CP_RB0_CNTL` is the buffer-size encoding for that ring (4 KiB, value `0x709`). `GRBM_GFX_CNTL` is 0. `SH_MEM_CONFIG` is `0x1018`. `SH_MEM_BASES` is 0. `CP_RB0_VMID` is 0. Max context is 7. Device id is 1.
+6. The ring is 914 dwords: the clear-state stream, then one `SET_UCONFIG` of scratch `0xDEADBEEF`. Doorbell qword byte `0x458`. Poll slot at the fence page plus 512. Writeback rptr at the fence page plus 256. `CP_RB0_CNTL` is the buffer-size encoding for that ring: 8 KiB, value `0x80a` (RB_BUFSZ 10, RB_BLKSZ 8), Linux's GFX ring size, since the owner's decision of 15 Dec 2026 (GPU performance round 1, K6); 4 KiB and `0x709` before. The first fill and its 914 dwords are unchanged. `GRBM_GFX_CNTL` is 0. `SH_MEM_CONFIG` is `0x1018`. `SH_MEM_BASES` is 0. `CP_RB0_VMID` is 0. Max context is 7. Device id is 1.
 7. Before the ME is unhalted, the driver reads those registers back. Every mismatch is logged as `GFX9 ring contract:`. A mismatch restores the ring and does not ring the doorbell. `VM_L2_CNTL` is compared with mask `0x03fc0103` and expected `0x00080003`, which is the set of bits step 5 writes. `SH_MEM_BASES` is in that readback as well. The doorbell range upper is written `0x0ffffffc` and is not part of the readback mask.
 8. One doorbell of write pointer 914. Success leaves the CP and MEC running.
 
-The fence page is not cleared as a page. Programming the ring stores 0 at `+256` (read-pointer writeback, 64 bit) and `+512` (poll, 64 bit). Since the owner OK of 20 Nov 2026 it also stores 0 at `+2048` (user fence, 64 bit) and `+2064` (irq fence, 32 bit), before the same visible flush of that page. The cond-exec dword at `+2080` is not written. The sequence slot at `+1088` is not cleared here. `r5_next_sequence` returns one more than the low 32 bits it finds, and K1, the K2 DMA and the K2 indirect buffer each take one. A zero page ends at 3 (sticks 60 and 62). All ones wrap in those 32 bits, so the first boot ends at 2 and each later boot that keeps the page adds 3: stick 64 was 2, then 5, 8 and 11. Stick 61 ended at 16843012 (`0x01010104`, three above `0x01010101`). Stick 63 ended at 3132733624 (`0xBABABAB8`). On every stick 64 boot the user fence read `0xffffffffffffffff` before any user job. The first pipeline sync waits for 0 there. Stick 65 (20 Nov 2026, merge `3aa387f809` of #4475) booted it on the 5625U: on all five `boot-next m13f` boots K1 was ok, scratch `0xDEADBEEF` landed and the K2 fence landed. The first boot started at sequence 16777218, so the page still held old values, and RADV did not stall.
+The fence page is not cleared as a page. Programming the ring stores 0 at `+256` (read-pointer writeback, 64 bit) and `+512` (poll, 64 bit). Since the owner OK of 20 Nov 2026 it also stores 0 at `+2048` (user fence, 64 bit) and `+2064` (irq fence, 32 bit), before the same visible flush of that page. The cond-exec dword at `+2080` is not written. The sequence slot at `+1088` is not cleared here. `r5_next_sequence` returns one more than the low 32 bits it finds, and K1, the K2 DMA and the K2 indirect buffer each take one. A zero page ends at 3 (sticks 60 and 62). All ones wrap in those 32 bits, so the first boot ends at 2 and each later boot that keeps the page adds 3: stick 64 was 2, then 5, 8 and 11. Stick 61 ended at 16843012 (`0x01010104`, three above `0x01010101`). Stick 63 ended at 3132733624 (`0xBABABAB8`). On every stick 64 boot the user fence read `0xffffffffffffffff` before any user job. The first pipeline sync waits for 0 there. Stick 65 (20 Nov 2026, merge `b1b9b92f0b` of #4475) booted it on the 5625U: on all five `boot-next m13f` boots K1 was ok, scratch `0xDEADBEEF` landed and the K2 fence landed. The first boot started at sequence 16777218, so the page still held old values, and RADV did not stall.
 
 The ring is off unless `/boot/system/settings/kernel/drivers/radeon_hd` contains `gfx9_ring true`. Userland `load_driver_settings("radeon_hd")` opens `B_USER_SETTINGS_DIRECTORY` plus `/kernel/drivers/` plus the driver name (`src/system/libroot/os/driver_settings.cpp`). The image does not ship that file. Tonga through Vega 20 are not claimed. The IP-discovery row is not compiled in. A DCN chip with no boot framebuffer returns `B_ERROR` from `radeon_hd_init`. `device_open` returns that error. `AccelerantHWInterface` then asks for the next graphics device, and once the index passes the published devices it opens VESA or the framebuffer.
 
@@ -103,7 +109,7 @@ Tested: the 08:11 stick, the repeat boot, boot 1 on 5 Nov 2026 with `gfx9_ring t
 
 ## GFX9 workload on GC 9.3 (fixed)
 
-This runs only after the fence above is `0xDEADBEEF`. The first ring, its registers, the PSP load and the firmware blobs stay as they are. The next packets are written at the current write pointer, over the type-2 padding. A submission that passes the end of the 4 KiB ring wraps. The index and the space check are in `GFX9 kernel on GC 9.3 (fixed)`.
+This runs only after the fence above is `0xDEADBEEF`. The first ring, its registers, the PSP load and the firmware blobs stay as they are. The next packets are written at the current write pointer, over the type-2 padding. A submission that passes the end of the 8 KiB ring wraps. The index and the space check are in `GFX9 kernel on GC 9.3 (fixed)`.
 
 The same settings file has to contain `gfx9_workload true`. The image does not ship that file. With the ring on and this key absent, the log is `GFX9 workload off` and the first ring is unchanged. `gfx9_paint` is not a setting. Nothing is drawn into the firmware picture.
 
@@ -139,7 +145,7 @@ Tested on the Ryzen 5 5625U, 5 Nov 2026. The stick sha256 `2a5cb8dbc5cfcd52af5d7
 
 ## GFX9 compute on GC 9.3 (fixed)
 
-This is milestone M2. It runs only after the fence and the indirect-buffer check above. The first ring, its registers, the PSP load, the firmware blobs, and the workload packets stay as they are. The new packets are written at the current write pointer. A submission that passes the end of the 4 KiB ring wraps, as in `GFX9 kernel on GC 9.3 (fixed)`.
+This is milestone M2. It runs only after the fence and the indirect-buffer check above. The first ring, its registers, the PSP load, the firmware blobs, and the workload packets stay as they are. The new packets are written at the current write pointer. A submission that passes the end of the 8 KiB ring wraps, as in `GFX9 kernel on GC 9.3 (fixed)`.
 
 The same settings file has to contain `gfx9_compute true`. The image does not ship that file. With the ring on and this key absent, the log is `GFX9 compute off`. `gfx9_workload` is independent. This stick does not set it, so the DMA fill does not run. If both are set, the fill runs only after the four dispatches and uses sequences 6 and 7. The workload-only path still uses sequences 2 and 3.
 
@@ -161,9 +167,9 @@ This is milestone M3. The first ring, the workload packets and the compute packe
 
 The DMA packet and the check both use `kK2Pattern` (`0xA5A5A5A5`). The CPU first fills the 1 MiB buffer with `0xCAFEDEAD`. The log is the first four dwords, then the count equal to the pattern, the count still `0xCAFEDEAD`, and the count of anything else. The GART indirect buffer runs only when the submission landed and every dword matches. That buffer is five dwords of `WRITE_DATA` of `0xDEADBEEF`.
 
-The ring is 1024 dwords. The write pointer keeps counting. Dword `i` of a submission is stored at `(wptr + i) & (dwords - 1)`. The doorbell and the poll slot receive that continuing write pointer. Space is `ringDwords - (wptr - rptr) - 1`. The read pointer is the 64-bit writeback at the fence page plus 256 when that word is not zero, otherwise `CP_RB0_RPTR`. The first fill of 914 dwords is not rewritten. The host test checks the twelve indexes from 1022: 1022, 1023, then 0 through 9.
+The ring is 2048 dwords (1024 before 15 Dec 2026). The write pointer keeps counting. Dword `i` of a submission is stored at `(wptr + i) & (dwords - 1)`. The doorbell and the poll slot receive that continuing write pointer. Space is `ringDwords - (wptr - rptr) - 1`. The read pointer is `CP_RB0_RPTR`, since 20 Nov 2026: the 64-bit writeback at the fence page plus 256 stayed at the kernel-stage value on sticks 61 and 63 while the register moved, and a stale value masked into the ring can sit ahead of the real read pointer. The writeback is still programmed, and the `gpu_debug` room line prints it. The first fill of 914 dwords is not rewritten. The host test checks the twelve indexes from 1022: 1022, 1023, then 0 through 9.
 
-`radeon_hd_uninit` calls `r5_gfx9_kernel_stop` before any `delete_area`. Stop halts the command processor (ME, PFP and CE) and the MEC, writes the saved `VM_CONTEXT0_CNTL` when K2 stored one, issues the same TLB invalidate, clears `IH_RB_CNTL` and `CP_INT_CNTL_RING0`, removes the interrupt handler, turns MSI off, and then deletes the system area and the pool mapping. Linux v6.18 also stops the RLC, disables all 16 VM contexts, and asks the PSP to release the TMR and its ring. That comparison is `docs/GPU-M6.md`. The stop order here is unchanged.
+`radeon_hd_uninit` calls `r5_gfx9_kernel_stop` before any `delete_area`. Stop halts the command processor (ME, PFP and CE) and the MEC, writes the saved `VM_CONTEXT0_CNTL` when K2 stored one, issues the same TLB invalidate, clears `IH_RB_CNTL` and `CP_INT_CNTL_RING0`, removes the interrupt handler, turns MSI off, and then deletes the system area and the pool mapping. Linux v6.18 also stops the RLC, disables all 16 VM contexts, and asks the PSP to release the TMR and its ring. That comparison is `docs/archive/GPU-M6.md`. The stop order here is unchanged.
 
 These keys stay opt-in. GC 9.3 is not `release-supported`, and the GPU is not the default.
 
@@ -193,11 +199,56 @@ Owner-approved change (21 Nov 2026, PR #4488, pending 5625U stick verification w
 
 Recorded on the stick (round 5). Boot 2 (`gpu_hang_test 1`): `gpu hang ring gfx seq 53661 after 10001 ms`, `reset psp ring stop ok 80030000`, `reset mode2 before 00000001 after 00000001`, `reset mode2 memsize ok after 0 steps`, `gpu reset mode2 ok`, then the restart with the second `GFX9 scratch 0xdeadbeef`, `fence landed` and `k2 ok gart`, `gpu selftest after reset ok`, and r5-gl-test (Zink on RADV) and VulkanTeapot (RADV) `pixels ok max 2` after the reset. Boot 3 (`gpu_hang_test 2`): two hang lines and `gpu off until reboot: second hang`; afterwards `egl: opengl llvmpipe: gpu not available`, r5-gl-test `pixels ok llvmpipe only`, VulkanTeapot `pixels ok lavapipe only`. Rounds 1 and 2, without the PSP ring stop, had `PSP ring init 0x80020115`, `k0 fail fence` and `gpu off until reboot: reset failed` after the same reset. Combined stick (13 Nov, image `d0856ac3bf`, syslog with time stamps), a hang in the middle of a session (the isolation test as standard account): `[125.799] gpu hang ring gfx seq 1662 after 10004 ms`, `[125.824] reset psp ring stop ok 80030000`, `[125.825] gpu reset mode2 ok`, `[125.944] gpu selftest after reset ok`: 0.15 s from the hang line to a working GPU, after the 10 s watchdog.
 
-## GFX9 stop at shutdown on GC 9.3 (draft)
+## The GPU around S0ix
+
+**Built 26 Dec 2026, not tested on a computer (#4669).** Only for S0ix, which is off by default (`docs/POWER.md`, section 6), and only on GC 9.3 with the kernel stage, the interrupt and the GART on. From S3 the graphics card still says no. What Linux does comes from a register trace of a whole sleep on an AMD computer (25 Dec 2026, Linux 7.3.6).
+
+The function stays in D0. **No register of the graphics engine is touched for the sleep itself**, as in Linux: no CP or RLC halt, no PSP command, no change of the ring, of its fence or of the GFXHUB. The fixed sequences above are unchanged. GFXOFF is not sent; whether the processor gets to S0i3 without it is what the first test has to show.
+
+**Going to sleep** (`amd_sleep_hook()`, `r5_gpu_sleep()`, `r5_gfx9_sleep_off()`):
+
+1. Wait until every job on the ring has ended, with the watchdog's limit of 10 s. A job in a queue that waits for a stopped program stays in the queue. Then `sSleeping` keeps every path away from the chip, as `sResetting` does in a reset.
+2. The MMHUB answers, and no screen is drawn any more (`OTG_CONTROL` of the four timing generators). The screens go off before the programs stop, in app_server. Without that part the computer stays awake here.
+3. Keep the PCI header, the MSI capability and 169 registers: NBIO, HDP, MMHUB, interrupt ring, SDMA.
+4. SDMA off, interrupt ring off with its pointers at 0, the 16 contexts of the MMHUB off, its L1 and L2 off, doorbells off.
+
+An error in 1 or 2 changes nothing in the hardware: the GPU goes on, the computer stays awake, and the notification names the driver. The syslog has the reason.
+
+**Waking** (`r5_gfx9_sleep_on()`, `r5_gpu_wake()`):
+
+1. PCI values that are different go back. Then it waits until the MMHUB answers, at most 1 second, as long as the reset waits for the chip. When it does not answer, nothing is written to the chip and no reset is tried: the GPU is off until the next start, and step 5 decides.
+2. The registers go back with the values from before, in the order of Linux: NBIO and HDP, MMHUB, interrupt ring (empty, from 0), SDMA. The syslog says how many registers the sleep had lost, and how many are not back.
+3. One job of the kernel, the self-test that also runs after a reset. It has to end, and its interrupt has to come within 200 ms.
+4. When it does not, the hang policy decides, as for a job that never ends: the reset above, once for each start of the computer, or else the GPU off until the next start.
+5. When the GPU is off after that *and* the display engine does not answer (every read of DMCUB and of the timing generators is `0xffffffff`), the computer restarts as soon as the disks are awake. After the start sleep is off until an administrator turns it on again, as after any wake that failed. The mark on the disk has the reason, so the next start prints it, also when the syslog did not reach the disk before the restart. When the display engine does answer, drawing goes on without the GPU.
+
+### Compared with Linux
+
+`r5_s0ix_regs.h` has the registers. `scripts/test-r5-s0ix-regs.cpp` ran on registers with the values of the trace, and its writes were compared with those of Linux from the moment that SDMA goes off. **R5 writes no register that Linux does not write, and the first write to each comes in the same order.** Of the 171 registers that both write on the way back, the last value is the same in all.
+
+| Difference | Why |
+|---|---|
+| The contexts of the MMHUB: Linux writes `0x1` and `0x555487`, and `0x2aaa01` and `0x7ffe87` when the picture is back. R5 writes the last value at once | The bits in between report page faults. R5 has only one value, the one from before |
+| `VM_L2_CNTL2`: R5 writes it a second time | Its two bits empty the caches. The second time is after every other value of the hub |
+| The contexts off, on the way in: Linux writes 0 twice | The same value |
+| The page table of the GART, written again in memory | R5's table is in memory that the sleep keeps, and nothing changes it |
+| MSI-X vector | R5 uses MSI, which is in the PCI configuration space. It goes back when it is different |
+| SMU: address of the driver's table (`0x1a`, `0x1b`) | R5 sends it before the next sensor read |
+| SMU: messages for the video blocks, `0x3c`, `0x1c`, `0x15`, `0x2c`, `0x2d` | R5 does not use the video blocks and never sent one of these messages, so there is nothing to undo |
+| SMU: display clocks, and everything of the display engine (`0x000` to `0x6ff`, `0x14000` to `0x25fff`, VGA) | Display Core in app_server, not the kernel |
+| PSP: one command before the sleep, three after | The trace does not show which. R5 sends none: the PSP and its memory keep their power, and the ring does not change |
+| Clock gating of NBIO, HDP, OSS and the MMHUB off before the sleep and on after it (`0x38`/`0x3c`, `0x30a8`, `0x3fd0`, `0x45ec`, `0x586e8`, `0x6818c`, `0x6838c`, `0x69928`) | Linux turned these on at its start and takes them back for the change. R5 never turned them on |
+| `SDMA0_F32_CNTL`: Linux reads 0 and writes 0 | Nothing changes |
+| `0x3bcc`, the doorbells of the video blocks | Not used, and the read before the write gave the same value |
+| `0x3fc4`, empty the read cache of HDP | R5 does this before each read of the sensor table, the only thing it reads through it |
+
+Not known: whether the values of R5 differ from those of Linux where it matters for the sleep, because R5 leaves the MMHUB as the firmware set it up. They go back as they were in any case.
+
+## GFX9 stop at shutdown on GC 9.3
 
 An addition after the reset; it changes no step above. Haiku's `system_shutdown()` calls no driver: after `sync()` it restarts or powers off at once. The command processor, the PSP ring and the interrupts then ran on into the firmware's start (the 5625U's caps lock blinked after a restart from R5). Linux stops them in `amdgpu_pci_shutdown()` (`amdgpu_device_ip_suspend`).
 
-- The kernel has R5 shutdown hooks (`r5_shutdown.h`, `r5_register_shutdown_hook()`, at most 8): `system_shutdown()` calls them after `sync()`, newest first, with interrupts on.
+- The kernel has R5 shutdown hooks (`r5_shutdown.h`, `r5_register_shutdown_hook()`, at most 8): `system_shutdown()` calls them after `sync()`, newest first, with interrupts on. Since the air/OS robustness port (Dec 2026) the sync and the hooks run in a kernel thread named `shutdown` that `system_shutdown()` watches: 60 s for the sync, 20 s for each hook. A hook that ends within that runs to its end as before; one that takes longer is left running and the machine restarts or powers off without it (`shutdown: a driver's shutdown hook did not finish in N s; going on without it`).
 - `radeon_hd` registers one when `r5_gfx9_kernel_start` starts the GFX9 path, and removes it in `r5_gfx9_kernel_stop`. Without the GFX9 path (another GPU, `gpu false`, `gfx9_ring false`) there is no hook and nothing changes.
 - The hook, in the reverse of the start order, as Linux: the CP halt (`CP_ME_CNTL` bits 24, 26, 28; `CP_MEC_CNTL` bits 28, 30, the same writes as `r5_gfx9_kernel_stop`), the PSP ring stop (`r5_gfx9_psp_ring_stop`, the reset's), `IH_RB_CNTL` and `CP_INT_CNTL_RING0` = 0, then `VM_CONTEXT0_CNTL` back to the value from before the start and the VM 0 invalidate (as `r5_gfx9_kernel_stop`). Nothing is freed. Bus mastering stays on (Linux clears it only for kexec).
 - `radeon_hd: shutdown gpu stop reboot|power off, psp ring stop ok|timeout <hex>` on the serial line (the syslog is written before it).
@@ -214,6 +265,43 @@ An addition after the reset; it changes no step above. Haiku's `system_shutdown(
   A second line follows: `radeon_hd: shutdown rlc quiet|busy, tmr destroy ok|failed <hex>, gart off`. The reset after a hang is unchanged: it still sends no DESTROY_TMR.
 
 Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from R5 without the caps lock blinking, and the next start's `GFX9 scratch 0xdeadbeef`.
+
+## GPU and display around S0ix (design)
+
+**The design (26 Dec 2026, #4669). Steps 1 and 2 are built (#6160 and #6161, merged on 27 Dec 2026; "The GPU around S0ix" above) and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
+
+**A graphics driver without a sleep hook keeps the computer awake.** `radeon_hd` has one since 27 Dec 2026, `intel_extreme` has none. Without it the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
+
+### What Linux does
+
+- **No register of the graphics engine (GC) is read or written**, not on the way in and not on the way out. During the start there are 789 such accesses, so the trace does see them. Linux turns GFXOFF on during its start (message 7 to the SMU): the engine is then switched off by the firmware whenever it has nothing to do, and the firmware saves and restores it.
+- **Going to sleep, in order:** cursor and planes to a black pattern, planes off, power of HUBP and DPP off, backlight off (through DMUB), DisplayPort stream off, the panel to its sleep state over AUX, panel power off, PHY off, OTG off, watermarks, "no display" to the SMU, hot plug interrupts off. Then SDMA off, the interrupt ring off with its pointers at 0, all contexts of the MMHUB off, its TLB and L2 off, doorbells off.
+- **Waking, in order:** the MSI-X vector, HDP and doorbells, the whole MMHUB (149 writes), the interrupt ring, the messages of the SMU that give it its table and turn the video blocks on and off, SDMA (without new firmware), the display engine with its power domains, backlight, hot plug, clocks, PHY, link training over AUX, planes. The picture is back 0.65 s after the first write. DMUB goes on where it was: it kept its memory.
+- **PSP** gets one command before and three after the sleep. A register trace does not say which. Not known.
+
+### What R5 does then
+
+One sleep hook for the whole driver, in the order of Linux, that only runs for S0ix. S3 is another design: there everything is lost, also the firmware in the PSP and the TMR.
+
+1. **No new work.** The compositor and every program are stopped by then (step "programs"), so no new submission comes. The hook closes the render node's gate (`R5SleepGate`), waits for the last fence of each ring with the limit that the hang policy has, and stays awake when one does not come. It never resets a ring to be able to sleep.
+2. **Display off** with Display Core's own calls for a sleep, asked by the power service through app_server before the programs stop. The mode, the scale and the place of every screen stay in memory. (An earlier version of this text named the path of the lid and the timer. That path does nothing on these chips: `radeon_dpms_set()` only remembers it.)
+3. **SDMA, interrupt ring, MMHUB off,** each with what the driver has now for its stop, and their settings kept.
+4. **The graphics engine is left alone**, as in Linux: no CP halt, no RLC halt, no PSP command, no change of the ring. The stop at shutdown (above) is *not* used for a sleep: it takes the TMR and the PSP ring away, and the only way back from that is the whole start.
+5. **PCI:** the function stays in D0. Linux does not put it in D3hot in S0ix either. The core of `docs/POWER.md` leaves display devices alone for that reason.
+6. **Wake:** MMHUB, interrupt ring, SDMA, display engine, link training, planes; then the gate opens. The first frame is the lock screen, because Login locked before the sleep.
+7. **Is it still alive?** The first thing after the MMHUB is one fence on the graphics ring, with the limit of the hang policy. When it does not land, the existing reset (`GFX9 reset on GC 9.3`) runs. When that fails too, drawing goes on without the GPU, as after a failed reset.
+
+### Decisions for the owner
+
+1. **GFXOFF.** Linux counts on it, and R5 never sends that message (`gfx9_start.cpp`). Whether the processor reaches S0i3 with the graphics engine on is not known. Proposal: first measure without it, with steps 1 to 7. The log of the power controller shows whether the processor got there (#6158). Only then add GFXOFF, sent right before the sleep and taken back right after it, so that nothing changes while the computer is on. It needs its own go and boots on the test computer, because it touches the fixed GFX9 path.
+2. **What to do when the picture does not come back.** Proposal: restart the computer when neither the fence nor the reset works *and* the display engine does not answer, because a computer without a picture cannot be used. Open files were written before the sleep.
+
+### Order of the work
+
+1. Display off and on around a sleep, with the engine idle. No GFX9 code. Test: `r5sleep --wake 30`, the picture is back, the log says what the deepest state was.
+2. MMHUB, SDMA and the interrupt ring.
+3. GFXOFF, only after decision 1 and only when step 2 shows that it is needed.
+4. Intel: display off and on through the same path of Display Core or `intel_extreme`, then the render engine. Linux lets the engine go by itself (RC6) there. A register recording of a sleep on the Intel computer does not exist yet, and has to come first.
 
 ## GFX9 user address space (draft)
 
@@ -238,11 +326,11 @@ VMID 1 is one shared address space. The walk is four levels and 48 bits. `PAGE_T
 
 Linux 6.12 `amdgpu_gmc.h` does not reserve the first page of that high range. `gmc_v9_0_get_vm_pde` adds no flags when translate-further is off. The 6 Nov 2026 capture grep does not show whether AMD-Vi was present. A canonical high address and the same address masked with `AMDGPU_GMC_HOLE_MASK` (`0x0000ffffffffffff`) select the same slots. The host walk shows the software slots. It does not show what the hardware did. Adding the filled byte count to a GPU address inside the range does not wrap, and an address inside the hole is rejected.
 
-The root is `VM_CONTEXT1_PAGE_TABLE_BASE_ADDR` (`0x08ed`/`0x08ee`). The end page is `2^36 - 1` (`0x092d`/`0x092e`). `VM_CONTEXT1_CNTL` (`0x0881`) is `0x007ffe07` on the third stick of 6 Nov 2026, and bit 7 (retry) stays off. The identity aperture (`0x0851`–`0x0854`) is empty (`LOW` `0xffffffff`/`0xf`, `HIGH` 0), so an unmapped VMID 1 address faults instead of becoming a system-aperture physical address. `SYSTEM_ACCESS_MODE` stays 3. The TLB flush uses engine 17, the MMIO engine. Engine 0 belongs to the GFX ring. A user job also writes that flush on the ring when the page table changed: pipeline sync, the page-table base as two `WRITE_DATA` packets with control `0x40100000` (`WRITE_DATA_ENGINE_SEL(1) | WR_CONFIRM`), one `WAIT_REG_MEM` with control `0x143` (write-wait-write on the PFP, request `0x28a3`, ack `0x28b5`), and `PFP_SYNC_ME`, 26 dwords, with no PASID. The register fields are dword offsets `0x2000 + index` (`0x28ed`, `0x28ee`, `0x28a3`, `0x28b5` for VMID 1, engine 0), not the MMIO byte address. VMID 1 through 15 get `SH_MEM_CONFIG` `0x1018` and `SH_MEM_BASES` `0x20001000`. VMID 0 stays bases 0. Stick 19 logged `vmid1 ptb` and no `vmid1 fail`.
+The root is `VM_CONTEXT1_PAGE_TABLE_BASE_ADDR` (`0x08ed`/`0x08ee`). The end page is `2^36 - 1` (`0x092d`/`0x092e`). `VM_CONTEXT1_CNTL` (`0x0881`) is `0x007ffe07` on the third stick of 6 Nov 2026, and bit 7 (retry) stays off. The identity aperture (`0x0851`–`0x0854`) is empty (`LOW` `0xffffffff`/`0xf`, `HIGH` 0), so an unmapped VMID 1 address faults instead of becoming a system-aperture physical address. `SYSTEM_ACCESS_MODE` stays 3. The TLB flush uses engine 17, the MMIO engine. Engine 0 belongs to the GFX ring. A user job also writes that flush on the ring when the page table changed (on a release-supported GPU only then since stick 1 of GPU performance round 1, `gfx9_flush_on_change`; `false`, and every other GPU, flush on every job): pipeline sync, the page-table base as two `WRITE_DATA` packets with control `0x40100000` (`WRITE_DATA_ENGINE_SEL(1) | WR_CONFIRM`), one `WAIT_REG_MEM` with control `0x143` (write-wait-write on the PFP, request `0x28a3`, ack `0x28b5`), and `PFP_SYNC_ME`, 26 dwords, with no PASID. The register fields are dword offsets `0x2000 + index` (`0x28ed`, `0x28ee`, `0x28a3`, `0x28b5` for VMID 1, engine 0), not the MMIO byte address. VMID 1 through 15 get `SH_MEM_CONFIG` `0x1018` and `SH_MEM_BASES` `0x20001000`. VMID 0 stays bases 0. Stick 19 logged `vmid1 ptb` and no `vmid1 fail`.
 
 `CP_IB1_BASE_HI` keeps bits 15:0. A user indirect buffer writes the full upper 32 bits, as Linux does. On stick 19 the hung U2d buffer at `0xffff800000000000` read back as `CP_IB1` base `0000800000000000`, size 0, offset 0.
 
-A user GTT page is `MTYPE_NC` and `SNOOPED`. `gfx9_wc_gtt` does not change that page-table entry. It changes the CPU mapping of a GTT buffer that asks for `CPU_GTT_USWC`, and on AMD64 the kernel physical map of those RAM pages follows (`docs/KERNEL.md`). On a release-supported GPU the switch is on unless the setting says `false`. Every other GPU stays off unless it says `true`. `CPU_GTT_USWC` is accepted either way and does not change the snoop bit. If the direct map cannot be updated, the buffer stays cached. User VRAM stays `MTYPE_UC` until its own boot. The K2 page stays `MTYPE_UC`. Stick 19 printed `gtt wc area`, `gtt wc clone` and `stage wc area` with `status 0x0`. U2c, a write-combined GTT indirect buffer at `00007fffffffe000`, printed `ok 1 ms`. U2d, the same packet at `0xffff800000000000`, printed `timeout 5000 ms`. The page-table entry was `000000002442f073` (write-combined, no `SNOOPED`) and `fault` stayed 0. Stick 21's U2c, on a fresh write-combined page, hung: the CPU read of that page was zeros before the submit. Stick 22 does not give a RAM area a write-combined type. A new leaf table is filled with `AMDGPU_PTE_EXECUTABLE` (`0x10`). A new directory page is filled with `AMDGPU_PDE_PTE` (bit 54). An unmap writes `0x10`, and a PRT entry is left as it is. Stage U prints the variable MTRRs, then U-self, U2a-n, U2a-f and U2b-n. Group B keeps the indirect buffer at a fresh low address: B1 writes VRAM at `0xffff800000041040`, B2 writes GTT there, B3 writes VRAM at `0xffff800000001040`, B4 copies 128 bytes from GTT at `0xffff800000041000` into a fresh low VRAM page, and B5 copies from VRAM at that address. Group A then fetches a VRAM indirect buffer, with the destination on the next page, in this order: A2 `0xffff800100000000`, A1 `0xffffffffffbfc000`, A3 `0xffff808000000000`, A8 `0x01000000`, A7 `0x00100000`, A4 `0xffff8000c0000000`, A5 `0xffff800040000000`, A6 `0xffff800000200000`. C1 is last: a VRAM indirect buffer at `0xffff800000001000` and the next page. Each of those steps prints the page-table words. A miss continues. A busy command processor at 5 seconds stops the series, which is why C1 is last. There is no write-combined step and no `-lx` step. The `clflush` before a GTT indirect buffer is submitted stays.
+A user GTT page is `MTYPE_NC` and `SNOOPED`. `gfx9_wc_gtt` does not change that page-table entry. It changes the CPU mapping of a GTT buffer that asks for `CPU_GTT_USWC`, and on AMD64 the kernel physical map of those RAM pages follows (`docs/KERNEL.md`). On a release-supported GPU the switch is on unless the setting says `false`. Every other GPU stays off unless it says `true`. `CPU_GTT_USWC` is accepted either way and does not change the snoop bit. If the direct map cannot be updated, the buffer stays cached. User VRAM is `MTYPE_NC` on a release-supported GPU since stick 1 of GPU performance round 1 (15 Dec 2026, `gfx9_vram_cached`, `radeon_hd: k1 vram pte … mtype 0`); `gfx9_vram_cached false` keeps it `MTYPE_UC`, and every other GPU stays `MTYPE_UC` unless the setting says `true`. The K2 page stays `MTYPE_UC`. Stick 19 printed `gtt wc area`, `gtt wc clone` and `stage wc area` with `status 0x0`. U2c, a write-combined GTT indirect buffer at `00007fffffffe000`, printed `ok 1 ms`. U2d, the same packet at `0xffff800000000000`, printed `timeout 5000 ms`. The page-table entry was `000000002442f073` (write-combined, no `SNOOPED`) and `fault` stayed 0. Stick 21's U2c, on a fresh write-combined page, hung: the CPU read of that page was zeros before the submit. Stick 22 does not give a RAM area a write-combined type. A new leaf table is filled with `AMDGPU_PTE_EXECUTABLE` (`0x10`). A new directory page is filled with `AMDGPU_PDE_PTE` (bit 54). An unmap (`pte == 0`) unconditionally writes `0x10`, clearing `AMDGPU_PTE_PRT` as well (matching Linux v6.12 `amdgpu_vm_clear_freed()` and `amdgpu_vm_pte_update_flags()`, which test the new flags rather than the old PTE; #5631), and skips missing page-table levels without allocating new tables. `r5_gfx9_vm_map_batch(0)` touches VMID 1 only when a batched map targeted the shared tree (`&sVm`) or `gfx9_flush_on_change` is off (#5631). Stage U prints the variable MTRRs, then U-self, U2a-n, U2a-f and U2b-n. Group B keeps the indirect buffer at a fresh low address: B1 writes VRAM at `0xffff800000041040`, B2 writes GTT there, B3 writes VRAM at `0xffff800000001040`, B4 copies 128 bytes from GTT at `0xffff800000041000` into a fresh low VRAM page, and B5 copies from VRAM at that address. Group A then fetches a VRAM indirect buffer, with the destination on the next page, in this order: A2 `0xffff800100000000`, A1 `0xffffffffffbfc000`, A3 `0xffff808000000000`, A8 `0x01000000`, A7 `0x00100000`, A4 `0xffff8000c0000000`, A5 `0xffff800040000000`, A6 `0xffff800000200000`. C1 is last: a VRAM indirect buffer at `0xffff800000001000` and the next page. Each of those steps prints the page-table words. A miss continues. A busy command processor at 5 seconds stops the series, which is why C1 is last. There is no write-combined step and no `-lx` step. The `clflush` before a GTT indirect buffer is submitted stays.
 
 Stick 25 maps a second CPU window at `MC_VM_FB_OFFSET << 24` for VMID 1 and later. The K sequence keeps the BAR window. Stage U on that stick is the HDP probe first (eight BAR writes, read back through the carveout, then again after `sfence`), then B1, B2, B3, B5, A2, A1, A3, A8, A7, A4, A5, A6, and C1 last. Boot 1 read every probe word back. The carveout stays. The misses are a stale VMID 1 translation, which the ring flush above is for.
 
@@ -290,73 +378,34 @@ The GDS switch, the PASID mapping and the SPM VMID update are the VMID-switch pa
 
 `FENCE_WAIT` waits on the sequence `CS_SUBMIT` returned. The K1 interrupt in `GFX9 kernel on GC 9.3 (fixed)` is a different fence and stays as it is. Stick 19 has no source 184. The SAM teapot's wait returned. The wait after the U2d hang did not: `seen` stayed 37 and the watchdog fired.
 
-## Intel fence on Gen 9 (draft)
+## R5's own drawing driver for Intel (gone)
 
-Step I1b of `docs/design/INTEL-GPU-PLAN.md`. The X1's Comet Lake GT2 (`8086:9b41`, graphics version 9) wakes its render engine and lands one fence. It is off unless `/boot/system/settings/kernel/drivers/intel_extreme` says `intel_fence true`; that switch turns `intel_ring` on with it (no legacy ring, no 2D or overlay hooks, I1a). `boot-next intel` writes it for the next boot. Only GPUs in the table in `intel_gpu_device.cpp` get it, and only graphics version 9. Nothing here is booted yet: this section is the contract the first X1 boot checks.
+From 11 to 29 Dec 2026 `intel_extreme` had a drawing side of its own for Comet Lake (`8086:9b41`, graphics version 9): the first fence, the R5 GPU interface, reset, stop at shutdown, and power. The settings were `intel_ring`, `intel_fence`, `intel_kernel` and `intel_power`; they do nothing now. Intel's own driver took its place (`docs/design/GPU-LINUX-CORE.md`, section 16), with the same node `/dev/gpu/intel_extreme/0`.
 
-The code is `intel_gpu_*.cpp` in the `intel_extreme` kernel driver. The values come from the X1 trace of 11 Dec 2026 (`generated/trace-x1-gpu-1`, local) and from Linux 6.18 i915 (MIT); each file names the i915 functions it follows. It runs once, when `intel_extreme` opens the device, after the display interrupt and its MSI vector are installed.
+How it worked, and what was measured, is in R5's archive with the last source that works and the image in which it was tested. The plan and its log stay in `docs/design/INTEL-GPU-PLAN.md`.
 
-1. One aperture allocation of 37 pages, physically contiguous, bound in the global GTT by R5's `intel_gart` (fixed for Gen 8 and later in the same change: 8-byte entries at the middle of BAR 0). The kernel touches the pages only through its own kernel-only, write-back mapping of them (`map_physical_memory()`): the aperture is mapped with user access for the accelerant, so a kernel write through it faults under SMAP (X1 stick, 12 Dec 2026). Pages: engine status page, 22 context pages, a 16 KiB ring, the indirect context batch, a GT scratch page, the null render state, R5's batch, the target page, and a 4-level PPGTT scratch chain.
-2. Forcewake: reset `0xffff0000` to render `0xa278`, GT `0xa188` and media `0xa270`; then GT, render, media each wait for a clear ack, write `0x00010001` and wait for the ack (`0x130044`, `0xd84`, `0xd88`, 50 ms). Held until the end.
-3. Reset as at Linux probe: `HWSTAM` ~0 on the four engines, the error registers cleared, `RING_RESET_CTL` request and ready on the four engines, `GDRST` `0x941c` = 1 twice, release. GT interrupts off (IMR ~0, IER 0, IIR twice, banks 0 to 3). `0x101008` = 1. PAT `0x40e0` = `0x00030907`, `0x40e4` = `0x3b2b1b0b`. The second reset also stops the four engines (`MI_MODE` stop, wait for idle), resets the GuC domain (`GDRST` = `0x20`) and writes the CSB pointers `0xffff0505`.
-4. GT workarounds, then read back: MCR steering from the fuses, `GAM_ECOCHK` bit 25, `0x4ab0` bit 18, `MMCD_MISC_CTRL` bits 31 and 27, `UCGCTL4` bit 14; `0x4dd4` = `0x67f1427f`, `0x4080` |= `0xf`, `0x4024` = `0xf0007fff`.
-5. Render engine workarounds and whitelist, then read back: `0x20d4` = `0x00040004`, `0x20e0` = `0x40004000`, `0xb004` bit 7, `0xb008` bit 0 cleared, `0xb118` bit 21 set and bit 22 cleared, `0xb11c` bit 2 set and bit 8 cleared; `RING_FORCE_TO_NONPRIV` `0x24d0`… = `0x2248`, `0x2580`, `0x7014`, `0x7304`, `0x10002349`, then `0x2094` in the other seven slots.
-6. MOCS and L3CC, then read back: 64 entries for each of render `0xc800`, video `0xc900`, video enhancement `0xcb00` and blitter `0xcc00` (entry 0 `0x09`, entry 2 `0x3b`, entry 63 `0x37`, the rest `0x30`); 32 L3CC words at `0xb020` (`0x00300010`, then `0x00300030`, last `0x00100030`), written before and after the MOCS tables.
-7. The context: the register state page laid out as `gen9_rcs_offsets`, restore inhibited, the PML4 in PDP0, the indirect context batch (`gen9_init_indirectctx_bb()`, 64 bytes) and its offset `0x980`, `STOP_RING` cleared, `R_PWR_CLK_STATE` from the fuses (`0x80000088` with 8 EUs per subslice).
-8. The ring, one request: invalidate (null PIPE_CONTROL, then the invalidate PIPE_CONTROL), the initial breadcrumb, the ten context workarounds in one LRI between two barriers, the null render state batch (Intel's `gen9_renderstate.c`, relocated), R5's batch (`MI_STORE_DWORD_IMM` of `0xDEADBEEF` into the target page), the final breadcrumb (PIPE_CONTROL write of seqno 1 into status page byte `0x100`), `MI_USER_INTERRUPT`, the preemption busywait. Tail `0x180`.
-9. Engine start in the trace's order: `RING_IMR` `0xfffff6f7`, `HWSTAM` ~0, `RING_MODE` `0x80008000`, `MI_MODE` `0x01000000`, `HWS_PGA`, then `EMR` ~0, `EIR` ~0, `ESR` read, `EMR` ~1. GT interrupts on: IER `0x09090909` and IMR `0xf6f6f6f6` on banks 0 and 1, bank 2 off, bank 3 `0x909` / `0xfffff6f6`. The user interrupt is unmasked in `RING_IMR` (`0xfffff6f6`).
-10. ELSP `0x2230`: 0, 0, `0x20`, then the descriptor (context GGTT address | `0x31d`: valid, 64-bit, privileged, force restore, normal priority).
-11. Wait up to 500 ms for seqno 1 in the status page; the MSI handler counts the user interrupt and wakes the waiter. Then up to 50 ms for the context to go idle. `RING_IMR` back to `0xfffff6f7`, GT interrupts off, forcewake released.
+## Ice Lake in intel_extreme (not tested on one)
 
-The syslog lines, all starting `intel_fence:`:
+Haiku has the six Ice Lake chips (`0x8a51` to `0x8a5c`) in its table as Coffee Lake, so they got the interrupt registers of graphics version 9. `intel_device_model()` in `intel_extreme.h` gives them `INTEL_GROUP_ICL`, version 11, in `intel_extreme` and in `intel_gart`; Haiku's rows stay as they are. No Ice Lake computer was available. The register facts are from Linux 6.18's i915 (the MIT files).
 
-| Line | PASS means |
-|---|---|
-| `forcewake: PASS` | GT, render and media acked |
-| `reset: PASS` | every `GDRST` cleared in time |
-| `workarounds: PASS` | the GT, GTT and render workarounds and the twelve whitelist slots read back as written |
-| `mocs: PASS` | 256 MOCS entries and 32 L3CC words read back |
-| `context: PASS` | the seqno landed, the CSB shows idle-to-active and active-to-idle, and the saved ring head equals the tail |
-| `scratch 0xDEADBEEF: PASS` | the target page holds `0xDEADBEEF` |
-| `MSI breadcrumb: PASS` | the seqno landed, the interrupt is MSI and at least one render user interrupt arrived |
-| `result PASS` | all of the above |
+- **Interrupts.** The master is `0x190010`, and `0x44200` is the display's own, as on Jasper Lake and Tiger Lake. Before the handler comes, `EDP_PSR_IMR` (`0x64834`) is masked and `EDP_PSR_IIR` (`0x64838`) cleared, as `gen11_display_irq_reset()` does: the handler acknowledges the panel self refresh bit of `DE_MISC`, not what is behind it.
+- **DisplayPort link rate.** `_SetPortLinkGen8()` needs it for the M and N values. Ports A and B read it back from the PLL that the firmware set (`IceLakePLL.h`: `0x164280` for the PLL, `0x46010`/`0x46014` for whether it is on, `0x164000`/`04` and `0x164080`/`84` for its values). Ports C to F have another kind of PLL, and there the firmware's M and N stay, as they do when the rate is not one that DisplayPort has. The values go to the transcoder of the pipe; a laptop panel on port A runs on the eDP transcoder, whose values (`0x6f030`) the driver never writes.
+- **Not done.** `ConfigureClocksSKL()` uses the PLL registers of Skylake on versions 9 to 11. Ice Lake and Jasper Lake do not have those, so an HDMI mode other than the firmware's does not get its own clock. The AUX channel gets power for channel A only.
 
-When the seqno does not land, the engine registers go into the syslog (`rcs0 state (fence timeout)`), the GT is reset as in step 3 and its interrupts masked, and the line `timeout: GT reset, display untouched` follows. The display engine is not in those reset domains, so the desktop goes on. At the last close of the device the driver resets the GT again and frees the pages.
+## Sharing an Intel card (draft)
 
-### Compared with the Linux trace
+Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen while another kernel driver has the drawing engines of the same card. Intel's own driver uses it since 29 Dec 2026, and without a second driver the screen side works as before.
 
-Every GT register write Linux makes from probe to its first fence, against R5's path.
-
-| Linux (trace order) | R5 | Why different |
-|---|---|---|
-| Forcewake reset twice, GT, then render and media | Same, reset once | One reset write per domain is the documented step; the second is Linux's own re-init path |
-| Forcewake released and taken again between stages | Held for the whole stage | One short stage; nothing else runs on the GT |
-| `CTC_MODE` read, `PCODE` mailbox, `PMINTRMSK`, RC6 and RPS writes | Not done | Power management is step I6 (risk 7); the GPU runs at its boot clock |
-| `0x9044` (FBC) | Not done | Display, not render |
-| Fence registers `0x100000`… cleared | Not done | R5 uses no tiled aperture fences |
-| Sanitize reset, then the reset with stop, GuC and CSB | Same, in that order | — |
-| GT IRQ off, `0x101008`, PAT | Same values | — |
-| GT and GTT workarounds, verify | Same values, R5 also verifies the GTT ones | Readback is the done-check |
-| L3CC at GT init and at engine init | Same | — |
-| MOCS for all four engines | Same | The other engines are not started, but their tables are written as Linux does |
-| Render whitelist | Same; the other engines' whitelists not written | Those engines are not started (#5282) |
-| Kernel context submitted first (`0xfffe651d`, high priority), then the record-defaults context (`0xfffc231d`) | One context, made like the record-defaults one, normal priority | The first fence needs one context; a kernel context comes with the render node (I2b) |
-| Context objects at the top of the GGTT | In the aperture range, where `intel_gart` hands them out | Global GTT through `intel_gart` (plan, decision on the GTT) |
-| Breadcrumb into a timeline page | Into the engine status page's seqno slot (`0x100`) | No timelines yet |
-| Other engines started (`bcs0`, `vcs0`, `vecs0`) | Not started | Not needed for the fence |
-| Driver keeps GT interrupts on | GT interrupts off after the test | No waiter after the test; I2b turns them on with the render node |
-
-## Intel GPU interface on Gen 9 (draft)
-
-Step I2b of `docs/design/INTEL-GPU-PLAN.md`: the R5 GPU interface on the Intel render engine, `intel_extreme/intel_gpu_r5.cpp`, built on the I1b fence and the vendor-neutral core of I2a. Opt-in on every Intel GPU: the node `/dev/gpu/intel_extreme/0` is published only when `/boot/system/settings/kernel/drivers/intel_extreme` says `intel_kernel true` and `gpu_render true` (and not `gpu false`), and only for a device in `intel_gpu_device.cpp`'s table. `intel_kernel` turns `intel_fence` and `intel_ring` on with it. Every Intel row is below release-supported, so the log says `gpu not available: not release-supported` and every switch stays opt-in. Not tested on hardware yet.
-
-- **Address spaces.** Each file gets its own 4-level PPGTT (scratch chain per space, as Linux `gen8_ppgtt`; unmapped addresses read 0 and writes go nowhere, because Gen 9 has no recoverable page fault) and its own logical ring context with an 8-page ring in the GGTT. Up to 64 spaces; the hardware ID the core sees is the slot + 1. Context and ring are written through a kernel-only write-back mapping, never the aperture (SMAP).
-- **Submission.** CS_SUBMIT writes one request into the file's ring: a TLB-invalidating PIPE_CONTROL, each batch with `MI_BATCH_BUFFER_START_GEN8 | BIT(8)` (PPGTT, unprivileged), then a PIPE_CONTROL that writes the 64-bit global sequence to the space's slot in the backend's fence page, and a user interrupt. Only ELSP port 0 is used; a context goes in when the CSB says the engine is idle. `user_seen` is the highest sequence below which every request finished, so completion can be out of order between spaces without a job retiring early.
-- **Interrupts.** With the interface on, the user interrupt and the context-switch interrupt wake the core's retire thread; forcewake stays held (RC6 stays off).
-- **GET_INFO.** vendor 0x8086, no VRAM, VA 0x1000 to 2^48, `timestamp_hz` from `CTC_MODE` (i915 `gen9_read_clock_frequency`: 12 MHz on the X1), and the Intel block (`r5_gpu_intel_info`, the same header as I3a): graphics 90, LLC, MOCS gen9, slices, subslices and EUs from `FUSE2` and `EU_DISABLE`, one render engine.
-- **Stage P on Intel.** With `gpu_selftest true`: p1 a store through the PPGTT, p2 a copy, p3 an unmapped read (0 from the scratch page), p4 the same address in a second space, p5 two spaces at once. `r5-gpu-selftest` uses the Intel node when there is no radeon_hd node: render node, bo (`r5-gpu-isolation store`), P, and with `gpu_isolation_test true` isolation, kill and pair.
-- **Hang.** The core's watchdog (10 s) and hang policy: `reset_mode2` is the GT reset of I1b, `restart` the I1b start again with every context image rebuilt (page tables kept), `selftest` the I1b fence. Every file with a context at that moment is lost, as on AMD.
-- **Stop.** `intel_extreme_uninit()` stops the interface before the fence backend: the files are lost, the engine is reset, then the context memory is freed. The core stays lost until the next start of the driver.
+- **The way in.** `intel_extreme` has a private kernel module, `drivers/bin/intel_extreme/share/v1` (`intel_extreme_share.h`): `acquire()`, `set_interrupt_hook()`, `interrupt_done()` and `release()`. The version is in the name; there is no power call. It is the same image as the driver, so it shares the driver's lock and its cards. Whichever comes first, the driver or the module, finds the cards; the last one to go forgets them.
+- **One counter.** The aperture, the register mapping and the interrupt belong to the card. Opening the screen and `acquire()` each take one count, and the last one out turns the card off. So a second start of app_server maps no aperture (which would write every entry of the page table) and does not touch the GT interrupt registers. The shared area, the cursor, the overlay, the blank semaphore and all aperture memory of the screen go when the screen closes. The driver keeps a list of that memory, because unmapping the aperture used to free what the accelerant left behind.
+- **Refused.** `acquire()` gives `B_NOT_SUPPORTED` for graphics versions outside 8 to 12.0, for Cherryview (another encoding of the table size), and when the page table reaches no further than the aperture. It gives `B_BUSY` when another driver has the card, and when the screen is open with the old ring.
+- **The old ring.** `legacy_ring` is false when the card is taken at the moment the screen opens. The accelerant then leaves the ring registers alone.
+- **The interrupt.** `intel_extreme` has the only handler. It gives the GT bits of the master register to the hook: 0 to 6 of `0x44200` before Gen 11, 0 and 1 of `0x190010` from Gen 11 on. The master register stays off after the hook until `interrupt_done()`, because i915 clears its registers in a thread; from Gen 11 on that is `0x190010`, not the display's `0x44200`. Screen interrupts wait for it too; how long that takes on a card is not measured. An interrupt that was on its way sees to its screen part and leaves the hook and the master alone. GT bits without a hook are cleared. `acquire()` masks and clears the GT interrupts before the handler can meet one, and so does the screen on Gen 8 and 9 when nobody has the card. Without MSI, an interrupt that comes while the master is held and has nothing for the screen is "unhandled", so that another device on the same line gets its turn. Taking the hook away returns only when no handler runs in it any more, and ends an interrupt whose `interrupt_done()` is missing. The hook goes first and the thread that calls `interrupt_done()` stops after it: a late call is harmless while there is no hook. That thread must have stopped before another hook is set or the card is released.
+- **How long it is held.** `release()` logs the longest time since `acquire()` in microseconds. While the card is in use, a time of 1 ms or more is logged each time the longest one doubles.
+- **Put away without `release()`.** The hook goes, the GT interrupts are masked and the log says so, but the card stays taken until a restart. Giving it back needs two locks that other threads hold while they wait for the lock of the modules, which the kernel holds at that moment. The kernel keeps the driver's image in memory. The screen goes on.
+- **A new driver file while the card is taken.** When the file of `intel_extreme` is replaced (an update) and app_server then stops, the kernel loads the new file next to the old one, which still has the card. `intel_gart` has one aperture and refuses a second (`the aperture is in use already` in the log), so the new driver cannot open the screen and the other drawing driver goes on undisturbed. app_server then looks for another graphics driver, at the end the plain frame buffer of the start-up. That one does not set the screen mode, so expect a frozen or black screen until the computer is restarted. This follows from the code; it was not tried.
+- **`GU_MISC` and pipe D.** Pipe D (Gen 12) stays masked: the driver does not use it and would not clear it. `GU_MISC` stays masked from Gen 11 on. Haiku switched on its `GSE` event, which no code cleared, so the first one would have come back without end.
+- **Test.** `scripts/test-intel-share.cpp` runs the driver's own sources on a model of the card. `scripts/test-intel-gart.cpp` does it for `agp_gart` and `intel_gart`: the refused second aperture, and what freeing memory leaves alone.
 
 ## Kernel access to mapped VRAM and the aperture (SMAP)
 
@@ -416,27 +465,27 @@ The R5 command-submit ioctl has no GDS chunk, so the six values are 0. That is t
 
 | # | Linux | R5 | Setting | Commit |
 |---|---|---|---|---|
-| H1 | `gfxhub_v1_0_program_invalidation` | read of engines 0 and 17 always; write of all 18 engines after VMID setup | `gfx9_inv_range` on unless the line says false | `b5c0df3d66` |
-| H2 | `init_tlb_regs` | the value already matches the field set | none | `2a619add46` names |
-| H3 | `init_cache_regs` | already written | none | `2a619add46` names |
-| H4 | `init_system_aperture_regs` | AGP base 0, identity offsets 0, migration retry. AGP bot and top are not written | `gfx9_hub_linux` off | `6226ff8f85` |
+| H1 | `gfxhub_v1_0_program_invalidation` | read of engines 0 and 17 always; write of all 18 engines after VMID setup | `gfx9_inv_range` on unless the line says false | `b25e196098` |
+| H2 | `init_tlb_regs` | the value already matches the field set | none | `672e6c9df3` names |
+| H3 | `init_cache_regs` | already written | none | `672e6c9df3` names |
+| H4 | `init_system_aperture_regs` | AGP base 0, identity offsets 0, migration retry. AGP bot and top are not written | `gfx9_hub_linux` off | `fde3a3132f` |
 | H5 | `enable_system_domain` | VMID 0 stays the K2 contract | none | unchanged |
-| H6 | `disable_identity_aperture` | the physical offsets are the hub setting | `gfx9_hub_linux` off | `6226ff8f85` |
-| H7 | `setup_vmid_config` | VMIDs 1–15 | `gfx9_vmids` off | `06480f993f` |
+| H6 | `disable_identity_aperture` | the physical offsets are the hub setting | `gfx9_hub_linux` off | `fde3a3132f` |
+| H7 | `setup_vmid_config` | VMIDs 1–15 | `gfx9_vmids` off | `d2e9f225ae` |
 | J1 | pipeline sync | unchanged | none | — |
 | J2 | `emit_vm_flush` | 26 dwords, unchanged | none | — |
-| J3 | fence after the VM flush | `RELEASE_MEM` then the job takes the next sequence | `gfx9_flush_fence` off | `98b0f8dd21` |
-| J4 | two `SWITCH_BUFFER` after that fence | they move with J3 | `gfx9_flush_fence` off | `98b0f8dd21` |
-| J5 | `COND_EXEC` and the DE meta | `COND_EXEC` only. The meta needs `AMDGPU_IB_FLAG_PREEMPT` and the CSA | `gfx9_cond_exec` off | `0dd5c153b6` |
+| J3 | fence after the VM flush | `RELEASE_MEM` then the job takes the next sequence | `gfx9_flush_fence` off | `b49632fb70` |
+| J4 | two `SWITCH_BUFFER` after that fence | they move with J3 | `gfx9_flush_fence` off | `b49632fb70` |
+| J5 | `COND_EXEC` and the DE meta | `COND_EXEC` only. The meta needs `AMDGPU_IB_FLAG_PREEMPT` and the CSA | `gfx9_cond_exec` off | `28e815fb01` |
 | J6 | HDP flush | no packet on this APU, same as Linux | none | — |
-| J7 | `dma_fence_context_alloc` | a counter that only goes up. 0 is the kernel | always | `c7304b3ae0` |
+| J7 | `dma_fence_context_alloc` | a counter that only goes up. 0 is the kernel | always | `59705e78d0` |
 | J8 | frame, user fence, ring fence | unchanged when the new settings are off | none | — |
-| J9 | `emit_gds_switch` | four `WRITE_DATA`s, once, sizes 0 | `gfx9_gds_switch` off | `cbee68e33d` |
+| J9 | `emit_gds_switch` | four `WRITE_DATA`s, once, sizes 0 | `gfx9_gds_switch` off | `617c76e9e7` |
 | J10 | `emit_mem_sync` | IB flags stay rejected | none | — |
-| J11 | `emit_pasid_mapping` | one PASID per open, LUT write when it changes | always | `040026c7c9` |
-| P1 | `amdgpu_vmid_grab` | the allocator is tested and not called | not read | `52a1f44b64` |
-| P2 | root and PASID per file | PASID is J11. The root is still one | not read | `040026c7c9`, `52a1f44b64` |
-| P3 | `amdgpu_vm_clear_freed` | VRAM offset waits for the next flush fence | `gfx9_deferred_free` off | `64f47ab138` |
+| J11 | `emit_pasid_mapping` | one PASID per open, LUT write when it changes | always | `674841eaed` |
+| P1 | `amdgpu_vmid_grab` | the allocator is tested and not called | not read | `b7e4434253` |
+| P2 | root and PASID per file | PASID is J11. The root is still one | not read | `674841eaed`, `b7e4434253` |
+| P3 | `amdgpu_vm_clear_freed` | VRAM offset waits for the next flush fence | `gfx9_deferred_free` off | `1f41b75c8f` |
 
 ## GFXHUB invalidation range (fixed)
 

@@ -191,8 +191,25 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 	if (hasPartitionInfo) {
 		size = partitionInfo.size;
 
-		if (partitionInfo.physical_block_size > 0)
-			sectorSize = partitionInfo.physical_block_size;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The sectors the disk is addressed in, as the FAT specification and
+		// other systems use them. Many disks have 512-byte sectors on
+		// 4096-byte physical ones; with the physical size a FAT32 partition
+		// under 260 MB could not be made on them. The geometry of a partition
+		// has the disk's own value; the block size in the partition info is
+		// still 0 when the partition is published.
+		if (hasDeviceGeometry && deviceGeometry.bytes_per_sector > 0)
+			sectorSize = deviceGeometry.bytes_per_sector;
+		else if (partitionInfo.logical_block_size > 0)
+			sectorSize = partitionInfo.logical_block_size;
+		else {
+			// A guess would make a volume that nothing can read.
+			dprintf("dosfs Error: couldn't get the sector size of the disk\n");
+			return B_ERROR;
+		}
+		// SPDX-SnippetEnd
 #else
 	ASSERT(hasPartitionInfo == false);
 	if (0) {
@@ -223,6 +240,36 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 			sectorSize = parentInfo.block_size;
 #endif
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (sectorSize < 512 || sectorSize > 4096
+		|| (sectorSize & (sectorSize - 1)) != 0) {
+		dprintf("dosfs Error: FAT has no sectors of %" B_PRIu32 " bytes\n",
+			sectorSize);
+		return B_BAD_VALUE;
+	}
+
+	// Where the partition starts and what the disk writes at once, both in
+	// sectors: for the hidden sectors and the start of the data area.
+	uint64 partitionStart = 0;
+	uint32 sectorsPerPhysical = 1;
+#ifndef FS_SHELL
+	uint32 physicalSize = 0;
+	if (hasDeviceGeometry)
+		physicalSize = deviceGeometry.bytes_per_physical_sector;
+	if (hasPartitionInfo) {
+		partitionStart = partitionInfo.offset / sectorSize;
+		if (physicalSize == 0)
+			physicalSize = partitionInfo.physical_block_size;
+	}
+	if (physicalSize > sectorSize && physicalSize <= 65536
+		&& (physicalSize & (physicalSize - 1)) == 0) {
+		sectorsPerPhysical = physicalSize / sectorSize;
+	}
+#endif
+	// SPDX-SnippetEnd
 
 	dprintf("dosfs: size = %" B_PRIu64 " bytes "
 		"(%" B_PRIu64 " sectors), "
@@ -321,6 +368,15 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The table above counts in sectors of 512 bytes. A cluster of more than
+	// 32 KiB is not allowed, and the FAT driver refuses one over 64 KiB.
+	while (sectorPerCluster * sectorSize > CLUSTER_MAX_SIZE)
+		sectorPerCluster /= 2;
+	// SPDX-SnippetEnd
+
 	if (sectorPerCluster == 0) {
 		dprintf("dosfs Error: failed to determine sector per cluster value, %" B_PRIu64
 			" partition with %" B_PRIu32 "-byte sectors too large for %d bit fat\n",
@@ -369,8 +425,31 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 	// directory, measured in sectors
 
 	// Now that clusters can be counted, verify cluster count is compatible with the FAT type
-	uint64 dataSec = sectorCount - (reservedSectorCount + (numFATs * FATSize) + rootDirSectors);
-	uint64 clusterCount = dataSec / sectorPerCluster;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The data area starts on a physical sector: more reserved sectors, as
+	// Windows does it. The FAT grows until it holds an entry for every cluster
+	// and the two reserved ones; the formula above can be two entries short.
+	const uint32 minReserved = reservedSectorCount;
+	uint64 clusterCount;
+	while (true) {
+		uint64 dataStart = minReserved + numFATs * (uint64)FATSize
+			+ rootDirSectors;
+		uint32 past = (partitionStart + dataStart) % sectorsPerPhysical;
+		uint32 padding = past != 0 ? sectorsPerPhysical - past : 0;
+		reservedSectorCount = minReserved + padding;
+		dataStart += padding;
+		if (dataStart >= sectorCount) {
+			dprintf("dosfs Error: no room for data\n");
+			return B_BAD_VALUE;
+		}
+		clusterCount = (sectorCount - dataStart) / sectorPerCluster;
+		if ((clusterCount + 2) * fatbits <= (uint64)FATSize * sectorSize * 8)
+			break;
+		FATSize++;
+	}
+	// SPDX-SnippetEnd
 	if (fatbits == 12 && clusterCount > FAT12_MAX_CLUSTER_COUNT) {
 		dprintf("dosfs Error: cluster count (%" B_PRIu64 ") exceeds FAT12 limit.\n", clusterCount);
 		return B_BAD_VALUE;
@@ -384,12 +463,6 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 			|| clusterCount > FAT32_MAX_CLUSTER_COUNT)) {
 		dprintf("dosfs Error: cluster count (%" B_PRIu64 ") not valid for FAT32.\n", clusterCount);
 		return B_BAD_VALUE;
-	}
-
-	// Verify the calculated FATSize is large enough
-	if (clusterCount * fatbits / 8  > FATSize * sectorSize) {
-		dprintf("dosfs Error: FAT size of %" B_PRIu32 " not sufficient for %" B_PRIu64
-			" %d-bit entries.\n", FATSize, clusterCount, fatbits);
 	}
 
 	dprintf("dosfs: fatbits = %d, clustersize = %d\n", fatbits, sectorPerCluster * sectorSize);
@@ -426,7 +499,12 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 		bs->BPB_SecPerTrk = B_HOST_TO_LENDIAN_INT16(temp16);
 		temp16 = hasBiosGeometry ? biosGeometry.head_count : 255;
 		bs->BPB_NumHeads = B_HOST_TO_LENDIAN_INT16(temp16);
-		temp32 = hasPartitionInfo ? (partitionInfo.size / 512) : 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// the sectors before the partition
+		temp32 = partitionStart <= UINT_MAX ? partitionStart : 0;
+		// SPDX-SnippetEnd
 		bs->BPB_HiddSec = B_HOST_TO_LENDIAN_INT32(temp32);
 		bs->BPB_TotSec32 = B_HOST_TO_LENDIAN_INT32(sectorCount);
 		bs->BPB_FATSz32 = B_HOST_TO_LENDIAN_INT32(FATSize);
@@ -463,7 +541,12 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 		bs->BPB_SecPerTrk = B_HOST_TO_LENDIAN_INT16(temp16);
 		temp16 = hasBiosGeometry ? biosGeometry.head_count : 255;
 		bs->BPB_NumHeads = B_HOST_TO_LENDIAN_INT16(temp16);
-		temp32 = hasPartitionInfo ? (partitionInfo.size / 512) : 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// the sectors before the partition
+		temp32 = partitionStart <= UINT_MAX ? partitionStart : 0;
+		// SPDX-SnippetEnd
 		bs->BPB_HiddSec = B_HOST_TO_LENDIAN_INT32(temp32);
 		temp32 = (sectorCount <= 65535) ? 0 : sectorCount;
 		bs->BPB_TotSec32 = B_HOST_TO_LENDIAN_INT32(temp32);
@@ -491,6 +574,12 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 	// avoid doing 512 byte writes here, they are slow
 	dprintf("dosfs: Writing FAT\n");
 	char * zerobuffer = (char *)malloc(65536);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (zerobuffer == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	memset(zerobuffer,0,65536);
 	int64 bytes_to_write = static_cast<int64>(sectorSize)
 		* (reservedSectorCount + (numFATs * FATSize) + rootDirSectors);
@@ -565,7 +654,12 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 		return B_ERROR;
 	}
 	if (numFATs > 1) {
-		written = write_pos(fd, (reservedSectorCount + FATSize) * sectorSize, sec, 512);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		written = write_pos(fd,
+			(off_t)(reservedSectorCount + FATSize) * sectorSize, sec, 512);
+		// SPDX-SnippetEnd
 		if (written != 512) {
 			dprintf("dosfs Error: write error at sector %" B_PRIu32 "\n",
 				reservedSectorCount + FATSize);
@@ -609,11 +703,23 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 	} else if (fatbits == 32) {
 		int size = sectorSize * sectorPerCluster;
 		uint8 *cluster = (uint8*)malloc(size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (cluster == NULL)
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 		memset(cluster, 0, size);
 		create_volume_label_sector(cluster, fatLabel);
 		uint32 rootDirSector = reservedSectorCount + (numFATs * FATSize)
 			+ rootDirSectors;
-		written = write_pos(fd, rootDirSector * sectorSize, cluster, size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// more than 32 bits on a large volume
+		written = write_pos(fd, (off_t)rootDirSector * sectorSize, cluster,
+			size);
+		// SPDX-SnippetEnd
 		free(cluster);
 		if (written != size) {
 			dprintf("dosfs Error: write error at sector %" B_PRIu32 "\n", rootDirSector);
@@ -656,8 +762,14 @@ _dosfs_uninitialize(int fd, partition_id partitionID, off_t partitionSize, uint3
 	char bootsector[512];
 	memset(bootsector,0x00,512);
 
-	if (write_pos(fd, 512, bootsector, sizeof(bootsector)) < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The boot sector is at 0; at 512 it stayed, and the partition was still
+	// taken for FAT.
+	if (write_pos(fd, 0, bootsector, sizeof(bootsector)) < 0)
 		return errno;
+	// SPDX-SnippetEnd
 
 	update_disk_device_job_progress(job, 1.0);
 

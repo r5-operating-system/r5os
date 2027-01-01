@@ -222,7 +222,7 @@ virtual	status_t						InitCheck();
 
 virtual	Device *						AllocateDevice(Hub *parent,
 											int8 hubAddress, uint8 hubPort,
-											usb_speed speed);
+											uint8 devicePort, usb_speed speed);
 virtual void							FreeDevice(Device *device);
 
 virtual	status_t						Start();
@@ -232,12 +232,12 @@ virtual	status_t						StartDebugTransfer(Transfer *transfer);
 virtual	status_t						CheckDebugTransfer(Transfer *transfer);
 virtual	void							CancelDebugTransfer(Transfer *transfer);
 
-virtual	status_t						SubmitTransfer(Transfer *transfer);
+virtual	status_t						SubmitTransfer(Transfer *transfer) = 0;
 virtual	status_t						CancelQueuedTransfers(Pipe *pipe,
-											bool force);
+											bool force) = 0;
 
 virtual	status_t						NotifyPipeChange(Pipe *pipe,
-											usb_change change);
+											usb_change change) = 0;
 
 		Object *						RootObject() const
 											{ return fRootObject; }
@@ -539,7 +539,7 @@ public:
 										Device(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Device();
@@ -563,6 +563,8 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 
 		int8							DeviceAddress() const
 											{ return fDeviceAddress; }
+		int8							DevicePort() const
+											{ return fDevicePort; }
 		const usb_device_descriptor *	DeviceDescriptor() const;
 		usb_speed						Speed() const { return fSpeed; }
 		uint8							Depth() const { return fDepth; }
@@ -623,6 +625,7 @@ private:
 		usb_configuration_info *		fCurrentConfiguration;
 		usb_speed						fSpeed;
 		int8							fDeviceAddress;
+		uint8							fDevicePort;
 		int8							fHubAddress;
 		uint8							fHubPort;
 		ControlPipe *					fDefaultPipe;
@@ -636,7 +639,7 @@ public:
 										Hub(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Hub();

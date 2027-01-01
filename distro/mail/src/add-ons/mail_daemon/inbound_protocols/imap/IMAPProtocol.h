@@ -44,9 +44,18 @@ public:
 									IMAP::Protocol& protocol, bool idle);
 			void				WorkerQuit(IMAPConnectionWorker* worker);
 
-			void				MessageStored(IMAPFolder& folder,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// What the rules of the person did with the message.
+			BMailFilterAction	MessageStored(IMAPFolder& folder,
 									entry_ref& ref, BFile& stream,
 									uint32 fetchFlags, BMessage& attributes);
+
+			// The folder of a mailbox, or NULL. For a worker, which must
+			// not take the worker lock under its own.
+			IMAPFolder*			FolderNamed(const BString& mailbox);
+// SPDX-SnippetEnd
 
 			status_t			UpdateMessageFlags(IMAPFolder& folder,
 									uint32 uid, uint32 flags);
@@ -74,6 +83,8 @@ private:
 // SPDX-License-Identifier: MIT
 			void				_HandleNodeMonitor(BMessage* message);
 			bool				_IsTrash(dev_t device, ino_t directory) const;
+			bool				_MayBeOnOtherDisk(IMAPFolder& folder, uint32 uid,
+									const char* name) const;
 			status_t			_EnqueueMove(IMAPFolder& folder, uint32 uid,
 									const entry_ref* movedRef, IMAPFolder* target);
 // SPDX-SnippetEnd
@@ -87,6 +98,13 @@ protected:
 			BObjectList<IMAPConnectionWorker> fWorkers;
 			WorkerMap			fWorkerMap;
 			FolderMap			fFolders;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Held to add to fFolders, and by FolderNamed(). Nothing is
+			// locked under it.
+			mutex				fFoldersLock;
+// SPDX-SnippetEnd
 			FolderNodeMap		fFolderNodeMap;
 };
 

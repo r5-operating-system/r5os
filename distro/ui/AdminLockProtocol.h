@@ -23,6 +23,7 @@ static const uint32 kMsgAdminSetTimezone = 'r5az';
 static const uint32 kMsgAdminSetClockGmt = 'r5ag';
 static const uint32 kMsgAdminSetDriverBlocked = 'r5dv';
 static const uint32 kMsgAdminSetDriverSetting = 'r5ds';
+static const uint32 kMsgAdminGetProfile = 'r5ah';
 
 
 #endif

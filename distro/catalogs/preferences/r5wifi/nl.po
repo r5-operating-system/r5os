@@ -1,17 +1,5 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5OS-libr5wifi\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-11-25 15:36+0000\n"
-"Last-Translator: R5 Operating System <r5-operating-"
-"system@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
-"preferencesr5wifi/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5OS-libr5wifi\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-11-25 15:36+0000\nLast-Translator: R5 Operating System <r5-operating-system@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/preferencesr5wifi/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.dev0\n"
 
 msgctxt "WiFiView"
 msgid "Other networks"
@@ -23,14 +11,11 @@ msgstr "Voer het wachtwoord in."
 
 msgctxt "WiFiView"
 msgid "The network service is not responding; saved networks are unavailable."
-msgstr ""
-"De netwerkservice reageert niet. Opgeslagen netwerken zijn niet beschikbaar."
+msgstr "De netwerkservice reageert niet. Opgeslagen netwerken zijn niet beschikbaar."
 
 msgctxt "WiFiConnectWindow"
 msgid "Couldn't reach %name%. Your password wasn't checked. Move closer to the router or try again."
-msgstr ""
-"Kan geen verbinding maken met %name%. Je wachtwoord is niet gecontroleerd. "
-"Ga dichter bij de router staan of probeer het opnieuw."
+msgstr "Kan geen verbinding maken met %name%. Je wachtwoord is niet gecontroleerd. Ga dichter bij de router staan of probeer het opnieuw."
 
 msgctxt "WiFiConnectWindow"
 msgid "Open"
@@ -54,8 +39,7 @@ msgstr "Redelijk signaal"
 
 msgctxt "WiFiController"
 msgid "Could not connect to “%name%”. The password may be incorrect."
-msgstr ""
-"Kan geen verbinding maken met ‘%name%’. Het wachtwoord is mogelijk onjuist."
+msgstr "Kan geen verbinding maken met ‘%name%’. Het wachtwoord is mogelijk onjuist."
 
 msgctxt "WiFiView"
 msgid "Cancel"
@@ -103,8 +87,7 @@ msgstr "Kan geen verbinding maken."
 
 msgctxt "WiFiController"
 msgid "Could not connect to “%name%”: the network service is not responding."
-msgstr ""
-"Kan geen verbinding maken met ‘%name%’: de netwerkservice reageert niet."
+msgstr "Kan geen verbinding maken met ‘%name%’: de netwerkservice reageert niet."
 
 msgctxt "WiFiController"
 msgid "Connected, but the network could not be remembered: %error%"
@@ -112,11 +95,7 @@ msgstr "Verbonden, maar het netwerk kon niet worden opgeslagen: %error%"
 
 msgctxt "WiFiView"
 msgid "Forget the Wi-Fi network “%name%”?\n\nIts saved password is removed and it will no longer be joined automatically."
-msgstr ""
-"Wifi-netwerk ‘%name%’ vergeten?\n"
-"\n"
-"Het opgeslagen wachtwoord wordt verwijderd en er wordt niet langer "
-"automatisch verbinding gemaakt met dit netwerk."
+msgstr "Wifi-netwerk ‘%name%’ vergeten?\n\nHet opgeslagen wachtwoord wordt verwijderd en er wordt niet langer automatisch verbinding gemaakt met dit netwerk."
 
 msgctxt "WiFiController"
 msgid "None"
@@ -138,258 +117,322 @@ msgctxt "WiFiView"
 msgid "Wi-Fi"
 msgstr "Wifi"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Good signal"
-msgstr ""
+msgstr "Goed signaal"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "Could not connect to “%name%”. The network did not respond."
-msgstr ""
+msgstr "Kan geen verbinding maken met ‘%name%’. Het netwerk reageerde niet."
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Security"
-msgstr ""
+msgstr "Beveiliging"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Show password"
-msgstr ""
+msgstr "Wachtwoord tonen"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "Could not forget “%name%”: %error%"
-msgstr ""
+msgstr "Kan ‘%name%’ niet vergeten: %error%"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "Wi-Fi was turned off."
-msgstr ""
+msgstr "Wifi is uitgeschakeld."
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "There is no Wi-Fi adapter."
-msgstr ""
+msgstr "Er is geen wifi-adapter."
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Join"
-msgstr ""
+msgstr "Verbinden"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Forget network"
-msgstr ""
+msgstr "Netwerk vergeten"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "WPA Enterprise"
-msgstr ""
+msgstr "WPA Enterprise"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Connecting…"
-msgstr ""
+msgstr "Verbinden…"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "%name% didn't accept this password. Check it and try again."
-msgstr ""
+msgstr "%name% heeft dit wachtwoord niet geaccepteerd. Controleer het en probeer het opnieuw."
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Security:"
-msgstr ""
+msgstr "Beveiliging:"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "%name% didn't accept this password."
-msgstr ""
+msgstr "%name% heeft dit wachtwoord niet geaccepteerd."
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Saved network"
-msgstr ""
+msgstr "Opgeslagen netwerk"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "WPA2 Personal"
-msgstr ""
+msgstr "WPA2 Personal"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Remember this network"
-msgstr ""
+msgstr "Dit netwerk onthouden"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Connect automatically"
-msgstr ""
+msgstr "Automatisch verbinden"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "WEP"
-msgstr ""
+msgstr "WEP"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Join other network…"
-msgstr ""
+msgstr "Verbinden met ander netwerk…"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Weak signal"
-msgstr ""
+msgstr "Zwak signaal"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Connecting…"
-msgstr ""
+msgstr "Verbinden…"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Could not start the Wi-Fi monitor."
-msgstr ""
+msgstr "Kon de wifi-monitor niet starten."
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "%count% access points"
-msgstr ""
+msgstr "%count% toegangspunten"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "There is no Wi-Fi adapter."
-msgstr ""
+msgstr "Er is geen wifi-adapter."
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Open network"
-msgstr ""
+msgstr "Open netwerk"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Cancel"
-msgstr ""
+msgstr "Annuleren"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "WPA2 Personal"
-msgstr ""
+msgstr "WPA2 Personal"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Join"
-msgstr ""
+msgstr "Verbinden"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Join other network"
-msgstr ""
+msgstr "Verbinden met ander netwerk"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Try again"
-msgstr ""
+msgstr "Opnieuw proberen"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "› Other options"
-msgstr ""
+msgstr "› Andere opties"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Connected, no Internet (%address%)"
-msgstr ""
+msgstr "Verbonden, geen internet (%address%)"
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Connected"
-msgstr ""
+msgstr "Verbonden"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Cancel"
-msgstr ""
+msgstr "Annuleren"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Known networks"
-msgstr ""
+msgstr "Bekende netwerken"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "WEP"
-msgstr ""
+msgstr "WEP"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Forget…"
-msgstr ""
+msgstr "Vergeten…"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Connected (%address%)"
-msgstr ""
+msgstr "Verbonden (%address%)"
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Not in range"
-msgstr ""
+msgstr "Buiten bereik"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Your router supports %standard%."
-msgstr ""
+msgstr "Je router ondersteunt %standard%."
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Password"
-msgstr ""
+msgstr "Wachtwoord"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "WPA Personal"
-msgstr ""
+msgstr "WPA Personal"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Forget"
-msgstr ""
+msgstr "Vergeten"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "“%name%” requires a password."
-msgstr ""
+msgstr "‘%name%’ vraagt om een wachtwoord."
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "Could not connect to “%name%”. A password is required."
-msgstr ""
+msgstr "Kan geen verbinding maken met ‘%name%’. Er is een wachtwoord nodig."
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Security: %mode%"
-msgstr ""
+msgstr "Beveiliging: %mode%"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "WPA Personal"
-msgstr ""
+msgstr "WPA Personal"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Scanning…"
-msgstr ""
+msgstr "Zoeken…"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Router: %standard%"
-msgstr ""
+msgstr "Router: %standard%"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "WPA3 Personal"
-msgstr ""
+msgstr "WPA3 Personal"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Connecting to %name%… checking the password"
-msgstr ""
+msgstr "Verbinden met %name%… wachtwoord controleren"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "⌄ Other options"
-msgstr ""
+msgstr "⌄ Andere opties"
 
+#, fuzzy
 msgctxt "NetworkListView"
 msgid "Signal: %percent%% (%dBm% dBm)"
-msgstr ""
+msgstr "Signaal: %percent%% (%dBm% dBm)"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "Connect"
-msgstr ""
+msgstr "Verbinden"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Password:"
-msgstr ""
+msgstr "Wachtwoord:"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Turn Wi-Fi on to see nearby networks."
-msgstr ""
+msgstr "Zet wifi aan om netwerken in de buurt te zien."
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "Could not connect to “%name%”. Check the password and try again."
-msgstr ""
+msgstr "Kan geen verbinding maken met ‘%name%’. Controleer het wachtwoord en probeer het opnieuw."
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Wi-Fi is off"
-msgstr ""
+msgstr "Wifi staat uit"
 
+#, fuzzy
 msgctxt "JoinOtherWindow"
 msgid "Network name:"
-msgstr ""
+msgstr "Netwerknaam:"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "No Wi-Fi adapter found"
-msgstr ""
+msgstr "Geen wifi-adapter gevonden"
 
+#, fuzzy
 msgctxt "WiFiView"
 msgid "Not connected"
-msgstr ""
+msgstr "Niet verbonden"
 
+#, fuzzy
 msgctxt "WiFiConnectWindow"
 msgid "No signal"
-msgstr ""
+msgstr "Geen signaal"
 
+#, fuzzy
 msgctxt "WiFiController"
 msgid "The Wi-Fi adapter is no longer available."
-msgstr ""
+msgstr "De wifi-adapter is niet meer beschikbaar."

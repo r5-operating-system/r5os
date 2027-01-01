@@ -1,24 +1,9 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5-DeviceManager\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:44+0000\n"
-"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
-"appsdevicemanager/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5-DeviceManager\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:44+0000\nLast-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/appsdevicemanager/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 msgctxt "MainWindow"
 msgid "Device Manager"
 msgstr "Apparaatbeheer"
-
-msgctxt "PropertiesWindow"
-msgid "%lld bytes"
-msgstr "%lld bytes"
 
 msgctxt "PropertiesWindow"
 msgid "Value:"
@@ -60,10 +45,6 @@ msgctxt "DeviceModel"
 msgid "Computer"
 msgstr "Computer"
 
-msgctxt "AboutWindow"
-msgid "About Device Manager"
-msgstr "Over Apparaatbeheer"
-
 msgctxt "DeviceModel"
 msgid "Human interface devices"
 msgstr "Invoerapparaten (HID)"
@@ -72,13 +53,14 @@ msgctxt "PropertiesWindow"
 msgid "Turn on driver"
 msgstr "Stuurprogramma inschakelen"
 
+#, fuzzy
+msgctxt "TurnedOffWindow"
+msgid "%package% (your packages)"
+msgstr "(je pakketten)"
+
 msgctxt "MainWindow"
 msgid "The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers."
-msgstr ""
-"Het stuurprogramma is uitgeschakeld. Het stopt na een herstart.\n"
-"\n"
-"Het apparaat staat daarna misschien niet meer in de lijst. Kies Actie ▸ "
-"Uitgeschakelde stuurprogramma's om het stuurprogramma weer in te schakelen."
+msgstr "Het stuurprogramma is uitgeschakeld. Het stopt na een herstart.\n\nHet apparaat staat daarna misschien niet meer in de lijst. Kies Actie ▸ Uitgeschakelde stuurprogramma's om het stuurprogramma weer in te schakelen."
 
 msgctxt "PropertiesWindow"
 msgid "Property:"
@@ -91,6 +73,11 @@ msgstr "Stuurprogramma uitschakelen"
 msgctxt "Report"
 msgid "Properties"
 msgstr "Eigenschappen"
+
+#, fuzzy
+msgctxt "MainWindow"
+msgid "Turned-off drivers"
+msgstr "Uitgeschakelde stuurprogramma's…"
 
 msgctxt "DriverControl"
 msgid "No driver file is known for this device."
@@ -162,10 +149,7 @@ msgstr "Eigenschappen"
 
 msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
-msgstr ""
-"Er is geen stuurprogramma voor dit apparaat geïnstalleerd. Als je het "
-"stuurprogramma hebt uitgeschakeld, schakel je het weer in via Actie ▸ "
-"Uitgeschakelde stuurprogramma's."
+msgstr "Er is geen stuurprogramma voor dit apparaat geïnstalleerd. Als je het stuurprogramma hebt uitgeschakeld, schakel je het weer in via Actie ▸ Uitgeschakelde stuurprogramma's."
 
 msgctxt "PropertiesWindow"
 msgid "Unknown"
@@ -175,13 +159,13 @@ msgctxt "MainWindow"
 msgid "The driver is turned on. It loads after a restart."
 msgstr "Het stuurprogramma is ingeschakeld. Het wordt na een herstart geladen."
 
-msgctxt "AboutWindow"
-msgid "Manager"
-msgstr "beheer"
-
 msgctxt "MainWindow"
 msgid "Device tree.txt"
 msgstr "Apparatenboom.txt"
+
+msgctxt "PropertiesWindow"
+msgid "Close"
+msgstr ""
 
 msgctxt "PropertiesWindow"
 msgid "This driver is needed to start the system."
@@ -200,12 +184,12 @@ msgid "Driver"
 msgstr "Stuurprogramma"
 
 msgctxt "MainWindow"
+msgid "The devices could not be read."
+msgstr ""
+
+msgctxt "MainWindow"
 msgid "Sign in must be running to change a driver."
 msgstr "Aanmelden moet actief zijn om een stuurprogramma te wijzigen."
-
-msgctxt "AboutWindow"
-msgid "Version %s • Part of R5 Operating System"
-msgstr "Versie %s • Onderdeel van R5 Operating System"
 
 msgctxt "DeviceModel"
 msgid "ISA bus"
@@ -219,31 +203,14 @@ msgctxt "MainWindow"
 msgid "About Device Manager…"
 msgstr "Over Apparaatbeheer…"
 
-msgctxt "TurnedOffWindow"
-msgid "(your packages)"
-msgstr "(je pakketten)"
-
-msgctxt "MainWindow"
-msgid "Turned-off drivers…"
-msgstr "Uitgeschakelde stuurprogramma's…"
-
 msgctxt "Report"
 msgid "Computer"
 msgstr "Computer"
-
-msgctxt "AboutWindow"
-msgid "© 2026 R5OS Contributors"
-msgstr "© 2026 R5OS Contributors"
 
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Devices by connection"
 msgstr "Apparaten per verbinding"
-
-#, fuzzy
-msgctxt "PropertiesWindow"
-msgid "%.1f MiB"
-msgstr "%.1f MiB"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -313,9 +280,7 @@ msgstr "De wijziging is niet opgeslagen."
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The system does not report which driver serves this device. It may still work."
-msgstr ""
-"Het systeem meldt niet welk stuurprogramma dit apparaat bedient. Het werkt "
-"misschien toch."
+msgstr "Het systeem meldt niet welk stuurprogramma dit apparaat bedient. Het werkt misschien toch."
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -323,9 +288,9 @@ msgid "USB bus"
 msgstr "USB-bus"
 
 #, fuzzy
-msgctxt "PropertiesWindow"
-msgid "%.1f KiB"
-msgstr "%.1f KiB"
+msgctxt "AboutWindow"
+msgid "© 2026 R5 Operating System Contributors"
+msgstr "© 2026 R5OS Contributors"
 
 #, fuzzy
 msgctxt "Report"
@@ -375,9 +340,7 @@ msgstr "Indeling: alle details"
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Turning off this driver turns off all devices that use it. The change takes effect after a restart."
-msgstr ""
-"Als je dit stuurprogramma uitschakelt, worden alle apparaten die het "
-"gebruiken uitgeschakeld. De wijziging gaat in na een herstart."
+msgstr "Als je dit stuurprogramma uitschakelt, worden alle apparaten die het gebruiken uitgeschakeld. De wijziging gaat in na een herstart."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -417,9 +380,7 @@ msgstr "Details"
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The driver for this device is turned off. It stops after a restart."
-msgstr ""
-"Het stuurprogramma voor dit apparaat is uitgeschakeld. Het stopt na een "
-"herstart."
+msgstr "Het stuurprogramma voor dit apparaat is uitgeschakeld. Het stopt na een herstart."
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -435,6 +396,11 @@ msgstr "Uitschakelen"
 msgctxt "AboutWindow"
 msgid "MIT. Other systems may use and change it."
 msgstr "MIT. Andere systemen mogen het gebruiken en wijzigen."
+
+#, fuzzy
+msgctxt "AboutWindow"
+msgid "Device Manager"
+msgstr "Apparaatbeheer"
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -482,11 +448,6 @@ msgid "Recent system log lines about this device:"
 msgstr "Recente regels uit het systeemlogboek over dit apparaat:"
 
 #, fuzzy
-msgctxt "AboutWindow"
-msgid "Device"
-msgstr "Apparaat"
-
-#, fuzzy
 msgctxt "System name"
 msgid "Device Manager"
 msgstr "Apparaatbeheer"
@@ -516,6 +477,12 @@ msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr "Zoeken naar gewijzigde hardware"
 
+#. For example: Intel driver (i915)
+#, fuzzy
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr "Stuurprogramma van %maker% (%driver%)"
+
 #, fuzzy
 msgctxt "MainWindow"
 msgid "View"
@@ -542,6 +509,11 @@ msgid "[!] no driver, [off] driver turned off"
 msgstr "[!] geen stuurprogramma, [off] stuurprogramma uitgeschakeld"
 
 #, fuzzy
+msgctxt "DeviceModel"
+msgid "PCI bus %bus%, device %device%, function %function%"
+msgstr "PCI-bus %s, apparaat %s, functie %s"
+
+#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Device type:"
 msgstr "Apparaattype:"
@@ -562,11 +534,6 @@ msgid "Processors"
 msgstr "Processors"
 
 #, fuzzy
-msgctxt "DeviceModel"
-msgid "PCI bus %s, device %s, function %s"
-msgstr "PCI-bus %s, apparaat %s, functie %s"
-
-#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Turn off driver"
 msgstr "Stuurprogramma uitschakelen"
@@ -580,6 +547,11 @@ msgstr "Details stuurprogramma…"
 msgctxt "AboutWindow"
 msgid "Hardware names"
 msgstr "Hardwarenamen"
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "Provider:"
+msgstr "Leverancier:"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -615,3 +587,7 @@ msgstr "Datum"
 msgctxt "AboutWindow"
 msgid "License"
 msgstr "Licentie"
+
+msgctxt "PropertiesWindow"
+msgid "Loading…"
+msgstr ""

@@ -228,6 +228,80 @@ slots()
 }
 
 
+/* #6444: the limits follow from the memory of the computer. Without a size of
+ * the memory they are the ones that a card always had. */
+static int
+memory_slots()
+{
+	int failed = 0;
+	const uint64_t kGB = 1024ull * 1024 * 1024;
+	r5_share_limits first;
+	r5_share_limits_default(&first);
+	int same = 1;
+	for (uint32_t live = 0; live <= R5_SHARE_MAX_BO + 1; live += 7) {
+		for (uint32_t handles = 0; handles <= R5_SHARE_MAX_FILE_BO + 1;
+				handles += 13) {
+			for (int app = 0; app < 2; app++) {
+				if (r5_share_slot_check_in(&first, live, handles, app)
+						!= r5_share_slot_check(live, handles, app))
+					same = 0;
+			}
+		}
+	}
+	for (int reason = R5_SHARE_OK; reason <= R5_SHARE_RESERVE_LEFT; reason++) {
+		if (r5_share_limit_of_in(&first, reason) != r5_share_limit_of(reason))
+			same = 0;
+	}
+	failed |= check(same, "the first limits match the plain checks");
+
+	r5_share_limits limits;
+	r5_share_limits_for(&limits, 0);
+	failed |= check(limits.max_bo == R5_SHARE_MAX_BO
+		&& limits.max_file_bo == R5_SHARE_MAX_FILE_BO
+		&& limits.max_bo_bytes == R5_SHARE_MAX_IMAGE_BYTES,
+		"unknown memory keeps the first limits");
+	for (uint64_t gb = 1; gb <= 4096; gb *= 2) {
+		r5_share_limits_for(&limits, gb * kGB);
+		failed |= check(r5_share_limits_ok(&limits) == 1, "limits usable");
+		failed |= check(r5_share_desktop_part(gb * kGB)
+			<= r5_share_memory_limit(gb * kGB) / 2, "a program has half of it");
+	}
+	r5_share_limits_for(&limits, 8 * kGB);
+	failed |= check(limits.max_bo == 32768 && limits.max_file_bo == 24576
+		&& limits.reserve == 8192 && limits.max_bo_bytes == 4 * kGB,
+		"8 GB");
+	failed |= check(r5_share_desktop_part(8 * kGB) == kGB
+		&& r5_share_desktop_part(2 * kGB) == kGB / 2, "app_server's part");
+	failed |= check(r5_share_slot_check_in(&limits, 600, 512, 0) == R5_SHARE_OK,
+		"a file passes 512");
+	failed |= check(r5_share_slot_check_in(&limits, 24576, 0, 0)
+		== R5_SHARE_RESERVE_LEFT, "reserve kept for app_server");
+	failed |= check(r5_share_slot_check_in(&limits, 24576, 0, 1) == R5_SHARE_OK,
+		"app_server takes the reserve");
+	failed |= check(r5_share_slot_check_in(&limits, 32768, 0, 1)
+		== R5_SHARE_SYSTEM, "all slots taken");
+	r5_share_limits_for(&limits, 4096 * kGB);
+	failed |= check(limits.max_bo == R5_SHARE_MAX_BO_LIMIT, "the most slots");
+
+	r5_share_limits_for(&limits, 8 * kGB);
+	r5_share_limits bad = limits;
+	bad.max_file_bo = 32760;
+	failed |= check(r5_share_limits_ok(&bad) == 0,
+		"one file may not reach the reserve");
+	bad = limits;
+	bad.reserve = 0;
+	failed |= check(r5_share_limits_ok(&bad) == 0, "no reserve refused");
+	bad = limits;
+	bad.max_bo = R5_SHARE_MAX_BO_LIMIT + 1;
+	failed |= check(r5_share_limits_ok(&bad) == 0, "too many slots refused");
+	bad = limits;
+	bad.max_bo_bytes = 4096;
+	failed |= check(r5_share_limits_ok(&bad) == 0,
+		"a buffer cap below the share cap refused");
+	return failed;
+}
+
+
 static int
 references()
 {
@@ -319,12 +393,20 @@ errors()
 	/* Only app_server: effective uid 0 and the path. A program that sets
 	 * argv[0] to app_server's path as an ordinary user is refused; so is
 	 * root under another path. */
-	failed |= check(r5_share_compositor_caller(0, 1), "app_server allowed");
-	failed |= check(!r5_share_compositor_caller(1000, 1),
+	const char* server = "/system/servers/app_server";
+	failed |= check(r5_share_compositor_caller(0, server)
+		&& r5_share_compositor_caller(0, "/boot/system/servers/app_server")
+		&& r5_share_compositor_caller(0, "/system/servers/app_server -x"),
+		"app_server allowed");
+	failed |= check(!r5_share_compositor_caller(1000, server),
 		"argv[0] app_server as a user refused");
-	failed |= check(!r5_share_compositor_caller(0, 0),
+	failed |= check(!r5_share_compositor_caller(0, "/bin/app_server")
+		&& !r5_share_compositor_caller(0, "/system/servers/app_server2")
+		&& !r5_share_compositor_caller(0, "/system/servers/app_serve")
+		&& !r5_share_compositor_caller(0, " /system/servers/app_server")
+		&& !r5_share_compositor_caller(0, ""),
 		"root under another path refused");
-	failed |= check(!r5_share_compositor_caller(1000, 0), "user refused");
+	failed |= check(!r5_share_compositor_caller(1000, "/bin/sh"), "user refused");
 
 	/* The "free again" semaphore of another team is refused. */
 	failed |= check(r5_share_sem_ok(kClient, kClient), "own semaphore");
@@ -344,6 +426,7 @@ main()
 	failed |= imports();
 	failed |= exports();
 	failed |= slots();
+	failed |= memory_slots();
 	failed |= references();
 	failed |= sizes();
 	if (failed != 0)

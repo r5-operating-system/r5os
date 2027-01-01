@@ -150,8 +150,13 @@ modprobe i915 || echo "modprobe i915 failed: $?"
 sleep 30
 echo 0 > $T/tracing_on
 sleep 2
+# The tracer cannot change while trace_pipe is still open (EBUSY).
 kill $PIPE 2>/dev/null
-echo nop > $T/current_tracer
+wait $PIPE 2>/dev/null
+for i in 1 2 3 4 5; do
+	echo nop > $T/current_tracer 2>/dev/null && break
+	sleep 1
+done
 sync
 echo "trace lines: $(wc -l < "$OUT/trace.txt")"
 

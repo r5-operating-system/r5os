@@ -35,6 +35,11 @@
 #include "BrowserApp.h"
 #include "BrowserWindow.h"
 #include "DownloadProgressView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 #include "SettingsKeys.h"
 #include "SettingsMessage.h"
 #include "WebDownload.h"
@@ -370,6 +375,18 @@ DownloadWindow::SetMinimizeOnClose(bool minimize)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+DownloadWindow::RemoveFinishedDownloads()
+{
+	// Caller must hold the window lock.
+	_RemoveFinishedDownloads();
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - private
 
 
@@ -387,6 +404,13 @@ DownloadWindow::_DownloadStarted(BWebDownload* download)
 			item->View());
 		if (!view)
 			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A download that still runs keeps its place in the list (#6417)
+		if (view->URL() == download->URL() && view->Download() != NULL)
+			continue;
+		// SPDX-SnippetEnd
 		if (view->URL() == download->URL()) {
 			index = i;
 			view->RemoveSelf();
@@ -444,9 +468,12 @@ DownloadWindow::_DownloadFinished(BWebDownload* download)
 		if (!view)
 			continue;
 		if (download && view->Download() == download) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// It can have broken off, so IsFinished() decides below.
 			view->DownloadFinished();
-			finishedCount++;
-			continue;
+			// SPDX-SnippetEnd
 		}
 		if (view->IsFinished())
 			finishedCount++;
@@ -528,9 +555,6 @@ DownloadWindow::_ValidateButtonStatus()
 void
 DownloadWindow::_SaveSettings()
 {
-	BFile file;
-	if (!_OpenSettingsFile(file, B_ERASE_FILE | B_CREATE_FILE | B_WRITE_ONLY))
-		return;
 	BMessage message;
 	for (int32 i = fDownloadViewsLayout->CountItems() - 1;
 			BLayoutItem* item = fDownloadViewsLayout->ItemAt(i); i--) {
@@ -543,7 +567,11 @@ DownloadWindow::_SaveSettings()
 		if (view->SaveSettings(&downloadArchive) == B_OK)
 			message.AddMessage("download", &downloadArchive);
 	}
-	message.Flatten(&file);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	save_settings_file(message, "Downloads");
+	// SPDX-SnippetEnd
 }
 
 

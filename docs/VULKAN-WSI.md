@@ -2,7 +2,7 @@
 
 M7 step 0, written 10 Nov 2026. This is the design. Step 1 adds the loader recipe and the two headers. The Mesa surface is not in that step.
 
-M7 shows a Vulkan picture in an ordinary window: VulkanTeapot and `vkcube`, through RADV on the Ryzen 5 5625U and through Lavapipe in VirtualBox. The window can be resized, moved between workspaces, minimised and closed. If the GPU cannot present, the same program draws through Lavapipe. app_server still paints the window on the CPU. Sharing a GPU buffer with app_server is M8.
+M7 shows a Vulkan picture in an ordinary window: VulkanTeapot and `vkcube`, through RADV on the Ryzen 5 5625U and through Lavapipe in VirtualBox. The window can be resized, moved between workspaces, minimised and closed. If the GPU cannot present, the same program draws through Lavapipe. That was M7. Since M11 the compositor takes the program's GPU buffer without a copy through the CPU (`docs/APP-SERVER-COMPOSITOR.md`).
 
 The choices below are the ones made on 10 Nov 2026. The names, the queries, the files and the settings are the ones in the M7 brief.
 
@@ -71,7 +71,7 @@ Each swapchain image has its own `BBitmap`. Present copies that image's pixels i
 
 The present thread is whichever thread called `vkQueuePresentKHR`. That thread locks the window with `BMessenger::LockTargetWithTimeout` for at most one frame. The messenger was taken at surface creation. The window thread is not asked to wait. If the caller is already the window thread, the lock succeeds at once, which is how Haiku's looper works. The view is touched only after that lock has succeeded.
 
-- If the lock times out, that frame is not drawn and present returns `VK_SUCCESS`. A skipped frame is not a lost surface and not an out-of-date swapchain.
+- If the lock times out, present returns `VK_SUCCESS` and the picture waits. A thread of the swapchain shows it as soon as the window is free (`distro/mesa/wsi/r5_late_picture.h`, #6316). A newer picture takes its place, and so does an acquire that finds no other free image. A new swapchain and `vkDestroySwapchainKHR` drop it. Until the Mesa packages are built again, the installed drivers skip such a picture.
 - If the window has quit, the lock fails and present returns `VK_ERROR_SURFACE_LOST_KHR`. The deleted view is not used.
 - If the lock succeeds and the view is no longer attached, present returns `VK_ERROR_SURFACE_LOST_KHR`.
 - If the bounds differ from the swapchain's extent, that present still shows the image and returns `VK_SUBOPTIMAL_KHR`. The next present on that swapchain returns `VK_ERROR_OUT_OF_DATE_KHR` and does not draw. The application creates a new swapchain at the new size.
@@ -88,7 +88,7 @@ FIFO waits for the display on the present thread, not on the window thread. The 
 
 ## 5. The fallback
 
-Lavapipe always reports that it can present to a view surface. That answer is true only for a software device. RADV lists `VK_KHR_surface` only when `RADV_USE_WSI_PLATFORM` is set. That define includes `VK_USE_PLATFORM_VIEW_RFIVE`, the same way Lavapipe does. RADV's answer stays false until step 5 reads the `radeon_hd` setting `gpu_present` and the present path can be built. The query is `vkGetPhysicalDeviceSurfaceSupportKHR`. `r5-wsi-test` and `VulkanTeapot --window` then pick a device that supports the surface, in vkcube's order: discrete, integrated, virtual, then CPU. `vkcube` already uses that order.
+Lavapipe always reports that it can present to a view surface. That answer is true only for a software device. RADV lists `VK_KHR_surface` only when `RADV_USE_WSI_PLATFORM` is set. That define includes `VK_USE_PLATFORM_VIEW_RFIVE`, the same way Lavapipe does. RADV's answer follows the `radeon_hd` setting `gpu_present`, or the availability bit (below). The query is `vkGetPhysicalDeviceSurfaceSupportKHR`. `r5-wsi-test` and `VulkanTeapot --window` then pick a device that supports the surface, in vkcube's order: discrete, integrated, virtual, then CPU. `vkcube` already uses that order.
 
 When the settings do not name `gpu_present`, the GPU's availability bit decides (`R5_GPU_CAP_AVAILABLE`, `docs/GPU-ARCHITECTURE.md`): on a GPU that passed its checks RADV presents into the window, and elsewhere the window is on Lavapipe. `gpu_present false` keeps every window on Lavapipe; `gpu_present true` asks for RADV. `gpu_present_fail true` forces the RADV answer to false, so the fallback can be tested. It stays off except in that test.
 
@@ -120,7 +120,7 @@ This is the behaviour. An implementation that follows it, on any system that has
 
 **Spec version.** 1
 
-**Contact.** R5 Operating System. The author ID `RFIVE` and extension 732 are requested in [KhronosGroup/Vulkan-Docs#2851](https://github.com/KhronosGroup/Vulkan-Docs/issues/2851). That request is not merged. The header keeps the placeholder until it is.
+**Contact.** R5 Operating System. The author ID `RFIVE` and extension 732 are registered: [KhronosGroup/Vulkan-Docs#2851](https://github.com/KhronosGroup/Vulkan-Docs/issues/2851), 11 Nov 2026. The header uses the number that goes with it, `1000731000` (`vulkan_r5.h`).
 
 **New command.**
 
@@ -173,6 +173,7 @@ typedef struct VkIcdSurfaceViewRFIVE {
 - `pNext` must be `NULL`.
 - `view` must not be `NULL` and must be attached to a window.
 - If `view` is `NULL` or not attached, the command returns `VK_ERROR_INITIALIZATION_FAILED`.
+- The driver locks the view's window while it reads the view's size and screen, and waits as long as the window thread needs, like any `BView` call; it fails only when the window is gone. The loader creates the driver's surface on the first query that needs it, and answers `vkGetPhysicalDeviceSurfaceSupportKHR` with `VK_FALSE` when that fails, so a time limit here would make a busy window look like a device that cannot present.
 - On success, `pSurface` receives a surface that presents into that view. The implementation keeps a `BMessenger` to that window. Destroying the surface does not destroy the view.
 - When the window quits, the window deletes its views. The next present returns `VK_ERROR_SURFACE_LOST_KHR` and does not use the view.
 
@@ -200,11 +201,11 @@ There is no separate "presentation support" command. Support is the surface-supp
 
 - `vkQueuePresentKHR` may run on any thread.
 - The implementation locks the window with `BMessenger::LockTargetWithTimeout` for at most one frame. It does not call a lock that waits without a limit, and it does not run the wait on the window's thread. It does not call a method on the view until that lock has succeeded.
-- If the lock times out, the frame is not drawn and that present returns `VK_SUCCESS`.
+- If the lock times out, that present returns `VK_SUCCESS` and the frame is drawn when the window is free, unless a newer one takes its place.
 - If the window has quit, or the lock succeeds and the view is no longer attached, present returns `VK_ERROR_SURFACE_LOST_KHR`. A quit window is not a use of the deleted view.
 - If the view's bounds differ from the swapchain extent, that present returns `VK_SUBOPTIMAL_KHR` and still presents. Every later present on that swapchain returns `VK_ERROR_OUT_OF_DATE_KHR` until the application creates a new swapchain.
 - Each swapchain image has its own bitmap. Present shows it with `SetViewBitmap` and `Invalidate()`, so a later expose draws the same frame. The image is available to `vkAcquireNextImageKHR` only after that draw has finished.
-- After `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, the view shows the presented image, including when app_server asks the view to draw again, except for a frame skipped because the lock timed out.
+- After `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, the view shows the presented image, including when app_server asks the view to draw again once the window is free, unless a newer frame took its place.
 - FIFO does not let the application reuse an image until the display has had one refresh. The wait is on the present thread.
 
 **Lost device.** A lost GPU is `VK_ERROR_DEVICE_LOST`, from the device, not from this surface. The surface can be used again with a new device. Lavapipe is that device when the fallback in section 5 applies.
@@ -284,7 +285,7 @@ Both keys live in the `radeon_hd` driver settings, with the other GPU keys.
 
 The stick file is `distro/graphics/boot/radeon_hd`. It keeps the M6 lines `gfx9_vmids true`, `gfx9_vmid_per_file true` and `gfx9_pasid_map true`. `boot2.sh` writes those three lines again, then `gpu_present true` and `gpu_present_fail true`. Stick 34 left them out. The isolation stage then refused `VA_MAP` and `vkCreateDevice` returned -2.
 
-`gpu_isolation_test` defaults to off. The stick file leaves it off. While it is off, `r5-gpu-selftest` does not run the isolation or kill stage. When it is on, those two stages run last. Sign-in still starts `r5-gpu-selftest`. After the VulkanTeapot stages, and before a stage that can fault, that program writes `~/wsi.txt`, `~/win-teapot.txt` and `~/win-vkcube.txt` itself. It also writes one syslog line, `r5 window tests`, at the start of those three commands. `check.sh` fails `gpu lost before window tests` when a `gpu lost` line is above that marker. The `cpu span ms` rule reads only the line that follows `radeon ms per frame` and a number. An unknown `vkcube` option prints the usage and exits 1.
+`gpu_isolation_test` defaults to off. The stick file leaves it off. While it is off, `r5-gpu-selftest` does not run the isolation or kill stage. When it is on, those two stages run last. Sign-in still starts `r5-gpu-selftest`. After the VulkanTeapot stages, and before a stage that can fault, that program writes `wsi.txt`, `win-teapot.txt` and `win-vkcube.txt` itself, in the person's `~/config/cache` since #5352 (before that in `/boot/home`, which belongs to root since 9 Dec 2026). It also writes one syslog line, `r5 window tests`, at the start of those three commands. `check.sh` fails `gpu lost before window tests` when a `gpu lost` line is above that marker. The `cpu span ms` rule reads only the line that follows `radeon ms per frame` and a number. An unknown `vkcube` option prints the usage and exits 1.
 
 ## Before step 5
 
@@ -310,7 +311,7 @@ After those frames, `syslog` (the file after the rotate) prints `fence timeout` 
 
 `vkQueueWaitIdle` waits on the job's sync object. The object is signalled in `r5_gpu_eop()` (`distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp`). That function reads the user fence and then wakes every waiter.
 
-The only thread that calls it on a timer is `gpu_retire_thread` in the same file (line 325 on `origin/main` `a7670e3f73`). It sleeps here:
+The only thread that calls it on a timer is `gpu_retire_thread` in the same file (line 325 on `origin/main` `529c83a630`). It sleeps here:
 
 ```
 acquire_sem_etc(sRetireSem, 1, B_RELATIVE_TIMEOUT, 1000000);

@@ -286,16 +286,19 @@ BPasswordHash::DeriveKey(const void* password, size_t passwordLength,
 	if (static_cast<size_t>(params.memoryKiB) > SIZE_MAX / 1024)
 		return B_NO_MEMORY;
 	const size_t workBytes = static_cast<size_t>(params.memoryKiB) * 1024;
-	void* workArea = malloc(workBytes);
-	if (workArea == NULL)
-		return B_NO_MEMORY;
+	// #4701: the working memory holds material derived from the password.
+	// A BSecureBuffer locks it out of the swap file where mlock() is
+	// allowed, goes on without the lock where it is not, and wipes it when
+	// it goes.
+	BSecureBuffer workArea;
+	status_t status = workArea.Allocate(workBytes);
+	if (status != B_OK)
+		return status;
 
 	BSecureBuffer derived;
-	status_t status = derived.Allocate(outLength);
-	if (status != B_OK) {
-		free(workArea);
+	status = derived.Allocate(outLength);
+	if (status != B_OK)
 		return status;
-	}
 
 	crypto_argon2_config config;
 	config.algorithm = CRYPTO_ARGON2_ID;
@@ -315,11 +318,10 @@ BPasswordHash::DeriveKey(const void* password, size_t passwordLength,
 	extras.key_size = static_cast<uint32_t>(secretKeyLength);
 	extras.ad_size = static_cast<uint32_t>(associatedDataLength);
 
-	crypto_argon2(derived.Data(), static_cast<uint32_t>(outLength), workArea,
-		config, inputs, extras);
+	crypto_argon2(derived.Data(), static_cast<uint32_t>(outLength),
+		workArea.Data(), config, inputs, extras);
 
-	crypto_wipe(workArea, workBytes);
-	free(workArea);
+	workArea.Clear();
 
 	status = outKey.SetTo(derived.Data(), derived.Size());
 	derived.Clear();

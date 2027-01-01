@@ -281,6 +281,7 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	flags(0),
 	serial_number(-1),
 	hash_next(NULL),
+	going_to_suspend(false),
 	priority(-1),
 	io_priority(-1),
 	cpu(cpu),
@@ -295,7 +296,9 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	signal_stack_enabled(false),
 	in_kernel(true),
 	has_yielded(false),
+	scheduler_data(NULL),
 	user_thread(NULL),
+	cancel_function(NULL),
 	fault_handler(0),
 	page_faults_allowed(1),
 	page_fault_waits_allowed(1),
@@ -319,6 +322,17 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	post_interrupt_callback(NULL),
 	post_interrupt_data(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	preemption_disabled = 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	io_finished_hooks = 0;
+	// SPDX-SnippetEnd
+
 	id = threadID >= 0 ? threadID : allocate_thread_id();
 	visible = false;
 
@@ -410,10 +424,12 @@ Thread::Get(thread_id id)
 		return thread;
 	}
 
+	// look it up and acquire a reference
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
 	if (thread == NULL || !thread->TryAcquireReference())
 		return NULL;
+
 	return thread;
 }
 
@@ -431,11 +447,16 @@ Thread::GetAndLock(thread_id id)
 	// look it up and acquire a reference
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
-	if (thread == NULL || !thread->TryAcquireReference())
+	if (thread == NULL || !thread->visible || !thread->TryAcquireReference())
 		return NULL;
-
 	threadHashLocker.Unlock();
+
 	thread->Lock();
+	if (!thread->visible) {
+		// don't return non-visible threads
+		thread->UnlockAndReleaseReference();
+		return NULL;
+	}
 	return thread;
 }
 
@@ -444,14 +465,6 @@ Thread::GetAndLock(thread_id id)
 Thread::GetDebug(thread_id id)
 {
 	return sThreadHash.Lookup(id, false);
-}
-
-
-/*static*/ bool
-Thread::IsAlive(thread_id id)
-{
-	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
-	return sThreadHash.Lookup(id) != NULL;
 }
 
 
@@ -503,7 +516,6 @@ bool
 Thread::IsAlive() const
 {
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
-
 	return sThreadHash.Lookup(id) != NULL;
 }
 
@@ -737,13 +749,12 @@ remove_thread_from_team(Team *team, Thread *thread)
 static status_t
 enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 {
-	status_t status = arch_thread_init_tls(thread);
-	if (status != B_OK) {
-		dprintf("Failed to init TLS for new userland thread \"%s\" (%" B_PRId32
-			")\n", thread->name, thread->id);
-		free(args->forkArgs);
-		return status;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// thread->user_local_storage was set with the stack
+	// (create_thread_user_stack(), or fork_team()).
+	// SPDX-SnippetEnd
 
 	user_debug_update_new_thread_flags(thread);
 
@@ -772,7 +783,11 @@ enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 		// This is a fork()ed thread.
 
 		addr_t* userTls = (addr_t*)thread->user_local_storage;
-		status = lock_memory(userTls, sizeof(tls), B_READ_DEVICE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = lock_memory(userTls, sizeof(tls), B_READ_DEVICE);
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -905,16 +920,42 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 {
 	area_id stackArea = -1;
 	uint8* stackBase = (uint8*)_stackBase;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	addr_t localStorage;
+	STATIC_ASSERT(TLS_SIZE <= TLS_STATIC_BLOCK_OFFSET);
+	// SPDX-SnippetEnd
 
 	if (stackBase != NULL) {
-		// A stack has been specified. It must be large enough to hold the
-		// TLS space at least. Guard pages are ignored for existing stacks.
-		STATIC_ASSERT(TLS_SIZE < MIN_USER_STACK_SIZE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A stack has been specified. Guard pages are ignored for existing
+		// stacks. The TLS space gets an area of its own (#6615): nobody can
+		// know if there is room for it in or behind this stack. That area
+		// takes the place of the stack area, and goes with the thread.
 		if (stackSize < MIN_USER_STACK_SIZE)
 			return B_BAD_VALUE;
 
-		stackSize -= TLS_SIZE;
 		guardSize = 0;
+
+		snprintf(nameBuffer, B_OS_NAME_LENGTH, "%s_%" B_PRId32 "_tls",
+			thread->name, thread->id);
+
+		virtual_address_restrictions virtualRestrictions = {};
+		virtualRestrictions.address_specification = B_RANDOMIZED_BASE_ADDRESS;
+		virtualRestrictions.address = (void*)USER_STACK_REGION;
+
+		physical_address_restrictions physicalRestrictions = {};
+
+		stackArea = create_area_etc(team->id, nameBuffer, TLS_AREA_SIZE,
+			B_NO_LOCK, B_READ_AREA | B_WRITE_AREA | B_STACK_AREA, 0, 0,
+			&virtualRestrictions, &physicalRestrictions,
+			(void**)&localStorage);
+		if (stackArea < 0)
+			return stackArea;
+		// SPDX-SnippetEnd
 	} else {
 		// No user-defined stack -- allocate one. For non-main threads the stack
 		// will be between USER_STACK_REGION and the main thread stack area. For
@@ -934,8 +975,12 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 			stackSize = PAGE_ALIGN(stackSize);
 		}
 
-		size_t areaSize = PAGE_ALIGN(guardSize + stackSize + TLS_SIZE
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		size_t areaSize = PAGE_ALIGN(guardSize + stackSize + TLS_AREA_SIZE
 			+ additionalSize);
+		// SPDX-SnippetEnd
 
 		snprintf(nameBuffer, B_OS_NAME_LENGTH, "%s_%" B_PRId32 "_stack",
 			thread->name, thread->id);
@@ -954,6 +999,11 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 			(void**)&stackBase);
 		if (stackArea < 0)
 			return stackArea;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		localStorage = (addr_t)stackBase + guardSize + stackSize;
+		// SPDX-SnippetEnd
 	}
 
 	// set the stack
@@ -965,6 +1015,11 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 #endif
 	thread->user_stack_size = stackSize;
 	thread->user_stack_area = stackArea;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	thread->user_local_storage = localStorage;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1024,7 +1079,7 @@ thread_create_thread(const ThreadCreationAttributes& attributes, bool kernel)
 			(int32)THREAD_MIN_SET_PRIORITY);
 	thread->priority = std::min(thread->priority,
 			(int32)THREAD_MAX_SET_PRIORITY);
-	thread->state = B_THREAD_SUSPENDED;
+	thread->state = THREAD_STATE_BIRTH;
 
 	thread->sig_block_mask = attributes.signal_mask;
 
@@ -1290,13 +1345,13 @@ send_data_etc(thread_id id, int32 code, const void *buffer, size_t bufferSize,
 	int32 flags)
 {
 	// get the thread
-	Thread *target = Thread::Get(id);
+	Thread *target = Thread::GetAndLock(id);
 	if (target == NULL)
 		return B_BAD_THREAD_ID;
 	BReference<Thread> targetReference(target, true);
+	ThreadLocker targetLocker(target, true);
 
 	// get the write semaphore
-	ThreadLocker targetLocker(target);
 	status_t status = target->InitMsg();
 	if (status != B_OK)
 		return status;
@@ -1652,12 +1707,11 @@ make_thread_resumed(int argc, char **argv)
 		if (thread->id != id)
 			continue;
 
-		if (thread->state == B_THREAD_SUSPENDED || thread->state == B_THREAD_ASLEEP
-				|| thread->state == B_THREAD_WAITING) {
+		if (thread->state != B_THREAD_READY && thread->state != B_THREAD_RUNNING) {
 			scheduler_enqueue_in_run_queue(thread);
 			kprintf("thread %" B_PRId32 " resumed\n", thread->id);
 		} else
-			kprintf("thread %" B_PRId32 " is already running\n", thread->id);
+			kprintf("thread %" B_PRId32 " is not blocked or suspended\n", thread->id);
 		found = true;
 		break;
 	}
@@ -1687,7 +1741,7 @@ drop_into_debugger(int argc, char **argv)
 	err = _user_debug_thread(id);
 		// TODO: This is a non-trivial syscall doing some locking, so this is
 		// really nasty and may go seriously wrong.
-	if (err)
+	if (err != B_OK)
 		kprintf("drop failed\n");
 	else
 		kprintf("thread %" B_PRId32 " dropped into user debugger\n", id);
@@ -1731,6 +1785,9 @@ state_to_text(Thread *thread, int32 state)
 
 		case B_THREAD_SUSPENDED:
 			return "suspended";
+
+		case THREAD_STATE_BIRTH:
+			return "birth";
 
 		case THREAD_STATE_FREE_ON_RESCHED:
 			return "death";
@@ -2067,7 +2124,7 @@ dump_thread_list(int argc, char **argv)
 		argv++;
 		argc--;
 		if (argc == 0) {
-			kprintf("calling: Not enough arguments.\n");
+			print_debugger_command_usage(argv[-1]);
 			return -1;
 		}
 
@@ -2225,7 +2282,14 @@ thread_exit(void)
 		bigtime_t now = system_time();
 
 		InterruptsSpinLocker signalLocker(kernelTeam->signal_lock);
-		SpinLocker teamTimeLocker(kernelTeam->time_lock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The team's own lock: its timers, its times and its thread list
+		// change below, and the scheduler does the same on other CPUs.
+		SpinLocker teamTimeLocker(team->time_lock);
+		// SPDX-SnippetEnd
 		SpinLocker threadTimeLocker(thread->time_lock);
 
 		// SPDX-SnippetBegin
@@ -2256,8 +2320,15 @@ thread_exit(void)
 
 		threadTimeLocker.Unlock();
 
-		// put the thread into the kernel team until it dies
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+		// SPDX-License-Identifier: MIT
+		// Put the thread into the kernel team until it dies. Never hold the
+		// time locks of both teams: a timer hook that runs with the old team's
+		// lock can wait for a CPU that waits for the kernel team's.
 		remove_thread_from_team(team, thread);
+		teamTimeLocker.SetTo(kernelTeam->time_lock, false);
+		// SPDX-SnippetEnd
 		insert_thread_into_team(kernelTeam, thread);
 
 		teamTimeLocker.Unlock();
@@ -2342,8 +2413,30 @@ thread_exit(void)
 					threadDeathEntry->thread = thread->id;
 					threadDeathEntry->status = thread->exit.status;
 
-					// add entry to dead thread list
-					team->dead_threads.Add(threadDeathEntry);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
+					// add entry to dead thread list; the oldest one goes
+					// when there are too many (see MAX_DEAD_THREADS)
+					thread_death_entry* superfluous = NULL;
+					if (team->dead_threads_tree.Insert(threadDeathEntry)
+							!= B_OK) {
+						// An entry with this ID: only after the IDs have
+						// wrapped. The newer status counts.
+						team->dead_threads_tree.Find(thread->id)->status
+							= thread->exit.status;
+						superfluous = threadDeathEntry;
+					} else {
+						team->dead_threads.Add(threadDeathEntry);
+						if (++team->dead_threads_count > MAX_DEAD_THREADS) {
+							superfluous = team->dead_threads.RemoveHead();
+							team->dead_threads_tree.Remove(superfluous);
+							team->dead_threads_count--;
+						}
+					}
+					if (superfluous != NULL)
+						deferred_free(superfluous);
+					// SPDX-SnippetEnd
 				} else {
 					deferred_free(threadDeathEntry);
 					threadDeathEntry = NULL;
@@ -2756,19 +2849,20 @@ wait_for_thread_etc(thread_id id, uint32 flags, bigtime_t timeout,
 				delete freeDeath;
 		} else {
 			// check the thread death entries of the team (non-main threads)
-			thread_death_entry* threadDeathEntry = NULL;
-			for (threadDeathEntry = team->dead_threads.First(); threadDeathEntry != NULL;
-					threadDeathEntry = team->dead_threads.GetNext(threadDeathEntry)) {
-				if (threadDeathEntry->thread == id) {
-					team->dead_threads.Remove(threadDeathEntry);
-					death.status = threadDeathEntry->status;
-					free(threadDeathEntry);
-					break;
-				}
-			}
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			thread_death_entry* threadDeathEntry
+				= team->dead_threads_tree.Find(id);
 			if (threadDeathEntry == NULL)
 				return B_BAD_THREAD_ID;
+
+			team->dead_threads_tree.Remove(threadDeathEntry);
+			team->dead_threads.Remove(threadDeathEntry);
+			team->dead_threads_count--;
+			death.status = threadDeathEntry->status;
+			free(threadDeathEntry);
+			// SPDX-SnippetEnd
 		}
 
 		// we found the thread's death entry in our team
@@ -2824,6 +2918,19 @@ select_thread(int32 id, struct select_info* info, bool kernel)
 		return B_BAD_THREAD_ID;
 	BReference<Thread> threadReference(thread, true);
 	ThreadLocker threadLocker(thread, true);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A thread that is exiting has handed its select infos on already
+	// (thread_exit() clears the list when it makes the thread invisible), but
+	// stays in the hash table a while longer. An info added now would never
+	// be notified, and when deselect_thread() no longer found the thread, its
+	// sync reference would never be put: the selecting thread waits for that
+	// reference (wait_for_objects.cpp, #227).
+	if (!thread->visible)
+		return B_BAD_THREAD_ID;
+	// SPDX-SnippetEnd
 
 	// We support only B_EVENT_INVALID at the moment.
 	info->selected_events &= B_EVENT_INVALID;
@@ -2961,6 +3068,11 @@ thread_init(kernel_args *args)
 		}
 
 		gCPU[i].running_thread = thread;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		gCPU[i].running_thread_id = thread->id;
+		// SPDX-SnippetEnd
 
 		thread->team = team_get_kernel_team();
 		thread->priority = B_IDLE_PRIORITY;
@@ -3450,6 +3562,14 @@ fill_thread_info(Thread *thread, thread_info *info, size_t size)
 	} else
 		info->state = (thread_state)thread->state;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the state of a new thread is not one that programs know)
+	if (thread->state == THREAD_STATE_BIRTH)
+		info->state = B_THREAD_SUSPENDED;
+	// SPDX-SnippetEnd
+
 	info->priority = thread->priority;
 	info->stack_base = (void *)thread->user_stack_base;
 	info->stack_end = (void *)(thread->user_stack_base
@@ -3695,9 +3815,26 @@ suspend_thread(thread_id id)
 static status_t
 thread_resume_thread(thread_id id, bool kernel)
 {
-	// Using the kernel internal SIGNAL_CONTINUE_THREAD signal retains
-	// compatibility to BeOS which documents the combination of suspend_thread()
-	// and resume_thread() to interrupt threads waiting on semaphores.
+	Thread* thread = Thread::Get(id);
+	if (thread == NULL)
+		return B_BAD_THREAD_ID;
+	BReference<Thread> threadReference(thread, true);
+
+	if (!thread_check_permissions(thread_get_current_thread(), thread, kernel))
+		return B_NOT_ALLOWED;
+
+	InterruptsSpinLocker locker(thread->scheduler_lock);
+
+	if (thread->state == THREAD_STATE_BIRTH) {
+		// The thread has never been run before: we can enqueue it directly.
+		scheduler_enqueue_in_run_queue(thread);
+		return B_OK;
+	}
+
+	locker.Unlock();
+
+	// suspend_thread() combined with resume_thread() must interrupt
+	// waiting threads, hence the internal SIGNAL_CONTINUE_THREAD.
 	return thread_send_signal(id, SIGNAL_CONTINUE_THREAD, SI_USER, B_OK, kernel);
 }
 
@@ -4207,8 +4344,14 @@ _user_get_thread_affinity(thread_id id, void* userMask, size_t userMaskSize)
 	const size_t maskSize = sizeof(CPUSet);
 	if (userMask == NULL || id < 0 || userMaskSize < maskSize)
 		return B_BAD_VALUE;
-	if (!IS_USER_ADDRESS(userMask))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The mask and the zeros behind it are two copies, so user_memcpy() does
+	// not see the whole buffer.
+	if (!is_user_address_range(userMask, userMaskSize))
 		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
 
 	CPUSet mask;
 

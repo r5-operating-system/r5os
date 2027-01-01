@@ -91,7 +91,16 @@ relocate_rela(image_t* rootImage, image_t* image, Elf64_Rela* rel,
 			case R_X86_64_TPOFF64: {
 				unsigned dso = symbolImage != NULL
 					? symbolImage->dso_tls_id : image->dso_tls_id;
-				relocValue = r5_initial_exec_offset(dso, symAddr, rel[i].r_addend);
+				uint64 tpOffset;
+				status_t status = r5_initial_exec_offset(dso, symAddr,
+					rel[i].r_addend, &tpOffset);
+				if (status != B_OK) {
+					FATAL("%s: no room for the thread-local data of %s\n",
+						image->path, symbolImage != NULL
+							? symbolImage->path : image->path);
+					return status;
+				}
+				relocValue = tpOffset;
 				break;
 			}
 			// SPDX-SnippetEnd
@@ -138,16 +147,6 @@ arch_relocate_image(image_t* rootImage, image_t* image,
 		if (status != B_OK)
 			return status;
 	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Only now may another thread copy this image's TLS (elf_tls.cpp,
-	// Materialize()): its segments are mapped and relocated.
-	if (image->dso_tls_id != unsigned(-1))
-		TLSBlockTemplates::Get().SetRelocated(image->dso_tls_id);
-	materialize_initial_exec_tls();
-	// SPDX-SnippetEnd
 
 	return B_OK;
 }

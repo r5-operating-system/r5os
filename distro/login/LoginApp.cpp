@@ -20,7 +20,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <AdminLock.h>
+#include <MountServer.h>
 #include <R5Admin.h>
+#include <r5_active_audio.h>
 #include <R5Security.h>
 #include <R5UI.h>
 #include <R5Update.h>
@@ -37,9 +39,19 @@
 
 #include <Alert.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <AutoLocker.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Catalog.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
 // SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
@@ -70,10 +82,16 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <ctype.h>
+#include <dirent.h>
 // SPDX-SnippetEnd
 #include <errno.h>
 #include <fcntl.h>
 #include <image.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <poll.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <pwd.h>
 #include <shadow.h>
@@ -88,6 +106,12 @@
 // SPDX-SnippetEnd
 #include <syslog.h>
 #include <unistd.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_gpu_node.h>
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -118,8 +142,6 @@ keep_team(const app_info& info, team_id self)
 	if (strcmp(signature, "application/x-vnd.Be-TRAK") == 0)
 		return true;
 	if (strcmp(signature, "application/x-vnd.Be-TSKB") == 0)
-		return true;
-	if (strcmp(signature, "application/x-vnd.R5OS-airplay") == 0)
 		return true;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -175,6 +197,11 @@ team_named(const char* needle)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static void stop_teams_of_uid(uid_t uid);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void release_shares_of_uid(uid_t uid);
 // SPDX-SnippetEnd
 
 
@@ -979,6 +1006,12 @@ LoginApp::MessageReceived(BMessage* message)
 			BApplication::MessageReceived(message);
 			break;
 		}
+
+		case kMsgActiveAudioUidRequest:
+			// media_addon_server (re)started and asks who is on screen.
+			// Anybody can send this; it only repeats Login's state.
+			_SendAudioUid();
+			break;
 // SPDX-SnippetEnd
 		default:
 			BApplication::MessageReceived(message);
@@ -1183,6 +1216,10 @@ LoginApp::TryLogin(BMessage* message)
 					status = add_signed_in_session(login);
 					wroteSession = (status == B_OK);
 				}
+				// Issue #5530: once per sign-in, before the first program
+				// of the session (the keystore server).
+				if (status == B_OK)
+					_LoadSessionEnvironment(login, targetUid);
 				if (status == B_OK) {
 					r5_session_log("sign-in %s (uid %d)", login,
 						(int)targetUid);
@@ -1224,6 +1261,14 @@ LoginApp::TryLogin(BMessage* message)
 						_LaunchSessionAppFor(login, "/system/apps/r5-tray");
 						_LaunchSessionAppFor(login, "/system/bin/desklink",
 							"--add-volume");
+						// One for each person, so not as root and not
+						// before anyone signs in. It receives while this
+						// desktop is on screen (_NotifySessionVisible()).
+						// Not in Safe mode, which has no network.
+						if (!is_safe_mode()) {
+							_LaunchSessionAppFor(login,
+								"/system/servers/airplay_server");
+						}
 						_LaunchSessionAppFor(login,
 							"/system/servers/airplay_deskbar");
 						if (access("/system/servers/bluetooth_deskbar", X_OK)
@@ -1268,6 +1313,8 @@ LoginApp::TryLogin(BMessage* message)
 						"stopping its teams", (int)targetUid, strerror(status));
 					if (wroteSession)
 						remove_signed_in_session(login);
+					// Issue #5530: nothing of this sign-in is kept.
+					_ForgetSessionEnvironment(targetUid);
 					// Show Sign in again first, so the screen never stays on
 					// a desktop whose programs are being stopped, and so the
 					// destroy below is not refused because it is shown.
@@ -1286,6 +1333,7 @@ LoginApp::TryLogin(BMessage* message)
 					// desktop 0 (the Sign in screen).
 					if (targetUid >= kMinPersonUid) {
 						_QuitUserAppsFor(targetUid);
+						release_shares_of_uid(targetUid);
 						stop_teams_of_uid(targetUid);
 					}
 					if (createdDesktop)
@@ -1573,6 +1621,9 @@ LoginApp::Logout(uid_t targetUid)
 		_CancelElevations(loggedOutUid);
 	if (loggedOutName.Length() > 0)
 		remove_signed_in_session(loggedOutName.String());
+	// Issue #5530: a new sign-in reads the environment again.
+	if (loggedOutUid >= kMinPersonUid)
+		_ForgetSessionEnvironment(loggedOutUid);
 
 	// Ask apps to quit while the person's desktop is still visible (if active)
 	// so any "Save changes?" alert can be seen before the 3 s stop.
@@ -1585,6 +1636,9 @@ LoginApp::Logout(uid_t targetUid)
 		_WaitGoneFor("application/x-vnd.Be-TSKB", loggedOutUid);
 		// Issue #4642: what the roster does not list stops too. Only the
 		// uid of the person who logs out — never another signed-in person.
+		// Before that, their network shares: the server of a share runs as
+		// them (#5151).
+		release_shares_of_uid(loggedOutUid);
 		stop_teams_of_uid(loggedOutUid);
 	}
 
@@ -1690,18 +1744,257 @@ LoginApp::_EnableDesktopJobs()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Issue #5530: r5-desktop reads /system/boot/SetupEnvironment as the person
+// once per sign-in and gives Login the variables, each ending in a NUL. Login
+// keeps them only as data, per uid, and never sets them itself: they hold the
+// person's LIBRARY_PATH. Every later r5-desktop call for that person gets
+// them on a pipe (--env-fd) and sets them after its uid drop. A new sign-in
+// reads the file again. When the read fails, the record is only PATH=/bin:
+// the later calls of that sign-in must not run a script that hangs again.
+// r5-desktop runs the script itself only when Login has no record at all
+// (Login was restarted).
+static const size_t kMaxSessionEnvironment = 48 * 1024;
+	// as r5-desktop's kMaxEnvironmentSize; a pipe holds 64 KiB
+static const bigtime_t kSessionEnvironmentTimeout = 6000000;
+	// r5-desktop stops the script after 5 s
+static const bigtime_t kSessionEnvironmentExitTimeout = 1000000;
+static const char kFallbackEnvironment[] = "PATH=/bin";
+	// with its NUL: sizeof() counts it
+
+
+// A pipe end at 3 or above: with 0, 1 or 2 closed in Login, pipe() could give
+// one of those, and the child would see it as standard input or output.
+static int
+fd_above_standard(int fd)
+{
+	if (fd < 0 || fd > STDERR_FILENO)
+		return fd;
+	int moved = fcntl(fd, F_DUPFD, STDERR_FILENO + 1);
+	close(fd);
+	return moved;
+}
+
+
+static bool
+session_pipe(int fds[2])
+{
+	if (pipe(fds) != 0)
+		return false;
+	fds[0] = fd_above_standard(fds[0]);
+	fds[1] = fd_above_standard(fds[1]);
+	if (fds[0] >= 0 && fds[1] >= 0)
+		return true;
+	if (fds[0] >= 0)
+		close(fds[0]);
+	if (fds[1] >= 0)
+		close(fds[1]);
+	return false;
+}
+
+
+static BString
+session_environment_key(uid_t uid)
+{
+	BString key;
+	key << "uid:" << (int32)uid;
+	return key;
+}
+
+
+void
+LoginApp::_ForgetSessionEnvironment(uid_t uid)
+{
+	AutoLocker<BLocker> locker(fSessionEnvironmentLock);
+	fSessionEnvironments.RemoveName(session_environment_key(uid).String());
+}
+
+
+void
+LoginApp::_LoadSessionEnvironment(const char* login, uid_t uid)
+{
+	_ForgetSessionEnvironment(uid);
+	if (login == NULL || login[0] == '\0')
+		return;
+
+	bigtime_t start = system_time();
+	char* list = NULL;
+	size_t size = 0;
+	bool usable = false;
+	int fds[2];
+	thread_id thread = -1;
+	if (session_pipe(fds)) {
+		fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+		char fdArg[16];
+		snprintf(fdArg, sizeof(fdArg), "%d", fds[1]);
+		const char* args[] = {
+			"/system/apps/r5-desktop", "--user", login, "--print-env", fdArg,
+			NULL
+		};
+		thread = load_image(5, args, (const char**)environ);
+		close(fds[1]);
+		if (thread < B_OK) {
+			close(fds[0]);
+			r5_session_log("load_image r5-desktop --print-env: %s",
+				strerror(thread));
+		}
+	}
+
+	if (thread >= B_OK) {
+		resume_thread(thread);
+
+		bool tooLarge = false;
+		bigtime_t deadline = start + kSessionEnvironmentTimeout;
+		char buffer[4096];
+		while (true) {
+			bigtime_t left = deadline - system_time();
+			if (left <= 0)
+				break;
+			struct pollfd pollFd = { fds[0], POLLIN, 0 };
+			int ready = poll(&pollFd, 1, (int)(left / 1000) + 1);
+			if (ready < 0 && errno == EINTR)
+				continue;
+			if (ready <= 0)
+				break;
+			ssize_t bytesRead = read(fds[0], buffer, sizeof(buffer));
+			if (bytesRead < 0 && errno == EINTR)
+				continue;
+			if (bytesRead <= 0)
+				break;
+			if (size + bytesRead > kMaxSessionEnvironment) {
+				tooLarge = true;
+				break;
+			}
+			char* grown = (char*)realloc(list, size + bytesRead);
+			if (grown == NULL)
+				break;
+			list = grown;
+			memcpy(list + size, buffer, bytesRead);
+			size += bytesRead;
+		}
+		close(fds[0]);
+
+		// Never longer than the time left plus a second: a r5-desktop that
+		// does not end is killed.
+		bigtime_t left = start + kSessionEnvironmentTimeout - system_time();
+		if (left < 0)
+			left = 0;
+		status_t result = B_ERROR;
+		status_t waited = wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT,
+			left + kSessionEnvironmentExitTimeout, &result);
+		if (waited != B_OK) {
+			kill_thread(thread);
+			wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT,
+				kSessionEnvironmentExitTimeout, &result);
+			result = B_TIMED_OUT;
+		}
+		usable = result == B_OK && !tooLarge && size > 0
+			&& list[size - 1] == '\0';
+	}
+
+	{
+		AutoLocker<BLocker> locker(fSessionEnvironmentLock);
+		if (usable) {
+			fSessionEnvironments.AddData(session_environment_key(uid)
+				.String(), B_RAW_TYPE, list, size);
+		} else {
+			fSessionEnvironments.AddData(session_environment_key(uid)
+				.String(), B_RAW_TYPE, kFallbackEnvironment,
+				sizeof(kFallbackEnvironment));
+		}
+	}
+	free(list);
+	r5_session_log("session environment of %s: %s, %d bytes", login,
+		usable ? "read" : "not read, PATH=/bin", (int)size);
+	syslog(LOG_DEBUG, "switch-timing: first sign-in uid=%d environment=%lld ms "
+		"%s", (int)uid, (long long)((system_time() - start) / 1000),
+		usable ? "read" : "not read");
+}
+
+
+// A pipe that holds this person's session environment, for one r5-desktop
+// call; -1 when there is none. "recorded" says whether Login has a record for
+// that person: without one r5-desktop reads the script itself, with one whose
+// pipe failed it gets --no-setup-env and keeps PATH=/bin.
+int
+LoginApp::_SessionEnvironmentPipe(const char* login, bool& recorded)
+{
+	recorded = false;
+	if (login == NULL || login[0] == '\0')
+		return -1;
+	struct passwd* pwd = getpwnam(login);
+	if (pwd == NULL)
+		return -1;
+
+	AutoLocker<BLocker> locker(fSessionEnvironmentLock);
+	const void* data;
+	ssize_t size;
+	if (fSessionEnvironments.FindData(session_environment_key(pwd->pw_uid)
+			.String(), B_RAW_TYPE, &data, &size) != B_OK) {
+		return -1;
+	}
+	recorded = true;
+	if (size <= 0 || (size_t)size > kMaxSessionEnvironment)
+		return -1;
+
+	int fds[2];
+	if (!session_pipe(fds))
+		return -1;
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	// The pipe holds 64 KiB, so this never waits for the reader.
+	ssize_t written = 0;
+	while (written < size) {
+		ssize_t bytes = write(fds[1], (const char*)data + written,
+			size - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			break;
+		written += bytes;
+	}
+	close(fds[1]);
+	if (written != size) {
+		close(fds[0]);
+		return -1;
+	}
+	return fds[0];
+}
+// SPDX-SnippetEnd
+
+
 status_t
 LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	const char* argument, const char* argument2, const char* argument3,
 	const char* argument4)
 {
-	const char* args[10];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5530: two more for --env-fd.
+	const char* args[12];
+// SPDX-SnippetEnd
 	int32 count = 0;
 	args[count++] = "/system/apps/r5-desktop";
 	if (login != NULL && login[0] != '\0') {
 		args[count++] = "--user";
 		args[count++] = login;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Issue #5530: this session's environment, read at sign-in.
+	bool environmentRecorded;
+	int environmentFd = _SessionEnvironmentPipe(login, environmentRecorded);
+	char environmentArg[16];
+	if (environmentFd >= 0) {
+		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
+		args[count++] = "--env-fd";
+		args[count++] = environmentArg;
+	} else if (environmentRecorded)
+		args[count++] = "--no-setup-env";
+	// SPDX-SnippetEnd
 	args[count++] = program;
 	if (argument != NULL && argument[0] != '\0')
 		args[count++] = argument;
@@ -1716,6 +2009,12 @@ LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	r5_session_log("launch %s (user %s)", program,
 		login != NULL ? login : "?");
 	thread_id thread = load_image(count, args, (const char**)environ);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (environmentFd >= 0)
+		close(environmentFd);
+	// SPDX-SnippetEnd
 	if (thread < B_OK) {
 		r5_session_log("load_image r5-desktop %s: %s", program,
 			strerror(thread));
@@ -1778,13 +2077,23 @@ LoginApp::_LaunchSessionAppGetTeamFor(const char* login, const char* program,
 	childEnv[outIdx++] = envEntry;
 	childEnv[outIdx] = NULL;
 
-	const char* args[5];
+	const char* args[7];
 	int32 count = 0;
 	args[count++] = "/system/apps/r5-desktop";
 	if (login != NULL && login[0] != '\0') {
 		args[count++] = "--user";
 		args[count++] = login;
 	}
+	// Issue #5530: this session's environment, read at sign-in.
+	bool environmentRecorded;
+	int environmentFd = _SessionEnvironmentPipe(login, environmentRecorded);
+	char environmentArg[16];
+	if (environmentFd >= 0) {
+		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
+		args[count++] = "--env-fd";
+		args[count++] = environmentArg;
+	} else if (environmentRecorded)
+		args[count++] = "--no-setup-env";
 	args[count++] = program;
 	args[count] = NULL;
 	r5_session_log("launch %s (user %s)", program,
@@ -1792,6 +2101,8 @@ LoginApp::_LaunchSessionAppGetTeamFor(const char* login, const char* program,
 	thread_id thread = load_image(count, args, childEnv);
 	free(childEnv);
 	close(fds[1]);
+	if (environmentFd >= 0)
+		close(environmentFd);
 	if (thread < B_OK) {
 		close(fds[0]);
 		r5_session_log("load_image r5-desktop %s: %s", program,
@@ -2027,6 +2338,10 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 		// SPDX-License-Identifier: MIT
 		// Audit P5: the login name too, so the script makes the Desktop
 		// link as the person (r5-desktop) and never as root.
+		// The script itself does not go through r5-desktop (issue #5538):
+		// it mounts the shares, which takes root, and r5-desktop gives up
+		// uid 0. A person's environment must not reach a root script
+		// either, so it sets its own PATH.
 		const char* args[] = {
 			"/bin/sh",
 			"/system/non-packaged/bin/r5-vbox-shares",
@@ -2060,12 +2375,17 @@ gpu_selftest_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
 	// System Contributors): Haiku's parser reads the system file
-	// (reuse audit C1). Intel (I2b, R5 Operating System Contributors):
-	// the same switch in the intel_extreme file, which also turns on the
-	// driver's stage P.
-	const char* drivers[] = { "radeon_hd", "intel_extreme" };
-	for (size_t i = 0; i < B_COUNT_OF(drivers); i++) {
-		void* handle = load_driver_settings(drivers[i]);
+	// (reuse audit C1). radeon_hd's file always, as before; then every GPU
+	// driver with a render node, by the rule of r5_gpu_node.h (Intel since
+	// I2b, where the switch also turns on the driver's stage P).
+	char driver[64];
+	strlcpy(driver, R5_GPU_FIRST_DRIVER, sizeof(driver));
+	for (int index = -1; index < 0
+			|| r5_gpu_driver_at(index, driver, sizeof(driver)) == 0;
+			index++) {
+		if (index >= 0 && strcmp(driver, R5_GPU_FIRST_DRIVER) == 0)
+			continue;
+		void* handle = load_driver_settings(driver);
 		if (handle == NULL)
 			continue;
 		bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,
@@ -2078,6 +2398,36 @@ gpu_selftest_requested()
 }
 // SPDX-SnippetEnd
 
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the person has launch files of their own, in one of the two
+	folders the launch_daemon of their session reads (LaunchDaemon::
+	ReadyToRun()).
+*/
+static bool
+has_launch_files(const char* login)
+{
+	struct passwd* account = getpwnam(login);
+	if (account == NULL || account->pw_uid < kMinPersonUid
+		|| account->pw_dir == NULL) {
+		return false;
+	}
+	static const char* const kFolders[] = {
+		"config/settings/launch",
+		"config/non-packaged/data/launch"
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kFolders); i++) {
+		BPath path(account->pw_dir, kFolders[i]);
+		BDirectory folder(path.Path());
+		if (folder.InitCheck() == B_OK && folder.CountEntries() > 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2124,6 +2474,15 @@ LoginApp::_LaunchSessionHooks(const char* login)
 			"/system/servers/mail_daemon");
 		if (status != B_OK)
 			r5_session_log("mail_daemon: %s", strerror(status));
+
+		// The person's own launch files (owner, 23 Dec 2026, issue #5214):
+		// a launch_daemon session that becomes the person before it reads
+		// them. Only for a person who has any.
+		if (has_launch_files(login)) {
+			status = BLaunchRoster().StartSession(login);
+			r5_session_log("launch session for %s: %s", login,
+				strerror(status));
+		}
 	}
 // SPDX-SnippetEnd
 
@@ -2276,11 +2635,66 @@ LoginApp::_OpenLoginWindow()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a team runs the launch_daemon. By its image: the registrar does
+	not list launch_daemons, and a team sets its own arguments.
+*/
+static bool
+is_launch_daemon(team_id team)
+{
+	image_info image;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &image) == B_OK) {
+		if (image.type == B_APP_IMAGE) {
+			return strcmp(image.name,
+				"/boot/system/servers/launch_daemon") == 0;
+		}
+	}
+	return false;
+}
+
+
+//!	Ends the launch_daemon session of a person, and waits up to a second.
+static void
+stop_launch_daemon_of(uid_t uid)
+{
+	const bigtime_t deadline = system_time() + 1000000LL;
+	bool asked = false;
+	while (true) {
+		bool left = false;
+		int32 cookie = 0;
+		team_info info;
+		while (get_next_team_info(&cookie, &info) == B_OK) {
+			if (info.uid != uid || !is_launch_daemon(info.team))
+				continue;
+			left = true;
+			if (!asked)
+				send_signal(info.team, SIGTERM);
+		}
+		asked = true;
+		if (!left || system_time() >= deadline)
+			return;
+		snooze(20000);
+	}
+}
+
+
+// SPDX-SnippetEnd
 void
 LoginApp::_QuitUserAppsFor(uid_t uid)
 {
 	if (uid < kMinPersonUid)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The person's launch_daemon first (issue #5214), or it would start a
+	// service again that quits here.
+	stop_launch_daemon_of(uid);
+// SPDX-SnippetEnd
 
 	BList teams;
 	be_roster->GetAppList(&teams);
@@ -2378,6 +2792,66 @@ login_local_message(uint32 what)
 // "/system/servers/app_server"), so a person's program survived Log out and
 // the guest's wipe. The system servers run as uid 0 and the function below
 // only stops a person's uid, so nothing is kept by name any more.
+
+
+// Whether the person has a network share folder, and in "_mounted" whether one
+// of theirs is mounted. Reads the folder of uid 0 they are in, never a share:
+// its server may not answer.
+static bool
+has_share_folder(uid_t uid, bool& _mounted)
+{
+	_mounted = false;
+	bool found = false;
+	DIR* directory = opendir(kNetworkShareFolder);
+	if (directory == NULL)
+		return false;
+
+	struct stat st;
+	const BString prefix = BString() << (uint32)uid << "-";
+	if (fstat(dirfd(directory), &st) == 0) {
+		while (struct dirent* entry = readdir(directory)) {
+			if (strncmp(entry->d_name, prefix.String(), prefix.Length()) != 0)
+				continue;
+			found = true;
+			if (entry->d_dev != st.st_dev)
+				_mounted = true;
+		}
+	}
+	closedir(directory);
+	return found;
+}
+
+
+// Has the mount server unmount the network shares of someone who logs out
+// (#5151). When it does not get that done in time, the servers of the shares
+// are stopped with the person's other teams, and nobody can read them either.
+static void
+release_shares_of_uid(uid_t uid)
+{
+	bool mounted;
+	if (uid < kMinPersonUid || !has_share_folder(uid, mounted))
+		return;
+
+	BMessage request(kReleaseNetworkShares);
+	request.AddInt32("uid", (int32)uid);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kMountServerSignature),
+		&request, &reply);
+	if (status == B_OK)
+		status = reply.GetInt32("error", B_ERROR);
+
+	const bigtime_t deadline = system_time() + 10000000LL;
+	while (status == B_OK && has_share_folder(uid, mounted) && mounted) {
+		if (system_time() >= deadline)
+			status = B_TIMED_OUT;
+		else
+			snooze(50000);
+	}
+	if (status != B_OK) {
+		r5_session_log("logout: network shares of uid %d: %s", (int)uid,
+			strerror(status));
+	}
+}
 
 
 // Stops every team of "uid" by the uid the kernel gives the team, not by
@@ -2497,6 +2971,24 @@ LoginApp::_StartHomeWalk(BMessage* message, const char* name, uid_t uid,
 		message = DetachCurrentMessage();
 	fPendingLogin = message;
 	fHomeWalkThread = thread;
+	// #4702: the walk does not need the passwords; the sign-in needs them
+	// again when it goes on. Until then they wait in locked memory, and the
+	// message's copies are wiped. A password that cannot be moved stays in
+	// the message, as before.
+	{
+		const char* fields[] = { "password", "new password" };
+		BSecurityKit::BSecureBuffer* buffers[]
+			= { &fPendingPassword, &fPendingNewPassword };
+		for (int32 i = 0; i < 2; i++) {
+			buffers[i]->Clear();
+			const char* value = message->GetString(fields[i], NULL);
+			if (value == NULL)
+				continue;
+			if (buffers[i]->SetTo(value, strlen(value) + 1) == B_OK)
+				BSecurityKit::BSecureBuffer::WipeMessageField(*message,
+					fields[i]);
+		}
+	}
 	r5_session_log("home walk for uid %d started", (int)uid);
 	home_walk_progress_report(0, job);
 	resume_thread(thread);
@@ -2516,6 +3008,18 @@ LoginApp::_HomeWalkDone(BMessage* message)
 	}
 	BMessage* pending = fPendingLogin;
 	status_t status = message->GetInt32("status", B_ERROR);
+	// #4702: the passwords go back into the message only now; TryLogin()
+	// wipes them there (SignInMessageWiper).
+	const char* fields[] = { "password", "new password" };
+	BSecurityKit::BSecureBuffer* buffers[]
+		= { &fPendingPassword, &fPendingNewPassword };
+	for (int32 i = 0; i < 2; i++) {
+		if (status == B_OK && !buffers[i]->IsEmpty()) {
+			pending->AddString(fields[i],
+				reinterpret_cast<const char*>(buffers[i]->Data()));
+		}
+		buffers[i]->Clear();
+	}
 	if (status == B_OK) {
 		// fPendingLogin stays set while TryLogin() runs: it skips the walk
 		// check and takes a first password from "new password".
@@ -2553,6 +3057,26 @@ LoginApp::_WaitGoneFor(const char* signature, uid_t uid)
 	team_id team = findTeam();
 	if (team < 0)
 		return B_OK;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the key store wipes its keys and its master key before it is
+	// asked to quit. A keystore_server that does not quit in time is
+	// stopped with kill_team() below, and then its destructor never runs.
+	// Best effort: a keystore_server whose looper is stuck cannot answer
+	// this either, and the wait is short.
+	if (strcmp(signature, "application/x-vnd.Haiku-keystore_server") == 0) {
+		BMessage lockRequest(BPrivate::kMsgR5KeyStoreLock);
+		BMessage lockReply;
+		status_t lockStatus = r5_admin_send(BMessenger(NULL, team),
+			&lockRequest, &lockReply, 2000000LL);
+		if (lockStatus != B_OK) {
+			r5_session_log("keystore_server team %d (uid %d) not locked "
+				"before quit: %s", (int)team, (int)uid, strerror(lockStatus));
+		}
+	}
+// SPDX-SnippetEnd
 
 	BMessenger(NULL, team).SendMessage(B_QUIT_REQUESTED);
 
@@ -2659,11 +3183,21 @@ LoginApp::_SetActiveAudioUid(uid_t uid, uid_t keymapUid)
 	fInputUid = uid;
 	fInputKeymapUid = uid != 0 ? uid : keymapUid;
 	set_input_method_uid(fInputUid, fInputKeymapUid);
+	_SendAudioUid();
+}
+
+
+void
+LoginApp::_SendAudioUid()
+{
+	// Not running yet: it asks when it is ready (MediaAddonServer::
+	// ReadyToRun()), so the person on screen is never refused their own
+	// sound because the server started after Sign in.
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;
-	BMessage req('r5au');
-	req.AddInt32("uid", (int32)uid);
+	BMessage req(kMsgSetActiveAudioUid);
+	req.AddInt32("uid", (int32)fInputUid);
 	BMessage reply;
 	r5_admin_send(mediaAddon, &req, &reply, 2000000LL);
 }
@@ -2684,19 +3218,24 @@ LoginApp::_NotifySessionVisible(uid_t uid, bool visible)
 {
 	if (uid < kMinPersonUid)
 		return;
-	BList teams;
-	be_roster->GetAppList("application/x-vnd.Haiku-notification_server",
-		&teams);
-	for (int32 i = 0; i < teams.CountItems(); i++) {
-		team_id team = (team_id)(addr_t)teams.ItemAt(i);
-		team_info info;
-		if (get_team_info(team, &info) != B_OK || info.uid != uid)
-			continue;
-		BMessage req('r5sv');
-		req.AddBool("visible", visible);
-		BMessage reply;
-		r5_admin_send(BMessenger(NULL, team), &req, &reply, 2000000LL);
-		break;
+	static const char* const kSignatures[] = {
+		"application/x-vnd.Haiku-notification_server",
+		"application/x-vnd.R5OS-airplay"
+	};
+	for (size_t s = 0; s < B_COUNT_OF(kSignatures); s++) {
+		BList teams;
+		be_roster->GetAppList(kSignatures[s], &teams);
+		for (int32 i = 0; i < teams.CountItems(); i++) {
+			team_id team = (team_id)(addr_t)teams.ItemAt(i);
+			team_info info;
+			if (get_team_info(team, &info) != B_OK || info.uid != uid)
+				continue;
+			BMessage req('r5sv');
+			req.AddBool("visible", visible);
+			BMessage reply;
+			r5_admin_send(BMessenger(NULL, team), &req, &reply, 2000000LL);
+			break;
+		}
 	}
 }
 
@@ -2798,6 +3337,7 @@ LoginApp::_PerformShutdown(bool reboot, bool confirm, uid_t requesterUid)
 		if (keepShownDesktop && pwd->pw_uid == requesterUid && !isGuest)
 			continue;
 		_QuitUserAppsFor(pwd->pw_uid);
+		release_shares_of_uid(pwd->pw_uid);
 		stop_teams_of_uid(pwd->pw_uid);
 		if (pwd->pw_uid == shownUid) {
 			_NotifySessionVisible(shownUid, false);

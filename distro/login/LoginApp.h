@@ -8,7 +8,18 @@
 
 #include <Application.h>
 #include <List.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+#include <Message.h>
+// SPDX-SnippetEnd
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Security.h>
+// SPDX-SnippetEnd
 
 
 const uint32 kAttemptLogin = 'logi';
@@ -86,6 +97,23 @@ private:
 // SPDX-License-Identifier: MIT
 	status_t		_LaunchSessionAppGetTeamFor(const char* login,
 						const char* program, team_id* _outTeam);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5530: the desktop environment of a session, read once per
+	// sign-in as the person (r5-desktop --print-env) and handed to every
+	// later r5-desktop call of that person (--env-fd).
+	void			_LoadSessionEnvironment(const char* login, uid_t uid);
+	void			_ForgetSessionEnvironment(uid_t uid);
+	int				_SessionEnvironmentPipe(const char* login,
+						bool& recorded);
+	BLocker			fSessionEnvironmentLock;
+	BMessage		fSessionEnvironments;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	void			_StartAndUnlockKeyStore(const char* login,
 						const char* password);
 	void			_StopKeyStoreOfUid(uid_t uid);
@@ -149,6 +177,10 @@ private:
 	// person on the lock, else 0 (Sign in's own).
 	uid_t			fInputKeymapUid;
 	void			_SendInputState();
+	// Tells media_addon_server who is on screen (fInputUid, the same person
+	// as the sound). A media_addon_server that started after the last
+	// switch asks for it (kMsgActiveAudioUidRequest, r5_active_audio.h).
+	void			_SendAudioUid();
 
 	// The administrator prompt (2 Dec 2026, ElevationWindow.cpp): the
 	// questions programs asked (one shown at a time), on the admin port
@@ -176,6 +208,10 @@ private:
 	// open on Login's own desktop (the secure screen), so Login does not
 	// switch back to the person's desktop until it closes.
 	bool			fTeamMonitorOpen;
+	// #4702: the passwords of fPendingLogin while the first walk of
+	// /boot/home runs, in locked memory instead of the message's heap.
+	BSecurityKit::BSecureBuffer fPendingPassword;
+	BSecurityKit::BSecureBuffer fPendingNewPassword;
 // SPDX-SnippetEnd
 };
 

@@ -47,7 +47,7 @@ msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 msgctxt "Settings: Wallpaper"
-msgid "Set the background of your desktop"
+msgid "Desktop background"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
@@ -103,7 +103,7 @@ msgid "Select a screen to set its wallpaper."
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Could not open that folder.\n%error%"
+msgid "Couldn't open that folder.\n%error%"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"

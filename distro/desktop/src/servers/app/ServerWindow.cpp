@@ -182,6 +182,49 @@ drop_line_array(BPrivate::LinkReceiver& link)
 		&& strcmp(info.name, "LinkSenderArea") == 0)
 		delete_area(area);
 }
+
+
+/*!	Whether a program may ask for \a count elements: with a count below 0 or
+	too large, new[] throws, also the nothrow one, and app_server stops.
+*/
+static inline bool
+valid_count(int32 count, size_t elementSize)
+{
+	return count > 0 && count <= (int32)(INT32_MAX / elementSize);
+}
+
+
+// Leaves room to terminate a string and to round up the size of its buffer.
+static const int32 kMaxStringLength = INT32_MAX - 64;
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#6460: tells the engine which view draws, and what stands for the clipping
+	its program asked for. The region that has to be drawn again is not a part
+	of it, so a partial update gives a line the same pixels.
+*/
+static void
+set_line_clipping(DrawingEngine* engine, const View* view)
+{
+	if (!engine->R5Map().IsFractional())
+		return;
+	uint64 hash = 14695981039346656037ULL;
+	BRegion region;
+	if (view->CurrentState() != NULL
+		&& view->CurrentState()->GetCombinedClippingRegion(&region)) {
+		for (int32 i = 0; i < region.CountRects(); i++) {
+			const clipping_rect r = region.RectAtInt(i);
+			const int32 sides[4] = { r.left, r.top, r.right, r.bottom };
+			for (int32 k = 0; k < 4; k++)
+				hash = (hash ^ (uint32)sides[k]) * 1099511628211ULL;
+		}
+		hash ^= 1;
+	}
+	engine->R5SetClipping(view, hash);
+}
 // SPDX-SnippetEnd
 
 
@@ -2412,8 +2455,15 @@ fDesktop->LockSingleWindow();
 			link.Read<bool>(&inverse);
 
 			shape_data shape;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&shape.opCount);
-			link.Read<int32>(&shape.ptCount);
+			if (link.Read<int32>(&shape.ptCount) != B_OK
+				|| !valid_count(shape.opCount, sizeof(uint32))
+				|| !valid_count(shape.ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
 			shape.opList = new(nothrow) uint32[shape.opCount];
@@ -2732,6 +2782,14 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	set_line_clipping(drawingEngine, fCurrentView);
+
+	// Display scaling: a mask is made for the map of what draws. That is
+	// another one after a move, and when Painter took over or let go.
+	if (fCurrentView->GetAlphaMask() != NULL
+		&& !fCurrentView->GetAlphaMask()->R5HasMap(drawingEngine->R5Map()))
+		_UpdateDrawState(fCurrentView);
+
 	// 7 Dec 2026 (audit A1-1): around a picture's playback, the GPU
 	// drawing's memory guard may wait between two drawing calls of this
 	// message. For that wait it lets go of the Desktop's read lock and the
@@ -2783,6 +2841,7 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			window->_UpdateCurrentDrawingRegion();
 			pause->engine->ConstrainClippingRegion(
 				&window->fCurrentDrawingRegion);
+			set_line_clipping(pause->engine, window->fCurrentView);
 			// a layer's picture holds the view's state meanwhile
 			// (Layer::RenderToBitmap()); Canvas::BlendLayer() sets it
 			// again itself
@@ -3203,7 +3262,13 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
@@ -3231,7 +3296,13 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON_GRADIENT)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
@@ -3263,8 +3334,15 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			uint32* opList = new(nothrow) uint32[opCount];
 			BPoint* ptList = new(nothrow) BPoint[ptCount];
@@ -3302,8 +3380,15 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			uint32* opList = new(nothrow) uint32[opCount];
 			BPoint* ptList = new(nothrow) BPoint[ptCount];
@@ -3428,6 +3513,12 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				|| info.stringLength <= 0) {
 				break;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (info.stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 4096> string(
@@ -3465,10 +3556,22 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 stringLength;
 			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!valid_count(glyphCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 512> string(
@@ -3860,7 +3963,13 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			BPoint* pointList = new(nothrow) BPoint[pointCount];
 			if (link.Read(pointList, pointCount * sizeof(BPoint)) >= B_OK) {
@@ -3999,7 +4108,13 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON_GRADIENT)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			ArrayDeleter<BPoint> pointList(new(nothrow) BPoint[pointCount]);
 			if (link.Read(pointList.Get(), pointCount * sizeof(BPoint)) != B_OK)
@@ -4023,8 +4138,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			ArrayDeleter<uint32> opList(new(std::nothrow) uint32[opCount]);
 			ArrayDeleter<BPoint> ptList(new(std::nothrow) BPoint[ptCount]);
@@ -4176,6 +4298,12 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			ViewDrawStringInfo info;
 			if (link.Read<ViewDrawStringInfo>(&info) != B_OK)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (info.stringLength <= 0 || info.stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			char* string = (char*)malloc(info.stringLength + 1);
 			if (string == NULL)
@@ -4218,10 +4346,22 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 stringLength;
 			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!valid_count(glyphCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 512> string(
@@ -4271,8 +4411,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			BStackOrHeapArray<uint32, 512> opList(opCount);
 			BStackOrHeapArray<BPoint, 512> ptList(ptCount);
@@ -4315,8 +4462,11 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				if (pictureToDraw != NULL) {
 					// We need to make a copy of the picture, since it can
 					// change after it has been drawn
-					BReference<ServerPicture> copy(App()->CreatePicture(pictureToDraw), true);
-					int32 subPictureIndex = picture->NestPicture(copy);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+					int32 subPictureIndex = picture->NestCopy(pictureToDraw, App());
+// SPDX-SnippetEnd
 					if (subPictureIndex >= 0)
 						picture->WriteDrawPicture(where, subPictureIndex);
 				}
@@ -4326,26 +4476,24 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 
 		case AS_VIEW_SET_CLIP_REGION:
 		{
-			int32 rectCount;
-			status_t status = link.Read<int32>(&rectCount);
-				// a negative count means no
-				// region for the current draw state,
-				// but an *empty* region is actually valid!
-				// even if it means no drawing is allowed
-
-			if (status < B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The same layout as for drawing on the screen: whether there is
+			// a region, and then the region (#5950). An empty one is valid and
+			// means that nothing may be drawn.
+			bool hasClipRegion;
+			if (link.Read<bool>(&hasClipRegion) != B_OK)
 				break;
 
-			if (rectCount >= 0) {
-				// we are supposed to set the clipping region
+			if (hasClipRegion) {
 				BRegion region;
-				if (rectCount > 0 && link.ReadRegion(&region) < B_OK)
+				if (link.ReadRegion(&region) != B_OK)
 					break;
 				picture->WriteSetClipping(region);
-			} else {
-				// we are supposed to clear the clipping region
+			} else
 				picture->WriteClearClipping();
-			}
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -4367,8 +4515,11 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (pictureToClip != NULL) {
 				// We need to make a copy of the picture, since it can
 				// change after it has been drawn
-				BReference<ServerPicture> copy(App()->CreatePicture(pictureToClip), true);
-				int32 subPictureIndex = picture->NestPicture(copy);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+				int32 subPictureIndex = picture->NestCopy(pictureToClip, App());
+// SPDX-SnippetEnd
 				if (subPictureIndex >= 0)
 					picture->WriteClipToPicture(subPictureIndex, where, inverse);
 			}
@@ -4392,8 +4543,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<bool>(&inverse);
 
 			shape_data shape;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&shape.opCount);
-			link.Read<int32>(&shape.ptCount);
+			if (link.Read<int32>(&shape.ptCount) != B_OK
+				|| !valid_count(shape.opCount, sizeof(uint32))
+				|| !valid_count(shape.ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
 			shape.opList = new(nothrow) uint32[shape.opCount];
@@ -4583,6 +4741,11 @@ ServerWindow::_MessageLooper()
 		int32 messagesProcessed = 0;
 		bigtime_t processingStart = system_time();
 		bool lockedDesktopSingleWindow = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool viewsMoved = false;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			if (code == AS_DELETE_WINDOW || code == kMsgQuitLooper) {
@@ -4646,6 +4809,13 @@ ServerWindow::_MessageLooper()
 			bigtime_t dispatchStart = system_time();
 #endif
 			_DispatchMessage(code, receiver);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			viewsMoved |= code == AS_VIEW_HIDE || code == AS_VIEW_SHOW
+				|| code == AS_VIEW_MOVE_TO || code == AS_VIEW_RESIZE_TO
+				|| code == AS_VIEW_SCROLL || code == AS_VIEW_DELETE;
+			// SPDX-SnippetEnd
 
 #ifdef PROFILE_MESSAGE_LOOP
 			if (code >= 0 && code < AS_LAST_CODE) {
@@ -4689,6 +4859,31 @@ ServerWindow::_MessageLooper()
 			}
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #6055, #6007: the glass follows its views, and the mouse wheel goes to
+		// the view that is under the pointer now. Once for all the messages
+		// above, as a layout moves many views, and only when it is another one.
+		if (viewsMoved && !quitLoop) {
+			Compositor* compositor = fDesktop->GetCompositor();
+			fDesktop->LockSingleWindow();
+			const bool glassMoved = compositor != NULL
+				&& compositor->GlassAreaMoved(fWindow.Get());
+			const bool otherView
+				= fDesktop->R5OtherViewUnderMouse(fWindow.Get());
+			fDesktop->UnlockSingleWindow();
+
+			if (otherView)
+				fDesktop->R5SendFakeMouseMoved(fWindow.Get());
+			if (glassMoved) {
+				fDesktop->LockAllWindows();
+				compositor->ClippingChanged();
+				fDesktop->UnlockAllWindows();
+			}
+		}
+		// SPDX-SnippetEnd
+
 		Unlock();
 
 // SPDX-SnippetBegin
@@ -4727,6 +4922,9 @@ ServerWindow::ScreenChanged(const BMessage* message)
 		BMessage client(*message);
 		client.ReplaceRect("frame",
 			fDesktop->VirtualScreen().R5ToClient(frame));
+		// display scaling: for a program that makes its own bitmaps
+		// (r5_window_scale() in R5UI.h)
+		client.AddFloat("r5:scale", fWindow->R5Map().scale);
 		SendMessageToClient(&client);
 	} else
 		SendMessageToClient(message);
@@ -4804,15 +5002,37 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	// learns the front buffer, so it never writes what the compositor
 	// still writes.
 	Compositor* compositor = fDesktop->GetCompositor();
+	RenderingBuffer* directBuffer = fDesktop->HWInterface()->FrontBuffer();
+	BRegion scaledRegion;
+	if (fDesktop->VirtualScreen().R5IsScaled()) {
+		// Display scaling (owner, 24 Dec 2026): the program gets its own
+		// memory in logical units and the compositor goes on.
+		bool starts = (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START;
+		compositor = NULL;
+		directBuffer = fDesktop->R5DirectBuffer(starts);
+		if (directBuffer == NULL)
+			return;
+		// not the units outside the screen (Desktop::_R5EdgeUnits()):
+		// the memory has none for them
+		BRegion memory(BRect(0, 0, (float)directBuffer->Width() - 1,
+			(float)directBuffer->Height() - 1));
+		scaledRegion = fWindow->VisibleContentRegion();
+		scaledRegion.IntersectWith(&memory);
+	}
 	if (compositor != NULL
 		&& (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START)
 		compositor->DirectAccessStarting();
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
-		fDesktop->HWInterface()->FrontBuffer(), fWindow->Frame(),
-		fWindow->VisibleContentRegion());
+		directBuffer, fWindow->Frame(),
+		fDesktop->VirtualScreen().R5IsScaled()
+			? scaledRegion : fWindow->VisibleContentRegion());
+// SPDX-SnippetEnd
 
 	if (status != B_OK) {
 		char errorString[256];
@@ -4837,6 +5057,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 		compositor->DirectAccessChanged(fWindow.Get(),
 			fIsDirectlyAccessing && fDirectWindowInfo.IsSet());
 	}
+	fDesktop->R5DirectAccessChanged();
 // SPDX-SnippetEnd
 }
 
@@ -4887,7 +5108,12 @@ ServerWindow::_UpdateDrawState(View* view)
 		BPoint leftTop(0, 0);
 		if (view->GetAlphaMask() != NULL) {
 			view->LocalToScreenTransform().Apply(&leftTop);
-			view->GetAlphaMask()->SetCanvasGeometry(leftTop, view->Bounds());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			view->GetAlphaMask()->SetCanvasGeometry(leftTop, view->Bounds(),
+				drawingEngine->R5Map());
+// SPDX-SnippetEnd
 			leftTop = BPoint(0, 0);
 		}
 		view->PenToScreenTransform().Apply(&leftTop);

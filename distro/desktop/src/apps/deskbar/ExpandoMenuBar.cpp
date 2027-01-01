@@ -189,6 +189,18 @@ TExpandoMenuBar::MessageReceived(BMessage* message)
 			message->FindString("name", &name);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// BuildItems() may have read the list with this application in it
+			// while this message was waiting.
+			if (teams == NULL || _HasTeamOf(*teams)) {
+				delete teams;
+				delete icon;
+				break;
+			}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			AddTeam(teams, icon, const_cast<char*>(name), strdup(signature));
@@ -199,6 +211,20 @@ TExpandoMenuBar::MessageReceived(BMessage* message)
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float deltaY = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a finger on a touch screen says how far it moved
+			if (message->FindFloat("be:wheel_pixel_delta_y", &deltaY)
+					== B_OK) {
+				TInlineScrollView* scroller
+					= dynamic_cast<TInlineScrollView*>(Parent());
+				if (scroller != NULL && scroller->HasScrollers()
+					&& deltaY != 0)
+					scroller->ScrollBy(deltaY);
+				return;
+			}
+			// SPDX-SnippetEnd
 			message->FindFloat("be:wheel_delta_y", &deltaY);
 			if (deltaY == 0)
 				return;
@@ -627,6 +653,27 @@ TExpandoMenuBar::BuildItems()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The items measured their labels when they were made.
+void
+TExpandoMenuBar::FontsChanged()
+{
+	for (int32 i = 0; i < CountItems(); i++) {
+		BMenuItem* item = ItemAt(i);
+		if (TTeamMenuItem* team = dynamic_cast<TTeamMenuItem*>(item))
+			team->FontsChanged();
+		else if (TWindowMenuItem* window
+				= dynamic_cast<TWindowMenuItem*>(item)) {
+			window->FontsChanged();
+		}
+	}
+	InvalidateLayout();
+}
+// SPDX-SnippetEnd
+
+
 bool
 TExpandoMenuBar::InDeskbarMenu(BPoint loc) const
 {
@@ -750,6 +797,27 @@ TExpandoMenuBar::AddTeam(BList* team, BBitmap* icon, char* name,
 	SizeWindow(1);
 	Window()->UpdateIfNeeded();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Whether one of these teams has an item already.
+bool
+TExpandoMenuBar::_HasTeamOf(const BList& teams) const
+{
+	for (int32 i = CountItems() - 1; i >= 0; i--) {
+		TTeamMenuItem* item = dynamic_cast<TTeamMenuItem*>(ItemAt(i));
+		if (item == NULL)
+			continue;
+		for (int32 j = teams.CountItems() - 1; j >= 0; j--) {
+			if (item->Teams()->HasItem(teams.ItemAt(j)))
+				return true;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void

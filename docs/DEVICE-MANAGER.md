@@ -19,7 +19,7 @@ Haiku's Devices code is built from `src/apps/devices` without changes: `dm_wrapp
 - **Action**: Properties, Turn off driver / Turn on driver, Scan for hardware changes, Turned-off drivers.
 - **File**: Export > Full details (every device under its type, with all its properties) or Device tree (as connected, indented one step per level). Plain UTF-8 text.
 - Groups by type: Cameras, Disk drives, Display adapters, Human interface devices, Network adapters, Other devices, Other system devices, Processors, Sound video and game controllers, Storage controllers, System devices, Universal Serial Bus controllers. Groups start folded, except Other devices.
-- The list follows plug-in and unplug. The device manager sends no notifications and watching `/dev` did not report a USB keyboard in QEMU, so every 2 seconds Device Manager compares the node ids of the tree (`TreeSignature()`, no attributes read). After a change it waits 500 ms and reads the tree again. Selection and folded groups stay.
+- The list follows plug-in and unplug. The device manager sends no notifications and watching `/dev` did not report a USB keyboard in QEMU, so every 2 seconds Device Manager compares the node ids of the tree (`TreeSignature()`, no attributes read). After a change it waits 500 ms and reads the tree again. Selection, folded groups and the place in the list stay.
 
 Hidden unless Show hidden devices: the nodes between a device and its driver, such as a bus driver's own node, an ATA channel's SCSI bus or a virtio device. They take the group of their device. A plain node directly under the computer is a system device.
 
@@ -27,10 +27,11 @@ Not shown: the nodes that only carry a driver (a driver node whose path is its p
 
 ## Which driver serves a device
 
-The kernel's `DM_GET_DRIVER_PATH` returns the node's own module, or the module of a child under `drivers/`. Device Manager adds two sources:
+The kernel's `DM_GET_DRIVER_PATH` returns the node's own module, or the module of a child under `drivers/`. Device Manager adds three sources:
 
 1. **Legacy reservation.** A legacy PCI driver that calls `reserve_device()` (FreeBSD network drivers, HDA and other audio) adds a `legacy_driver` child with the driver's name. Device Manager takes that name and finds the file in `add-ons/kernel/drivers/bin` (system, then non-packaged, then the person's).
 2. **Graphics.** Graphics drivers do not reserve. Most name their entry `/dev/graphics/<driver>_BBDDFF` (bus, device, function in hex, for example `radeon_hd_040000`). Device Manager matches that to the PCI device. `/dev/graphics/vesa` or `framebuffer` is given to the display controller when there is exactly one without a driver.
+3. **The maker's driver.** A card that Linux's `i915` or `amdgpu` draws on (`docs/design/GPU-LINUX-CORE.md`) keeps the name of its screen driver in `/dev` and in the log. `r5_get_gpu_activity()` says which driver draws, and the card is found by its PCI ids. The Driver tab then says "Intel driver (i915)", with the file `intel_gpu` or `amd_gpu`.
 
 A bus, the root or an ACPI node served by a system module counts as working.
 
@@ -50,9 +51,11 @@ USB device drivers in Haiku do not attach to a device node, so Device Manager ca
 One window per device, with tabs:
 
 - **General**: type, manufacturer, location (PCI bus/device/function, the ACPI path, or the parent), status sentence.
-- **Driver**: driver name, file, size, date, and from the driver's package the package name, version and license. Driver details lists the file and the `/dev` paths. Turn off driver / Turn on driver.
-- **Details**: every attribute of the node, one per menu item, values one per row. Cmd+C copies.
+- **Driver**: driver name, provider (Intel or AMD for their own driver, R5 for a driver in the system's package, otherwise who the package names), file, size, date, and from the driver's package the package name, version and license. Driver details lists the file and the `/dev` paths. Turn off driver / Turn on driver.
+- **Details**: every attribute of the node, one per menu item, values one per row. Cmd+C copies the selected value, or the selected text on the other tabs.
 - **Events**: the last 50 lines of `/var/log/syslog` (the last 2 MiB of the file) that name the driver or one of the device's `/dev` paths, newest first.
+
+A thread reads the driver file, its package and the log (`_StartReading()`); the window shows the answer to its last request. The lines on Events do not wrap, so the scroll view around them has a smallest size of its own. Without it the longest line sets the smallest width of all four tabs, and their right edge falls outside the window.
 
 Not built: a Resources tab. User space has no call that reports a device's IRQ, I/O ports or memory ranges. That needs a kernel addition (for example PCI attributes on the node) and its own boot test.
 

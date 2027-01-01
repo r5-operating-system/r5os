@@ -94,23 +94,19 @@ static const uint8 kMaxPortRearms = 3;
 
 
 Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
-	usb_device_descriptor &desc, int8 deviceAddress, usb_speed speed,
+	usb_device_descriptor &desc, int8 deviceAddress, uint8 devicePort, usb_speed speed,
 	uint8 depth, void *controllerCookie)
-	:	Device(parent, hubAddress, hubPort, desc, deviceAddress, speed,
+	:	Device(parent, hubAddress, hubPort, desc, deviceAddress, devicePort, speed,
 			depth, controllerCookie),
 		fInterruptPipe(NULL),
-		fPortCount(0),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		fPowerOnToPowerGood(0),
-		// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
-		fEnumeratingPort(0)
-		// SPDX-SnippetEnd
+		fPortCount(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPowerOnToPowerGood = 0;
+	// SPDX-SnippetEnd
+
 	TRACE("creating hub\n");
 
 	// SPDX-SnippetBegin
@@ -324,6 +320,117 @@ Hub::PortOf(const Device* child) const
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The speed of the device on a port, from the last port status read. (Was
+	part of Explore() in Haiku.)
+*/
+usb_speed
+Hub::_PortSpeed(uint8 index) const
+{
+	usb_speed speed;
+
+	// PORT_STATUS_LOW_SPEED and PORT_STATUS_SS_POWER are the same, but
+	// PORT_STATUS_POWER will not be set for SS devices, hence this somewhat
+	// convoluted logic.
+	const uint16 status = fPortStatus[index].status;
+	if ((status & PORT_STATUS_POWER) != 0) {
+		if ((status & PORT_STATUS_HIGH_SPEED) != 0)
+			speed = USB_SPEED_HIGHSPEED;
+		else if ((status & PORT_STATUS_LOW_SPEED) != 0)
+			speed = USB_SPEED_LOWSPEED;
+		else
+			speed = USB_SPEED_FULLSPEED;
+	} else {
+		// This must be a SuperSpeed device, which will simply inherit our
+		// speed.
+		speed = Speed();
+	}
+	return speed > Speed() ? Speed() : speed;
+}
+
+
+void
+Hub::_ClearConnectionChange(uint8 index)
+{
+	DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
+		USB_REQUEST_CLEAR_FEATURE, C_PORT_CONNECTION, index + 1, 0, NULL, 0,
+		NULL);
+}
+
+
+/*!	A hub that was reset has its ports without power. This is what the
+	constructor does with a new one.
+*/
+status_t
+Hub::ResumePorts()
+{
+	if (Speed() >= USB_SPEED_SUPERSPEED && Depth() > 0) {
+		status_t status = DefaultPipe()->SendRequest(
+			USB_REQTYPE_DEVICE_OUT | USB_REQTYPE_CLASS,
+			USB_REQUEST_SET_HUB_DEPTH, Depth() - 1, 0, 0, NULL, 0, NULL);
+		if (status != B_OK)
+			return status;
+	}
+
+	snooze(USB_DELAY_HUB_POWER_UP);
+	for (int32 i = 0; i < fPortCount; i++) {
+		status_t status = DefaultPipe()->SendRequest(
+			USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT, USB_REQUEST_SET_FEATURE,
+			PORT_POWER, i + 1, 0, NULL, 0, NULL);
+		if (status != B_OK)
+			return status;
+	}
+	snooze(fPowerOnToPowerGood * 2000);
+	return B_OK;
+}
+
+
+/*!	Waits until \a child is connected again and resets its port, so that it
+	listens to the address it gets next. That there is a device again says
+	nothing about which one; the caller compares it.
+*/
+status_t
+Hub::ResumePort(const Device* child, bigtime_t connectUntil)
+{
+	uint8 port = PortOf(child);
+	if (port == 0)
+		return B_ENTRY_NOT_FOUND;
+	const uint8 index = port - 1;
+
+	while (true) {
+		status_t status = UpdatePortStatus(index);
+		if (status != B_OK)
+			return status;
+		if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) != 0)
+			break;
+		if (system_time() >= connectUntil)
+			return B_DEV_NOT_READY;
+		snooze(50000);
+	}
+
+	status_t status = _DebouncePort(index);
+	if (status == B_OK)
+		status = ResetPort(index);
+	if (status == B_OK)
+		status = UpdatePortStatus(index);
+	if (status != B_OK)
+		return status;
+	if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) == 0
+		|| (fPortStatus[index].status & PORT_STATUS_ENABLE) == 0
+		|| _PortSpeed(index) != child->Speed()) {
+		return B_DEV_NOT_READY;
+	}
+
+	// A change that is left would make Explore() take the device for a new
+	// one.
+	_ClearConnectionChange(index);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Hub::UpdatePortStatus(uint8 index)
 {
@@ -342,8 +449,83 @@ Hub::UpdatePortStatus(uint8 index)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 Hub::ResetPort(uint8 index)
+{
+	// A hub may disable a port again right after its reset (the enable
+	// change set; seen with a low speed keyboard behind a Genesys hub). Such
+	// a port gets another reset, like in Linux' hub_port_reset(), and a port
+	// that stays disabled is not addressed: a VL805 (Raspberry Pi 4) that ran
+	// an Address Device for a device behind a disabled port fails every later
+	// one for a low or full speed device with a Context State error, until
+	// the next boot. The root hubs of the older controllers are left out: an
+	// EHCI port stays disabled after the reset of a full speed device on
+	// purpose, as that one goes to a companion controller. An xHCI root port
+	// has no such excuse. One that is still disabled after its reset has a
+	// device that did not come up: typically a high speed one whose
+	// handshake the port does not see through (cable, connector), which the
+	// controller reports as gone at the end of the reset and as back at full
+	// speed a moment later. Addressing it then only fails ("unable to set
+	// address"), every time.
+	// R5: only the first setup attempt of a connection gets the extra
+	// resets. A port that failed already is in Explore()'s own retry and
+	// power cycle rounds, which would otherwise multiply them, and a dead
+	// port could hold up exploring the hub for seconds.
+	static const int32 kResetTries = 5;
+	const int32 tries = fFailedAttempts[index] == 0
+		&& fPowerCycleAttempts[index] == 0 ? kResetTries : 1;
+	const bool rootHub = GetBusManager()->GetRootHub() == this;
+	const bool checked = !rootHub
+		|| strcmp(GetBusManager()->TypeName(), "xhci") == 0;
+	status_t result = B_ERROR;
+	for (int32 try_ = 0; try_ < tries; try_++) {
+		result = _ResetPortOnce(index);
+		if (result != B_OK || !checked)
+			return result;
+
+		result = UpdatePortStatus(index);
+		if (result != B_OK)
+			return result;
+
+		if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) == 0
+			|| (fPortStatus[index].status & PORT_STATUS_ENABLE) != 0)
+			return B_OK;
+
+		TRACE("port %d: not enabled after the reset (%#x, %#x), resetting it "
+			"again\n", index, fPortStatus[index].status,
+			fPortStatus[index].change);
+		if ((fPortStatus[index].change & PORT_STATUS_ENABLE) != 0) {
+			DefaultPipe()->SendRequest(USB_REQTYPE_CLASS
+				| USB_REQTYPE_OTHER_OUT, USB_REQUEST_CLEAR_FEATURE,
+				C_PORT_ENABLE, index + 1, 0, NULL, 0, NULL);
+		}
+		snooze(USB_DELAY_PORT_RESET_LONG);
+	}
+
+	if (rootHub) {
+		// what Linux says "Cannot enable. Maybe the USB cable is bad?" about
+		TRACE_ALWAYS("port %d: the device does not come up after a reset "
+			"(%" B_PRId32 " tries); the cable or the port may not carry its "
+			"speed\n", index, tries);
+	} else {
+		TRACE_ERROR("port %d stays disabled after %" B_PRId32 " resets\n",
+			index, tries);
+	}
+	return B_DEV_NOT_READY;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+status_t
+Hub::_ResetPortOnce(uint8 index)
+// SPDX-SnippetEnd
 {
 	status_t result = DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
 		USB_REQUEST_SET_FEATURE, PORT_RESET, index + 1, 0, NULL, 0, NULL);
@@ -516,6 +698,21 @@ Hub::Explore(change_item **changeList)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// Its driver no longer knows what this is (usb_disk after a sleep). The
+		// old device goes first. The next pass sees a connected port without a
+		// device and sets it up: by then the controller has given up the old
+		// slot, without which it does not address the new one.
+		if (fChildren[i] != NULL && fChildren[i]->IsToAddAgain()) {
+			TRACE_ALWAYS("port %" B_PRId32 ": adding the device again\n", i);
+			fChildren[i]->Changed(changeList, false);
+			fChildren[i] = NULL;
+			continue;
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// A warm reset leaves the device without its address, so it is
 		// enumerated again.
 		// SPDX-SnippetEnd
@@ -535,6 +732,12 @@ Hub::Explore(change_item **changeList)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (fChildren[i] != NULL
+			&& (fPortStatus[i].status & PORT_STATUS_CONNECTION) == 0) {
+			// The device is gone. The change can have been cleared already, by
+			// _DebouncePort() for a device that did not stay.
+			fPortStatus[i].change |= PORT_STATUS_CONNECTION;
+		}
 		bool freshConnection = (fPortStatus[i].change & PORT_STATUS_CONNECTION)
 			!= 0;
 		// SPDX-SnippetEnd
@@ -554,6 +757,18 @@ Hub::Explore(change_item **changeList)
 			if (fPortStatus[i].status & PORT_STATUS_CONNECTION) {
 				// new device attached!
 				TRACE_ALWAYS("port %" B_PRId32 ": new device connected\n", i);
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The old one is gone, also when the new one does not come up.
+				if (fChildren[i] != NULL) {
+					TRACE_ERROR("new device on a port that is already in "
+						"use\n");
+					fChildren[i]->Changed(changeList, false);
+					fChildren[i] = NULL;
+				}
+				// SPDX-SnippetEnd
 
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -588,33 +803,11 @@ Hub::Explore(change_item **changeList)
 						break;
 					}
 
-					if (fChildren[i] != NULL) {
-						TRACE_ERROR("new device on a port that is already in "
-							"use\n");
-						fChildren[i]->Changed(changeList, false);
-						fChildren[i] = NULL;
-					}
-
-					// Determine the device speed.
-					usb_speed speed;
-
-					// PORT_STATUS_LOW_SPEED and PORT_STATUS_SS_POWER are the
-					// same, but PORT_STATUS_POWER will not be set for SS
-					// devices, hence this somewhat convoluted logic.
-					if ((fPortStatus[i].status & PORT_STATUS_POWER) != 0) {
-						if ((fPortStatus[i].status & PORT_STATUS_HIGH_SPEED) != 0)
-							speed = USB_SPEED_HIGHSPEED;
-						else if ((fPortStatus[i].status & PORT_STATUS_LOW_SPEED) != 0)
-							speed = USB_SPEED_LOWSPEED;
-						else
-							speed = USB_SPEED_FULLSPEED;
-					} else {
-						// This must be a SuperSpeed device, which will
-						// simply inherit our speed.
-						speed = Speed();
-					}
-					if (speed > Speed())
-						speed = Speed();
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					usb_speed speed = _PortSpeed(i);
+					// SPDX-SnippetEnd
 
 					// either let the device inherit our addresses (if we are
 					// already potentially using a transaction translator) or
@@ -627,18 +820,8 @@ Hub::Explore(change_item **changeList)
 						hubPort = i + 1;
 					}
 
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
-					fEnumeratingPort = i + 1;
-					// SPDX-SnippetEnd
 					Device *newDevice = GetBusManager()->AllocateDevice(this,
-						hubAddress, hubPort, speed);
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
-					fEnumeratingPort = 0;
-					// SPDX-SnippetEnd
+						hubAddress, hubPort, i + 1, speed);
 
 					if (newDevice) {
 						newDevice->Changed(changeList, true);
@@ -785,6 +968,41 @@ Hub::Explore(change_item **changeList)
 			DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
 				USB_REQUEST_CLEAR_FEATURE, C_PORT_OVER_CURRENT, i + 1,
 				0, NULL, 0, NULL);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// At an over-current a hub switches the port's power off (all of
+			// them with ganged power switching, like the VIA hub of a
+			// Raspberry Pi 4), an xHCI root port clears PP. The port stays
+			// dead until software powers it again, and what was on it lost
+			// its address. Once the over-current is gone, power the port
+			// again after a pause, like Linux' port_event() does; what comes
+			// back is enumerated as a new device.
+			if ((fPortStatus[i].status & PORT_STATUS_OVER_CURRENT) == 0
+				&& (fPortStatus[i].status
+					& (PORT_STATUS_POWER | PORT_STATUS_SS_POWER)) == 0) {
+				if (fChildren[i] != NULL) {
+					TRACE_ALWAYS("port %" B_PRId32 ": the device lost its "
+						"power\n", i);
+					fChildren[i]->Changed(changeList, false);
+					fChildren[i] = NULL;
+				}
+				// what comes back is a new connection, as after a removal
+				fFailedAttempts[i] = 0;
+				fPowerCycleAttempts[i] = 0;
+				fRearmCount[i] = 0;
+				snooze(100000);
+				status_t status = DefaultPipe()->SendRequest(
+					USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
+					USB_REQUEST_SET_FEATURE, PORT_POWER, i + 1, 0, NULL, 0,
+					NULL);
+				snooze(fPowerOnToPowerGood * 2000);
+				TRACE_ALWAYS("port %" B_PRId32 ": powered again after the "
+					"over-current: %s\n", i, strerror(status));
+			}
+			// SPDX-SnippetEnd
 		}
 
 		if (fPortStatus[i].change & PORT_STATUS_RESET) {

@@ -2,10 +2,6 @@ msgid ""
 msgstr "Project-Id-Version: application/x-vnd.R5-Aomi\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Aomi"
-msgid "Bookmarks"
-msgstr ""
-
-msgctxt "Aomi"
 msgid "Print…"
 msgstr ""
 
@@ -14,11 +10,35 @@ msgid "Settings…"
 msgstr ""
 
 msgctxt "Aomi"
+msgid "Clear finished"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "The list of pages you visited. Bookmarks stay."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Search address:"
+msgstr ""
+
+msgctxt "Aomi"
 msgid "Private"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Downloads and new bookmarks stay."
+msgid "No program on this computer opens \"%s\" links."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Like R5 (light or dark)"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Forget these sites"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The site took too long to answer."
 msgstr ""
 
 msgctxt "Aomi"
@@ -26,15 +46,15 @@ msgid "Find:"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Actual size"
-msgstr ""
-
-msgctxt "Aomi"
 msgid "Zoom"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Show bookmarks bar"
+msgctxt "Aomi settings"
+msgid "History cleared."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Ads and trackers, your own scripts, and links"
 msgstr ""
 
 msgctxt "Aomi"
@@ -42,35 +62,27 @@ msgid "Bookmark this page"
 msgstr ""
 
 msgctxt "Aomi"
+msgid "Show bookmarks bar"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Clear cookies and site data"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "%s stands for the words you type."
+msgstr ""
+
+msgctxt "Aomi"
 msgid "Private window"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Show menu bar"
+msgid "%d downloads are still running. Closing Aomi stops them."
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Private windows"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Search privately or type an address"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "New window"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Connection: "
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Aomi forgets the history, cookies and site data of this window when you close it."
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Zoom in"
+msgctxt "Aomi settings"
+msgid "Sites that open links"
 msgstr ""
 
 msgctxt "Aomi"
@@ -81,36 +93,44 @@ msgctxt "Aomi"
 msgid "User name:"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "OK"
+msgctxt "Aomi settings"
+msgid "Save downloads to"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Quit"
+msgid "Open this \"%s\" link with %s?"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Where the address field looks up what you type"
 msgstr ""
 
 msgctxt "Aomi"
 msgid "Downloads"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Files you download are listed here."
+msgctxt "Aomi settings"
+msgid "Your own scripts"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Last session"
+msgid "%s of %s"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "protocol not reported"
+msgid "Open"
 msgstr ""
 
-msgctxt "Aomi"
+msgctxt "Aomi settings"
 msgid "Choose…"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Search address:"
+msgctxt "Aomi settings"
+msgid "Search"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Page colours:"
 msgstr ""
 
 msgctxt "Aomi"
@@ -118,35 +138,43 @@ msgid "HTTP/1.1"
 msgstr ""
 
 msgctxt "Aomi"
-msgid ", secure"
+msgid "Open location"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "View source"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "HTTP/2"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Home page:"
+msgid "Download finished"
 msgstr ""
 
 msgctxt "Aomi"
 msgid ", not secure"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Sign in"
+msgctxt "Aomi settings"
+msgid "The new tab page"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Home page"
+msgctxt "Aomi settings"
+msgid "No site opens links in Aomi."
 msgstr ""
 
-msgctxt "Aomi"
-msgid "About Aomi"
+msgctxt "Aomi settings"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Pages"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "When Aomi starts"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Cookies and site data"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Private windows"
 msgstr ""
 
 msgctxt "Aomi"
@@ -157,12 +185,20 @@ msgctxt "Aomi"
 msgid ", certificate error"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Show home button"
+msgctxt "Aomi settings"
+msgid "Block ads and trackers"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Cancel"
+msgid "The site could not be reached."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Starting…"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Show the menu bar"
 msgstr ""
 
 msgctxt "Aomi"
@@ -170,35 +206,31 @@ msgid "Edit"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Close tab"
+msgid "Allow"
 msgstr ""
 
 msgctxt "Aomi"
 msgid "Reinstall the r5servo package and open Aomi again."
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Manage bookmarks"
+msgctxt "Aomi settings"
+msgid "General"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "View"
+msgctxt "Aomi settings"
+msgid "Downloads"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Defaults"
+msgctxt "Aomi settings"
+msgid "Aomi uses the EasyList and EasyPrivacy lists and downloads them again every few days."
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Search or type an address"
+msgctxt "Aomi settings"
+msgid "Content"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Sign in to %s"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Show all downloads"
+msgctxt "Aomi settings"
+msgid "%d sites open links of a kind in Aomi."
 msgstr ""
 
 msgctxt "Aomi"
@@ -206,11 +238,7 @@ msgid "Private – New tab"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Aomi settings"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Reload"
+msgid "The download stopped."
 msgstr ""
 
 msgctxt "Aomi"
@@ -218,51 +246,55 @@ msgid "Save page as…"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "New private window"
+msgid "Open links"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "New tab page"
+msgid "Files you save from web pages are listed here."
 msgstr ""
 
 msgctxt "Aomi"
-msgid "HTTP/3"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Revert"
-msgstr ""
-
-msgctxt "Aomi"
-msgid "Search the web or type an address"
+msgid "Page could not be loaded"
 msgstr ""
 
 msgctxt "Aomi"
 msgid "WebPositive is still installed and works as usual."
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Start with:"
+msgctxt "Aomi settings"
+msgid "History, private windows and what sites store"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Page zoom:"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Zoom out"
+msgid "Try again"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Run my own scripts and styles"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Home page:"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Servo could not make a drawing surface for this page (EGL)."
+msgid "Open downloads folder"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Save downloads to:"
+msgid "Screenshot"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Technical info"
+msgctxt "Aomi settings"
+msgid "What Aomi opens with, and what the toolbar shows"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "A private window forgets its history, cookies and site data when you close it."
+msgctxt "Aomi settings"
+msgid "Where the files you save from web pages go"
 msgstr ""
 
 msgctxt "Aomi"
@@ -270,7 +302,7 @@ msgid "Password:"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "The web engine could not be started"
+msgid "Show in folder"
 msgstr ""
 
 msgctxt "Aomi"
@@ -278,7 +310,15 @@ msgid "Find in page…"
 msgstr ""
 
 msgctxt "Aomi"
-msgid "Search engine:"
+msgid "A download is still running. Closing Aomi stops it."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The file could not be written. Is the disk full?"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Search with:"
 msgstr ""
 
 msgctxt "Aomi"
@@ -293,10 +333,334 @@ msgctxt "Aomi"
 msgid "History"
 msgstr ""
 
+msgctxt "Aomi settings"
+msgid "The pages from last time"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Close"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Bookmarks"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Downloads and new bookmarks stay."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Actual size"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Show downloads"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Bookmarks in the folder \"Bookmark bar\" are shown here."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Always light"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Show menu bar"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Next"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Connection: "
+msgstr ""
+
+msgctxt "Aomi"
+msgid "New window"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Ask where to save each file"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Search privately or type an address"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Aomi forgets the history, cookies and site data of this window when you close it."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Zoom in"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Leave this page? Changes you made may not be saved."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Don't allow"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "OK"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Quit"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Other"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "protocol not reported"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Done, %s"
+msgstr ""
+
+msgctxt "Aomi"
+msgid ", secure"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "View source"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The site answered with error %d."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "HTTP/2"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Sign in"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Sites that offer a dark look use it in dark mode. Pages also grow with the font size in Appearance."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Scripts (.js) and styles (.css) in this folder run on the pages their @match lines name."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Aomi settings"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "About Aomi"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "This page has nothing to save yet."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Keep Aomi open"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Save screenshot of page…"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Cancelled"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Downloads and new bookmarks stay. Open one with Shift-Command-N."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "History"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "A private window forgets its history, cookies and site data when you close it."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Close tab"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Manage bookmarks"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "View"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Show console"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Search or type an address"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Sign in to %s"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Privacy"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Show the home button"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Reload"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Close Aomi"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "New private window"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Open folder"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Open:"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "HTTP/3"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The download program could not be started."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "One site opens links of a kind in Aomi."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Search the web or type an address"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The screenshot could not be saved: %s"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Toolbar"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "The home page"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Zoom out"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Download failed"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Servo could not make a drawing surface for this page (EGL)."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Light or dark pages, and how large they are"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Clear history"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Aomi does not open \"%s\" links from a web page."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The secure connection failed."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Always dark"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Technical info"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Blocking"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Show the bookmarks bar"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "No downloads yet"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The web engine could not be started"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Sign-ins and site preferences are lost. Aomi clears them when it starts again."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Save files to:"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "%s wants to open \"%s\" links in Aomi.\n\nYou can undo this in Aomi's settings, under Content."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "Use current page"
+msgstr ""
+
+msgctxt "Aomi"
+msgid "Previous"
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "They are cleared when Aomi starts again."
+msgstr ""
+
+msgctxt "Aomi"
+msgid "The site could not be found. Check the connection."
+msgstr ""
+
 msgctxt "Aomi"
 msgid "Private – Aomi"
 msgstr ""
 
-msgctxt "Aomi"
-msgid "Open folder"
+msgctxt "Aomi settings"
+msgid "Text that looks like an address opens that site; anything else is searched."
+msgstr ""
+
+msgctxt "Aomi settings"
+msgid "The bookmarks bar shows the folder \"Bookmark bar\" in your bookmarks."
 msgstr ""

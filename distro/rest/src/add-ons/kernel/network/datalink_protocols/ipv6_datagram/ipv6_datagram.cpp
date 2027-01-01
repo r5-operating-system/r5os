@@ -54,10 +54,41 @@
 struct ipv6_datalink_protocol : net_datalink_protocol {
 	sockaddr_dl	hardware_address;
 	in6_addr	local_address;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool		detached;
+		// the interface was removed, and the device may have another one
+	DoublyLinkedListLink<ipv6_datalink_protocol> link;
+	// SPDX-SnippetEnd
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+typedef DoublyLinkedList<ipv6_datalink_protocol,
+	DoublyLinkedListMemberGetLink<ipv6_datalink_protocol,
+		&ipv6_datalink_protocol::link> > ProtocolList;
+
+static mutex sProtocolsLock;
+static ProtocolList sProtocols;
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void ndp_remove_protocol_entries(net_datalink_protocol* protocol);
+// SPDX-SnippetEnd
 static void ndp_timer(struct net_timer* timer, void* data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t ndp_send_on_link(net_domain* domain, net_interface* interface,
+	net_buffer* buffer);
+// SPDX-SnippetEnd
 
 
 net_buffer_module_info* gBufferModule;
@@ -399,6 +430,38 @@ ndp_entry::ScheduleRemoval()
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the device free for a new interface, see arp_interface_removed(). */
+static void
+ndp_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker locker(sProtocolsLock);
+	ProtocolList::Iterator iterator = sProtocols.GetIterator();
+	while (ipv6_datalink_protocol* protocol = iterator.Next()) {
+		if (protocol->interface != interface)
+			continue;
+
+		iterator.Remove();
+		protocol->detached = true;
+		locker.Unlock();
+
+		// Not with the lock: this waits for a packet that is being received.
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+
+		// The new interface must not wait for a request of the old one. This
+		// takes sCacheLock: whoever gets it later finds "detached" set, and
+		// makes no new entry for this protocol.
+		ndp_remove_protocol_entries(protocol);
+		return;
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 ndp_init()
 {
@@ -415,6 +478,15 @@ ndp_init()
 	sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6, IPV6_UNICAST_HOPS,
 		&value, sizeof(value));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	// neighbor discovery must not receive its own multicast messages
+	value = 0;
+	sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6, IPV6_MULTICAST_LOOP,
+		&value, sizeof(value));
+	// SPDX-SnippetEnd
+
 	mutex_init(&sCacheLock, "ndp cache");
 
 	sCache = new(std::nothrow) AddressCache();
@@ -423,6 +495,14 @@ ndp_init()
 		return B_NO_MEMORY;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&sProtocolsLock, "ndp protocols");
+	sInterfaceListener.interface_removed = ndp_interface_removed;
+	sStackModule->add_interface_listener(&sInterfaceListener);
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -430,6 +510,13 @@ ndp_init()
 static status_t
 ndp_uninit()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sStackModule->remove_interface_listener(&sInterfaceListener);
+	mutex_destroy(&sProtocolsLock);
+	// SPDX-SnippetEnd
+
 	if (sIPv6Protocol)
 		sIPv6Module->uninit_protocol(sIPv6Protocol);
 
@@ -503,6 +590,34 @@ ndp_update_entry(const in6_addr& protocolAddress, sockaddr_dl* hardwareAddress,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether another address of the interface is in the same group as \a address.
+	The group is made from the last 24 bits. The address that a computer makes for
+	itself often ends the same as its link-local one.
+*/
+static bool
+ndp_shares_group(ipv6_datalink_protocol* protocol, const in6_addr& address)
+{
+	net_interface_address* other = NULL;
+	while (sDatalinkModule->get_next_interface_address(protocol->interface,
+			&other)) {
+		if (other->local == NULL || other->local->sa_family != AF_INET6)
+			continue;
+
+		const in6_addr& otherAddress = ((sockaddr_in6*)other->local)->sin6_addr;
+		if (!(otherAddress == address) && memcmp(&otherAddress.s6_addr[13],
+				&address.s6_addr[13], 3) == 0) {
+			sDatalinkModule->put_interface_address(other);
+			return true;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 static void
 ndp_remove_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 	bool updateLocalAddress)
@@ -524,10 +639,17 @@ ndp_remove_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 		memcpy(&mreq.ipv6mr_multiaddr, &multicast.sin6_addr, sizeof(in6_addr));
 		mreq.ipv6mr_interface = protocol->interface->index;
 
-		if (sIPv6Protocol != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// When the whole interface goes down, all of them go.
+		const bool keep = updateLocalAddress
+			&& ndp_shares_group(protocol, inetAddress);
+		if (sIPv6Protocol != NULL && !keep) {
 			sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6,
 				IPV6_LEAVE_GROUP, &mreq, sizeof(mreq));
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// TRACE(("%s(): address %s\n", __FUNCTION__, inet6_to_string(inetAddress)));
@@ -547,8 +669,14 @@ ndp_remove_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 		net_interface_address* address = NULL;
 		while (sDatalinkModule->get_next_interface_address(protocol->interface,
 				&address)) {
-			if (address->local == NULL || address->local->sa_family != AF_INET6)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+			// SPDX-License-Identifier: MIT
+			// not the address that is going away
+			if (address->local == NULL || address->local->sa_family != AF_INET6
+				|| ((sockaddr_in6*)address->local)->sin6_addr == inetAddress)
 				continue;
+			// SPDX-SnippetEnd
 
 			memcpy(&protocol->local_address,
 				&((sockaddr_in6*)address->local)->sin6_addr, sizeof(in6_addr));
@@ -614,8 +742,17 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 		mreq.ipv6mr_interface = protocol->interface->index;
 
 		if (sIPv6Protocol != NULL) {
-			sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6,
-				IPV6_JOIN_GROUP, &mreq, sizeof(mreq));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t joined = sIPv6Module->setsockopt(sIPv6Protocol,
+				IPPROTO_IPV6, IPV6_JOIN_GROUP, &mreq, sizeof(mreq));
+			if (joined != B_OK) {
+				dprintf("ipv6_datagram: %s could not join the group of an "
+					"address, others may not find it: %s\n", interface->name,
+					strerror(joined));
+			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -625,6 +762,8 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	locker.Lock();
+	if (protocol->detached)
+		return B_DEVICE_NOT_FOUND;
 
 	if (!tentative && IN6_IS_ADDR_UNSPECIFIED(&protocol->local_address))
 // SPDX-SnippetEnd
@@ -767,11 +906,44 @@ ndp_receive_solicitation(net_buffer* buffer, bool* reuseBuffer)
 	if (sIPv6Protocol == NULL)
 		return B_ERROR;
 
-	*reuseBuffer = true;
-
 	// send the ICMPv6 packet out
 	TRACE(("Sending Neighbor Advertisement\n"));
-	return sIPv6Module->send_data(sIPv6Protocol, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Answer out of the interface the solicitation came in on: with more
+	// than one interface, routing by destination can pick another one, as
+	// it did for our own solicitations. The buffer stays ours if the send
+	// fails.
+	status_t status;
+	net_domain* domain = sIPv6Module->get_domain(sIPv6Protocol);
+	net_interface_address* incoming = buffer->interface_address;
+	net_route* deviceRoute = NULL;
+	if (incoming == NULL) {
+		// The usual case: a solicitation goes to a group, and then only the
+		// device is known.
+		if (sDatalinkModule->get_device_route(domain, buffer->index,
+				&deviceRoute) != B_OK)
+			return B_ERROR;
+		incoming = deviceRoute->interface_address;
+	}
+	if (incoming != NULL && incoming->interface != NULL) {
+		// A solicitation that claims to come from one of our own addresses.
+		// The answer would stay on this host, in a queue, with a pointer to
+		// the address that ndp_send_on_link() has on its stack.
+		if (sDatalinkModule->is_local_address(domain, buffer->destination, NULL,
+				NULL))
+			status = B_BAD_VALUE;
+		else
+			status = ndp_send_on_link(domain, incoming->interface, buffer);
+	} else
+		status = sIPv6Module->send_data(sIPv6Protocol, buffer);
+	if (deviceRoute != NULL)
+		sDatalinkModule->put_route(domain, deviceRoute);
+	if (status == B_OK)
+		*reuseBuffer = true;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -863,6 +1035,47 @@ ndp_receive_data(net_buffer* buffer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Sends the neighbor discovery message in \a buffer out of \a interface,
+	the link its destination is on, whatever the routing table says. The
+	route lives on the stack and takes no lock, as callers may hold
+	sCacheLock.
+*/
+static status_t
+ndp_send_on_link(net_domain* domain, net_interface* interface,
+	net_buffer* buffer)
+{
+	if (sIPv6Protocol == NULL)
+		return B_ERROR;
+
+	net_interface_address address;
+	memset(&address, 0, sizeof(address));
+	address.domain = domain;
+	address.interface = interface;
+
+	net_route route;
+	memset(&route, 0, sizeof(route));
+	route.interface_address = &address;
+
+	return sIPv6Module->send_routed_data(sIPv6Protocol, &route, buffer);
+}
+
+
+/*!	Sends the neighbor solicitation in \a buffer out of the interface of
+	\a protocol. Its destination, a solicited-node multicast address, is on
+	the link of that interface, whatever the routing table says about it.
+*/
+static status_t
+ndp_send_request(ipv6_datalink_protocol* protocol, net_buffer* buffer)
+{
+	return ndp_send_on_link(protocol->domain, protocol->interface, buffer);
+}
+// SPDX-SnippetEnd
+
+
 static void
 ndp_timer(struct net_timer* timer, void* data)
 {
@@ -904,8 +1117,18 @@ ndp_timer(struct net_timer* timer, void* data)
 
 		default:
 		{
-			if (entry->timer_state > NDP_STATE_LAST_REQUEST)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+			// SPDX-License-Identifier: MIT
+			// ndp_remove_protocol_entries() can clear entry->protocol while
+			// this runs without sCacheLock, so read it only once. ~ndp_entry()
+			// waits for this timer before the protocol is deleted, which keeps
+			// the local valid.
+			net_datalink_protocol* protocol
+				= atomic_pointer_get(&entry->protocol);
+			if (entry->timer_state > NDP_STATE_LAST_REQUEST || protocol == NULL)
 				break;
+			// SPDX-SnippetEnd
 
 			TRACE(("  send request for NDP entry %p!\n", entry));
 
@@ -927,11 +1150,14 @@ ndp_timer(struct net_timer* timer, void* data)
 				}
 			}
 
-			if (sIPv6Protocol == NULL)
-				break;
-
-			// we're trying to resolve the address, so keep sending requests
-			status_t status = sIPv6Module->send_data(sIPv6Protocol, request);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+			// SPDX-License-Identifier: MIT
+			// we're trying to resolve the address, so keep sending requests,
+			// out of the interface the entry is for
+			status_t status = ndp_send_request(
+				(ipv6_datalink_protocol*)protocol, request);
+			// SPDX-SnippetEnd
 			if (status < B_OK)
 				gBufferModule->free(request);
 
@@ -1000,13 +1226,6 @@ ndp_start_resolve(ipv6_datalink_protocol* protocol, const in6_addr& address,
 		return B_NO_MEMORY;
 	}
 
-	// this does not work, because multicast for now is only looped back!
-#if FIXME
-	// hack: set to use the correct interface by setting socket option
-	sIPv6Module->setsockopt(sIPv6Protocol, IPPROTO_IPV6, IPV6_MULTICAST_IF,
-		&source->sin6_addr, sizeof(in6_addr));
-#endif
-
 	net_buffer* clone = gBufferModule->clone(buffer, true);
 	if (clone == NULL) {
 		entry->ScheduleRemoval();
@@ -1015,7 +1234,11 @@ ndp_start_resolve(ipv6_datalink_protocol* protocol, const in6_addr& address,
 
 	// send the ICMPv6 packet out
 	TRACE(("Sending Neighbor Solicitation\n"));
-	status = sIPv6Module->send_data(sIPv6Protocol, clone);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	status = ndp_send_request(protocol, clone);
+	// SPDX-SnippetEnd
 	if (status < B_OK) {
 		entry->ScheduleRemoval();
 		return status;
@@ -1047,21 +1270,87 @@ ipv6_datalink_init(net_interface* interface, net_domain* domain,
 		return status;
 
 	ipv6_datalink_protocol* protocol = new(std::nothrow) ipv6_datalink_protocol;
-	if (protocol == NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	if (protocol == NULL) {
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
 		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	memset(&protocol->hardware_address, 0, sizeof(sockaddr_dl));
 	memset(&protocol->local_address, 0, sizeof(in6_addr));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	protocol->interface = interface;
+		// for ndp_interface_removed()
+	protocol->detached = false;
+	MutexLocker locker(sProtocolsLock);
+	sProtocols.Add(protocol);
+	locker.Unlock();
+	// SPDX-SnippetEnd
 	*_protocol = protocol;
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+/*!	Removes and deletes the NDP entries of \a protocol, whose interface is
+	going away: their timer and their queued packets use it. Does what
+	arp_remove_protocol_entries() does for ARP.
+*/
+static void
+ndp_remove_protocol_entries(net_datalink_protocol* protocol)
+{
+	MutexLocker locker(sCacheLock);
+
+	AddressCache::Iterator iterator(sCache);
+	while (iterator.HasNext()) {
+		ndp_entry* entry = iterator.Next();
+		if (entry->protocol != protocol)
+			continue;
+
+		sCache->Remove(entry);
+		entry->flags |= NDP_FLAG_REMOVED;
+		entry->protocol = NULL;
+
+		locker.Unlock();
+		delete entry;
+		locker.Lock();
+
+		iterator.Rewind();
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 ipv6_datalink_uninit(net_datalink_protocol* protocol)
 {
-	sStackModule->unregister_device_handler(protocol->interface->device,
-		B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	ndp_remove_protocol_entries(protocol);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ipv6_datalink_protocol* ndpProtocol = (ipv6_datalink_protocol*)protocol;
+	if (!ndpProtocol->detached) {
+		// Otherwise the handler may already be that of a new interface.
+		MutexLocker locker(sProtocolsLock);
+		sProtocols.Remove(ndpProtocol);
+		locker.Unlock();
+		sStackModule->unregister_device_handler(protocol->interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+	}
+	// SPDX-SnippetEnd
 
 	delete protocol;
  	return B_OK;
@@ -1072,6 +1361,15 @@ static status_t
 ipv6_datalink_send_data(net_datalink_protocol* _protocol, net_buffer* buffer)
 {
 	ipv6_datalink_protocol* protocol = (ipv6_datalink_protocol*)_protocol;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A connection from before the interface was removed must not use the
+	// device of the new one.
+	if (protocol->detached)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 
 	memcpy(buffer->source, &protocol->hardware_address,
 		protocol->hardware_address.sdl_len);
@@ -1085,6 +1383,14 @@ ipv6_datalink_send_data(net_datalink_protocol* _protocol, net_buffer* buffer)
 	} else {
 		MutexLocker locker(sCacheLock);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// again, as ndp_interface_removed() removes the entries with this lock
+		if (protocol->detached)
+			return B_DEVICE_NOT_FOUND;
+
+		// SPDX-SnippetEnd
 		// Lookup destination (we may need to wait for this)
 		ndp_entry* entry = ndp_entry::Lookup(
 			((struct sockaddr_in6*)buffer->destination)->sin6_addr);
@@ -1158,34 +1464,13 @@ ipv6_datalink_change_address(net_datalink_protocol* _protocol,
 			if ((protocol->interface->flags & IFF_UP) != 0) {
 				// Update NDP entry for the local address
 
-				if (newAddress != NULL && newAddress->sa_family == AF_INET6) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-					bool tentative = (address->flags & IFAF_TENTATIVE) != 0;
-					status_t status = ndp_set_local_entry(protocol, newAddress,
-						tentative);
-					if (status != B_OK)
-						return status;
-					if (tentative)
-						break;
-// SPDX-SnippetEnd
-
-					// add IPv6 multicast route (ff00::/8)
-					sockaddr_in6 socketAddress;
-					memset(&socketAddress, 0, sizeof(sockaddr_in6));
-					socketAddress.sin6_family = AF_INET6;
-					socketAddress.sin6_len = sizeof(sockaddr_in6);
-					socketAddress.sin6_addr.s6_addr[0] = 0xff;
-
-					net_route route;
-					memset(&route, 0, sizeof(net_route));
-					route.destination = (sockaddr*)&socketAddress;
-					route.mask = (sockaddr*)&socketAddress;
-					route.flags = 0;
-					sDatalinkModule->add_route(address->domain, &route);
-				}
-
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Forget the old address first, so that the new one can take
+				// its place as the sender of neighbor solicitations. This
+				// also runs when the new address is tentative.
 				if (oldAddress != NULL && oldAddress->sa_family == AF_INET6) {
 					ndp_remove_local_entry(protocol, oldAddress, true);
 
@@ -1203,6 +1488,33 @@ ipv6_datalink_change_address(net_datalink_protocol* _protocol,
 					route.flags = 0;
 					sDatalinkModule->remove_route(address->domain, &route);
 				}
+
+				if (newAddress != NULL && newAddress->sa_family == AF_INET6) {
+					// R5: a tentative address waits for duplicate address
+					// detection before it answers solicitations
+					bool tentative = (address->flags & IFAF_TENTATIVE) != 0;
+					status_t status = ndp_set_local_entry(protocol, newAddress,
+						tentative);
+					if (status != B_OK)
+						return status;
+					if (tentative)
+						break;
+
+					// add IPv6 multicast route (ff00::/8)
+					sockaddr_in6 socketAddress;
+					memset(&socketAddress, 0, sizeof(sockaddr_in6));
+					socketAddress.sin6_family = AF_INET6;
+					socketAddress.sin6_len = sizeof(sockaddr_in6);
+					socketAddress.sin6_addr.s6_addr[0] = 0xff;
+
+					net_route route;
+					memset(&route, 0, sizeof(net_route));
+					route.destination = (sockaddr*)&socketAddress;
+					route.mask = (sockaddr*)&socketAddress;
+					route.flags = 0;
+					sDatalinkModule->add_route(address->domain, &route);
+				}
+				// SPDX-SnippetEnd
 			}
 			break;
 

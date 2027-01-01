@@ -24,6 +24,12 @@
 #include <net_protocol.h>
 #include <net_stack.h>
 #include <NetBufferUtilities.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <NetSecret.h>
+#include <net_stat.h>
+// SPDX-SnippetEnd
 #include <ProtocolUtilities.h>
 
 #include <KernelExport.h>
@@ -201,7 +207,7 @@ struct ipv4_protocol : net_protocol {
 	uint8				multicast_time_to_live;
 	bool				multicast_loopback;
 	uint32				flags;
-	struct sockaddr*	multicast_address; // for IP_MULTICAST_IF
+	struct in_addr		multicast_address; // for IP_MULTICAST_IF
 
 	IPv4MulticastFilter	multicast_filter;
 };
@@ -226,7 +232,20 @@ net_buffer_module_info* gBufferModule;
 static struct net_domain* sDomain;
 static net_datalink_module_info* sDatalinkModule;
 static net_socket_module_info* sSocketModule;
-static int32 sPacketID;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// IP IDs come from one of kPacketIDBuckets counters, picked by a keyed hash
+// of the addresses and the protocol, and offset by that hash: a host only
+// sees the counter its own packets use, shared with a few others at most,
+// instead of one counter that told it how many packets we sent to everybody
+// (RFC 7739; airos-works/haiku#127)
+static const uint32 kPacketIDBuckets = 2048;
+static int32 sPacketIDs[kPacketIDBuckets];
+static net_secret sPacketIDSecret;
+
+// SPDX-SnippetEnd
 static RawSocketList sRawSockets;
 static mutex sRawSocketsLock;
 static mutex sFragmentLock;
@@ -235,6 +254,11 @@ static mutex sMulticastGroupsLock;
 
 typedef MultiHashTable<MulticastStateHash> MulticastState;
 static MulticastState* sMulticastState;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
 
 static net_protocol_module_info* sReceivingProtocol[256];
 static mutex sReceivingProtocolLock;
@@ -259,6 +283,21 @@ RawSocket::RawSocket(net_socket* socket)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static uint16
+next_packet_id(in_addr_t source, in_addr_t destination, uint8 protocol)
+{
+	uint32 data[3] = { source, destination, protocol };
+	uint64 hash = net_secret_hash(sPacketIDSecret, data, sizeof(data));
+
+	return (uint16)(atomic_add(&sPacketIDs[hash % kPacketIDBuckets], 1)
+		+ (uint32)(hash >> 32));
+}
+
+
+// SPDX-SnippetEnd
 //	#pragma mark -
 
 
@@ -472,13 +511,31 @@ FragmentPacket::Reassemble(net_buffer* to)
 	while ((fragment = fFragments.RemoveHead()) != NULL) {
 		if (buffer != NULL) {
 			status_t status;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
 			if (to == fragment) {
 				status = gBufferModule->merge(fragment, buffer, false);
-				buffer = fragment;
+				if (status == B_OK)
+					buffer = fragment;
 			} else
 				status = gBufferModule->merge(buffer, fragment, true);
-			if (status != B_OK)
+
+			if (status != B_OK) {
+				// merge() frees neither buffer on failure. Put the ones we
+				// took back on the list, so that deleting the packet frees
+				// them, except for "to", which the caller frees. If "to"
+				// has not been taken yet, take it off the list for the
+				// same reason.
+				if (buffer != to)
+					fFragments.Add(buffer);
+				if (fragment != to)
+					fFragments.Add(fragment);
+				if (buffer != to && fragment != to)
+					fFragments.Remove(to);
 				return status;
+			}
+				// SPDX-SnippetEnd
 		} else
 			buffer = fragment;
 	}
@@ -618,6 +675,24 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 	net_buffer* buffer = *_buffer;
 	status_t status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	uint16 fragmentOffset = header.FragmentOffset();
+	// Computed in 32 bits: in 16 bits, start + length wraps for an offset
+	// near the end of the 64 KiB range. Checked before a packet is created,
+	// as a new packet only gets its timeout with its first fragment.
+	uint32 start = (uint32)(fragmentOffset & IP_FRAGMENT_OFFSET_MASK) << 3;
+	uint32 headerLength = header.HeaderLength();
+	uint32 totalLength = header.TotalLength();
+	if (totalLength < headerLength)
+		return B_BAD_DATA;
+	uint32 end = start + (totalLength - headerLength);
+	if (start >= end || end > IP_MAXPACKET)
+		return B_BAD_DATA;
+	bool lastFragment = (fragmentOffset & IP_MORE_FRAGMENTS) == 0;
+	// SPDX-SnippetEnd
+
 	struct ipv4_packet_key key;
 	key.source = (in_addr_t)header.source;
 	key.destination = (in_addr_t)header.destination;
@@ -645,19 +720,19 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 		}
 	}
 
-	uint16 fragmentOffset = header.FragmentOffset();
-	uint16 start = (fragmentOffset & IP_FRAGMENT_OFFSET_MASK) << 3;
-	uint16 end = start + header.TotalLength() - header.HeaderLength();
-	bool lastFragment = (fragmentOffset & IP_MORE_FRAGMENTS) == 0;
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
 	TRACE("   Received IPv4 %sfragment of size %d, offset %d.",
-		lastFragment ? "last ": "", end - start, start);
+		lastFragment ? "last ": "", (int)(end - start), (int)start);
 
 	// Remove header unless this is the first fragment
 	if (start != 0)
 		gBufferModule->remove_header(buffer, header.HeaderLength());
 
-	status = packet->AddFragment(start, end, buffer, lastFragment);
+	status = packet->AddFragment((uint16)start, (uint16)end, buffer,
+		lastFragment);
+		// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -701,6 +776,15 @@ send_fragments(ipv4_protocol* protocol, struct net_route* route,
 	uint32 bytesLeft = buffer->size - headerLength;
 	uint32 fragmentOffset = 0;
 	status_t status = B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Reject before allocating anything: the fragment offset granularity
+	// requires the MTU to fit at least one 8-byte fragment besides the header.
+	if (mtu < (uint32)headerLength + 8)
+		return EMSGSIZE;
+	// SPDX-SnippetEnd
 
 	net_buffer* headerBuffer = gBufferModule->split(buffer, headerLength);
 	if (headerBuffer == NULL)
@@ -772,6 +856,35 @@ send_fragments(ipv4_protocol* protocol, struct net_route* route,
 status_t ipv4_receive_data(net_buffer* buffer);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns a reference to an IPv4 address of the interface \a route sends
+	through, for the copy of a multicast packet that is looped back there.
+	The direct route of an interface (SO_BINDTODEVICE) has no local address
+	of its own; any address of the interface will do, as deliver_multicast()
+	goes by the interface.
+*/
+static net_interface_address*
+multicast_loopback_address(net_route* route)
+{
+	net_interface_address* routeAddress = route->interface_address;
+	if (routeAddress->local != NULL)
+		return sDatalinkModule->get_interface_address(routeAddress->local);
+
+	net_interface_address* address = NULL;
+	while (sDatalinkModule->get_next_interface_address(
+			routeAddress->interface, &address)) {
+		if (address->domain == sDomain && address->local != NULL)
+			return address;
+				// the reference goes to the caller
+	}
+
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Delivers the provided \a buffer to all listeners of this multicast group.
 	Does not take over ownership of the buffer.
 */
@@ -821,7 +934,7 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 				// as multicast filters are installed with an IPv4 protocol
 				// reference, we need to go and find the appropriate instance
 				// related to the 'receiving protocol' with module 'module'.
-				protocol = ipProtocol->socket->first_protocol;
+				protocol = socket->first_protocol;
 
 				while (protocol != NULL && protocol->module != module)
 					protocol = protocol->next;
@@ -883,7 +996,12 @@ raw_receive_data(net_buffer* buffer)
 		RawSocket* raw = iterator.Next();
 
 		if (raw->Socket()->protocol == buffer->protocol) {
-			raw->EnqueueClone(buffer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (raw->EnqueueClone(buffer) == ENOBUFS)
+				NET_STAT_INC(gStackModule, raw_receive_buffer_errors);
+			// SPDX-SnippetEnd
 			count++;
 		}
 	}
@@ -1047,6 +1165,14 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 	net_interface* interface, const in_addr* groupAddr,
 	const in_addr* sourceAddr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The groups of a socket change under this lock. The interface was looked
+	// up without it: that takes the lock of the interface list.
+	MutexLocker _(sMulticastGroupsLock);
+
+	// SPDX-SnippetEnd
 	IPv4MulticastFilter& filter = protocol->multicast_filter;
 	IPv4GroupInterface* state = NULL;
 	status_t status = B_OK;
@@ -1076,9 +1202,48 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 		return status;
 
 	status = ipv4_delta_group(state, option, interface, sourceAddr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (option == IP_ADD_SOURCE_MEMBERSHIP && state->IsEmpty()) {
+		// There was no memory for the source. ReturnState() deletes the
+		// state, but does not leave the group.
+		IPv4Multicast::LeaveGroup(state);
+		status = B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 	filter.ReturnState(state);
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Leaves all groups that were joined on \a interface, which is being
+	removed: a group has a pointer to its interface, but no reference. See
+	net_interface_listener.
+*/
+static void
+ipv4_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker _(sMulticastGroupsLock);
+
+	MulticastState::Iterator iterator = sMulticastState->GetIterator();
+	while (iterator.HasNext()) {
+		IPv4GroupInterface* state = iterator.Next();
+		if (state->Interface() != interface)
+			continue;
+
+		state->Drop();
+		state->Parent()->ReturnState(state);
+
+		// the table may have been resized
+		iterator = sMulticastState->GetIterator();
+	}
+}
+// SPDX-SnippetEnd
 
 
 static int
@@ -1137,8 +1302,14 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 	if (interface == NULL)
 		return B_DEVICE_NOT_FOUND;
 
-	return ipv4_delta_membership(protocol, option, interface,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = ipv4_delta_membership(protocol, option, interface,
 		groupAddr, sourceAddr);
+	sDatalinkModule->put_interface(interface);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1153,7 +1324,6 @@ ipv4_generic_delta_membership(ipv4_protocol* protocol, int option,
 
 	const in_addr* groupAddr = &((const sockaddr_in*)_groupAddr)->sin_addr;
 
-	// TODO: this is broken and leaks references
 	net_interface* interface;
 	if (index == 0)
 		interface = get_multicast_interface(protocol, groupAddr);
@@ -1167,8 +1337,14 @@ ipv4_generic_delta_membership(ipv4_protocol* protocol, int option,
 	if (_sourceAddr != NULL)
 		sourceAddr = &((const sockaddr_in*)_sourceAddr)->sin_addr;
 
-	return ipv4_delta_membership(protocol, generic_to_ipv4(option), interface,
-		groupAddr, sourceAddr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = ipv4_delta_membership(protocol, generic_to_ipv4(option),
+		interface, groupAddr, sourceAddr);
+	sDatalinkModule->put_interface(interface);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1188,7 +1364,7 @@ ipv4_init_protocol(net_socket* socket)
 	protocol->multicast_time_to_live = kDefaultMulticastTTL;
 	protocol->multicast_loopback = kDefaultMulticastLoopback;
 	protocol->flags = 0;
-	protocol->multicast_address = NULL;
+	protocol->multicast_address.s_addr = htonl(INADDR_ANY);
 	return protocol;
 }
 
@@ -1207,7 +1383,6 @@ ipv4_uninit_protocol(net_protocol* _protocol)
 ipv4_protocol::~ipv4_protocol()
 {
 	delete raw;
-	delete multicast_address;
 
 	MutexLocker _(sMulticastGroupsLock);
 	multicast_filter.ClearStates();
@@ -1256,18 +1431,24 @@ ipv4_close(net_protocol* _protocol)
 
 	TRACE_SK(protocol, "Close()");
 
+	raw->Socket()->error = ESHUTDOWN;
+
 	MutexLocker locker(sRawSocketsLock);
 	sRawSockets.Remove(raw);
-	delete raw;
-	protocol->raw = NULL;
 
+	raw->WakeAll();
 	return B_OK;
 }
 
 
 void
-ipv4_free(net_protocol* protocol)
+ipv4_free(net_protocol* _protocol)
 {
+	ipv4_protocol* protocol = (ipv4_protocol*)_protocol;
+	RawSocket* raw = protocol->raw;
+
+	protocol->raw = NULL;
+	delete raw;
 }
 
 
@@ -1338,13 +1519,10 @@ ipv4_getsockopt(net_protocol* _protocol, int level, int option, void* value,
 				return B_BAD_VALUE;
 			if (!isDgramOrRaw)
 				return B_NOT_SUPPORTED;
-			struct sockaddr_in defaultAddress;
-			defaultAddress.sin_addr.s_addr = htonl(INADDR_ANY);
-			struct sockaddr_in* address =
-				(struct sockaddr_in*)protocol->multicast_address;
-			if (address == NULL)
-				address = &defaultAddress;
-			if (user_memcpy(value, &address->sin_addr, sizeof(struct in_addr))
+
+			MutexLocker _(sMulticastGroupsLock);
+
+			if (user_memcpy(value, &protocol->multicast_address, sizeof(struct in_addr))
 					!= B_OK) {
 				return B_BAD_ADDRESS;
 			}
@@ -1453,38 +1631,38 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (!isDgramOrRaw)
 				return B_NOT_SUPPORTED;
 
-			struct sockaddr_in* address = new (std::nothrow) sockaddr_in;
-			if (address == NULL)
-				return B_NO_MEMORY;
-
+			struct sockaddr_in address;
 			struct in_addr sin_addr;
-			if (user_memcpy(&sin_addr, value, sizeof(struct in_addr))
-					!= B_OK) {
-				delete address;
+			if (user_memcpy(&sin_addr, value, sizeof(struct in_addr)) != B_OK)
 				return B_BAD_ADDRESS;
-			}
-			fill_sockaddr_in(address, sin_addr.s_addr);
+
+			fill_sockaddr_in(&address, sin_addr.s_addr);
 
 			MutexLocker _(sMulticastGroupsLock);
 
 			// Using INADDR_ANY to remove the previous setting.
-			if (address->sin_addr.s_addr == htonl(INADDR_ANY)) {
-				delete address;
-				delete protocol->multicast_address;
-				protocol->multicast_address = NULL;
+			if (address.sin_addr.s_addr == htonl(INADDR_ANY)) {
+				protocol->multicast_address = address.sin_addr;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				protocol->socket->multicast_device = 0;
+				// SPDX-SnippetEnd
 				return B_OK;
 			}
 
 			struct net_interface* interface
 				= sDatalinkModule->get_interface_with_address(
-					(sockaddr*)address);
-			if (interface == NULL) {
-				delete address;
+					(sockaddr*)&address);
+			if (interface == NULL)
 				return EADDRNOTAVAIL;
-			}
 
-			delete protocol->multicast_address;
-			protocol->multicast_address = (struct sockaddr*)address;
+			protocol->multicast_address = address.sin_addr;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			protocol->socket->multicast_device = interface->device->index;
+			// SPDX-SnippetEnd
 
 			sDatalinkModule->put_interface(interface);
 			return B_OK;
@@ -1514,7 +1692,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&mreq, value, sizeof(ip_mreq)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_delta_membership(protocol, option, &mreq.imr_interface,
 				&mreq.imr_multiaddr, NULL);
 		}
@@ -1530,7 +1707,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&mreq, value, sizeof(ip_mreq_source)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_delta_membership(protocol, option, &mreq.imr_interface,
 				&mreq.imr_multiaddr, &mreq.imr_sourceaddr);
 		}
@@ -1543,7 +1719,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&greq, value, sizeof(group_req)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_generic_delta_membership(protocol, option,
 				greq.gr_interface, &greq.gr_group, NULL);
 		}
@@ -1559,7 +1734,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&greq, value, sizeof(group_source_req)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_generic_delta_membership(protocol, option,
 				greq.gsr_interface, &greq.gsr_group, &greq.gsr_source);
 		}
@@ -1666,7 +1840,13 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		header->header_length = sizeof(ipv4_header) / 4;
 		header->service_type = protocol ? protocol->service_type : 0;
 		header->total_length = htons(buffer->size);
-		header->id = htons(atomic_add(&sPacketID, 1));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		header->id = htons(next_packet_id(source.sin_addr.s_addr,
+			destination.sin_addr.s_addr,
+			protocol ? protocol->socket->protocol : buffer->protocol));
+		// SPDX-SnippetEnd
 		header->fragment_offset = 0;
 		if (protocol != NULL) {
 			if ((protocol->flags & IP_FLAG_DONT_FRAGMENT) != 0)
@@ -1712,34 +1892,35 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		buffer->buffer_flags |= NET_BUFFER_L3_CHECKSUM_VALID;
 	}
 
-	if ((buffer->msg_flags & MSG_MCAST) != 0
-		&& (protocol != NULL && protocol->multicast_loopback)) {
-		// copy an IP multicast packet to the input queue of the loopback
-		// interface
-		net_buffer *loopbackBuffer = gBufferModule->duplicate(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((buffer->msg_flags & MSG_MCAST) != 0 && protocol != NULL
+		&& protocol->multicast_loopback
+		&& ((interface->flags | interface->device->flags) & IFF_LOOPBACK)
+			== 0) {
+		// IP_MULTICAST_LOOP: deliver a copy to the members of the group on
+		// the outgoing interface on this host, as if it had been received
+		// there. On a loopback interface, the packet itself comes back.
+		net_buffer* loopbackBuffer = gBufferModule->duplicate(buffer);
 		if (loopbackBuffer == NULL)
 			return B_NO_MEMORY;
+
 		status_t status = B_ERROR;
-
-		// get the IPv4 loopback address
-		struct sockaddr loopbackAddress;
-		gIPv4AddressModule.get_loopback_address(&loopbackAddress);
-
-		// get the matching interface address if any
-		net_interface_address* address =
-			sDatalinkModule->get_interface_address(&loopbackAddress);
-		if (address == NULL || (address->interface->flags & IFF_UP) == 0) {
-			sDatalinkModule->put_interface_address(address);
-		} else {
+		net_interface_address* address = multicast_loopback_address(route);
+		if (address != NULL) {
 			sDatalinkModule->put_interface_address(
 				loopbackBuffer->interface_address);
 			loopbackBuffer->interface_address = address;
+				// the buffer takes over ownership of the address
 			status = ipv4_receive_data(loopbackBuffer);
 		}
 
 		if (status != B_OK)
 			gBufferModule->free(loopbackBuffer);
 	}
+	// SPDX-SnippetEnd
 
 	TRACE_SK(protocol, "  SendRoutedData(): header chksum: %" B_PRIu32
 		", buffer checksum: %" B_PRIu32,
@@ -1758,7 +1939,14 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		return send_fragments(protocol, route, buffer, mtu);
 	}
 
-	return sDatalinkModule->send_routed_data(route, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t status = sDatalinkModule->send_routed_data(route, buffer);
+	if (status == B_OK)
+		NET_STAT_INC(gStackModule, ip_sent);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1786,9 +1974,12 @@ ipv4_send_data(net_protocol* _protocol, net_buffer* buffer)
 	// handle IP_MULTICAST_IF
 	if (IN_MULTICAST(ntohl(
 			((sockaddr_in*)buffer->destination)->sin_addr.s_addr))
-		&& protocol != NULL && protocol->multicast_address != NULL) {
+		&& protocol != NULL && protocol->multicast_address.s_addr != 0) {
+		sockaddr_in multicastAddress;
+		fill_sockaddr_in(&multicastAddress, protocol->multicast_address.s_addr);
+
 		net_interface_address* address = sDatalinkModule->get_interface_address(
-			protocol->multicast_address);
+			(sockaddr*)&multicastAddress);
 		if (address == NULL || (address->interface->flags & IFF_UP) == 0) {
 			sDatalinkModule->put_interface_address(address);
 			return EADDRNOTAVAIL;
@@ -1879,6 +2070,12 @@ ipv4_receive_data(net_buffer* buffer)
 {
 	TRACE("ipv4_receive_data(%p [%" B_PRIu32 " bytes])", buffer, buffer->size);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	NET_STAT_INC(gStackModule, ip_received);
+
+	// SPDX-SnippetEnd
 	uint16 headerLength = 0;
 	{
 	NetBufferHeaderReader<ipv4_header> bufferHeader(buffer);
@@ -1888,19 +2085,37 @@ ipv4_receive_data(net_buffer* buffer)
 	ipv4_header& header = bufferHeader.Data();
 	TRACE_ONLY(dump_ipv4_header(header));
 
-	if (header.version != IPV4_VERSION)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (header.version != IPV4_VERSION) {
+		NET_STAT_INC(gStackModule, ip_header_errors);
 		return B_BAD_TYPE;
+	}
+	// SPDX-SnippetEnd
 
 	uint16 packetLength = header.TotalLength();
 	headerLength = header.HeaderLength();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (packetLength > buffer->size
-			|| headerLength < sizeof(ipv4_header)
-			|| packetLength < headerLength)
+		|| headerLength < sizeof(ipv4_header)
+		|| packetLength < headerLength) {
+		NET_STAT_INC(gStackModule, ip_header_errors);
 		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
 
 	if ((buffer->buffer_flags & NET_BUFFER_L3_CHECKSUM_VALID) == 0) {
-		if (gBufferModule->checksum(buffer, 0, headerLength, true) != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (gBufferModule->checksum(buffer, 0, headerLength, true) != 0) {
+			NET_STAT_INC(gStackModule, ip_header_errors);
 			return B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// lower layers notion of broadcast or multicast have no relevance to us
@@ -1971,6 +2186,11 @@ ipv4_receive_data(net_buffer* buffer)
 		|| (fragmentOffset & IP_FRAGMENT_OFFSET_MASK) != 0) {
 		// this is a fragment
 		TRACE("  ipv4_receive_data(): Found a Fragment!");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_fragments_received);
+		// SPDX-SnippetEnd
 		status = reassemble_fragments(header, &buffer);
 		TRACE("  ipv4_receive_data():  -> %s", strerror(status));
 		if (status != B_OK)
@@ -1981,6 +2201,11 @@ ipv4_receive_data(net_buffer* buffer)
 			TRACE("  ipv4_receive_data(): Not yet assembled.");
 			return B_OK;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_reassembled);
+		// SPDX-SnippetEnd
 	}
 
 	// Since the buffer might have been changed (reassembled fragment)
@@ -1999,6 +2224,11 @@ ipv4_receive_data(net_buffer* buffer)
 	net_protocol_module_info* module = receiving_protocol(buffer->protocol);
 	if (module == NULL) {
 		// no handler for this packet
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_no_protocol);
+		// SPDX-SnippetEnd
 		if (!rawDelivered) {
 			sDomain->module->error_reply(NULL, buffer,
 				B_NET_ERROR_UNREACH_PROTOCOL, NULL);
@@ -2140,7 +2370,11 @@ ipv4_process_ancillary_data_no_container(net_protocol* protocol,
 status_t
 init_ipv4()
 {
-	sPacketID = (int32)system_time();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	net_secret_init(sPacketIDSecret);
+	// SPDX-SnippetEnd
 
 	mutex_init(&sRawSocketsLock, "raw sockets");
 	mutex_init(&sFragmentLock, "IPv4 Fragments");
@@ -2182,6 +2416,13 @@ init_ipv4()
 	add_debugger_command("ipv4_multicast", dump_ipv4_multicast,
 		"list all current IPv4 multicast states");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInterfaceListener.interface_removed = ipv4_interface_removed;
+	gStackModule->add_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	return B_OK;
 
 err6:
@@ -2200,6 +2441,12 @@ err4:
 status_t
 uninit_ipv4()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	gStackModule->remove_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	mutex_lock(&sReceivingProtocolLock);
 
 	remove_debugger_command("ipv4_multicast", dump_ipv4_multicast);

@@ -143,6 +143,16 @@ Controller::Controller()
 	_AdoptGlobalSettings();
 
 	fAutoplay = fAutoplaySetting;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCasting = false;
+	fCastState = BCastKit::B_CAST_STOPPED;
+	fCastPosition = 0;
+	fCastVolume = 0;
+	fCastMuted = false;
+	fCastVolumeKnown = false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -243,6 +253,15 @@ Controller::SetTo(const PlaylistItemRef& item)
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The window has the TV play it again.
+	if (fCasting && fItem == item && item.IsSet()) {
+		_NotifyFileChanged(item.Get(), B_OK);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (fItem == item) {
 		if (InitCheck() == B_OK) {
 			if (fAutoplay) {
@@ -360,6 +379,12 @@ Controller::SetTo(const PlaylistItemRef& item)
 
 	_NotifyFileChanged(item.Get(), B_OK);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting)
+		return B_OK;
+	// SPDX-SnippetEnd
 	if (fAutoplay)
 		StartPlaying(true);
 
@@ -373,6 +398,15 @@ Controller::PlayerActivated(bool active)
 	if (LockWithTimeout(5000) != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		// The volume of the TV is not a matter of windows.
+		Unlock();
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (active && gMainApp->PlayerCount() > 1) {
 		if (fActiveVolume != fVolume)
 			SetVolume(fActiveVolume);
@@ -577,10 +611,15 @@ Controller::SelectSubTitleTrack(int n)
 	const SubTitle* subTitle = NULL;
 	if (fSubTitles != NULL)
 		subTitle = fSubTitles->SubTitleAt(_TimePosition());
-	if (subTitle != NULL)
-		fVideoView->SetSubTitle(subTitle->text.String());
-	else
-		fVideoView->SetSubTitle(NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No view any more while the window closes (issue #5641).
+	if (fVideoView != NULL) {
+		fVideoView->SetSubTitle(
+			subTitle != NULL ? subTitle->text.String() : NULL);
+	}
+	// SPDX-SnippetEnd
 
 	_NotifySubTitleTrackChanged(n);
 	return B_OK;
@@ -626,6 +665,14 @@ Controller::Stop()
 
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		fCastPlayer.Stop();
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (InitCheck() != B_OK)
 		return;
 
@@ -643,6 +690,14 @@ Controller::Play()
 
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		fCastPlayer.Play();
+		return;
+	}
+	// SPDX-SnippetEnd
 	StartPlaying();
 	fAutoplay = true;
 }
@@ -655,6 +710,14 @@ Controller::Pause()
 
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		fCastPlayer.Pause();
+		return;
+	}
+	// SPDX-SnippetEnd
 	PausePlaying();
 
 	fAutoplay = fAutoplaySetting;
@@ -668,6 +731,17 @@ Controller::TogglePlaying()
 
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		if (fCastState == BCastKit::B_CAST_PAUSED)
+			fCastPlayer.Play();
+		else
+			fCastPlayer.Pause();
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (InitCheck() == B_OK) {
 		NodeManager::TogglePlaying();
 
@@ -681,6 +755,12 @@ Controller::PlaybackState()
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting)
+		return _CastPlaybackState();
+	// SPDX-SnippetEnd
 	return _PlaybackState(PlaybackManager::PlayMode());
 }
 
@@ -699,6 +779,12 @@ Controller::TimePosition()
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting)
+		return fCastPosition;
+	// SPDX-SnippetEnd
 	return _TimePosition();
 }
 
@@ -719,6 +805,24 @@ Controller::TimePositionFor(float value)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a frame is within half a second of the end. Playback stops at
+	the last frame, and the position reported last may be a few frames
+	before it (#2877).
+*/
+static bool
+is_at_end(int64 frame, int64 frameDuration, float frameRate)
+{
+	if (frameDuration <= 0 || frame <= 0)
+		return false;
+	int64 margin = max_c((int64)(frameRate / 2), 1);
+	return frame >= frameDuration - margin;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Controller::SaveState(bool reset)
 {
@@ -726,11 +830,22 @@ Controller::SaveState(bool reset)
 		return B_OK;
 	if (reset)
 		fCurrentFrame = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A file that played to its end opens at the start next time. The end
+	// saves 0 (MSG_CONTROLLER_FILE_FINISHED), but a later save, such as
+	// closing the window, stored the last frame again, so the file opened
+	// at its end every time (#2877, Haiku #17762).
+	int64 frame = fCurrentFrame;
+	if (is_at_end(frame, _FrameDuration(), fVideoFrameRate))
+		frame = 0;
 	status_t status = fItem.Get()->SetLastVolume(fVolume);
 	if (status == B_OK)
-		status = fItem.Get()->SetLastFrame(fCurrentFrame);
+		status = fItem.Get()->SetLastFrame(frame);
 	else
-		fItem.Get()->SetLastFrame(fCurrentFrame);
+		fItem.Get()->SetLastFrame(frame);
+// SPDX-SnippetEnd
 	return status;
 }
 
@@ -744,6 +859,14 @@ Controller::RestoreState()
 
 	int lastFrame = item->LastFrame();
 	float lastVolume = item->LastVolume();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A position saved at the end (by an older MediaPlayer) starts the
+	// file from the beginning (#2877).
+	if (is_at_end(lastFrame, _FrameDuration(), fVideoFrameRate))
+		lastFrame = 0;
+// SPDX-SnippetEnd
 
 	// Don't Pause()/Play() if we have nothing to do.
 	if (lastFrame <= 0 && lastVolume < 0)
@@ -764,6 +887,33 @@ Controller::RestoreState()
 					item->Name().String(), time / 60, time % 60);
 			BAlert *alert = new BAlert(B_TRANSLATE("Resume?"), label,
 					B_TRANSLATE("Resume"), B_TRANSLATE("Reset"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The question belongs to the player window that opens the file
+			// (this runs in its thread). App-modal, it showed on every
+			// workspace with a MediaPlayer window, so it could come up on
+			// another workspace than the one the file was opened on (#2766,
+			// Haiku #17508). A new player window is still hidden here (it is
+			// shown once the file is set up) and has no workspace yet, so
+			// then the question is an ordinary window on the current
+			// workspace, the one the file was opened on. The alert was made
+			// app-modal, and app_server keeps a modal window's workspaces
+			// when it turns normal (Desktop::SetWindowFeel()), so the
+			// current workspace is set after the feel.
+			BWindow* window = dynamic_cast<BWindow*>(
+				BLooper::LooperForThread(find_thread(NULL)));
+			if (window != NULL && window->Feel() == B_NORMAL_WINDOW_FEEL) {
+				if (window->IsHidden()) {
+					alert->SetFeel(B_NORMAL_WINDOW_FEEL);
+					alert->SetWorkspaces(B_CURRENT_WORKSPACE);
+				} else {
+					alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+					if (alert->AddToSubset(window) != B_OK)
+						alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+				}
+			}
+// SPDX-SnippetEnd
 			resume = alert->Go() == 0;
 		}
 
@@ -786,6 +936,26 @@ Controller::SetVolume(float value)
 
 	value = max_c(0.0, min_c(2.0, value));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting && !fCastVolumeKnown) {
+		// The controls still show the volume of this computer. Sent to the
+		// TV, that could be very loud.
+		_NotifyVolumeChanged(fVolume);
+		return;
+	}
+	if (fCasting) {
+		// A TV cannot be louder than its own loudest.
+		value = min_c(1.0, value);
+		if (fCastMuted)
+			ToggleMute();
+		fCastVolume = value;
+		fCastPlayer.SetVolume(value);
+		_NotifyVolumeChanged(value);
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (fVolume != value) {
 		if (fMuted)
 			ToggleMute();
@@ -819,6 +989,20 @@ Controller::ToggleMute()
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting && !fCastVolumeKnown) {
+		_NotifyMutedChanged(fMuted);
+		return;
+	}
+	if (fCasting) {
+		fCastMuted = !fCastMuted;
+		fCastPlayer.SetMuted(fCastMuted);
+		_NotifyMutedChanged(fCastMuted);
+		return;
+	}
+	// SPDX-SnippetEnd
 	fMuted = !fMuted;
 
 	if (fMuted)
@@ -835,6 +1019,12 @@ Controller::Volume()
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting && fCastVolumeKnown)
+		return fCastVolume;
+	// SPDX-SnippetEnd
 	return fVolume;
 }
 
@@ -853,11 +1043,29 @@ Controller::SetFramePosition(int64 value)
 {
 	BAutolock _(this);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting) {
+		const int64 frames = _FrameDuration();
+		value = max_c((int64)0, min_c(frames, value));
+		if (frames > 0) {
+			fCastPosition = (bigtime_t)((double)value / frames * fDuration);
+			fCurrentFrame = value;
+			fCastPlayer.SeekTo(fCastPosition);
+		}
+		return value;
+	}
+	// SPDX-SnippetEnd
 	fPendingSeekRequests++;
 	fRequestedSeekFrame = max_c(0, min_c(_FrameDuration(), value));
 	fSeekFrame = fRequestedSeekFrame;
 
-	int64 currentFrame = CurrentFrame();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int64 currentFrame = PlaybackManager::CurrentFrame();
+	// SPDX-SnippetEnd
 
 	// Snap to a video keyframe, since that will be the fastest
 	// to display and seeking will feel more snappy. Note that we
@@ -891,6 +1099,136 @@ Controller::SetTimePosition(bigtime_t value)
 
 	return SetPosition((float)value / TimeDuration());
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - Play on
+
+
+void
+Controller::StartCasting(bigtime_t position)
+{
+	BAutolock _(this);
+
+	if (!fCasting)
+		PausePlaying();
+	fCasting = true;
+	fCastPosition = position;
+	fCastState = BCastKit::B_CAST_CONNECTING;
+	// It may be another TV than the last time.
+	fCastVolumeKnown = false;
+	_NotifyPlaybackStateChanged(_CastPlaybackState());
+}
+
+
+void
+Controller::SetCastStatus(const BCastKit::BCastStatus& status)
+{
+	BAutolock _(this);
+
+	if (!fCasting)
+		return;
+
+	const bool wasPlaying = IsPlaying();
+	fCastState = status.State();
+	if (IsPlaying() != wasPlaying || fCastState == BCastKit::B_CAST_PAUSED)
+		_NotifyPlaybackStateChanged(_CastPlaybackState());
+
+	// Until it plays, the place is the one that it was asked for.
+	if (fCastState == BCastKit::B_CAST_PLAYING
+		|| fCastState == BCastKit::B_CAST_PAUSED) {
+		fCastPosition = status.Position();
+		if (fDuration > 0) {
+			// SaveState() keeps it for the next time.
+			fCurrentFrame = _FrameFor(fCastPosition);
+			_NotifyPositionChanged((float)fCastPosition / fDuration);
+		}
+	}
+
+	if (!status.HasVolume())
+		return;
+	const bool first = !fCastVolumeKnown;
+	fCastVolumeKnown = true;
+	if (first || fCastVolume != status.Volume()) {
+		fCastVolume = status.Volume();
+		_NotifyVolumeChanged(fCastVolume);
+	}
+	if (first || fCastMuted != status.IsMuted()) {
+		fCastMuted = status.IsMuted();
+		_NotifyMutedChanged(fCastMuted);
+	}
+}
+
+
+void
+Controller::StopCasting()
+{
+	BAutolock _(this);
+
+	if (!fCasting)
+		return;
+	const int64 frame = _FrameFor(fCastPosition);
+	fCasting = false;
+	fAutoplay = fAutoplaySetting;
+	if (InitCheck() == B_OK)
+		SetFramePosition(frame);
+	_NotifyVolumeChanged(fVolume);
+	_NotifyMutedChanged(fMuted);
+	_NotifyPlaybackStateChanged(PlaybackState());
+}
+
+
+bool
+Controller::IsCasting()
+{
+	BAutolock _(this);
+
+	return fCasting;
+}
+
+
+bool
+Controller::IsPlaying()
+{
+	BAutolock _(this);
+
+	if (fCasting)
+		return _CastPlaybackState() == PLAYBACK_STATE_PLAYING;
+	return PlaybackManager::IsPlaying();
+}
+
+
+int64
+Controller::CurrentFrame()
+{
+	BAutolock _(this);
+
+	return fCasting ? _FrameFor(fCastPosition)
+		: PlaybackManager::CurrentFrame();
+}
+
+
+uint32
+Controller::_CastPlaybackState() const
+{
+	// On its way counts as playing: that is what was asked for.
+	return fCastState == BCastKit::B_CAST_PAUSED ? PLAYBACK_STATE_PAUSED
+		: PLAYBACK_STATE_PLAYING;
+}
+
+
+int64
+Controller::_FrameFor(bigtime_t position) const
+{
+	const int64 frames = _FrameDuration();
+	if (fDuration <= 0 || frames <= 0)
+		return 0;
+	const int64 frame = (int64)((double)position / fDuration * frames);
+	return max_c((int64)0, min_c(frames, frame));
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -1031,6 +1369,13 @@ Controller::SetVideoView(VideoView *view)
 bool
 Controller::IsOverlayActive()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The info window asks this from its own thread (issue #5641).
+	BAutolock _(this);
+	// SPDX-SnippetEnd
+
 	if (fVideoView)
 		return fVideoView->IsOverlayActive();
 
@@ -1289,6 +1634,13 @@ Controller::_NotifyMutedChanged(bool muted) const
 void
 Controller::NotifyPlayModeChanged(int32 mode) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It pauses here because the TV plays.
+	if (fCasting)
+		return;
+	// SPDX-SnippetEnd
 	uint32 state = _PlaybackState(mode);
 	if (fVideoView)
 		fVideoView->SetPlaying(state == PLAYBACK_STATE_PLAYING);
@@ -1323,16 +1675,26 @@ Controller::NotifyFPSChanged(float fps) const
 void
 Controller::NotifyCurrentFrameChanged(int64 frame) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCasting)
+		return;
+	// SPDX-SnippetEnd
 	fCurrentFrame = frame;
 	bigtime_t timePosition = _TimePosition();
 	_NotifyPositionChanged((float)timePosition / fDuration);
 
 	if (fSubTitles != NULL) {
 		const SubTitle* subTitle = fSubTitles->SubTitleAt(timePosition);
-		if (subTitle != NULL)
-			fVideoView->SetSubTitle(subTitle->text.String());
-		else
-			fVideoView->SetSubTitle(NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fVideoView != NULL) {
+			fVideoView->SetSubTitle(
+				subTitle != NULL ? subTitle->text.String() : NULL);
+		}
+		// SPDX-SnippetEnd
 	}
 }
 

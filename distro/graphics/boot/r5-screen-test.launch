@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Only on a test stick (plant-m10-stick.sh hang with its own INTEL_GPU_SCREEN): the test of
+# "intel-next streaks" (#5649), by the system launch_daemon, because it has to be uid 0.
+# It ends at once unless the driver of that start has the node for it.
+
+job x-vnd.R5-screen-test {
+	launch /boot/system/non-packaged/bin/r5-screen-test /boot/system/var/log/r5-screen-test.txt
+	if {
+		file_exists /boot/system/settings/kernel/drivers/intel_extreme
+	}
+	on initial_volumes_mounted
+}

@@ -20,6 +20,27 @@
 // SPDX-License-Identifier: MIT
 #include <R5BluetoothLE.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "l2cap_peer.h"
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The connection's address, copied under its lock: AddConnection() fills it
+// in when Connection Complete comes, which can be after the device's first
+// L2CAP request (early ACL data). A torn copy failed safe ("not paired"),
+// but it is read whole now.
+static bdaddr_t
+l2cap_connection_destination(HciConnection* connection)
+{
+	MutexLocker locker(&connection->fLock);
+	return connection->destination;
+}
+// SPDX-SnippetEnd
 
 
 static l2cap_qos sDefaultQOS = {
@@ -46,6 +67,19 @@ posix_error(status_t error)
 // #pragma mark - endpoint
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// From air/OS 23a9cfe4f1 by jmgasper. Signaling timeouts (Core 6.0, Vol 3,
+// Part A, 6.2): how long a request may go unanswered, and how long a peer
+// may keep a connection pending once it said so. Without them connect() and
+// close() on a channel whose peer went quiet waited for the socket's own
+// timeout, which SDP's connect() and every close() do not set: for ever.
+static const bigtime_t kResponseTimeout = 20000000;
+static const bigtime_t kPendingTimeout = 60000000;
+// SPDX-SnippetEnd
+
+
 L2capEndpoint::L2capEndpoint(net_socket* socket)
 	:
 	ProtocolSocket(socket),
@@ -67,7 +101,8 @@ L2capEndpoint::L2capEndpoint(net_socket* socket)
 	fLETxFirst(false),
 	fLETxSDULength(0),
 	fLERxCredits(0),
-	fLERxSDU(NULL)
+	fLERxSDU(NULL),
+	fCommandDeadline(B_INFINITE_TIMEOUT)
 	// SPDX-SnippetEnd
 {
 	CALLED();
@@ -128,8 +163,25 @@ L2capEndpoint::_WaitForStateChange(bigtime_t absoluteTimeout)
 {
 	channel_status state = fState;
 	while (fState == state) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A request of ours is waiting for its answer: no longer than its
+		// deadline. The callers' error paths give the ident back and close.
+		const bool signaling = fState == WAIT_FOR_CONNECTION_RSP
+			|| fState == CONFIGURATION || fState == WAIT_FOR_DISCONNECTION_RSP;
+		bigtime_t until = absoluteTimeout;
+		if (signaling && fCommandDeadline < until)
+			until = fCommandDeadline;
 		status_t status = fCommandWait.Wait(&fLock,
-			B_ABSOLUTE_TIMEOUT | B_CAN_INTERRUPT, absoluteTimeout);
+			B_ABSOLUTE_TIMEOUT | B_CAN_INTERRUPT, until);
+		if (status == B_TIMED_OUT && signaling && fState == state
+			&& system_time() >= fCommandDeadline) {
+			dprintf("l2cap: local cid %u: no answer from the device in state"
+				" %d, giving up\n", fChannelID, fState);
+			return ETIMEDOUT;
+		}
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return posix_error(status);
 	}
@@ -193,10 +245,29 @@ L2capEndpoint::Shutdown()
 	}
 	if (fState == CLOSED)
 		return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// No answer to our connection request yet, so the device has not told
+	// its channel: there is nothing to disconnect. It sent a disconnection
+	// request for channel 0 and waited for an answer that never comes.
+	// Connect() gives the identifier back when it wakes.
+	if (fState == WAIT_FOR_CONNECTION_RSP) {
+		_MarkClosed();
+		fCommandWait.NotifyAll();
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	uint8 ident = btCoreData->allocate_command_ident(fConnection, this);
-	if (ident == L2CAP_NULL_IDENT)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (ident == L2CAP_NULL_IDENT) {
+		_MarkClosed();
 		return ENOBUFS;
+	}
+	// SPDX-SnippetEnd
 	gSocketModule->acquire_socket(socket);
 
 	status = send_l2cap_disconnection_req(fConnection, ident,
@@ -204,10 +275,20 @@ L2capEndpoint::Shutdown()
 	if (status != B_OK) {
 		btCoreData->free_command_ident(fConnection, ident);
 		gSocketModule->release_socket(socket);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_MarkClosed();
+		// SPDX-SnippetEnd
 		return status;
 	}
 
 	fState = WAIT_FOR_DISCONNECTION_RSP;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
 
 	while (fState != CLOSED) {
 		status = _WaitForStateChange(timeout);
@@ -275,6 +356,14 @@ L2capEndpoint::Bind(const struct sockaddr* _address)
 	if (fState != CLOSED)
 		return EISCONN;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t queueStatus = _EnsureReceiveQueue();
+	if (queueStatus != B_OK)
+		return queueStatus;
+	// SPDX-SnippetEnd
+
 	status_t status = gL2capEndpointManager.Bind(this, *address);
 	if (status != B_OK)
 		return status;
@@ -303,8 +392,14 @@ L2capEndpoint::Unbind()
 	if (status != B_OK)
 		return status;
 
-	if (fState == BOUND)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fState == BOUND) {
 		fState = CLOSED;
+		_WakeReceiveQueue();
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -373,6 +468,14 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 	if (fState != CLOSED)
 		return EALREADY;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = _EnsureReceiveQueue();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	// Set up route.
 	hci_id hid = btCoreData->RouteConnection(address->l2cap_bdaddr);
 	if (hid <= 0)
@@ -409,6 +512,20 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 	}
 
 	fState = WAIT_FOR_CONNECTION_RSP;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whether a request was sent at all, on which link and with which
+	// identifier (a DualSense gave no answer on a reconnect, #5550).
+	dprintf("l2cap: PSM %#x connection request ident %u local cid %u link"
+		" %#x\n", le16toh(address->l2cap_psm), ident, fChannelID,
+		fConnection->handle);
+	// SPDX-SnippetEnd
 
 	while (fState != CLOSED && fState != OPEN) {
 		status = _WaitForStateChange(timeout);
@@ -419,9 +536,24 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 		// reference back unless an answer took them first, and close, so
 		// a late answer is ignored (review of #4291).
 		if (status != B_OK) {
+			dprintf("l2cap: PSM %#x local cid %u: given up waiting (state %d,"
+				" ident %u): %s\n", le16toh(address->l2cap_psm), fChannelID,
+				fState, ident, strerror(status));
 			if (fConnection != NULL
 				&& l2cap_claim_command_ident(fConnection, ident, this))
 				gSocketModule->release_socket(socket);
+			// If Connection Response already succeeded, tear down the
+			// half-open channel on the remote so it does not block the
+			// next open.
+			if (fConnection != NULL
+				&& fDestinationChannelID != L2CAP_NULL_CID) {
+				uint8 closeIdent = btCoreData->allocate_command_ident(
+					fConnection, NULL);
+				if (closeIdent != L2CAP_NULL_IDENT) {
+					send_l2cap_disconnection_req(fConnection, closeIdent,
+						fDestinationChannelID, fChannelID);
+				}
+			}
 			_MarkClosed();
 		// SPDX-SnippetEnd
 			return status;
@@ -431,6 +563,15 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 		}
 		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Closed by Shutdown() before any answer came: the identifier and its
+	// socket reference are still ours to give back.
+	if (fState != OPEN && fConnection != NULL
+		&& l2cap_claim_command_ident(fConnection, ident, this))
+		gSocketModule->release_socket(socket);
+	// SPDX-SnippetEnd
 	return (fState == OPEN) ? B_OK : ECONNREFUSED;
 }
 
@@ -464,6 +605,43 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 		status = gSocketModule->dequeue_connected(socket, _acceptedSocket);
 	} while (status != B_OK);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The peer's address was taken from the HCI connection when its
+	// Connection Request came. A device that opens its channels right after
+	// connecting (an Apple keyboard reconnecting) can send it before the
+	// controller's Connection Complete event was handled: the connection
+	// was then made from that ACL data, without an address, and the server
+	// turned the channel away as coming from no one. By now the event is in.
+	L2capEndpoint* accepted = (L2capEndpoint*)(*_acceptedSocket)->first_protocol;
+	sockaddr_l2cap* peer = (sockaddr_l2cap*)&(*_acceptedSocket)->peer;
+	static const bdaddr_t kNullAddress = {{0, 0, 0, 0, 0, 0}};
+	if (accepted != NULL) {
+		// Under the accepted endpoint's lock: a lost link clears its
+		// connection under that lock (_HandleLinkLost()) before the
+		// connection is freed. Nothing takes a listening endpoint's lock
+		// while it holds a child's, so this order cannot deadlock.
+		uint16 channelID;
+		{
+			MutexLocker acceptedLocker(accepted->fLock);
+			// The whole address, with its length: accept() copies only
+			// peer.ss_len bytes.
+			if (memcmp(&peer->l2cap_bdaddr, &kNullAddress,
+					sizeof(bdaddr_t)) == 0
+				&& accepted->fConnection != NULL) {
+				l2cap_set_peer(peer,
+					l2cap_connection_destination(accepted->fConnection),
+					peer->l2cap_psm);
+			}
+			channelID = accepted->ChannelID();
+		}
+		dprintf("l2cap: accepted PSM %#x local cid %u\n",
+			le16toh(peer->l2cap_psm), channelID);
+	}
+	// SPDX-SnippetEnd
+
 	return status;
 }
 
@@ -489,8 +667,15 @@ L2capEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 
 	locker.Unlock();
 	ssize_t bytes = gStackModule->fifo_dequeue_buffer(&fReceiveQueue, flags, timeout, _buffer);
-	if (bytes == B_WOULD_BLOCK && fState == CLOSED)
-		return ENOTCONN;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (bytes == B_WOULD_BLOCK || bytes == B_BAD_SEM_ID) {
+		locker.Lock();
+		if (fState == CLOSED)
+			return ENOTCONN;
+	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -665,6 +850,16 @@ L2capEndpoint::Receivable()
 	CALLED();
 	MutexLocker locker(fLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// From RenkuOS 1bdaf62e8f by atomozero: a listening socket is readable
+	// while channels wait for accept(), as with TCP, so select() and poll()
+	// also see one that came before they were called.
+	if (fState == LISTEN)
+		return gSocketModule->count_connected(socket);
+	// SPDX-SnippetEnd
+
 	MutexLocker fifoLocker(fReceiveQueue.lock);
 	return fReceiveQueue.current_bytes;
 }
@@ -751,9 +946,17 @@ L2capEndpoint::_HandleLinkLost()
 	// The channel leaves the table with the link: a zombie at its CID let
 	// any device's Disconnection or Configuration Request reach this
 	// endpoint and answer on a NULL connection (kernel panic).
+	// If this is an incoming child (pending or already queued for accept),
+	// abort it after releasing fLock so accept() does not hand out a dead
+	// socket or leak a backlog slot, matching TCP.
+	bool abortChild = gSocketModule->has_parent(socket);
+	fAcceptSemaphore = -1;
 	fConnection = NULL;
 	_MarkClosed();
 	fCommandWait.NotifyAll();
+	locker.Unlock();
+	if (abortChild)
+		gSocketModule->set_aborted(socket);
 }
 // SPDX-SnippetEnd
 
@@ -803,10 +1006,34 @@ L2capEndpoint::_HandleConnectionReq(HciConnection* connection,
 	endpoint->fConnection = connection;
 	endpoint->fState = CONFIGURATION;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The child's peer is the device that opened the channel. Nothing set
+	// it, so its length stayed 0 and accept() handed out no address: every
+	// HID or AVDTP channel a device opened itself reached bluetooth_server
+	// and bluetooth_audio from 00:00:00:00:00:00 and was refused as "not
+	// paired" (a DualSense paired a second time, G4 of #5516). The LE
+	// credit channels already did this (_SpawnLECredit()). An address
+	// still unknown here is filled in by Accept().
+	l2cap_set_peer((sockaddr_l2cap*)&newSocket->peer,
+		l2cap_connection_destination(connection), htole16(psm));
+	// SPDX-SnippetEnd
+
 	endpoint->fDestinationChannelID = scid;
 
 	send_l2cap_connection_rsp(connection, ident, endpoint->fChannelID, scid,
 		l2cap_connection_rsp::RESULT_SUCCESS, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Core Spec Vol 3, Part A, 6.1 and Linux net/bluetooth/l2cap_core.c
+	// l2cap_connect_req(): send our Configuration Request immediately on
+	// entering CONFIG state instead of waiting for the peer's request first.
+	dprintf("l2cap: incoming PSM %#x local cid %u remote cid %u link %#x"
+		" -> CONFIG\n", psm, endpoint->fChannelID, scid, connection->handle);
+	endpoint->_SendChannelConfig();
+	// SPDX-SnippetEnd
 }
 
 
@@ -853,7 +1080,11 @@ L2capEndpoint::_HandleConnectionRsp(uint8 ident, const l2cap_connection_rsp& res
 		// The connection is still pending on the remote end.
 		// We will receive another CONNECTION_RSP later.
 
-		// TODO: Increase/reset timeout? (We don't have any timeouts presently.)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		fCommandDeadline = system_time() + kPendingTimeout;
+		// SPDX-SnippetEnd
 		return;
 	} else if (response.result != l2cap_connection_rsp::RESULT_SUCCESS) {
 		// Some error response.
@@ -877,6 +1108,11 @@ L2capEndpoint::_HandleConnectionRsp(uint8 ident, const l2cap_connection_rsp& res
 	// Success: channel is now open for configuration.
 	fState = CONFIGURATION;
 	fDestinationChannelID = response.dcid;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
 
 	_SendChannelConfig();
 }
@@ -906,8 +1142,14 @@ L2capEndpoint::_SendChannelConfig()
 	}
 	gSocketModule->acquire_socket(socket);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// send_l2cap_configuration_req() takes (mtu, flush_timeout, flow); they
+	// were swapped here.
 	status_t status = send_l2cap_configuration_req(fConnection, ident,
-		fDestinationChannelID, 0, flush_timeout, mtu, flow);
+		fDestinationChannelID, 0, mtu, flush_timeout, flow);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		btCoreData->free_command_ident(fConnection, ident);
 		gSocketModule->release_socket(socket);
@@ -960,6 +1202,12 @@ L2capEndpoint::_HandleConfigurationReq(uint8 ident, uint16 flags,
 
 	// We now have all options.
 	fConfigState.in = ConfigState::DONE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dprintf("l2cap: config req cid %u flags %#x (in %u out %u)\n",
+		fChannelID, flags, fConfigState.in, fConfigState.out);
+	// SPDX-SnippetEnd
 
 	if (fConfigState.out < ConfigState::SENT)
 		_SendChannelConfig();
@@ -1012,6 +1260,12 @@ L2capEndpoint::_HandleConfigurationRsp(uint8 ident, uint16 scid, uint16 flags,
 			" flags %#x\n", result, scid, flags);
 	}
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dprintf("l2cap: config rsp cid %u result %u flags %#x (in %u out %u)\n",
+		fChannelID, result, flags, fConfigState.in, fConfigState.out);
+	// SPDX-SnippetEnd
 	// TODO: Validate parameters!
 	if (result == l2cap_configuration_rsp::RESULT_PENDING) {
 		// We will receive another CONFIGURATION_RSP later.
@@ -1061,19 +1315,24 @@ L2capEndpoint::_MarkEstablished()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	if (socket != NULL) {
-		uint16 psm = reinterpret_cast<sockaddr_l2cap*>(&socket->peer)->l2cap_psm;
-		if (psm == 0x0019) {
-			dprintf("l2cap: PSM 0x19 open, local cid %u remote cid %u\n",
-				fChannelID, fDestinationChannelID);
-		}
-	}
+	uint16 psm = 0;
+	if (socket != NULL)
+		psm = le16toh(reinterpret_cast<sockaddr_l2cap*>(&socket->peer)->l2cap_psm);
+	dprintf("l2cap: open PSM %#x local cid %u remote cid %u (parent %d)\n",
+		psm, fChannelID, fDestinationChannelID,
+		gSocketModule->has_parent(socket) ? 1 : 0);
 	// SPDX-SnippetEnd
 
 	status_t error = B_OK;
 	if (gSocketModule->has_parent(socket)) {
 		error = gSocketModule->set_connected(socket);
 		if (error == B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			dprintf("l2cap: queued PSM %#x local cid %u for accept\n",
+				psm, fChannelID);
+			// SPDX-SnippetEnd
 			release_sem(fAcceptSemaphore);
 			fAcceptSemaphore = -1;
 		} else {
@@ -1170,6 +1429,16 @@ L2capEndpoint::_MarkClosed()
 	gSocketModule->notify(socket, B_SELECT_ERROR, ENOTCONN);
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wake any thread blocked in ReadData() (fifo_dequeue_buffer() waits on
+	// fReceiveQueue.notify until it is deleted; without this, HIDHost's
+	// reader threads stayed blocked after LinkDown() and kept the old
+	// channels open across a reconnect, #5549).
+	_WakeReceiveQueue();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// Only a bound channel: an LE connect() that failed before it got
@@ -1178,3 +1447,42 @@ L2capEndpoint::_MarkClosed()
 	// SPDX-SnippetEnd
 	gL2capEndpointManager.UnbindFromChannel(this);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+L2capEndpoint::_EnsureReceiveQueue()
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	MutexLocker fifoLocker(fReceiveQueue.lock);
+	if (fReceiveQueue.notify >= 0)
+		return B_OK;
+
+	fReceiveQueue.notify = create_sem(0, "l2cap recv");
+	if (fReceiveQueue.notify < 0)
+		return ENOBUFS;
+	// Leave fReceiveQueue.waiting alone: a reader that already incremented
+	// it before releasing the fifo lock may still block on the new semaphore
+	// and must still be woken by base_fifo_enqueue_buffer().
+	return B_OK;
+}
+
+
+void
+L2capEndpoint::_WakeReceiveQueue()
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	sem_id notify;
+	{
+		MutexLocker fifoLocker(fReceiveQueue.lock);
+		notify = fReceiveQueue.notify;
+		fReceiveQueue.notify = -1;
+	}
+	if (notify >= 0)
+		delete_sem(notify);
+}
+// SPDX-SnippetEnd

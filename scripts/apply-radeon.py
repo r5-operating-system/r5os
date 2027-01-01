@@ -62,6 +62,7 @@ FILES = (
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.h",
+    "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_s0ix_regs.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_smu12.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_backend.h",
@@ -69,9 +70,17 @@ FILES = (
     "headers/private/r5gpu/r5_gpu.h",
     "headers/private/r5gpu/r5_span.h",
     "headers/private/r5gpu/r5_wait.h",
+    "headers/private/r5gpu/r5_sched.h",
     "headers/private/r5gpu/r5_hang.h",
     "headers/private/r5gpu/r5_gpu_checks.h",
+    "headers/private/r5gpu/r5_gpu_maker.h",
+    "headers/private/r5gpu/r5_gpu_cards.h",
+    "headers/private/r5gpu/r5_gpu_picture.h",
     "headers/private/r5gpu/r5_sha256.h",
+    # What a driver writes before a start that can go wrong.
+    "headers/private/r5gpu/r5_start_mark.h",
+    # What app_server and power_daemon tell a driver about this start.
+    "headers/private/r5gpu/r5_start_calls.h",
     "headers/private/r5gpu/r5_vram_pool.h",
     # M11 step 3b: the sharing logic (r5_share.h), host-tested.
     "headers/private/r5gpu/r5_share.h",
@@ -80,6 +89,8 @@ FILES = (
     "headers/private/r5gpu/r5_log.h",
     "headers/private/r5gpu/r5_pasid.h",
     "headers/private/r5gpu/r5_defer.h",
+    # One rule for the render node, every vendor (r5_gpu_node.h).
+    "headers/private/r5gpu/r5_gpu_node.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/Jamfile",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd_private.h",
     "headers/private/graphics/radeon_hd/radeon_hd.h",
@@ -109,6 +120,12 @@ FILES = (
     # M12 step 5: offscreen BBitmap views and Sync().
     "src/bin/r5-offscreen-test/Jamfile",
     "src/bin/r5-offscreen-test/r5-offscreen-test.cpp",
+    # Steps A4 and V1 of docs/design/VIDEO-DECODE.md: which videos the GPU
+    # decodes, and whether the pictures are right.
+    "src/bin/r5-video-test/FilmTest.cpp",
+    "src/bin/r5-video-test/FilmTest.h",
+    "src/bin/r5-video-test/Jamfile",
+    "src/bin/r5-video-test/r5-video-test.cpp",
 )
 
 
@@ -301,6 +318,24 @@ def hook_gfxinfo(haiku: pathlib.Path) -> None:
             raise SystemExit("offscreen-test anchor missing in regular image")
         regular.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
         print("patched regular image offscreen-test")
+
+    jam = haiku / "src" / "bin" / "Jamfile"
+    text = jam.read_text(encoding="utf-8")
+    line = "SubInclude HAIKU_TOP src bin r5-video-test ;\n"
+    if line not in text:
+        anchor = "SubInclude HAIKU_TOP src bin r5-offscreen-test ;\n"
+        if anchor not in text:
+            raise SystemExit("video-test anchor missing in src/bin/Jamfile")
+        jam.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
+        print("patched src/bin/Jamfile video-test")
+    text = regular.read_text(encoding="utf-8")
+    line = "SYSTEM_BIN += r5-video-test ;\n"
+    if line not in text:
+        anchor = "SYSTEM_BIN += r5-offscreen-test ;\n"
+        if anchor not in text:
+            raise SystemExit("video-test anchor missing in regular image")
+        regular.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
+        print("patched regular image video-test")
 
     launch = haiku / "data" / "launch" / "user"
     text = launch.read_text(encoding="utf-8")

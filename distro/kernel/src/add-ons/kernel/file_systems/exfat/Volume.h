@@ -14,6 +14,11 @@
 #define VOLUME_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CachedClusters.h"
+// SPDX-SnippetEnd
 #include "exfat.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -116,13 +121,13 @@ public:
 			status_t			Unmount();
 
 			bool				IsValidSuperBlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			bool				IsReadOnly() const
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								{ return (atomic_get((int32*)&fFlags)
 									& VOLUME_READ_ONLY) != 0; }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			Inode*				RootNode() const { return fRootNode; }
 			int					Device() const { return fDevice; }
@@ -155,11 +160,16 @@ public:
 									fsblock_t &block);
 			Inode *				FindInode(ino_t id);
 			Inode *				FindInode(cluster_t cluster);
-			cluster_t			NextCluster(cluster_t cluster);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			NextCluster(cluster_t cluster,
+									cluster_t& _next);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			ino_t				GetIno(cluster_t cluster, uint32 offset,
-									// SPDX-SnippetBegin
-									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-									// SPDX-License-Identifier: MIT
 									ino_t parent, uint32 dirCluster = 0,
 									uint64 dirLength = 0, uint8 dirFlags = 0,
 									bool dirRoot = false);
@@ -173,15 +183,42 @@ public:
 			exfat_store*		Store() { return &fStore; }
 			exfat_disk*			Disk() { return &fDisk; }
 			mutex*				AllocLock() { return &fAllocLock; }
+			// Taken before all other locks: one rename at a time.
+			mutex&				RenameLock() { return fRenameLock; }
 			status_t			MoveNode(ino_t ino, cluster_t cluster,
 									uint32 offset, ino_t parent);
 			void				ForgetIno(ino_t ino);
 			void				MarkReadOnly();
-			uint64				ChainBytes(cluster_t start);
+			void				StopWriting();
+			status_t			ChainBytes(cluster_t start, uint64& _bytes);
 			status_t			FinishMount();
 			status_t			SyncDisk(bool unmounting = false);
 			status_t			SyncOpenInodes();
+			bool				HasLostChanges();
 			status_t			FlushDrive();
+			// one block, for the parts of a file that are not whole blocks
+			mutex&				BounceLock() { return fBounceLock; }
+			uint8*				BounceBuffer() { return fBounceBuffer; }
+			CachedClusters&		Cached() { return fCachedClusters; }
+			// Data of a file could not be written and is gone.
+			void				SetDataLost() { atomic_set(&fDataLost, 1); }
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Akakor
+			// SPDX-License-Identifier: MIT
+			// Counts what was given to the block cache or to the disk, after it
+			// was given. exfat_fsync() reads it before it flushes the drive, and
+			// has nothing to do when nothing was written since.
+			void				CountWrite() { atomic_add64(&fWrites, 1); }
+			int64				Writes() { return atomic_get64(&fWrites); }
+			int64				FlushedWrites()
+								{ return atomic_get64(&fFlushedWrites); }
+			void				SetFlushedWrites(int64 writes)
+								{ atomic_set64(&fFlushedWrites, writes); }
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
 			// exFAT keeps no owners: the whole volume belongs to one person.
@@ -190,7 +227,7 @@ public:
 			void				SetOwner(uid_t uid, gid_t gid)
 								{ fOwnerUID = uid; fOwnerGID = gid; }
 			void				SetOwnerFromArgs(const char* args);
-									// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 private:
 			ino_t				_NextID() { return fNextId++; }
 
@@ -219,12 +256,22 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex				fAllocLock;
+			mutex				fRenameLock;
 			exfat_store			fStore;
 			exfat_disk			fDisk;
 			uid_t				fOwnerUID;
 			gid_t				fOwnerGID;
+			mutex				fBounceLock;
+			uint8*				fBounceBuffer;
+			CachedClusters		fCachedClusters;
+			int32				fDataLost;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Akakor
+			// SPDX-License-Identifier: MIT
+			int64				fWrites;
+			int64				fFlushedWrites;
 			// SPDX-SnippetEnd
 };
 
 #endif	// VOLUME_H
-

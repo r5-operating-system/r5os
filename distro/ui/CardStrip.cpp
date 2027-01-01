@@ -25,7 +25,10 @@
 
 #include "CardStrip.h"
 
+#include "AdminLock.h"
+
 #include "CardDrawing.h"
+#include "ChoiceCard.h"
 #include "R5ModernStyle.h"
 #include "R5UI.h"
 
@@ -35,6 +38,7 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <MessageFilter.h>
 #include <String.h>
 #include <Window.h>
 
@@ -58,6 +62,7 @@ struct BCardStrip::Data {
 	BString		endTitle;
 	BMessage*	endMessage;
 	bool		endEnabled;
+	BList		cards;
 
 	Data()
 		:
@@ -76,31 +81,71 @@ struct BCardStrip::Data {
 };
 
 
+/*!	A BChoiceCard in the strip (AddCard()) is only drawn by the card: its
+	mouse clicks and wheel go to the strip, which chooses, scrolls and opens
+	a subclass's menu exactly as for an item, and keeps the keyboard focus.
+*/
+class StripCardFilter : public BMessageFilter {
+public:
+	StripCardFilter(BCardStrip* strip)
+		:
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE),
+		fStrip(strip)
+	{
+	}
+
+	virtual filter_result Filter(BMessage* message, BHandler** target)
+	{
+		BView* card = dynamic_cast<BView*>(*target);
+		if (card == NULL || card->Parent() != fStrip)
+			return B_DISPATCH_MESSAGE;
+		switch (message->what) {
+			case B_MOUSE_DOWN:
+			{
+				BPoint where;
+				if (message->FindPoint("be:view_where", &where) == B_OK)
+					where = card->ConvertToParent(where);
+				else if (message->FindPoint("where", &where) == B_OK)
+					where = fStrip->ConvertFromScreen(where);
+				else
+					return B_DISPATCH_MESSAGE;
+				fStrip->MouseDown(where);
+				return B_SKIP_MESSAGE;
+			}
+			case B_MOUSE_UP:
+			case B_MOUSE_WHEEL_CHANGED:
+				if (message->what == B_MOUSE_WHEEL_CHANGED)
+					fStrip->MessageReceived(message);
+				return B_SKIP_MESSAGE;
+		}
+		return B_DISPATCH_MESSAGE;
+	}
+
+private:
+	BCardStrip*	fStrip;
+};
+
+
+// The helpers live in CardDrawing.cpp since #4996: BChoiceCard draws the
+// same card (SetPictureBeside()).
 static rgb_color
 quiet_text()
 {
-	return mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 140);
+	return r5ui_strip_quiet_text();
 }
 
 
 static rgb_color
 card_border()
 {
-	// In dark mode a darker line disappears against the cards: lighter.
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (panel.IsDark())
-		return tint_color(panel, B_LIGHTEN_1_TINT);
-	return tint_color(panel, B_DARKEN_2_TINT);
+	return r5ui_strip_border();
 }
 
 
 static BFont
 small_font()
 {
-	BFont font(be_plain_font);
-	font.SetSize(be_plain_font->Size() * 0.88f);
-	return font;
+	return r5ui_strip_small_font();
 }
 
 
@@ -278,6 +323,14 @@ BCardStrip::MakeEmpty()
 		delete item;
 	}
 	fItems.MakeEmpty();
+	if (fData != NULL) {
+		for (int32 i = fData->cards.CountItems() - 1; i >= 0; i--) {
+			BChoiceCard* card = (BChoiceCard*)fData->cards.ItemAt(i);
+			RemoveChild(card);
+			delete card;
+		}
+		fData->cards.MakeEmpty();
+	}
 	fSelected = -1;
 	fScroll = 0;
 	_LayoutButton();
@@ -319,11 +372,13 @@ BCardStrip::InvalidateItem(int32 index)
 void
 BCardStrip::Select(int32 index)
 {
-	if (index < -1 || index >= CountItems())
+	if (index < -1 || index >= _Count())
 		index = -1;
 	if (index == fSelected)
 		return;
 	fSelected = index;
+	for (int32 i = 0; i < CountCards(); i++)
+		CardAt(i)->SetValue(i == index ? B_CONTROL_ON : B_CONTROL_OFF);
 	ScrollToSelection();
 	Invalidate();
 }
@@ -367,7 +422,7 @@ BCardStrip::SetEmptyText(const char* title, const char* subtitle)
 		return;
 	fData->emptyTitle = title;
 	fData->emptySubtitle = subtitle;
-	if (CountItems() == 0)
+	if (_Count() == 0)
 		Invalidate();
 }
 
@@ -437,7 +492,7 @@ BCardStrip::SetEndActionEnabled(bool enabled)
 		return;
 	fData->endEnabled = enabled;
 	if (_HasEndCard())
-		Invalidate(_CardFrame(CountItems()).InsetByCopy(-2, -2));
+		Invalidate(_CardFrame(_Count()).InsetByCopy(-2, -2));
 }
 
 
@@ -459,6 +514,7 @@ BCardStrip::AttachedToWindow()
 	if (fData != NULL && fData->button != NULL)
 		fData->button->SetTarget(this);
 	_LayoutButton();
+	_LayoutCards();
 }
 
 
@@ -472,7 +528,7 @@ BCardStrip::Draw(BRect updateRect)
 	SetHighColor(card_border());
 	StrokeRect(bounds);
 
-	if (CountItems() == 0 && !_HasEndCard()) {
+	if (_Count() == 0 && !_HasEndCard()) {
 		_DrawEmpty(_Inner());
 		return;
 	}
@@ -486,11 +542,39 @@ BCardStrip::Draw(BRect updateRect)
 		_DrawCard(ItemAt(i), frame, i == fSelected);
 	}
 	if (_HasEndCard()) {
-		BRect frame = _CardFrame(CountItems());
+		BRect frame = _CardFrame(_Count());
 		if (frame.right >= bounds.left && frame.left <= bounds.right)
 			_DrawEndCard(frame);
 	}
 
+	if (CountCards() == 0)
+		_DrawArrows();
+	PopState();
+}
+
+
+/*!	With BChoiceCards (AddCard()) the cards are children: the line round
+	the strip and the arrows at its ends are drawn over them.
+*/
+void
+BCardStrip::DrawAfterChildren(BRect updateRect)
+{
+	(void)updateRect;
+	if (CountCards() == 0)
+		return;
+	SetHighColor(card_border());
+	StrokeRect(Bounds());
+	PushState();
+	ClipToRect(Bounds().InsetByCopy(1, 1));
+	_DrawArrows();
+	PopState();
+}
+
+
+void
+BCardStrip::_DrawArrows()
+{
+	BRect bounds = Bounds();
 	// An end that hides cards: an arrow that scrolls there.
 	float u = _Unit();
 	float zone = roundf(16 * u);
@@ -518,7 +602,6 @@ BCardStrip::Draw(BRect updateRect)
 			BPoint(cx + dir * arm / 2, cy + arm));
 		SetPenSize(1);
 	}
-	PopState();
 }
 
 
@@ -529,6 +612,7 @@ BCardStrip::FrameResized(float width, float height)
 	_ScrollTo(fScroll);
 	ScrollToSelection();
 	_LayoutButton();
+	_LayoutCards();
 	Invalidate();
 }
 
@@ -536,20 +620,20 @@ BCardStrip::FrameResized(float width, float height)
 void
 BCardStrip::KeyDown(const char* bytes, int32 numBytes)
 {
-	if (numBytes == 1 && CountItems() > 0) {
+	if (numBytes == 1 && _Count() > 0) {
 		int32 index = fSelected;
 		switch (bytes[0]) {
 			case B_LEFT_ARROW:
 				index = std::max((int32)0, fSelected - 1);
 				break;
 			case B_RIGHT_ARROW:
-				index = std::min(CountItems() - 1, fSelected + 1);
+				index = std::min(_Count() - 1, fSelected + 1);
 				break;
 			case B_HOME:
 				index = 0;
 				break;
 			case B_END:
-				index = CountItems() - 1;
+				index = _Count() - 1;
 				break;
 			default:
 				BView::KeyDown(bytes, numBytes);
@@ -569,6 +653,8 @@ BCardStrip::MakeFocus(bool focus)
 		return;
 	BView::MakeFocus(focus);
 	Invalidate();
+	if (fSelected >= 0 && fSelected < CountCards())
+		CardAt(fSelected)->Invalidate();
 }
 
 
@@ -590,7 +676,14 @@ BCardStrip::MessageReceived(BMessage* message)
 			message->FindFloat("be:wheel_delta_x", &dx);
 			message->FindFloat("be:wheel_delta_y", &dy);
 			float delta = dx != 0 ? dx : dy;
-			if (delta != 0 && _MaxScroll() > 0)
+			// A finger on a touch screen says how far it moved: along the
+			// cards, or the page around them scrolls.
+			float distance = 0;
+			if (message->FindFloat("be:wheel_pixel_delta_x", &distance) == B_OK
+				&& distance != 0 && _MaxScroll() > 0)
+				_ScrollTo(fScroll + distance);
+			else if (delta != 0 && _MaxScroll() > 0
+				&& !message->HasFloat("be:wheel_pixel_delta_x"))
 				_ScrollTo(fScroll + delta * (_CardWidth() + _Gap()) / 2);
 			else
 				BView::MessageReceived(message);
@@ -612,12 +705,12 @@ BCardStrip::MessageReceived(BMessage* message)
 void
 BCardStrip::MouseDown(BPoint where)
 {
-	if (CountItems() == 0 && !_HasEndCard()) {
+	if (_Count() == 0 && !_HasEndCard()) {
 		BView::MouseDown(where);
 		return;
 	}
 
-	if (CountItems() > 0)
+	if (_Count() > 0)
 		MakeFocus(true);
 	float zone = roundf(16 * _Unit());
 	BRect bounds = Bounds();
@@ -629,14 +722,19 @@ BCardStrip::MouseDown(BPoint where)
 		_ScrollTo(fScroll + _CardWidth() + _Gap());
 		return;
 	}
-	for (int32 i = 0; i < CountItems(); i++) {
+	for (int32 i = 0; i < _Count(); i++) {
 		if (_CardFrame(i).Contains(where)) {
 			_SelectByUser(i);
 			return;
 		}
 	}
-	if (_HasEndCard() && fData->endEnabled
-		&& _CardFrame(CountItems()).Contains(where)) {
+	if (_HasEndCard() && _CardFrame(_Count()).Contains(where)) {
+		if (!fData->endEnabled) {
+			// Only the end card waits for the lock, not the whole strip.
+			if (r5_admin_is_marked_locked(this))
+				r5_admin_press_locked(this);
+			return;
+		}
 		BMessage copy(*fData->endMessage);
 		Invoke(&copy);
 	}
@@ -652,7 +750,7 @@ BCardStrip::IndexAt(BPoint where) const
 		return -1;
 	if (fScroll < _MaxScroll() - 0.5f && where.x > bounds.right - 1 - zone)
 		return -1;
-	for (int32 i = 0; i < CountItems(); i++) {
+	for (int32 i = 0; i < _Count(); i++) {
 		if (_CardFrame(i).Contains(where))
 			return i;
 	}
@@ -804,6 +902,7 @@ BCardStrip::_ScrollTo(float offset)
 	if (offset == fScroll)
 		return;
 	fScroll = offset;
+	_LayoutCards();
 	Invalidate();
 }
 
@@ -811,10 +910,12 @@ BCardStrip::_ScrollTo(float offset)
 void
 BCardStrip::_SelectByUser(int32 index)
 {
-	if (index < 0 || index >= CountItems())
+	if (index < 0 || index >= _Count())
 		return;
 	bool changed = index != fSelected;
 	fSelected = index;
+	if (index < CountCards())
+		CardAt(index)->SetValue(B_CONTROL_ON);
 	ScrollToSelection();
 	Invalidate();
 	if (changed && Message() != NULL) {
@@ -831,7 +932,7 @@ BCardStrip::_LayoutButton()
 	if (fData == NULL || fData->button == NULL)
 		return;
 	BButton* button = fData->button;
-	bool show = CountItems() == 0 && !_HasEndCard();
+	bool show = _Count() == 0 && !_HasEndCard();
 	if (show && button->IsHidden(this))
 		button->Show();
 	else if (!show && !button->IsHidden(this))
@@ -844,33 +945,19 @@ BCardStrip::_LayoutButton()
 }
 
 
-/*!	The corner of a card: 8 under R5 Modern, like BChoiceCard and BCard
-	(docs/design/MAIL.md, decision 24), else a quarter of the font size.
-*/
+//!	The corner of a card (CardDrawing.cpp, r5ui_strip_corner()).
 static float
 card_corner()
 {
-	if (r5ui_modern_controls())
-		return roundf(be_plain_font->Size() * 8 / 12);
-	return be_plain_font->Size() * 0.25f;
+	return r5ui_strip_corner();
 }
 
 
 void
 BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 {
-	float u = _Unit();
-	float radius = card_corner();
-	rgb_color base = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
-	if (selected)
-		base = mix_color(base, accent, 26);
-	// The line is a filled ring, so its arcs match the sides.
-	if (selected) {
-		r5ui_fill_framed(this, frame, radius,
-			IsFocus() ? ui_color(B_KEYBOARD_NAVIGATION_COLOR) : accent, base, 2);
-	} else
-		r5ui_fill_framed(this, frame, radius, card_border(), base);
+	rgb_color base = r5ui_draw_strip_card_face(this, frame, selected,
+		IsFocus());
 
 	bool status, levels;
 	_Extras(&status, &levels);
@@ -879,66 +966,8 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 		return;
 	}
 
-	float pad = roundf(6 * u);
-	BSize pictureSize = PictureSize();
-	BRect picture;
-	picture.left = frame.left + pad;
-	picture.right = picture.left + pictureSize.width;
-	picture.top = roundf((frame.top + frame.bottom - pictureSize.height) / 2);
-	picture.bottom = picture.top + pictureSize.height;
-	const BBitmap* bitmap = item->Picture();
-	if (bitmap != NULL) {
-		// Kept in shape, not made larger, centred in the picture area.
-		BRect source = bitmap->Bounds();
-		float srcW = source.Width() + 1.0f;
-		float srcH = source.Height() + 1.0f;
-		float boxW = picture.Width() + 1.0f;
-		float boxH = picture.Height() + 1.0f;
-		float scale = std::min(boxW / std::max(1.0f, srcW),
-			boxH / std::max(1.0f, srcH));
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		if (scale >= 1.0f) {
-			BPoint origin(floorf(picture.left + (boxW - srcW) * 0.5f),
-				floorf(picture.top + (boxH - srcH) * 0.5f));
-			DrawBitmap(bitmap, origin);
-		} else {
-			float width = floorf(srcW * scale);
-			float height = floorf(srcH * scale);
-			BRect dest(0, 0, std::max(0.0f, width - 1.0f),
-				std::max(0.0f, height - 1.0f));
-			dest.OffsetTo(floorf(picture.left + (boxW - width) * 0.5f),
-				floorf(picture.top + (boxH - height) * 0.5f));
-			DrawBitmap(bitmap, source, dest, B_FILTER_BITMAP_BILINEAR);
-		}
-		SetDrawingMode(B_OP_COPY);
-	}
-
-	float textLeft = picture.right + roundf(10 * u);
-	float textWidth = frame.right - pad - textLeft;
-	font_height bold;
-	be_bold_font->GetHeight(&bold);
-	BFont small = small_font();
-	font_height smallHeight;
-	small.GetHeight(&smallHeight);
-	float textHeight = ceilf(bold.ascent + bold.descent) + roundf(3 * u)
-		+ ceilf(smallHeight.ascent + smallHeight.descent);
-	float y = roundf((frame.top + frame.bottom - textHeight) / 2)
-		+ ceilf(bold.ascent);
-	SetLowColor(base);
-	SetFont(be_bold_font);
-	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
-	BString title(item->Title());
-	be_bold_font->TruncateString(&title, B_TRUNCATE_END, textWidth);
-	DrawString(title.String(), BPoint(textLeft, y));
-	y += ceilf(bold.descent) + roundf(3 * u) + ceilf(smallHeight.ascent);
-	SetFont(&small);
-	SetHighColor(quiet_text());
-	BString subtitle(item->Subtitle());
-	small.TruncateString(&subtitle, B_TRUNCATE_END, textWidth);
-	DrawString(subtitle.String(), BPoint(textLeft, y));
-	SetLowColor(ui_color(B_DOCUMENT_BACKGROUND_COLOR));
-	SetFont(be_plain_font);
+	r5ui_draw_strip_card_content(this, frame, base, item->Picture(),
+		PictureSize(), item->Title(), item->Subtitle());
 }
 
 
@@ -1008,7 +1037,7 @@ BCardStrip::_HasEndCard() const
 int32
 BCardStrip::_CountCards() const
 {
-	return CountItems() + (_HasEndCard() ? 1 : 0);
+	return _Count() + (_HasEndCard() ? 1 : 0);
 }
 
 
@@ -1189,6 +1218,71 @@ BCardStrip::_DrawEndCard(BRect frame)
 		roundf((frame.top + frame.bottom - bold.ascent - bold.descent) / 2
 			+ bold.ascent)));
 	SetFont(be_plain_font);
+}
+
+
+bool
+BCardStrip::AddCard(BChoiceCard* card)
+{
+	if (card == NULL || fData == NULL || card->Parent() != NULL
+		|| CountItems() > 0 || !fData->cards.AddItem(card))
+		return false;
+	// The strip keeps the focus and takes the card's clicks; the card is
+	// only drawn (StripCardFilter).
+	card->SetFlags(card->Flags() & ~B_NAVIGABLE);
+	card->AddFilter(new(std::nothrow) StripCardFilter(this));
+	card->SetValue(B_CONTROL_OFF);
+	AddChild(card);
+	SetFlags(Flags() | B_DRAW_ON_CHILDREN);
+	_LayoutCards();
+	InvalidateLayout();
+	Invalidate();
+	return true;
+}
+
+
+int32
+BCardStrip::CountCards() const
+{
+	return fData != NULL ? fData->cards.CountItems() : 0;
+}
+
+
+BChoiceCard*
+BCardStrip::CardAt(int32 index) const
+{
+	return fData != NULL ? (BChoiceCard*)fData->cards.ItemAt(index) : NULL;
+}
+
+
+int32
+BCardStrip::IndexOfCard(const BChoiceCard* card) const
+{
+	return fData != NULL ? fData->cards.IndexOf((void*)card) : -1;
+}
+
+
+int32
+BCardStrip::_Count() const
+{
+	return CountItems() + CountCards();
+}
+
+
+void
+BCardStrip::_LayoutCards()
+{
+	BSize picture = PictureSize();
+	for (int32 i = 0; i < CountCards(); i++) {
+		BRect frame = _CardFrame(i);
+		BChoiceCard* card = CardAt(i);
+		// The picture box follows the font size, as an item's does.
+		BSize beside = card->PictureBeside();
+		if (beside.width > 0 && beside != picture)
+			card->SetPictureBeside(picture);
+		card->MoveTo(frame.LeftTop());
+		card->ResizeTo(frame.Width(), frame.Height());
+	}
 }
 
 

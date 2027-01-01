@@ -318,9 +318,15 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 				&allocMemory.buffer_base);
 			if (status == B_OK) {
 				// copy result
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				if (user_memcpy(buffer, &allocMemory,
-						sizeof(intel_allocate_graphics_memory)) < B_OK)
+						sizeof(intel_allocate_graphics_memory)) < B_OK) {
+					intel_free_memory(*info, allocMemory.buffer_base);
 					return B_BAD_ADDRESS;
+				}
+// SPDX-SnippetEnd
 			}
 			return status;
 		}

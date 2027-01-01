@@ -42,6 +42,11 @@
 #include <strings.h>
 #include <syslog.h>
 #include <unistd.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
 
 #include <arpa/inet.h>
 #include <net/if_dl.h>
@@ -131,9 +136,18 @@ private:
 			bool				_QuitLooperForDevice(const char* device);
 			AutoconfigLooper*	_LooperForDevice(const char* device);
 			status_t			_ConfigureDevice(const char* path);
-			void				_ConfigureDevices(const char* path,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+			status_t			_ConfigureSavedInterface(BMessage& interface);
+			status_t			_ConfigureDevice(const char* path,
+									const BNetworkSettings& settings);
+			status_t			_SetInterfaceUp(const char* name, bool up);
+			void				_EndLending(const char* borrower);
+			bool				_ConfigureDevices(const char* path,
 									BStringList& devicesAlreadyConfigured,
 									BMessage* suggestedInterface = NULL);
+// SPDX-SnippetEnd
 			void				_ConfigureInterfacesFromSettings(
 									BStringList& devicesSet,
 									BMessage* _missingDevice = NULL);
@@ -144,6 +158,12 @@ private:
 			status_t			_HandleDeviceMonitor(BMessage* message);
 
 			status_t			_AutoJoinNetwork(const BMessage& message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+			void				_GetAutoJoinNetworks(const char* device,
+									std::vector<BMessage>& networks) const;
+// SPDX-SnippetEnd
 			status_t			_JoinNetwork(const BMessage& message,
 									const BNetworkAddress* address = NULL,
 									const char* name = NULL);
@@ -178,6 +198,14 @@ private:
 			// SPDX-License-Identifier: MIT
 			port_id				fAdminPort;
 			// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+			BString				fLentInterface;
+				// missing at boot, another device got its settings
+			BString				fBorrower;
+				// that other device
+// SPDX-SnippetEnd
 };
 
 
@@ -290,6 +318,7 @@ is_network_change(uint32 what)
 		case kMsgAutoJoinNetwork:
 		case kMsgAddPersistentNetwork:
 		case kMsgRemovePersistentNetwork:
+		case kMsgSetInterfaceUp:
 			return true;
 		default:
 			return false;
@@ -331,6 +360,8 @@ strip_network_secrets(BMessage& reply)
 	  (also the guest, owner's choice of 24 Nov 2026), or an administrator;
 	- save or remove a network: an administrator (group admin, or the lock
 	  opened);
+	- turn a Wi-Fi card on or off: an administrator, as for a saved network;
+	- turn another card on or off: uid 0 or the lock opened;
 	- addresses, DNS servers, auto join: uid 0 or the lock opened;
 	- reading saved networks: everybody, the passwords only for an
 	  administrator.
@@ -361,6 +392,12 @@ NetServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		case kMsgConfigureResolver:
 		case kMsgAutoJoinNetwork:
 			allowed = r5_admin_sender_elevated(sender);
+			break;
+		case kMsgSetInterfaceUp:
+			allowed = r5_admin_sender_elevated(sender)
+				|| (r5_admin_sender_allowed(sender)
+					&& BNetworkDevice(request->GetString("device", ""))
+						.IsWireless());
 			break;
 		case kMsgGetPersistentNetwork:
 			allowed = true;
@@ -445,8 +482,34 @@ NetServer::MessageReceived(BMessage* message)
 		{
 			BStringList devicesSet;
 			_ConfigureInterfacesFromSettings(devicesSet);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// it has settings of its own now
+			if (devicesSet.HasString(fBorrower))
+				_EndLending(fBorrower);
+// SPDX-SnippetEnd
 			break;
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgSetInterfaceUp:
+		{
+			const char* device;
+			bool up;
+			status_t status = B_BAD_VALUE;
+			if (message->FindString("device", &device) == B_OK
+				&& message->FindBool("up", &up) == B_OK)
+				status = _SetInterfaceUp(device, up);
+
+			BMessage reply(B_REPLY);
+			reply.AddInt32("status", status);
+			message->SendReply(&reply);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case BNetworkSettings::kMsgServiceSettingsUpdated:
 		{
@@ -605,6 +668,12 @@ NetServer::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgStartWatchingServices:
+		case kMsgStopWatchingServices:
+// SPDX-SnippetEnd
 		case kMsgIsServiceRunning:
 		{
 			// Forward the message to the handler that can answer it
@@ -768,6 +837,11 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 	bool autoIPv6 = false;
 	bool sawIPv6 = false;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool sawIPv4 = false;
+// SPDX-SnippetEnd
 
 	int32 flags;
 	if (message.FindInt32("flags", &flags) != B_OK)
@@ -826,8 +900,13 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 
 		status_t status = roster.AddInterface(interface);
 		if (status != B_OK) {
-			fprintf(stderr, "%s: Could not add interface: %s\n",
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// not to stderr, which nobody sees
+			syslog(LOG_ERR, "net_server: could not add %s: %s\n",
 				interface.Name(), strerror(status));
+			// SPDX-SnippetEnd
 			return status;
 		}
 	}
@@ -842,6 +921,8 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 // SPDX-License-Identifier: MIT
 		if (addressSettings.Family() == AF_INET6)
 			sawIPv6 = true;
+		else
+			sawIPv4 = true;
 		if (addressSettings.IsAutoConfigure()) {
 // SPDX-SnippetEnd
 			startAutoConfig = true;
@@ -928,27 +1009,6 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 		}
 	}
 
-	// Join the specified networks
-	BMessage networkMessage;
-	for (int32 index = 0; message.FindMessage("network", index,
-			&networkMessage) == B_OK; index++) {
-		const char* networkName = message.GetString("name", NULL);
-		const char* addressString = message.GetString("mac", NULL);
-
-		BNetworkAddress address;
-		status_t addressStatus = address.SetTo(AF_LINK, addressString);
-
-		BNetworkDevice device(name);
-		if (device.IsWireless() && !device.HasLink()) {
-			status_t status = _JoinNetwork(message,
-				addressStatus == B_OK ? &address : NULL, networkName);
-			if (status != B_OK) {
-				fprintf(stderr, "%s: joining network \"%s\" failed: %s\n",
-					interface.Name(), networkName, strerror(status));
-			}
-		}
-	}
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -969,6 +1029,15 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 		autoIPv4 = _StoredAutoConfigure(name, AF_INET);
 	else if (!sawIPv6)
 		autoIPv6 = true;
+	// The same for IPv4 on a network card: when only IPv6 was ever changed,
+	// the settings file has no IPv4 entry, and IPv4 stayed off after the next
+	// start (Haiku ticket 17888).
+	if (!sawIPv4 && onlyFamily == AF_UNSPEC && !autoConfigured
+		&& strncmp(name, "/dev/net/", 9) == 0) {
+		autoIPv4 = true;
+		interface.SetFlags((interface.Flags() & ~IFF_AUTO_CONFIGURED)
+			| IFF_UP);
+	}
 	if (autoIPv4)
 		startAutoConfig = true;
 	// For automatic IPv6, SLAACClient adds the link-local address as tentative,
@@ -1045,6 +1114,53 @@ r5_copy_nameserver(const char* nameserver, const char* device, char* out,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a update takes back \a server, as it is written in the block of
+	\a device in resolv.conf.
+*/
+static bool
+is_withdrawn(const BMessage& update, const char* device, const char* server)
+{
+	const char* withdrawn;
+	for (int32 i = 0; update.FindString("withdrawn nameserver", i, &withdrawn)
+			== B_OK; i++) {
+		char text[96];
+		if (r5_copy_nameserver(withdrawn, device, text, sizeof(text))
+			&& strcmp(text, server) == 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the network a block of resolv.conf came from leads outside. The
+	servers of one that does come first: those of a network without a way out
+	(a second card to another computer) often answer nothing, and every
+	lookup waited for them (Haiku ticket 19277).
+*/
+static bool
+has_default_route(const char* tag)
+{
+	int family = AF_INET6;
+	if (strncmp(tag, "ipv4", 4) == 0) {
+		family = AF_INET;
+		tag += 4;
+		if (*tag == ':')
+			tag++;
+	}
+	BNetworkAddress gateway;
+	return tag[0] != '\0'
+		&& BNetworkInterface(tag).GetDefaultGateway(family, gateway) == B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 {
@@ -1105,7 +1221,10 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 	}
 	// Each IPv4 network keeps its own block: with one tag for all of them,
 	// two networks (cable and Wi-Fi) replaced each other's servers.
-	bool ipv4Update = !anyIPv6;
+	// A router took DNS servers back, or their time is over (SLAACClient):
+	// only those lines go, the rest of the block stays.
+	bool withdrawal = resolverConfiguration.HasString("withdrawn nameserver");
+	bool ipv4Update = !anyIPv6 && !withdrawal;
 	char ipv4Device[64];
 	ipv4Device[0] = '\0';
 	if (ipv4Update) {
@@ -1148,6 +1267,11 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 						&& strcmp(currentTag, ipv4Device) == 0
 						&& strncmp(line, "nameserver ", 11) == 0
 						&& strchr(line + 11, ':') == NULL);
+			}
+			if (withdrawal && ours) {
+				ours = strncmp(line, "nameserver ", 11) == 0
+					&& is_withdrawn(resolverConfiguration, deviceName,
+						line + 11);
 			}
 			if (strncmp(line, "domain ", 7) == 0) {
 				if (!ours && line[7] != '\0' && nKeptDomains < 4) {
@@ -1202,34 +1326,40 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 		return errno;
 	}
 
-	// The new servers first, then the kept blocks in file order. Every block
+	// The new servers first, then the kept blocks in file order; of both,
+	// those of a network with a default route before the others. Every block
 	// starts with its tag line, so the next parse puts each line back in
 	// its own block.
 	fprintf(file, "# Added automatically by DHCP\n");
 	int32 written = 0;
 	const char* openTag = NULL;
-	for (int32 i = 0; i < nFresh && written < 8; i++) {
-		if (openTag == NULL || strcmp(openTag, fresh[i].tag) != 0) {
-			fprintf(file, "# interface %s\n", fresh[i].tag);
-			openTag = fresh[i].tag;
-		}
-		fprintf(file, "nameserver %s\n", fresh[i].server);
-		written++;
-	}
-	for (int32 i = 0; i < nKept && written < 8; i++) {
+	const ServerEntry* entries[16];
+	bool leadsOutside[16];
+	int32 nEntries = 0;
+	for (int32 i = 0; i < nFresh; i++)
+		entries[nEntries++] = &fresh[i];
+	for (int32 i = 0; i < nKept; i++) {
 		bool have = false;
 		for (int32 j = 0; j < nFresh; j++) {
 			if (strcmp(fresh[j].server, kept[i].server) == 0)
 				have = true;
 		}
-		if (have)
-			continue;
-		if (openTag == NULL || strcmp(openTag, kept[i].tag) != 0) {
-			fprintf(file, "# interface %s\n", kept[i].tag);
-			openTag = kept[i].tag;
+		if (!have)
+			entries[nEntries++] = &kept[i];
+	}
+	for (int32 i = 0; i < nEntries; i++)
+		leadsOutside[i] = has_default_route(entries[i]->tag);
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (int32 i = 0; i < nEntries && written < 8; i++) {
+			if (leadsOutside[i] != (pass == 0))
+				continue;
+			if (openTag == NULL || strcmp(openTag, entries[i]->tag) != 0) {
+				fprintf(file, "# interface %s\n", entries[i]->tag);
+				openTag = entries[i]->tag;
+			}
+			fprintf(file, "nameserver %s\n", entries[i]->server);
+			written++;
 		}
-		fprintf(file, "nameserver %s\n", kept[i].server);
-		written++;
 	}
 
 	// One domain line: this update's own, otherwise a kept one, the IPv4
@@ -1316,6 +1446,114 @@ NetServer::_ConfigureDevice(const char* device)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+/*!	Configures an interface as it is saved in the settings. If it is disabled
+	there, it is only added, and left down, so that it can still be seen and
+	enabled.
+*/
+status_t
+NetServer::_ConfigureSavedInterface(BMessage& interface)
+{
+	if (!interface.GetBool("disabled", false))
+		return _ConfigureInterface(interface);
+
+	const char* device;
+	if (interface.FindString("device", &device) != B_OK)
+		return B_BAD_VALUE;
+
+	BNetworkInterface networkInterface(device);
+	if (!networkInterface.Exists() && !strncmp(device, "/dev/net/", 9)) {
+		status_t status
+			= BNetworkRoster::Default().AddInterface(networkInterface);
+		if (status != B_OK)
+			return status;
+	}
+
+	return _DisableInterface(device);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Configures the device \a path as \a settings say, or with the defaults
+	when there is nothing for it.
+*/
+status_t
+NetServer::_ConfigureDevice(const char* path, const BNetworkSettings& settings)
+{
+	BMessage interface;
+	if (settings.GetInterface(path, interface) == B_OK) {
+		bool disabled = interface.GetBool("disabled", false);
+		if (disabled || (interface.HasMessage("address")
+				&& fLentInterface != path)) {
+			status_t status = _ConfigureSavedInterface(interface);
+			if (disabled || status == B_OK)
+				return status;
+		}
+	} else if (fBorrower == path
+		&& settings.GetInterface(fLentInterface, interface) == B_OK
+		&& interface.SetString("device", path) == B_OK
+		&& _ConfigureInterface(interface) == B_OK) {
+		// it was only off, and still has the settings of the missing device
+		return B_OK;
+	}
+
+	// There are no saved addresses, they could not be set, or they may be
+	// in use by the device that got them at boot
+	return _ConfigureDevice(path);
+}
+
+
+/*!	The switch of a network card in Settings. Turning a card off lasts until
+	net_server starts again; turning it on also ends "disabled" in the file.
+*/
+status_t
+NetServer::_SetInterfaceUp(const char* name, bool up)
+{
+	BNetworkInterface interface(name);
+	if (!interface.Exists())
+		return B_ENTRY_NOT_FOUND;
+	if (!up)
+		return _DisableInterface(name);
+
+	// Read the file again: fSettings may not have heard of the last change.
+	BNetworkSettings settings;
+	BMessage saved;
+	if (settings.GetInterface(name, saved) == B_OK
+		&& saved.GetBool("disabled", false)) {
+		saved.RemoveName("disabled");
+		status_t status = settings.AddInterface(saved);
+		if (status != B_OK)
+			return status;
+	} else if ((interface.Flags() & IFF_UP) != 0)
+		return B_OK;
+
+	return _ConfigureDevice(name, settings);
+}
+
+
+/*!	\a borrower no longer uses the settings of the device that was missing at
+	boot: that one gets them when it is plugged in.
+*/
+void
+NetServer::_EndLending(const char* borrower)
+{
+	if (fBorrower != borrower)
+		return;
+	fBorrower = "";
+	fLentInterface = "";
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*! \brief Traverses the device tree starting from \a startPath, and configures
 		everything that has not yet been configured via settings before.
 
@@ -1323,11 +1561,14 @@ NetServer::_ConfigureDevice(const char* device)
 		does not have any hardware left. It is used to configure the first
 		unconfigured device. This allows to move a Haiku configuration around
 		without losing the network configuration.
+
+	\return true, if a device has been configured with \a suggestedInterface.
 */
-void
+bool
 NetServer::_ConfigureDevices(const char* startPath,
 	BStringList& devicesAlreadyConfigured, BMessage* suggestedInterface)
 {
+	bool suggestionUsed = false;
 	BDirectory directory(startPath);
 	BEntry entry;
 	while (directory.GetNextEntry(&entry) == B_OK) {
@@ -1343,16 +1584,25 @@ NetServer::_ConfigureDevices(const char* startPath,
 		if (S_ISBLK(stat.st_mode) || S_ISCHR(stat.st_mode)) {
 			if (suggestedInterface != NULL
 				&& suggestedInterface->SetString("device", path.Path()) == B_OK
-				&& _ConfigureInterface(*suggestedInterface) == B_OK)
+				&& _ConfigureInterface(*suggestedInterface) == B_OK) {
+				suggestionUsed = true;
 				suggestedInterface = NULL;
-			else
+			} else
 				_ConfigureDevice(path.Path());
 		} else if (entry.IsDirectory()) {
-			_ConfigureDevices(path.Path(), devicesAlreadyConfigured,
-				suggestedInterface);
+			// Every driver has a directory of its own. Only one device may
+			// get the settings, or two would have the same address.
+			if (_ConfigureDevices(path.Path(), devicesAlreadyConfigured,
+					suggestedInterface)) {
+				suggestionUsed = true;
+				suggestedInterface = NULL;
+			}
 		}
 	}
+
+	return suggestionUsed;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -1367,12 +1617,17 @@ NetServer::_ConfigureInterfacesFromSettings(BStringList& devicesSet,
 		if (interface.FindString("device", &device) != B_OK)
 			continue;
 
-		bool disabled = false;
-		if (interface.FindBool("disabled", &disabled) == B_OK && disabled) {
-			// disabled by user request
-			_DisableInterface(device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+		if (interface.GetBool("disabled", false)) {
+			// Disabled by user request. It still counts as configured, as it
+			// would be brought up with the defaults otherwise.
+			_ConfigureSavedInterface(interface);
+			devicesSet.Add(device);
 			continue;
 		}
+// SPDX-SnippetEnd
 
 		if (!strncmp(device, "/dev/net/", 9)) {
 			// it's a kernel device, check if it's present
@@ -1437,8 +1692,17 @@ NetServer::_BringUpInterfaces()
 	//	(and check for other devices to take over its configuration)
 
 	// There is no driver configured - see if there is one and try to use it
-	_ConfigureDevices("/dev/net", devicesAlreadyConfigured,
-		missingDevice.HasString("device") ? &missingDevice : NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+	BString missingName = missingDevice.GetString("device", "");
+	if (_ConfigureDevices("/dev/net", devicesAlreadyConfigured,
+			missingDevice.HasString("device") ? &missingDevice : NULL)) {
+		// another device than the missing one got its settings
+		fLentInterface = missingName;
+		fBorrower = missingDevice.GetString("device", "");
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -1537,11 +1801,24 @@ NetServer::_ConfigureIPv6LinkLocal(const char* name)
 void
 NetServer::_StartServices()
 {
-	BHandler* services = new (std::nothrow) Services(fSettings.Services());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	Services* services = new (std::nothrow) Services();
 	if (services != NULL) {
 		AddHandler(services);
 		fServices = BMessenger(services);
+
+		// Only now, with the handler in this looper: a service that is on and
+		// gives up at once (sshd) could not be reported before. Called
+		// directly, so the services are started when this returns.
+		if (services->InitCheck() == B_OK) {
+			BMessage update = fSettings.Services();
+			update.what = kMsgUpdateServices;
+			services->MessageReceived(&update);
+		}
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -1560,10 +1837,16 @@ NetServer::_HandleDeviceMonitor(BMessage* message)
 		return B_NAME_NOT_FOUND;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
 	if (opcode == B_ENTRY_CREATED)
-		_ConfigureDevice(path);
-	else
+		_ConfigureDevice(path, fSettings);
+	else {
 		_RemoveInterface(path);
+		_EndLending(path);
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1605,9 +1888,15 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
 
 	// Choose among configured networks
 
-	uint32 cookie = 0;
-	BMessage networkMessage;
-	while (fSettings.GetNextNetwork(cookie, networkMessage) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+	std::vector<BMessage> networks;
+	_GetAutoJoinNetworks(name, networks);
+
+	for (size_t i = 0; i < networks.size(); i++) {
+		const BMessage& networkMessage = networks[i];
 		status_t status = B_ERROR;
 		wireless_network network;
 		const char* networkName;
@@ -1617,8 +1906,25 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
 		if (networkMessage.FindString("mac", &mac) == B_OK) {
 			link.SetTo(AF_LINK, mac);
 			status = device.GetNetwork(link, network);
+			if (status == B_OK
+				&& networkMessage.FindString("name", &networkName) == B_OK
+				&& strcmp(networkName, network.name) != 0) {
+				// The access point belongs to another network now
+				status = B_ENTRY_NOT_FOUND;
+			}
 		} else if (networkMessage.FindString("name", &networkName) == B_OK)
 			status = device.GetNetwork(networkName, network);
+
+		// There is no password for a listed network that is not saved. The
+		// authentication mode does not tell, as a scan reports a WEP network
+		// without one. OWE encrypts without a password.
+		if (status == B_OK && networkMessage.HasBool("unsaved")
+			&& (network.flags & B_NETWORK_IS_ENCRYPTED) != 0
+			&& network.key_mode != B_KEY_MODE_OWE) {
+			syslog(LOG_INFO, "net_server: auto join of \"%s\" skipped; it needs"
+				" a password and is not saved\n", network.name);
+			continue;
+		}
 
 		if (status == B_OK) {
 			status = _JoinNetwork(message, mac != NULL ? &link : NULL,
@@ -1629,9 +1935,50 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
 				return B_OK;
 		}
 	}
+// SPDX-SnippetEnd
 
 	return B_NO_INIT;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+/*!	Collects the networks \a device may join automatically, in the order they
+	should be tried: first those listed in the settings of the interface, then
+	all saved networks. _ConfigureInterface() cannot join the listed ones: when
+	it runs, nothing has been scanned yet.
+*/
+void
+NetServer::_GetAutoJoinNetworks(const char* device,
+	std::vector<BMessage>& networks) const
+{
+	BMessage interface;
+	if (fSettings.GetInterface(device, interface) == B_OK) {
+		BMessage listed;
+		for (int32 index = 0; interface.FindMessage("network", index, &listed)
+				== B_OK; index++) {
+			// The interface only lists the name and the MAC address, the
+			// authentication mode and password are in the saved network.
+			BMessage network;
+			if (fSettings.GetNetwork(listed.GetString("name", ""), network)
+					!= B_OK) {
+				network = listed;
+				network.AddBool("unsaved", true);
+			} else if (listed.HasString("mac")) {
+				network.RemoveName("mac");
+				network.AddString("mac", listed.GetString("mac", ""));
+			}
+			networks.push_back(network);
+		}
+	}
+
+	uint32 cookie = 0;
+	BMessage network;
+	while (fSettings.GetNextNetwork(cookie, network) == B_OK)
+		networks.push_back(network);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1674,12 +2021,17 @@ NetServer::_JoinNetwork(const BMessage& message, const BNetworkAddress* address,
 	BMessage networkMessage;
 	while (fSettings.GetNextNetwork(cookie, networkMessage) == B_OK) {
 		const char* networkName;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+		// Also with an address: the settings do not keep the one of a saved
+		// network, so its password was not found then.
 		if (networkMessage.FindString("name", &networkName) == B_OK
-			&& name != NULL && address->Family() != AF_LINK
-			&& !strcmp(name, networkName)) {
+			&& name != NULL && !strcmp(name, networkName)) {
 			found = true;
 			break;
 		}
+// SPDX-SnippetEnd
 
 		const char* mac;
 		if (networkMessage.FindString("mac", &mac) == B_OK

@@ -126,6 +126,12 @@ struct r5_display_device {
 	uint64_t agpEnd;
 	uint32_t memoryWidth;	/* bits */
 	bool scanoutFromSystemMemory;	/* AMD: "S/G display", GPU VM for scanout */
+
+	/*
+	 * The open node of a driver that runs the screens in the kernel
+	 * (R5DisplayKernel.h). Only that engine looks at it.
+	 */
+	int kernelNode;
 };
 
 /* --- Modes, buffers and outputs ------------------------------------------ */
@@ -158,7 +164,8 @@ struct r5_display_mode {
 
 enum r5_display_format {
 	R5_DISPLAY_FORMAT_XRGB8888 = 1,	/* B, G, R, X in memory */
-	R5_DISPLAY_FORMAT_ARGB8888 = 2
+	R5_DISPLAY_FORMAT_ARGB8888 = 2,
+	R5_DISPLAY_FORMAT_XBGR2101010 = 3	/* red is the lowest; for HDR only */
 };
 
 struct r5_display_buffer {
@@ -177,10 +184,23 @@ struct r5_display_connector_info {
 	uint8_t edid[512];
 };
 
+/*
+ * What the numbers of a picture mean. All 0: ordinary. In HDR they are PQ (SMPTE ST
+ * 2084) in the colours of BT.2020, in a buffer of 10 bits, and the light is what the
+ * screen hears of the picture: 0 is unknown.
+ */
+struct r5_display_colors {
+	bool hdr;
+	uint16_t brightest;		/* cd/m2 */
+	uint16_t brightestFull;	/* cd/m2, the whole screen */
+	uint32_t darkest;		/* in 1/10000 cd/m2 */
+};
+
 struct r5_display_output {
 	uint32_t connector;
 	struct r5_display_mode mode;
 	struct r5_display_buffer buffer;
+	struct r5_display_colors colors;	/* only of an engine with HDR */
 };
 
 /* --- The calls ------------------------------------------------------------ */
@@ -244,12 +264,128 @@ uint32_t r5_display_edid_modes(const uint8_t *edid, size_t size,
 	struct r5_display_mode *modes, uint32_t max);
 
 /*
+ * What a screen says in its EDID about HDR (CTA-861: the HDR static metadata
+ * and the colorimetry data block). The light is in cd/m2; 0 means that the
+ * screen does not say it. The numbers are the screen's own and can be wrong.
+ */
+struct r5_display_hdr {
+	bool pq;				/* takes the PQ curve (SMPTE ST 2084) */
+	bool hlg;				/* takes the HLG curve */
+	bool bt2020;			/* takes RGB in the colours of BT.2020 */
+	uint16_t brightest;		/* a small part of the screen */
+	uint16_t brightestFull;	/* the whole screen, held */
+	uint32_t darkest;		/* in 1/10000 cd/m2 */
+};
+
+/*
+ * Vendor neutral. Returns whether the screen takes HDR as R5 sends it: PQ in
+ * the colours of BT.2020. "hdr" is filled in either way.
+ */
+bool r5_display_edid_hdr(const uint8_t* edid, size_t size,
+	struct r5_display_hdr* hdr);
+
+/*
+ * An ordinary image for a screen in HDR, such as the pointer: B, G, R, A with
+ * premultiplied alpha, in and out, in place. The numbers come out in the PQ curve,
+ * 8 bits, in the colours of BT.2020. White gets the cd/m2 that the table was made
+ * for; making one takes over 2,000 calls of pow(), so keep it.
+ */
+#define R5_DISPLAY_HDR_STEPS 1024
+struct r5_display_hdr_table {
+	float white;
+	float light[256];
+	float curve[R5_DISPLAY_HDR_STEPS + 1];
+};
+void r5_display_hdr_table_make(struct r5_display_hdr_table* table, float white);
+void r5_display_image_to_hdr(uint32_t* pixels, size_t count,
+	const struct r5_display_hdr_table* table);
+
+/*
  * Whether a screen is plugged in, from the hot-plug detect pin alone: no
  * EDID read and nothing changes on a running output, so it can be polled.
  * 1 or 0; -1 when the engine cannot tell. r5_display_detect() then reads
  * the screen.
  */
 int r5_display_hpd(struct r5_display *display, uint32_t connector);
+
+/*
+ * Where the scanout of a running output is now: the line and pixel the
+ * screen is reading, and where its vertical blank starts and ends. Lines
+ * count from 0 up to vTotal - 1 and wrap. The blank is the lines from
+ * vBlankStart up to vTotal - 1 and from 0 up to vBlankEnd - 1 (AMD:
+ * OTG_V_BLANK_START_END), so a caller can wait for the next retrace.
+ */
+struct r5_display_scanout {
+	uint32_t vPosition;
+	uint32_t hPosition;
+	uint32_t vBlankStart;
+	uint32_t vBlankEnd;
+	uint32_t vTotal;
+	uint32_t hTotal;
+	uint32_t pixelClockKHz;
+};
+
+/*
+ * Reads where the scanout of this connector's output is. Only reads; it
+ * may be called as often as every frame. 0, or -1 when the connector shows
+ * nothing or the engine cannot tell.
+ */
+int r5_display_scanout_position(struct r5_display *display, uint32_t connector,
+	struct r5_display_scanout *where);
+
+/*
+ * Whether the last r5_display_flip() of this connector is still waiting for
+ * its vertical blank: 1 while the display still reads the old buffer, 0 once
+ * it reads the new one, -1 when the connector shows nothing or the engine
+ * cannot tell. Register reads only; a caller polls it, since R5 has no
+ * display interrupt (AMD: hubp_is_flip_pending through dc_plane_get_status,
+ * as Linux's dm_pflip_high_irq learns it from the flip interrupt).
+ */
+int r5_display_flip_pending(struct r5_display* display, uint32_t connector);
+
+/*
+ * The mouse pointer of one connector's output, drawn by the display
+ * hardware over the picture (AMD: the cursor of the display pipe, as Linux's
+ * amdgpu_dm_plane_handle_cursor_update() sets it). The image is a buffer the
+ * display reads: linear 32-bit ARGB with premultiplied alpha, each row as
+ * long as the image is wide (bytesPerRow == width * 4), width and height at
+ * most r5_display_cursor_max(). x and y are where the image's top left is,
+ * in the output's own pixels; they may be negative or past the edge.
+ * visible false, or gpuAddress 0, turns the pointer off on this output.
+ * Every call sets the image and the place. 0, or -1 when the connector shows
+ * nothing or the engine refuses the image; then the caller draws the pointer
+ * itself.
+ */
+struct r5_display_cursor_state {
+	uint64_t gpuAddress;
+	uint32_t width;
+	uint32_t height;
+	uint32_t bytesPerRow;
+	int32_t x;
+	int32_t y;
+	bool visible;
+};
+
+int r5_display_cursor(struct r5_display* display, uint32_t connector,
+	const struct r5_display_cursor_state* cursor);
+
+/*
+ * The widest and highest pointer image r5_display_cursor() takes (AMD:
+ * Display Core's max_cursor_size, 256 on DCN 2.1); 0 when the engine has no
+ * hardware pointer.
+ */
+uint32_t r5_display_cursor_max(struct r5_display* display);
+
+/*
+ * The display hardware around a sleep in which the computer keeps running
+ * at rest (S0ix). false turns every output off, the panel too, and gets the
+ * engine ready to lose its registers. true sets the hardware up again; no
+ * output shows anything until the next r5_display_commit(). In between the
+ * caller makes no other call than r5_display_scanout_position() and
+ * r5_display_flip_pending(), which then answer -1. 0, or -1 when the engine
+ * cannot, or the hardware does not answer.
+ */
+int r5_display_power(struct r5_display* display, bool on);
 
 /* --- For engines ---------------------------------------------------------- */
 
@@ -271,6 +407,17 @@ struct r5_display_engine {
 	const char *(*engine_name)(void *engine);
 	/* may be NULL; fields are only added at the end */
 	int (*hpd)(void *engine, uint32_t connector);
+	/* may be NULL */
+	int (*scanout_position)(void *engine, uint32_t connector,
+		struct r5_display_scanout *where);
+	/* may be NULL (15 Dec 2026) */
+	int (*flip_pending)(void* engine, uint32_t connector);
+	/* may be NULL (16 Dec 2026); both or neither */
+	int (*cursor)(void* engine, uint32_t connector,
+		const struct r5_display_cursor_state* cursor);
+	uint32_t (*cursor_max)(void* engine);
+	/* may be NULL (26 Dec 2026) */
+	int (*power)(void* engine, bool on);
 };
 
 #ifdef __cplusplus

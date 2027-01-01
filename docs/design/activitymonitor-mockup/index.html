@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ActivityMonitor – R5 look (mockup)</title>
+<style>
+body{margin:0;font-family:"Noto Sans",system-ui,sans-serif;font-size:12px;background:#d9dde3;color:#141414}
+h1{font-size:15px;margin:18px 24px 4px}
+p.note{margin:0 24px 14px;color:#444;max-width:1100px}
+.row{display:flex;gap:28px;padding:0 24px 28px;flex-wrap:wrap;align-items:flex-start}
+.stage{position:relative;padding:22px;border-radius:6px}
+.stage.wall{background:linear-gradient(160deg,#c9dbf6 0%,#a9c4f0 45%,#86a8e6 100%)}
+.stage.plain{background:#2c313b}
+.caption{font-weight:700;margin:0 0 8px;font-size:12px}
+.stage.plain .caption{color:#eef1f5}
+/* window */
+.win{width:620px;border-radius:0 18px 18px 18px;position:relative;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.tab{display:inline-flex;align-items:center;gap:10px;height:24px;padding:0 14px 0 8px;border-radius:9px 9px 0 0;font-weight:700}
+.tab .box{width:11px;height:11px;border:1px solid rgba(0,0,0,.45);border-radius:3px;background:rgba(255,255,255,.35)}
+.frame{border-radius:0 18px 18px 18px;overflow:hidden}
+.menubar{display:flex;gap:16px;padding:5px 12px;border-bottom:1px solid var(--hair)}
+.body{padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{border:1px solid var(--cardline);border-radius:3px;background:var(--card);padding:8px 10px 8px}
+.card h3{margin:0 0 6px;font-size:12px;font-weight:700}
+.graph{height:96px;border-radius:2px;background:var(--graph);position:relative;overflow:hidden}
+.graph svg{position:absolute;inset:0}
+.legend{display:grid;grid-template-columns:auto 1fr auto;grid-auto-rows:16px;column-gap:6px;row-gap:2px;margin-top:6px;align-items:center;min-height:52px;align-content:start}
+.sw{width:10px;height:10px;border-radius:2px}
+.val{text-align:right;font-variant-numeric:tabular-nums}
+.unavail{color:var(--muted);font-style:italic}
+/* light, GPU mode with glass */
+.light{--panel:rgba(238,241,245,.72);--card:#eef0f3;--cardline:#c9ced6;--graph:#fffef4;--hair:rgba(0,0,0,.14);--muted:#6b7280;color:#141414}
+.light .tab{background:#ffd800}
+.light .frame{background:var(--panel);backdrop-filter:blur(14px)}
+/* dark, no effects (CPU mode / Safe mode / glass off) */
+.dark{--panel:#262b34;--card:#2a2f39;--cardline:#3a414d;--graph:#1b1f26;--hair:#3a414d;--muted:#9aa3b2;color:#eef1f5}
+.dark .tab{background:#e8b923;color:#141414}
+.dark .frame{background:var(--panel)}
+/* process controller */
+.pc{width:340px;border-radius:6px;background:#f4f5f7;border:1px solid #b4bcc8;box-shadow:0 8px 22px rgba(0,0,0,.25);padding:4px 0}
+.pc .item{display:grid;grid-template-columns:18px 1fr 54px 54px 54px;gap:6px;align-items:center;padding:3px 10px}
+.pc .item.head{font-weight:700;color:#555;border-bottom:1px solid #d8dce2;padding-bottom:4px;margin-bottom:2px}
+.pc .ico{width:14px;height:14px;border-radius:3px}
+.bar{height:8px;border:1px solid #9aa3b2;border-radius:2px;background:#fff;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:1px}
+</style>
+</head>
+<body>
+<h1>ActivityMonitor with the R5 look: mockup for the owner's questions</h1>
+<p class="note">Left: light, GPU mode with frosted glass on. The menu bar lets the glass through (<code>BChromeMenuBar</code>), and the graph cards stay opaque. Right: dark, without effects (CPU mode, Safe mode, or glass off), where the same window sits on the plain panel. The cards are <code>BAppearanceKit::BCard</code> (<code>B_CARD_PANEL</code>). Haiku's <code>ActivityView</code> draws the graph and the legend in theme colours. The first line of each graph uses the accent colour. All numbers are made up.</p>
+
+<div class="row">
+  <div class="stage wall">
+    <div class="caption">Light · GPU mode · glass</div>
+    <div class="win light" id="w1"></div>
+  </div>
+  <div class="stage plain">
+    <div class="caption">Dark · no effects (fallback)</div>
+    <div class="win dark" id="w2"></div>
+  </div>
+</div>
+
+<h1>Per-program GPU use: the ProcessController option (question 18)</h1>
+<p class="note">Haiku's ProcessController (Deskbar) already lists every team with a CPU bar and a memory bar. In this option a third bar shows that team's GPU time, from the R5 GPU core. A team that never opened the GPU shows no bar. Wording follows Haiku ticket #19475.</p>
+<div class="row">
+  <div class="stage wall"><div class="pc" id="pc"></div></div>
+</div>
+
+<script>
+const C={accent:"#0084ff",green:"#2fa84f",orange:"#e8892b",purple:"#8a5cd6",red:"#d64545",teal:"#1aa39a"};
+function series(seed,base,amp,n=60){let v=[],x=seed;for(let i=0;i<n;i++){x=(x*9301+49297)%233280;let r=x/233280;base+= (r-.5)*amp; base=Math.max(2,Math.min(96,base)); v.push(base);}return v;}
+function path(v,h=96,w=290){return v.map((y,i)=>`${i?"L":"M"}${(i*(w/(v.length-1))).toFixed(1)},${(h-y*h/100).toFixed(1)}`).join(" ");}
+function graph(lines){return `<div class="graph"><svg viewBox="0 0 290 96" preserveAspectRatio="none">${
+  [25,50,75].map(y=>`<line x1="0" x2="290" y1="${y*.96}" y2="${y*.96}" stroke="currentColor" stroke-opacity=".08"/>`).join("")}${
+  lines.map(l=>`<path d="${path(l.v)}" fill="none" stroke="${l.c}" stroke-width="1.6"/>`).join("")}</svg></div>`;}
+function legend(items){return `<div class="legend">${items.map(i=>`<span class="sw" style="background:${i.c}"></span><span>${i.n}</span><span class="val ${i.u?'unavail':''}">${i.t}</span>`).join("")}</div>`;}
+function card(title,lines,items){return `<div class="card"><h3>${title}</h3>${graph(lines)}${legend(items)}</div>`;}
+function win(id,seed){
+  const cards=[
+    card("Processor",[{c:C.accent,v:series(seed,30,14)},{c:C.orange,v:series(seed+7,18,10)}],
+      [{c:C.accent,n:"CPU usage",t:"31 %"},{c:C.orange,n:"CPU speed",t:"2.1 GHz"}]),
+    card("Memory",[{c:C.accent,v:series(seed+1,48,3)},{c:C.green,v:series(seed+2,22,2)}],
+      [{c:C.accent,n:"Used memory",t:"7.4 GiB"},{c:C.green,n:"Cached memory",t:"3.6 GiB"}]),
+    card("Network",[{c:C.accent,v:series(seed+3,12,16)},{c:C.purple,v:series(seed+4,6,8)}],
+      [{c:C.accent,n:"Receiving",t:"1.3 MiB/s"},{c:C.purple,n:"Sending",t:"84 KiB/s"}]),
+    card("Temperature",[{c:C.accent,v:series(seed+5,52,4)},{c:C.red,v:series(seed+6,48,4)}],
+      [{c:C.accent,n:"CPU",t:"55 °C"},{c:C.red,n:"GPU",t:"48 °C"}]),
+    card("AMD Radeon Graphics: activity",[{c:C.accent,v:series(seed+8,35,18)},{c:C.teal,v:series(seed+9,8,6)},{c:C.orange,v:series(seed+10,4,3)}],
+      [{c:C.accent,n:"3D",t:"37 %"},{c:C.teal,n:"Compute",t:"9 %"},{c:C.orange,n:"Video",t:"2 %"}]),
+    card("AMD Radeon Graphics: memory",[{c:C.accent,v:series(seed+11,40,3)},{c:C.green,v:series(seed+12,18,2)}],
+      [{c:C.accent,n:"Dedicated (VRAM)",t:"201 of 512 MiB"},{c:C.green,n:"Shared (GART)",t:"1.1 of 3.8 GiB"}]),
+  ];
+  document.getElementById(id).innerHTML=`<div class="tab"><span class="box"></span>ActivityMonitor<span class="box" style="margin-left:18px"></span></div>
+  <div class="frame"><div class="menubar"><span>File</span><span>Settings</span></div><div class="body">${cards.join("")}</div></div>`;
+}
+win("w1",11);win("w2",23);
+const teams=[["Aomi","#3b82f6",34,46,62],["app_server","#9aa3b2",12,22,28],["VulkanTeapot","#e8892b",8,9,71],["Writan","#2fa84f",3,18,null],["Tracker","#d6a400",2,12,null]];
+document.getElementById("pc").innerHTML=`<div class="item head"><span></span><span>Team</span><span>CPU</span><span>Memory</span><span>GPU</span></div>`+
+ teams.map(t=>`<div class="item"><span class="ico" style="background:${t[1]}"></span><span>${t[0]}</span>${[t[2],t[3],t[4]].map((p,i)=>p==null?'<span></span>':`<span class="bar"><i style="width:${p}%;background:${['#0084ff','#2fa84f','#e8892b'][i]}"></i></span>`).join("")}</div>`).join("");
+</script>
+</body>
+</html>

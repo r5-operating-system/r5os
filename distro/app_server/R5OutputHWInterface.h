@@ -24,10 +24,13 @@
 #define R5_OUTPUT_HW_INTERFACE_H
 
 
+#include "GPUCopy.h"
 #include "HWInterface.h"
 
 #include <r5_display_outputs.h>
 #include <Locker.h>
+
+#include <vector>
 
 
 class AccelerantBuffer;
@@ -81,14 +84,35 @@ public:
 									uint32 index);
 	virtual	bool				R5IsConnected() const;
 	virtual	void				R5MonitorKey(char* key, size_t size) const;
+	virtual	int32				R5BuiltIn() const;
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const;
+	virtual	status_t			R5StartHDR(float white, port_id desktop);
+	// Whether app_server's own buffer is on this screen, which R5StartHDR()
+	// needs. SetMode() makes it when HDR is wanted.
+			bool				R5HasScanout() const;
+	// #5609: for the hardware pointer's place on this screen
+	virtual	int32				R5HeadIndex() const
+									{ return fHardware ? (int32)fIndex : -1; }
 			bool				IsHardware() const { return fHardware; }
+	// GPU performance round 1, A3 (gpu_multi_scanout): the GPU buffer this
+	// head shows and app_server draws into, and a number that changes with
+	// it. False when the head shows the accelerant's own buffer.
+			bool				R5Scanout(GPUCopy::Scanout* scanout,
+									uint32* generation) const;
+	// #5633, 17: a token of that buffer, while it is still the one of
+	// generation.
+			bool				R5ExportScanout(uint32 generation,
+									uint8 token[16]) const;
 
 private:
 	static	status_t			_DumpThread(void* data);
 			void				_Dump();
 	static	status_t			_PollThread(void* data);
 			void				_Poll();
+			void				_FreeRetiredScanouts();
 			bool				_ReadInfo();
+			bool				_ReadPlace();
+			bool				_StillShown() const;
 			bool				_IsListed(const display_mode& mode) const;
 
 
@@ -101,7 +125,10 @@ private:
 			bool				fHardware;
 			uint32				fIndex;
 			r5_get_display_output_hook fGetOutput;
+			r5_get_display_hdr_hook fGetHDR;
 			r5_set_display_output_mode_hook fSetOutputMode;
+			r5_set_display_hdr_hook fSetHDR;
+			r5_set_display_hdr_white_hook fSetHDRWhite;
 			r5_display_output_off_hook fOutputOff;
 			r5_display_outputs_generation_hook fGeneration;
 			r5_display_output_info fInfo;
@@ -109,11 +136,27 @@ private:
 				// fInfo: the poll thread writes it, the Desktop reads it
 			uint32				fLastGeneration;
 			bigtime_t			fSettingsTime;
+			struct place_setting {
+				bool			placed;
+				int32			x;
+				int32			y;
+				char			main[64];
+			};
+			place_setting		fPlace;
 			AccelerantBuffer*	fHardwareFront;
 			AccelerantBuffer*	fRetiredFront;
 				// round 11: the front before the last mode change, freed one
 				// change later (the main interface may still hold it until
 				// VirtualScreen::UpdateFrame() runs)
+			// A3: the GPU buffer under fHardwareFront (handle 0: the
+			// accelerant's own buffer), and the ones before it. #5633, 17:
+			// those go one mode change later, and only once the display
+			// reads the buffer that took their place.
+			GPUCopy::Scanout	fScanout;
+			std::vector<GPUCopy::Scanout> fRetiredScanouts;
+			uint32				fScanGeneration;
+			r5_display_flip_hook fFlip;
+			r5_display_flip_pending_hook fFlipPending;
 			bool				fActive;
 			thread_id			fPollThread;
 };
@@ -129,6 +172,9 @@ bool r5_multi_screen_test_output(uint32* width, uint32* height);
 bool r5_multi_screen_place(const char* key, int32* x, int32* y);
 // The monitor key of the chosen main screen (multi_screen_main).
 bool r5_multi_screen_main(char* key, size_t size);
+// Whether Settings, Display switched HDR on for the screen of that monitor key
+// (screen_hdr <key>).
+bool r5_screen_hdr_stored(const char* key);
 // Round 10: the settings file's change time, so a new placement is seen.
 bigtime_t r5_multi_screen_settings_time();
 

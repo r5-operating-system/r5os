@@ -24,16 +24,24 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ctype.h>
+#include <errno.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <syslog.h>
 
+#include <CopyEngine.h>
+#include <Directory.h>
+#include <driver_settings.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <LocaleRoster.h>
 #include <MessageRunner.h>
+#include <MutableLocaleRoster.h>
 #include <Path.h>
 #include <Roster.h>
+#include <TimeZone.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -57,6 +65,66 @@ namespace BPrivate {
 static const bigtime_t kHandOverTimeout = 10000000;
 // How long Try R5 waits for the pill to quit before the sign in starts.
 static const int32 kPillQuitTries = 30;
+// What R5 Setup for Windows took from Windows: the time zone, the keymap,
+// the language and the account's login (R5_SETUP_CHOICES_PATH in
+// distro/installcore/R5InstallLayout.h, one copy after #5502). Root's
+// alone; _InstalledWithoutLocale() writes them and removes the file.
+static const char* kSetupChoicesPath = "/boot/system/settings/r5-setup-choices";
+// The files the installer's _CarrySettings() and _SetClock() write for
+// root and for the person.
+static const char* const kCarriedSettings[] = {
+	"Locale settings", "Time settings", "Key_map"
+};
+
+
+// The owner of \a folder gets \a name in it, so the person can change it
+// later (see _InstalledWithoutLocale()).
+static void
+own_settings_file(const char* folder, const char* name)
+{
+	struct stat st;
+	int fd = r5_admin_open_nofollow(folder, name, O_RDONLY);
+	if (fd < 0)
+		return;
+	if (stat(folder, &st) == 0)
+		r5_admin_set_owner(fd, st.st_uid, st.st_gid, 0644);
+	close(fd);
+}
+
+
+// A login as R5 Setup wrote it: one path component of letters, digits,
+// '_', '-' and '.' (r5_install_check_login_name() refused anything else).
+static bool
+setup_login_usable(const BString& login)
+{
+	if (login.IsEmpty() || login.Length() > 32 || login == "."
+		|| login == "..") {
+		return false;
+	}
+	for (int32 i = 0; i < login.Length(); i++) {
+		char c = login[i];
+		if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.')
+			return false;
+	}
+	return true;
+}
+// The installer that was closed (Cancel) brought the welcome screen back
+// before its team ended. "Install R5" waits for that team, and ends it once
+// it has been this long without its disk check thread: it has no window
+// and writes nothing any more.
+static const bigtime_t kOldInstallerWait = 3000000;
+// The disk check thread may have another system's partition mounted; it is
+// never ended while that thread runs. After this long the welcome screen
+// stops waiting and can be used again; a later "Install R5" waits anew.
+static const bigtime_t kOldInstallerCheckWait = 60000000;
+// How long it may take to end after kill_team(), before the welcome screen
+// gives up and can be used again.
+static const bigtime_t kOldInstallerKillWait = 3000000;
+// After the team ended: how long launch_daemon may still hold the job for
+// it (Job::TeamDeleted()), and how long when launch_daemon does not answer.
+static const bigtime_t kOldInstallerJobWait = 3000000;
+static const bigtime_t kOldInstallerJobUnknownWait = 500000;
+static const bigtime_t kOldInstallerTick = 250000;
 // SPDX-SnippetEnd
 
 
@@ -87,7 +155,15 @@ BootPromptApp::BootPromptApp()
 	,
 	fBackdrop(NULL),
 	fWindow(NULL),
-	fHandOver(NULL)
+	fHandOver(NULL),
+	fClosedInstaller(-1),
+	fOldInstaller(-1),
+	fOldInstallerSince(0),
+	fOldInstallerQuietSince(0),
+	fOldInstallerKilledAt(0),
+	fOldInstallerGoneSince(0),
+	fOldInstallerChecking(false),
+	fOldInstallerTick(NULL)
 // SPDX-SnippetEnd
 {
 }
@@ -137,6 +213,16 @@ BootPromptApp::MessageReceived(BMessage* message)
 			// The installer is already on its way (W4).
 			if (fHandOver != NULL)
 				break;
+			// The installer that was closed has not ended yet (X1, 16 Dec
+			// 2026): launch_daemon still held its job for that team and
+			// started nothing, that installer never showed a window again,
+			// and after 10 seconds the welcome screen went too. A new one
+			// starts once it is gone.
+			if (fOldInstaller >= 0
+				|| (install_full_screen() && fWindow != NULL
+					&& _WaitForOldInstaller())) {
+				break;
+			}
 // SPDX-SnippetEnd
 			BLaunchRoster().Target("installer");
 			sExitValue = 0;
@@ -188,6 +274,83 @@ BootPromptApp::MessageReceived(BMessage* message)
 				fWindow->Activate();
 			break;
 
+		case MSG_OLD_INSTALLER_TICK:
+		{
+			if (fOldInstaller < 0)
+				break;
+			bigtime_t now = system_time();
+			team_info info;
+			if (get_team_info(fOldInstaller, &info) != B_OK) {
+				// Ended. launch_daemon frees the job only when it hears
+				// that (Job::TeamDeleted()); until then the target would
+				// start nothing, so ask it.
+				if (fOldInstallerGoneSince == 0)
+					fOldInstallerGoneSince = now;
+				bigtime_t gone = now - fOldInstallerGoneSince;
+				bool known;
+				bool held = _InstallerJobHolds(fOldInstaller, &known);
+				if (known ? held && gone < kOldInstallerJobWait
+						: gone < kOldInstallerJobUnknownWait) {
+					break;
+				}
+				syslog(LOG_INFO, "FirstBootPrompt: the installer that was "
+					"closed (team %" B_PRId32 ") has ended, starting a new "
+					"one\n", fOldInstaller);
+				fClosedInstaller = -1;
+				_StopWaitingForOldInstaller();
+				PostMessage(MSG_RUN_INSTALLER);
+				break;
+			}
+			if (fOldInstallerKilledAt == 0 && _InstallerChecks(fOldInstaller)) {
+				// Still checking the disks: it may have another system's
+				// partition mounted read-only, and ending it now would
+				// leave that mounted (a disk that then cannot be shrunk or
+				// erased). It unmounts and ends by itself.
+				fOldInstallerQuietSince = now;
+				if (!fOldInstallerChecking) {
+					fOldInstallerChecking = true;
+					syslog(LOG_INFO, "FirstBootPrompt: the installer that "
+						"was closed (team %" B_PRId32 ") still checks the "
+						"disks, waiting\n", fOldInstaller);
+				}
+				if (now - fOldInstallerSince >= kOldInstallerCheckWait) {
+					syslog(LOG_ERR, "FirstBootPrompt: the installer that "
+						"was closed (team %" B_PRId32 ") still checks the "
+						"disks after %d seconds, the welcome screen stays\n",
+						fOldInstaller, (int)(kOldInstallerCheckWait / 1000000));
+					_StopWaitingForOldInstaller();
+					if (fWindow != NULL) {
+						fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+						fWindow->Activate();
+					}
+				}
+				break;
+			}
+			if (fOldInstallerKilledAt == 0
+				&& now - fOldInstallerQuietSince >= kOldInstallerWait) {
+				// Closed, so not writing (InstallWindow::QuitRequested()),
+				// without a window and without its disk check: only its
+				// team is left.
+				syslog(LOG_WARNING, "FirstBootPrompt: the installer that "
+					"was closed (team %" B_PRId32 ") still runs after %d "
+					"seconds without a window, ending it\n", fOldInstaller,
+					(int)(kOldInstallerWait / 1000000));
+				fOldInstallerKilledAt = now;
+				kill_team(fOldInstaller);
+			} else if (fOldInstallerKilledAt != 0
+				&& now - fOldInstallerKilledAt >= kOldInstallerKillWait) {
+				syslog(LOG_ERR, "FirstBootPrompt: the installer that was "
+					"closed (team %" B_PRId32 ") did not end, the welcome "
+					"screen stays\n", fOldInstaller);
+				_StopWaitingForOldInstaller();
+				if (fWindow != NULL) {
+					fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+					fWindow->Activate();
+				}
+			}
+			break;
+		}
+
 		case MSG_HAND_OVER_TIMEOUT:
 		{
 			delete fHandOver;
@@ -235,6 +398,8 @@ BootPromptApp::MessageReceived(BMessage* message)
 				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
 					"while the installer starts, stopped the installer\n");
 			}
+			// Or while it waits for the installer that was closed.
+			_StopWaitingForOldInstaller();
 			// Then Try R5 as the welcome screen's own card does it.
 			PostMessage(MSG_BOOT_DESKTOP);
 			break;
@@ -268,6 +433,11 @@ BootPromptApp::ReadyToRun()
 		fBackdrop = new InstallBackdrop();
 		fBackdrop->Show();
 		_StartPill();
+		// The installer that brought this welcome screen back with Cancel
+		// (InstallerApp::Quit()) may still end. Only that team is waited
+		// for, and maybe ended, at "Install R5"; one that starts later is
+		// a new installer.
+		fClosedInstaller = _InstallerTeam();
 	}
 	fWindow = new BootPromptWindow();
 // SPDX-SnippetEnd
@@ -305,8 +475,11 @@ BootPromptApp::_InstalledWithoutLocale()
 		return false;
 	}
 
-	BString language = BPrivate::FirstPreferredLanguage();
-	BPrivate::SetPreferredLanguage(language.String());
+	BString language;
+	if (!_ApplySetupChoices(language)) {
+		language = BPrivate::FirstPreferredLanguage();
+		BPrivate::SetPreferredLanguage(language.String());
+	}
 
 	// The roster wrote the file as uid 0. It belongs to whoever owns the
 	// settings folder, so Settings, Language can write it later: the
@@ -315,14 +488,8 @@ BootPromptApp::_InstalledWithoutLocale()
 	// (AccountAdmin.cpp, own_tree() of config/settings).
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
-		struct stat folder;
-		int fd = r5_admin_open_nofollow(path.Path(), "Locale settings",
-			O_RDONLY);
-		if (fd >= 0) {
-			if (stat(path.Path(), &folder) == 0)
-				r5_admin_set_owner(fd, folder.st_uid, folder.st_gid, 0644);
-			close(fd);
-		}
+		for (size_t i = 0; i < B_COUNT_OF(kCarriedSettings); i++)
+			own_settings_file(path.Path(), kCarriedSettings[i]);
 	}
 
 	syslog(LOG_INFO, "FirstBootPrompt: installed system without Locale "
@@ -331,6 +498,96 @@ BootPromptApp::_InstalledWithoutLocale()
 	BLaunchRoster().Target("login");
 	sExitValue = 1;
 	PostMessage(B_QUIT_REQUESTED);
+	return true;
+}
+
+
+/*!	R5 Setup for Windows (docs/design/WINDOWS-SETUP.md, S10) cannot write
+	BMessages, so it leaves Windows' time zone, keymap and language in
+	kSetupChoicesPath. They are written here as the installer's
+	_CarrySettings() and _SetClock() write them: root's Locale settings,
+	Time settings and Key_map through the Locale Kit and the Keymap code,
+	then copied into the person's own settings. A value R5 does not know is
+	left out; a keymap that is not there becomes US-International. Returns
+	false when there is no such file; \a _language is the language written.
+*/
+bool
+BootPromptApp::_ApplySetupChoices(BString& _language)
+{
+	void* handle = load_driver_settings(kSetupChoicesPath);
+	if (handle == NULL)
+		return false;
+	BString language = get_driver_parameter(handle, "language", "", "");
+	BString zone = get_driver_parameter(handle, "timezone", "", "");
+	BString keymap = get_driver_parameter(handle, "keymap", "", "");
+	BString login = get_driver_parameter(handle, "login", "", "");
+	unload_driver_settings(handle);
+
+	if (language.IsEmpty())
+		language = BPrivate::FirstPreferredLanguage();
+	BPrivate::SetPreferredLanguage(language.String());
+	_language = language;
+
+	BTimeZone timeZone(zone.String());
+	if (!zone.IsEmpty() && timeZone.InitCheck() == B_OK) {
+		BPrivate::MutableLocaleRoster::Default()->SetDefaultTimeZone(
+			timeZone);
+		// InitRealTimeClockJob already ran without Time settings: this
+		// start gets the zone now, the next ones from the file.
+		_kern_set_timezone(timeZone.OffsetFromGMT(), zone.String(),
+			zone.Length());
+	} else
+		zone = "";
+
+	BPath keymaps;
+	entry_ref ref;
+	if (keymap.IsEmpty() || keymap.FindFirst('/') >= 0)
+		keymap = "US-International";
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &keymaps) == B_OK
+		&& keymaps.Append("Keymaps") == B_OK) {
+		BPath file(keymaps.Path(), keymap.String());
+		if (get_ref_for_path(file.Path(), &ref) != B_OK
+			|| !BEntry(&ref).Exists()) {
+			keymap = "US-International";
+			file.SetTo(keymaps.Path(), keymap.String());
+			get_ref_for_path(file.Path(), &ref);
+		}
+		BPrivate::UseKeymap(ref);
+	}
+
+	// The person's own copies, as _CarrySettings() makes them: the home
+	// R5 Setup renamed for this login (home/users/<login>).
+	BPath settings;
+	if (setup_login_usable(login)
+		&& find_directory(B_USER_SETTINGS_DIRECTORY, &settings) == B_OK) {
+		BPath home("/boot/home/users", login.String());
+		BPath personal(home.Path(), "config/settings");
+		struct stat st;
+		if (lstat(home.Path(), &st) == 0 && S_ISDIR(st.st_mode)
+			&& create_directory(personal.Path(), 0755) == B_OK) {
+			for (size_t i = 0; i < B_COUNT_OF(kCarriedSettings); i++) {
+				BPath source(settings.Path(), kCarriedSettings[i]);
+				BPath target(personal.Path(), kCarriedSettings[i]);
+				if (!BEntry(source.Path()).Exists())
+					continue;
+				status_t status = BPrivate::BCopyEngine(
+					BPrivate::BCopyEngine::UNLINK_DESTINATION)
+					.CopyEntry(source.Path(), target.Path());
+				if (status == B_OK)
+					own_settings_file(personal.Path(), kCarriedSettings[i]);
+				syslog(LOG_INFO, "FirstBootPrompt: %s to %s: %s\n",
+					kCarriedSettings[i], personal.Path(), strerror(status));
+			}
+		}
+	}
+
+	if (unlink(kSetupChoicesPath) != 0) {
+		syslog(LOG_ERR, "FirstBootPrompt: cannot remove %s: %s\n",
+			kSetupChoicesPath, strerror(errno));
+	}
+	syslog(LOG_INFO, "FirstBootPrompt: R5 Setup's choices: language %s, "
+		"time zone %s, keymap %s\n", language.String(),
+		zone.IsEmpty() ? "(none)" : zone.String(), keymap.String());
 	return true;
 }
 
@@ -357,6 +614,111 @@ BootPromptApp::_StartPill(bool welcome)
 		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s\n",
 			strerror(status));
 	}
+}
+
+
+/*!	The installer's team: the one launch_daemon holds its job for, else the
+	one the roster knows. -1 when there is none. *jobKnown says whether
+	launch_daemon answered.
+*/
+team_id
+BootPromptApp::_InstallerTeam(bool* jobKnown)
+{
+	BMessage job;
+	bool known = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
+	if (jobKnown != NULL)
+		*jobKnown = known;
+	if (known && job.GetBool("running", false))
+		return job.GetInt32("team", -1);
+	app_info info;
+	if (be_roster->GetAppInfo(R5_INSTALLER_SIGNATURE, &info) == B_OK)
+		return info.team;
+	return -1;
+}
+
+
+/*!	Whether launch_daemon still holds the installer's job for \a team.
+	*known is false when launch_daemon did not answer.
+*/
+bool
+BootPromptApp::_InstallerJobHolds(team_id team, bool* known)
+{
+	BMessage job;
+	bool answered = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
+	*known = answered;
+	return answered && job.GetBool("running", false)
+		&& job.GetInt32("team", -1) == team;
+}
+
+
+/*!	Whether \a team still runs the installer's disk check thread, which may
+	have another system's partition mounted read-only.
+*/
+bool
+BootPromptApp::_InstallerChecks(team_id team)
+{
+	thread_info info;
+	int32 cookie = 0;
+	while (get_next_thread_info(team, &cookie, &info) == B_OK) {
+		if (strcmp(info.name, R5_INSTALLER_CHECK_THREAD) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	"Install R5" while the installer that was closed is still there
+	(InstallerApp::Quit() starts the welcome screen before that team ends),
+	or launch_daemon still holds its job. Only that team, seen when the
+	welcome screen started, is waited for. Returns true and waits when it
+	is there: MSG_OLD_INSTALLER_TICK starts the installer once it ended and
+	launch_daemon let go of it, and ends it after kOldInstallerWait without
+	a disk check, never during one. The cards are gray meanwhile, as during
+	the hand-over.
+*/
+bool
+BootPromptApp::_WaitForOldInstaller()
+{
+	if (fClosedInstaller < 0)
+		return false;
+	team_info teamInfo;
+	bool known;
+	if (get_team_info(fClosedInstaller, &teamInfo) != B_OK
+		&& !_InstallerJobHolds(fClosedInstaller, &known)) {
+		fClosedInstaller = -1;
+		return false;
+	}
+	BMessage tick(MSG_OLD_INSTALLER_TICK);
+	fOldInstallerTick = new(std::nothrow) BMessageRunner(BMessenger(this),
+		&tick, kOldInstallerTick);
+	if (fOldInstallerTick == NULL
+		|| fOldInstallerTick->InitCheck() != B_OK) {
+		delete fOldInstallerTick;
+		fOldInstallerTick = NULL;
+		return false;
+	}
+	fOldInstaller = fClosedInstaller;
+	fOldInstallerSince = system_time();
+	fOldInstallerQuietSince = fOldInstallerSince;
+	fOldInstallerKilledAt = 0;
+	fOldInstallerGoneSince = 0;
+	fOldInstallerChecking = false;
+	fWindow->PostMessage(MSG_HAND_OVER_STARTED);
+	syslog(LOG_INFO, "FirstBootPrompt: the installer that was closed (team %"
+		B_PRId32 ") still runs, waiting for it to end\n", fOldInstaller);
+	return true;
+}
+
+
+void
+BootPromptApp::_StopWaitingForOldInstaller()
+{
+	delete fOldInstallerTick;
+	fOldInstallerTick = NULL;
+	fOldInstaller = -1;
+	fOldInstallerKilledAt = 0;
+	fOldInstallerGoneSince = 0;
+	fOldInstallerChecking = false;
 }
 
 

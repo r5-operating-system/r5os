@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps appsolutely ;
+
+# Appsolutely, R5's app store (docs/design/APPSOLUTELY.md). The engine is
+# HaikuDepot's, copied to haikudepot/ with R5's changes in SPDX snippets;
+# the window is Appsolutely's own. scripts/apply-appsolutely.py copies this
+# folder to src/apps/appsolutely. HaikuDepot stays installed next to it.
+
+# Haiku's HaikuDepot directory does the same.
+SubDirC++Flags -Wno-error ;
+
+# The rules that generate the server data classes from the JSON schemas.
+# They run HaikuDepot's own scripts in src/apps/haikudepot/build/scripts,
+# which are the same as the copy in haikudepot/build/scripts.
+include [ FDirName $(SUBDIR) haikudepot build jam JsonSchemaGenRules ] ;
+
+UsePrivateHeaders interface net netservices package shared storage ;
+UsePrivateHeaders support locale ;
+
+local generatedDirectory = $(TARGET_COMMON_DEBUG_LOCATE_TARGET) ;
+
+local genServerRepositoryGenDirectory
+	= [ FDirName $(generatedDirectory) dumpexportrepository ] ;
+local genServerPkgGenDirectory
+	= [ FDirName $(generatedDirectory) dumpexportpkg ] ;
+local genServerReferenceGenDirectory
+	= [ FDirName $(generatedDirectory) dumpexportreference ] ;
+
+local engineDirs =
+	icon
+	model
+	packagemanagement
+	packagemodel
+	process
+	server
+	tar
+	ui
+	ui_generic
+	util
+;
+
+SEARCH_SOURCE += [ FDirName $(SUBDIR) haikudepot ] ;
+
+local engineDir ;
+for engineDir in $(engineDirs) {
+	SEARCH_SOURCE += [ FDirName $(SUBDIR) haikudepot $(engineDir) ] ;
+}
+
+# ProblemWindow, as in HaikuDepot.
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src servers package ] ;
+
+SEARCH_SOURCE += $(genServerRepositoryGenDirectory) ;
+SEARCH_SOURCE += $(genServerPkgGenDirectory) ;
+SEARCH_SOURCE += $(genServerReferenceGenDirectory) ;
+
+local faceSources =
+	AppListView.cpp
+	AppPage.cpp
+	AppsolutelyApp.cpp
+	InstallPlanner.cpp
+	StoreCatalog.cpp
+	StorePages.cpp
+	StoreViews.cpp
+	StoreWindow.cpp
+;
+
+# HaikuDepot's sources without its window (textview/ and most of ui/).
+local engineSources =
+	AccessToken.cpp
+	BitmapHolder.cpp
+	Captcha.cpp
+	CreateUserDetail.cpp
+	DecisionProvider.cpp
+	DeskbarLink.cpp
+	HaikuDepotConstants.cpp
+	IdentityAndAccessUtils.cpp
+	IncrementViewCounterProcess.cpp
+	JobStateListener.cpp
+	JwtTokenHelper.cpp
+	Logger.cpp
+	Model.cpp
+	PackageInfoListener.cpp
+	PackageScreenshotRepository.cpp
+	PasswordRequirements.cpp
+	RatingStability.cpp
+	ScreenshotCoordinate.cpp
+	SimpleAlert.cpp
+	UserCredentials.cpp
+	UserDetail.cpp
+	UserUsageConditions.cpp
+	ValidationFailure.cpp
+	ValidationUtils.cpp
+
+	# icon
+	IconTarPtr.cpp
+	PackageIconDefaultRepository.cpp
+	PackageIconServerRepositories.cpp
+	PackageIconTarRepository.cpp
+
+	# packagemanagement
+	AbstractPackageProcess.cpp
+	InstallPackageProcess.cpp
+	OpenPackageProcess.cpp
+	PackageAction.cpp
+	PackageManager.cpp
+	UninstallPackageProcess.cpp
+
+	#packagemodel
+	DepotInfo.cpp
+	Language.cpp
+	PackageCategory.cpp
+	PackageClassificationInfo.cpp
+	PackageCoreInfo.cpp
+	PackageFilter.cpp
+	PackageFilterSpecification.cpp
+	PackageInfo.cpp
+	PackageLocalInfo.cpp
+	PackageLocalizedText.cpp
+	PackagePublisherInfo.cpp
+	PackageScreenshotInfo.cpp
+	PackageUserRatingInfo.cpp
+	PackageVersion.cpp
+	ScreenshotInfo.cpp
+	UserInfo.cpp
+	UserRating.cpp
+	UserRatingSummary.cpp
+
+	# network + server / local processes
+	AbstractProcess.cpp
+	AbstractProcessNode.cpp
+	AbstractServerProcess.cpp
+	AbstractSingleFileServerProcess.cpp
+	CacheScreenshotProcess.cpp
+	LocalPkgDataLoadProcess.cpp
+	LocalRepositoryUpdateProcess.cpp
+	PopulatePkgChangelogFromServerProcess.cpp
+	PopulatePkgSizesProcess.cpp
+	PopulatePkgUserRatingsFromServerProcess.cpp
+	ProcessCoordinator.cpp
+	ProcessCoordinatorFactory.cpp
+	ServerHelper.cpp
+	ServerIconExportUpdateProcess.cpp
+	ServerSettings.cpp
+	ServerPkgDataUpdateProcess.cpp
+	ServerReferenceDataUpdateProcess.cpp
+	ServerRepositoryDataUpdateProcess.cpp
+	ServerRuntimeInformationVerifierProcess.cpp
+	StandardMetaDataJsonEventListener.cpp
+	StandardMetaData.cpp
+	ThreadedProcessNode.cpp
+	UserDetailVerifierProcess.cpp
+	WebAppInterface.cpp
+
+	# tar
+	TarArchiveHeader.cpp
+	TarArchiveService.cpp
+
+	# util
+	AppUtils.cpp
+	DataIOUtils.cpp
+	LanguageMenuUtils.cpp
+	LocaleUtils.cpp
+	PackageKitUtils.cpp
+	PackageUtils.cpp
+	StorageUtils.cpp
+	StringUtils.cpp
+
+	# ui and ui_generic: the rating views, their star icons, the
+	# scrolling page, the link and the bitmap view, unchanged from
+	# HaikuDepot
+	BitmapView.cpp
+	LinkView.cpp
+	RatingUtils.cpp
+	RatingView.cpp
+	ScrollableGroupView.cpp
+	SharedIcons.cpp
+	support.cpp
+
+	# package_daemon
+	ProblemWindow.cpp
+;
+
+local genServerRepositoryGenFiles =
+	DumpExportRepositoryModel.cpp DumpExportRepositoryJsonListener.cpp ;
+local genServerPkgGenFiles =
+	DumpExportPkgModel.cpp DumpExportPkgJsonListener.cpp ;
+local genServerReferenceGenFiles =
+	DumpExportReferenceModel.cpp DumpExportReferenceJsonListener.cpp ;
+
+Application Appsolutely
+	:
+	$(faceSources)
+	$(engineSources)
+	$(genServerPkgGenFiles)
+	$(genServerRepositoryGenFiles)
+	$(genServerReferenceGenFiles)
+	:
+	be package bnetapi translation libnetservices.a shared
+	libr5ui.so libr5icons.so
+	[ TargetLibstdc++ ] [ TargetLibsupc++ ] localestub
+	:
+	HaikuDepot.rdef
+;
+
+DoCatalogs Appsolutely :
+	x-vnd.R5-Appsolutely
+	:
+	$(faceSources)
+	$(engineSources)
+;
+
+# As in HaikuDepot: every source waits for the generated classes.
+local sourcesDependentOnGen = [ FGristFiles $(faceSources) $(engineSources) ]
+	[ FGristFiles $(faceSources:S=.h) $(engineSources:S=.h) ] ;
+
+JsonSchemaModelAndParser
+	$(genServerRepositoryGenDirectory)
+	: $(genServerRepositoryGenFiles)
+	: $(sourcesDependentOnGen)
+	: [ FDirName $(SUBDIR) haikudepot server schema dumpexportrepository.json ]
+;
+JsonSchemaModelAndParser
+	$(genServerPkgGenDirectory)
+	: $(genServerPkgGenFiles)
+	: $(sourcesDependentOnGen)
+	: [ FDirName $(SUBDIR) haikudepot server schema dumpexportpkg.json ]
+;
+JsonSchemaModelAndParser
+	$(genServerReferenceGenDirectory)
+	: $(genServerReferenceGenFiles)
+	: $(sourcesDependentOnGen)
+	: [ FDirName $(SUBDIR) haikudepot server schema dumpexportreference.json ]
+;

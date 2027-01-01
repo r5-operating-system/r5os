@@ -53,11 +53,14 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;
 
-		AddOptionalHaikuImagePackages Welcome WebPositive Development Git ;
+		# Not Development: it only put an old GCC, binutils and the
+		# autotools in _packages_ on the medium, where nobody could install
+		# them (owner, 1 Jan 2027, #6609). HaikuPorts has newer ones.
+		AddOptionalHaikuImagePackages Welcome WebPositive DevelopmentMin Git ;
 		AddHaikuImageSystemPackages
 			openssh
 			openssl3
-			# Pe left out (owner, 10 Dec 2026): it does not work on R5 yet.
+			pe
 			vision
 			wpa_supplicant
 			# wpa_supplicant-2.11.r5.6-1, from distro/wpa_supplicant.
@@ -67,16 +70,24 @@ switch $(HAIKU_BUILD_PROFILE) {
 			# distro/ntfsresize: the installer's "Install next to Windows"
 			# runs it as a separate program.
 			ntfsresize
+			# Firmware for all AMD and Intel graphics cards, from
+			# distro/gpu-firmware; the makers' drivers read it.
+			r5_amd_gpu_firmware
+			r5_intel_gpu_firmware
 			libglvnd
 			libdrm
 			mesa
 			mesa_devel
 			mesa_lavapipe
 			mesa_radv
+			# ANV, the Intel Vulkan driver (I3c); no device without an Intel node.
+			mesa_anv
 			llvm23_runtime
 			vulkan_loader
 			vulkan_tools
 			vulkanteapot
+			# WavePebble 3D, in Deskbar > Demos in place of Haiku3d
+			wavepebble3d
 			vkquake2
 			libsdl3
 			libsdl3_devel
@@ -88,6 +99,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			libarchive
 			libarchive_tools
 			libarchive_devel
+			# makefile_engine needs these. Here, as the first place that names
+			# a package decides: OptionalPackages puts them in _packages_.
+			make
+			mkdepend
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches
@@ -114,10 +129,16 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# (docs/STICK-BOOT-TOOLS.md).
 		local r5BootTools = boot2.sh check.sh check boot-next check-user
 			m8-run m8-boot2 m8-show m11-vulkan m11-scroll m12-measure
-			m12-scenario m13-measure ;
+			m12-scenario m13-measure gpu-profile p6-measure ;
 		r5BootTools = $(r5BootTools:G=r5-boot-tool) ;
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
+		# X1 boot 54: the boot job that starts gpu-profile;
+		# the system launch_daemon reads non-packaged/data/launch too
+		local r5BootJobs = gpu-profile.launch ;
+		r5BootJobs = $(r5BootJobs:G=r5-boot-tool) ;
+		SEARCH on $(r5BootJobs) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
+		AddFilesToHaikuImage system non-packaged data launch : $(r5BootJobs) ;
 
 		# The installer's "next to Windows" checks as a command, for the
 		# guest test (scripts/installer-next-to-guest.sh). It only reads.

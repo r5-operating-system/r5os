@@ -37,6 +37,12 @@ All rights reserved.
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+// SPDX-SnippetEnd
+
 #include <Alert.h>
 #include <Application.h>
 #include <Button.h>
@@ -55,6 +61,11 @@ All rights reserved.
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <Roster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Screen.h>
+// SPDX-SnippetEnd
 #include <SymLink.h>
 #include <ScrollView.h>
 #include <String.h>
@@ -256,13 +267,9 @@ TFilePanel::TFilePanel(file_panel_mode mode, BMessenger* target, const BEntry* s
 
 	fBorderedView = new BorderedView;
 	CreatePoseView(model);
-	fBorderedView->GroupLayout()->SetInsets(1);
 
 	fPoseContainer = new BGridView(0.0, 0.0);
 	fPoseContainer->GridLayout()->AddView(fBorderedView, 0, 1);
-
-	fCountContainer = new BGroupView(B_HORIZONTAL, 0);
-	fPoseContainer->GridLayout()->AddView(fCountContainer, 0, 2);
 
 	fPoseView->SetRefFilter(filter);
 	if (!fIsSavePanel)
@@ -918,13 +925,19 @@ TFilePanel::AddFavoritesMenu(BMenu* menu)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 TFilePanel::RestoreState()
 {
+	bool frameRestored = false;
 	BNode defaultingNode;
 	if (DefaultStateSourceNode(kDefaultFilePanelTemplate, &defaultingNode,
 			false)) {
 		AttributeStreamFileNode streamNodeSource(&defaultingNode);
+		frameRestored
+			= streamNodeSource.Contains(kAttrWindowFrame, B_RECT_TYPE) > 0;
 		RestoreWindowState(&streamNodeSource);
 		PoseView()->Init(&streamNodeSource);
 		fDefaultStateRestored = true;
@@ -936,7 +949,25 @@ TFilePanel::RestoreState()
 
 	// Finish UI creation now that the PoseView is initialized
 	InitLayout();
+
+	if (!frameRestored && PoseView()->ViewMode() == kListMode) {
+		// The first time: as wide as the columns and a scroll bar ask, but
+		// on the screen. The parts follow the window.
+		const float spacing
+			= be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
+		const float width = PoseView()->NaturalExtent().right
+			+ PoseView()->ScrollBarSizes().width + 2 * spacing + 1;
+			// 1: the two lines round the list, minus the pixel that
+			// Width() does not count
+		const float room = BScreen(this).Frame().Width() - 2 * spacing;
+		if (width > Bounds().Width()) {
+			ResizeTo(std::max(Bounds().Width(), std::min(width, room)),
+				Bounds().Height());
+			MoveOnScreen();
+		}
+	}
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -972,6 +1003,14 @@ TFilePanel::RestoreWindowState(AttributeStreamNode* node)
 	if (node->Read(rectAttributeName, 0, B_RECT_TYPE, sizeof(BRect), &frame) == sizeof(BRect)) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The saved frame may come from a larger screen or another
+		// resolution. Shrink and move the panel so its title bar and its
+		// buttons are on the screen. Haiku #20412
+		MoveOnScreen();
+		// SPDX-SnippetEnd
 	}
 	fStateNeedsSaving = false;
 }
@@ -1223,12 +1262,87 @@ TFilePanel::SetSaveText(const char* text)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Places and sizes the parts as Init() does, for another plain font. The
+	window keeps its size, unless that is smaller than the font needs. A program
+	keeps its panel and shows it again, so Init() does not come by itself.
+*/
+void
+TFilePanel::_FollowPlainFont()
+{
+	const float spacing = be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
+	SetSizeLimits(spacing * 60, 10000, spacing * 33, 10000);
+	BRect windRect(Bounds());
+
+	fMenuBar->InvalidateLayout();
+	float menuHeight;
+	fMenuBar->GetPreferredSize(NULL, &menuHeight);
+	fMenuBar->ResizeTo(windRect.Width(), menuHeight);
+
+	font_height ht;
+	be_plain_font->GetHeight(&ht);
+	const float f_height = ht.ascent + ht.descent + ht.leading;
+	BRect rect;
+	rect.top = menuHeight + spacing;
+	rect.left = spacing;
+	rect.right = rect.left + (spacing * 50);
+	rect.bottom = rect.top + (f_height > 22 ? f_height : 22);
+	fDirMenuField->MoveTo(rect.LeftTop());
+	fDirMenuField->ResizeTo(rect.Width(), rect.Height());
+	fDirMenuField->MenuBar()->SetMaxContentWidth(rect.Width() - 26.0f);
+
+	float buttonTop = windRect.Height() - spacing;
+	BButton* button = dynamic_cast<BButton*>(FindView("default button"));
+	if (button != NULL) {
+		BSize preferred = button->PreferredSize();
+		BPoint where(windRect.Width() - (preferred.Width() + spacing
+				+ be_control_look->GetScrollBarWidth()),
+			windRect.Height() - (preferred.Height() + spacing));
+		button->MoveTo(where);
+		button->ResizeTo(preferred);
+		buttonTop = where.y;
+
+		button = dynamic_cast<BButton*>(FindView("cancel button"));
+		if (button != NULL) {
+			preferred = button->PreferredSize();
+			button->MoveTo(where - BPoint(preferred.Width() + spacing, 0));
+			button->ResizeTo(preferred);
+		}
+	}
+	if (fTextControl != NULL) {
+		float height;
+		fTextControl->GetPreferredSize(NULL, &height);
+		fTextControl->MoveTo(spacing, buttonTop);
+		fTextControl->ResizeTo(spacing * 28, height);
+	}
+
+	rect.left = spacing;
+	rect.top = fDirMenuField->Frame().bottom + spacing;
+	rect.right = windRect.Width() - spacing;
+	rect.bottom = buttonTop - spacing;
+	fPoseContainer->MoveTo(rect.LeftTop());
+	fPoseContainer->ResizeTo(rect.Size());
+}
+// SPDX-SnippetEnd
+
+
 void
 TFilePanel::MessageReceived(BMessage* message)
 {
 	entry_ref ref;
 
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_FollowPlainFont();
+			_inherited::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
 		case B_REFS_RECEIVED:
 		{
 			// item was double clicked in file panel (PoseView) or from the favorites menu
@@ -1749,6 +1863,7 @@ BFilePanelPoseView::StartWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StartWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StartWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StartWatching();
@@ -1771,6 +1886,7 @@ BFilePanelPoseView::StopWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StopWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StopWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StopWatching();

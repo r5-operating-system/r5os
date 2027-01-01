@@ -182,6 +182,21 @@ TBarMenuTitle::DrawContent()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TBarMenuTitle::RenewIcon(const BBitmap* icon)
+{
+	if (icon != NULL && fIcon != NULL) {
+		delete fIcon;
+		fIcon = icon;
+	} else
+		delete icon;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 TBarMenuTitle::Invoke(BMessage* message)
 {

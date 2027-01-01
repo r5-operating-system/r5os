@@ -5,8 +5,8 @@
 # Apache-2.0, like the loader. This script compiles and packs. It does not boot.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/mesa-build
 TARBALL="$SRCROOT/Vulkan-Loader-1.4.367.tar.gz"
 URL="https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/v1.4.367.tar.gz"
 SHA=f70da1e3c63b55bae070dd44dfb9ca77523dba3781b6cb8aad3a1ceef4e902b7
@@ -24,7 +24,7 @@ fi
 export PATH="$SRCROOT/cmake-3.31.8-linux-x86_64/bin:$SRCROOT:$PATH"
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 STAGE="$SRCROOT/vulkan-loader-pkg"
-OUT="$ROOT/distro/packages/x86_64/vulkan_loader-1.4.367-5-x86_64.hpkg"
+OUT="$ROOT/distro/packages/x86_64/vulkan_loader-1.4.367-6-x86_64.hpkg"
 
 if [[ ! -f "$TARBALL" ]]; then
 	curl -L --fail -o "$TARBALL" "$URL"
@@ -83,7 +83,8 @@ cmake -S "$WORK" -B "$WORK/build" \
 	-DCMAKE_TOOLCHAIN_FILE="$WORK/haiku-toolchain.cmake" \
 	-DVulkanHeaders_DIR="$HDR_PREFIX/install/share/cmake/VulkanHeaders" \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	-DCMAKE_INSTALL_PREFIX="$WORK/install" \
+	-DCMAKE_INSTALL_PREFIX=/boot/system \
+	-DCMAKE_C_FLAGS="-ffile-prefix-map=$HOME/=" \
 	-DBUILD_TESTS=OFF \
 	-DLOADER_CODEGEN=OFF \
 	-DBUILD_WSI_XCB_SUPPORT=OFF \
@@ -94,7 +95,7 @@ cmake -S "$WORK" -B "$WORK/build" \
 	-DPKG_CONFIG_EXECUTABLE="$SRCROOT/bin/pkg-config" \
 	-G Ninja
 ninja -C "$WORK/build"
-cmake --install "$WORK/build"
+cmake --install "$WORK/build" --prefix "$WORK/install"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib" "$STAGE/develop/headers/vulkan"
@@ -106,7 +107,7 @@ cp -a "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$STAGE/develop/headers/vulk
 
 cat > "$STAGE/.PackageInfo" <<'EOF'
 name			vulkan_loader
-version			1.4.367-5
+version			1.4.367-6
 architecture		x86_64
 summary			"Vulkan loader with the view surface"
 description		"The Khronos Vulkan loader 1.4.367, built by R5, with VK_RFIVE_view_surface and the device sort (GPU before CPU). The structure type is the Khronos value for extension 732."

@@ -227,7 +227,7 @@ msgid "Light"
 msgstr ""
 
 msgctxt "Settings: Theme"
-msgid "The theme could not be saved: %error%"
+msgid "Couldn't save the theme: %error%"
 msgstr ""
 
 msgctxt "Settings: Theme"

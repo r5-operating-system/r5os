@@ -4,23 +4,24 @@
 #
 # Cross-build vkQuake2 1.5.10 from the pinned r5-operating-system/vkQuake2
 # fork commit, link R5's First-Start window (libr5ui/libr5icons) and icon
-# resources, and pack vkquake2-1.5.10-3-x86_64.hpkg.
+# resources, and pack vkquake2-1.5.10-4-x86_64.hpkg. Its Deskbar link is in
+# Games since revision 4 (docs/design/DOUBLES.md, "Where it goes").
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/vkquake2-build
-MESAROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/vkquake2-build
+MESAROOT=$HOME/r5os/mesa-build
 
 # shellcheck source=/dev/null
 . "$ROOT/distro/vkquake2/vkquake2.ref"
 
-LOCAL_FORK="${VKQUAKE2_SRC:-/home/nickr/r5os/vkQuake2-fork}"
+LOCAL_FORK="${VKQUAKE2_SRC:-$HOME/r5os/vkQuake2-fork}"
 TARBALL="$SRCROOT/vkQuake2-${VKQUAKE2_COMMIT}.tar.gz"
 WORK="$SRCROOT/work"
 OBJ="$SRCROOT/obj"
 STAGE="$SRCROOT/pkg"
-OUT="$ROOT/distro/packages/x86_64/vkquake2-1.5.10-3-x86_64.hpkg"
+OUT="$ROOT/distro/packages/x86_64/vkquake2-1.5.10-4-x86_64.hpkg"
 
 BIN="$HAIKU/generated.x86_64/cross-tools-x86_64/bin"
 CC="$BIN/x86_64-unknown-haiku-gcc"
@@ -40,7 +41,7 @@ REL="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
 
 mkdir -p "$SRCROOT"
 rm -rf "$WORK" "$OBJ" "$STAGE"
-mkdir -p "$WORK" "$OBJ" "$STAGE/apps/vkQuake2/baseq2" "$STAGE/data/deskbar/menu/Applications"
+mkdir -p "$WORK" "$OBJ" "$STAGE/apps/vkQuake2/baseq2" "$STAGE/data/deskbar/menu/Games"
 
 if [[ -d "$LOCAL_FORK/.git" ]] && git -C "$LOCAL_FORK" cat-file -e "${VKQUAKE2_COMMIT}^{commit}" 2>/dev/null; then
 	echo "Exporting vkQuake2 ${VKQUAKE2_COMMIT} from local fork $LOCAL_FORK"
@@ -87,19 +88,19 @@ sed -i 's/\r$//' "$OBJ/vkQuake2.rdef"
 "$XRES" -o "$STAGE/apps/vkQuake2/vkQuake2" "$OBJ/vkQuake2.rsrc"
 "$MIMESET" --mimedb "$MIMEDB" -f "$STAGE/apps/vkQuake2/vkQuake2"
 
-ln -sf ../../../../apps/vkQuake2/vkQuake2 "$STAGE/data/deskbar/menu/Applications/vkQuake2"
+ln -sf ../../../../apps/vkQuake2/vkQuake2 "$STAGE/data/deskbar/menu/Games/vkQuake2"
 
 if strings "$STAGE/apps/vkQuake2/vkQuake2" \
 		"$STAGE/apps/vkQuake2/ref_vk.so" \
 		"$STAGE/apps/vkQuake2/ref_soft.so" \
-		"$STAGE/apps/vkQuake2/baseq2/gamex64.so" | grep -q '/home/nickr'; then
+		"$STAGE/apps/vkQuake2/baseq2/gamex64.so" | grep -q "$HOME"; then
 	echo "ERROR: build path leaked into vkQuake2 binary" >&2
 	exit 1
 fi
 
 cat > "$STAGE/.PackageInfo" <<'EOF'
 name		vkquake2
-version		1.5.10-3
+version		1.5.10-4
 architecture	x86_64
 summary		"Quake II with Vulkan renderer (R5 Vulkan demo)"
 description	"vkQuake2 with native R5 Vulkan WSI (VK_RFIVE_view_surface), BSoundPlayer audio, automatic fallback to the software renderer, and a first-start setup window for the official Quake II demo or your own game data."

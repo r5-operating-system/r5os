@@ -8,8 +8,8 @@
  * Package states cannot fix a broken loader, because the loader is what
  * reads them. So the loader that started this build is kept next to the
  * new one, and the firmware's start menu (F12 on most computers) gets an
- * entry for it. Mounting follows the installer (WorkerThread::
- * _MountPartition()): the EFI partition may be mounted read-only by the
+ * entry for it. Mounting follows the installer (r5_mount_partition()
+ * in PartitionTools.cpp): the EFI partition may be mounted read-only by the
  * mount_server; then it is mounted read-write for the write and put back
  * read-only afterwards.
  */
@@ -36,6 +36,7 @@
 #include <Volume.h>
 
 #include <R5Admin.h>
+#include <R5Storage.h>
 
 #include "Channel.h"
 #include "Install.h"
@@ -44,30 +45,36 @@
 static const char* const kActiveLoader = "/boot/system/haiku_loader.efi";
 static const char* const kESPType = "EFI system data";
 
+// The fallback loader, and R5's own loader in EFI/R5 next to another system
+// (the installer's r5_write_fallback_loader(), 14 Dec 2026).
 #if defined(__x86_64__)
 #	define LOADER_PREFIX "BOOTX64"
+#	define R5_LOADER_PREFIX "R5X64"
 #elif defined(__aarch64__)
 #	define LOADER_PREFIX "BOOTAA64"
+#	define R5_LOADER_PREFIX "R5AA64"
 #elif defined(__riscv)
 #	define LOADER_PREFIX "BOOTRISCV64"
+#	define R5_LOADER_PREFIX "R5RISCV64"
 #endif
 
 
 namespace {
 
 
-/*!	Every EFI system partition below "partition". */
+/*!	Every partition of type "type" below "partition". */
 static void
-collect_esps(BPartition* partition, partition_id* ids, int32& count)
+collect_partitions(BPartition* partition, const char* wanted,
+	partition_id* ids, int32 max, int32& count)
 {
 	const char* type = partition->Type();
-	if (type != NULL && strcmp(type, kESPType) == 0) {
-		if (count < 2)
+	if (type != NULL && strcmp(type, wanted) == 0) {
+		if (count < max)
 			ids[count] = partition->ID();
 		count++;
 	}
 	for (int32 i = 0; i < partition->CountChildren(); i++)
-		collect_esps(partition->ChildAt(i), ids, count);
+		collect_partitions(partition->ChildAt(i), wanted, ids, max, count);
 }
 
 
@@ -99,12 +106,14 @@ private:
 };
 
 
-/*!	The EFI system partition of the disk /boot is on. Exactly one: with two
-	the firmware's choice is not known here, and nothing is written.
-*/
-static status_t
-find_boot_esp(partition_id& _id, BString& error)
+}	// namespace
+
+
+status_t
+find_boot_disk_partitions(const char* type, partition_id* ids, int32 max,
+	int32& count, BString& error)
 {
+	count = 0;
 	dev_t bootVolume = dev_for_path("/boot");
 	if (bootVolume < 0) {
 		error.SetToFormat("/boot is not a volume: %s", strerror(bootVolume));
@@ -120,9 +129,26 @@ find_boot_esp(partition_id& _id, BString& error)
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	collect_partitions(&device, type, ids, max, count);
+	return B_OK;
+}
+
+
+namespace {
+
+
+/*!	The EFI system partition of the disk /boot is on. Exactly one: with two
+	the firmware's choice is not known here, and nothing is written.
+*/
+static status_t
+find_boot_esp(partition_id& _id, BString& error)
+{
 	partition_id ids[2];
 	int32 count = 0;
-	collect_esps(&device, ids, count);
+	status_t status = find_boot_disk_partitions(kESPType, ids, 2, count,
+		error);
+	if (status != B_OK)
+		return status;
 	if (count != 1) {
 		error.SetToFormat("the disk of /boot has %" B_PRId32 " EFI system "
 			"partitions; exactly one is needed", count);
@@ -370,11 +396,39 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (status != B_OK)
 		return status;
 
-	// Only a loader that is there is replaced: this computer starts R5
-	// through it (the installer wrote it).
+	// Only R5's own loader is replaced: this computer starts R5 through it
+	// (the installer wrote it). Next to Windows that is EFI/R5/R5X64.EFI
+	// and its firmware entry; the fallback EFI/BOOT/BOOTX64.EFI is then
+	// Windows' and is never touched. Without EFI/R5 the fallback is used
+	// only when it is a loader of Haiku's family (r5_is_haiku_loader()).
+	const char* folder = "R5";
+	const char* prefix = R5_LOADER_PREFIX;
+	{
+		BPath own(mountPoint.Path(), "EFI/R5/" R5_LOADER_PREFIX ".EFI");
+		struct stat st;
+		if (stat(own.Path(), &st) != 0) {
+			BPath fallback(mountPoint.Path(), "EFI/BOOT/" LOADER_PREFIX ".EFI");
+			if (stat(fallback.Path(), &st) == 0
+				&& !r5_is_haiku_loader(fallback.Path())) {
+				error.SetToFormat("%s belongs to another system and R5 has "
+					"no loader of its own in EFI/R5; nothing is written",
+					fallback.Path());
+				return B_NOT_ALLOWED;
+			}
+			folder = "BOOT";
+			prefix = LOADER_PREFIX;
+		}
+	}
+	BString currentName(prefix);
+	currentName << ".EFI";
+	BString previousName(prefix);
+	previousName << "_prev.EFI";
+
 	uint8 currentDigest[kSHA256Size];
 	{
-		BPath current(mountPoint.Path(), "EFI/BOOT/" LOADER_PREFIX ".EFI");
+		BPath current(mountPoint.Path(), "EFI");
+		current.Append(folder);
+		current.Append(currentName.String());
 		status = sha256_file(current.Path(), currentDigest);
 		if (status != B_OK) {
 			error.SetToFormat("%s cannot be read: %s", current.Path(),
@@ -389,13 +443,14 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (status != B_OK)
 		return status;
 
-	BPath bootDirectory(mountPoint.Path(), "EFI/BOOT");
-	BPath current(bootDirectory.Path(), LOADER_PREFIX ".EFI");
-	BPath previous(bootDirectory.Path(), LOADER_PREFIX "_prev.EFI");
+	BPath bootDirectory(mountPoint.Path(), "EFI");
+	bootDirectory.Append(folder);
+	BPath current(bootDirectory.Path(), currentName.String());
+	BPath previous(bootDirectory.Path(), previousName.String());
 
 	// The loader that started this build is the one that works. It is
 	// kept, with its firmware entry, before the loader is touched: if
-	// BOOTX64.EFI is lost while it is replaced (FAT renames by removing
+	// the loader is lost while it is replaced (FAT renames by removing
 	// the old name first), that entry still starts this computer.
 	status = install_file(current.Path(), previous.Path(), currentDigest,
 		NULL, error);
@@ -413,8 +468,8 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 		status = partition->GetPath(&partitionPath);
 	uint16 number = 0;
 	if (status == B_OK) {
-		BString loaderPath("\\EFI\\BOOT\\");
-		loaderPath << previous.Leaf();
+		BString loaderPath("\\EFI\\");
+		loaderPath << folder << "\\" << previous.Leaf();
 		status = r5_efi_add_extra_boot_entry(partitionPath.Path(),
 			loaderPath.String(), PREVIOUS_LOADER_DESCRIPTION, &number);
 	}

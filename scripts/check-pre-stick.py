@@ -20,23 +20,34 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HAIKU = "/home/nickr/r5os/haiku"
+
+
+def wsl_home() -> str:
+    """The home folder in WSL: this script runs on Windows."""
+    return subprocess.run(["wsl", "-e", "sh", "-c", 'printf %s "$HOME"'],
+        capture_output=True, text=True, check=True).stdout
+
+
+HAIKU = f"{wsl_home()}/r5os/haiku"
 GENERATED = f"{HAIKU}/generated.x86_64"
 BFS = f"{GENERATED}/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-2-x86_64.hpkg",
-    "mesa_radv-26.3.2-2-x86_64.hpkg",
-    "vulkan_loader-1.4.367-5-x86_64.hpkg",
-    "vulkan_tools-1.4.367-2-x86_64.hpkg",
-    "vulkanteapot-1.0.0-6-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-18-x86_64.hpkg",
+    "mesa_radv-26.3.2-18-x86_64.hpkg",
+    "mesa_anv-26.3.2-18-x86_64.hpkg",
+    "vulkan_loader-1.4.367-6-x86_64.hpkg",
+    "vulkan_tools-1.4.367-4-x86_64.hpkg",
+    "vulkanteapot-1.0.0-9-x86_64.hpkg",
 )
 
 def _first_line(path: Path) -> str:
@@ -60,6 +71,18 @@ BUILT = {
     "radeon_hd": (
         f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd",
         "add-ons/kernel/drivers/dev/graphics/radeon_hd",
+    ),
+    "intel_gpu": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/intel_gpu/intel_gpu",
+        "add-ons/kernel/drivers/dev/graphics/intel_gpu",
+    ),
+    "intel_gpu_screen": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/intel_gpu_screen/intel_gpu_screen",
+        "add-ons/kernel/drivers/dev/graphics/intel_gpu_screen",
+    ),
+    "amd_gpu": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/amd_gpu/amd_gpu",
+        "add-ons/kernel/drivers/dev/graphics/amd_gpu",
     ),
     "app_server": (
         f"{GENERATED}/objects/haiku/x86_64/release/servers/app/app_server",
@@ -95,6 +118,9 @@ LOGIN_SOURCES = (
     ("src/apps/login/AccountAdmin.h", "distro/users/AccountAdmin.h"),
     ("src/apps/login/HomeLock.cpp", "distro/users/HomeLock.cpp"),
     ("src/apps/login/HomeLock.h", "distro/users/HomeLock.h"),
+    ("src/apps/login/MimeDatabaseConversion.cpp", "distro/users/MimeDatabaseConversion.cpp"),
+    ("src/apps/login/MimeDatabaseConversion.h", "distro/users/MimeDatabaseConversion.h"),
+    ("src/apps/login/ShippedIcons.h", "distro/users/ShippedIcons.h"),
 )
 
 SCRIPTS = {
@@ -111,6 +137,7 @@ SCRIPTS = {
     "m12-measure": "distro/graphics/boot/m12-measure",
     "m12-scenario": "distro/graphics/boot/m12-scenario",
     "m13-measure": "distro/graphics/boot/m13-measure",
+    "gpu-profile": "distro/graphics/boot/gpu-profile",
 }
 
 # Files planted in /boot/home (plant-m8-stick.sh, M8). The M10 stick runs
@@ -145,7 +172,8 @@ M11_LINES = (
     ("gpu off until reboot", "gpu off until reboot", KERNEL),
     ("gpu lost", "gpu lost", KERNEL),
     ("gpu lost watchdog", '"gpu lost watchdog"', KERNEL),
-    ("app_server: gpu compositor on radv", "gpu compositor on radv (%s)", COMPOSITOR),
+    ("app_server: gpu compositor on radv", "gpu compositor on %s (%s)", COMPOSITOR),
+    ("app_server: gpu compositor on radv", 'return "radv";', "distro/app_server/GPUNode.cpp"),
     ("app_server: gpu compositor on lavapipe: forced", "gpu compositor on lavapipe: %s",
      COMPOSITOR),
     ("app_server: gpu compositor off", "gpu compositor off: %s", COMPOSITOR),
@@ -372,6 +400,8 @@ def check_m13f_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     first = "\\n".join(M13F_BOOTS["1"])
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-m13f", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
@@ -404,6 +434,631 @@ def check_m13f_boots(commit: str) -> None:
         print(f"m13f boot {boot} settings ok")
 
 
+# GPU performance round 1, stick 1 (docs/archive/GPU-ROUND1-STICK1.md):
+# the settings boot-next writes after the planted boot A.
+# What "plant-m10-stick.sh perf1" plants as boot A, byte for byte.
+PERF1_A = b"gpu_debug true\nr5_perf1_boot A\n"
+PERF1_BOOTS = {
+    "B": ["gpu_debug true", "gfx9_vram_cached true", "gfx9_flush_on_change true",
+          "gfx9_lean_submit true", "gpu_lock_split true", "gpu_sync_wake_exact true",
+          "gpu_retire_priority 20", "r5_perf1_boot B"],
+    "R2": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 1", "r5_perf1_boot R2"],
+    "R3": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "r5_perf1_boot R3"],
+    "done": None,
+}
+# check judges R2 and R3 as M10 boots 2 and 3, and the start after done as
+# M10 boot 1.
+PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
+# What plant-m10-stick.sh p6 plants as the HP's first start.
+P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
+# The sticks for AMD's own driver (plant-m10-stick.sh amd, amd-flips and
+# amd-default). On the last one no line turns anything on.
+AMD_DESKTOP = ("gpu_present", "gpu_opengl", "gpu_compositor", "gpu_app_server",
+    "gpu_compositor_scanout", "gpu_page_flip")
+AMD_MAKER = {
+    mode: ("gpu_maker_core true\ngpu_debug true\n"
+        + "".join(f"{name} {renders}\n" for name in AMD_DESKTOP)).encode()
+    for mode, renders in (("amd", "false"), ("amd-flips", "true"))}
+AMD_MAKER["amd-default"] = b"gpu_debug true\n"
+AMD_MAKER["amd-hdr"] = b"gpu_debug true\ngpu_hdr_desktop true\n"
+# What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
+# every P6 switch on, with gpu_debug.
+P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
+               "gpu_draw_two_runs true", "gpu_lean_barriers true",
+               "gpu_share_wait_us 1000"]
+P7_HP = ["gpu_debug true"] + P7_SWITCHES + ["gpu_p6_boot p7h"]
+P6_HP_P7H = ("\n".join(P7_HP) + "\n").encode()
+
+
+def check_perf1_boots(commit: str) -> None:
+    """The perf1 order from the planted boot A: B, R2, R3, done, in WSL."""
+    stage = ROOT / "generated" / "_pre-stick-perf1"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("boot-next", "check"):
+        data = blob(commit, f"distro/graphics/boot/{name}").replace(b"\r\n", b"\n")
+        (stage / name).write_bytes(data)
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-perf1", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
+              "echo x > $T/syslog",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_SYSTEM_SETTINGS=$T/ss",
+              "export R5_SYSLOG=$T/syslog R5_CACHE=$T/cache CHECK_WAIT=0 CHECK_LIVE=0",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf 'gpu_debug true\\nr5_perf1_boot A\\n' > $T/us/kernel/drivers/radeon_hd"]
+    for i in range(4):
+        script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
+        script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "check $(sh "$D/check" which 2>/dev/null | tail -n 1 | cut -d" " -f1-2)"')
+    # F, the cold start: the first boot-next names the Bluetooth steps, the
+    # second ends the stick; neither writes a settings file.
+    for i in ("F1", "F2"):
+        script.append(f'echo "== {i}"')
+        script.append('sh "$D/boot-next" 2>&1 | grep -E "Bluetooth|stick done|FAIL" | head -n 2')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "note $(cat $T/home/perf1/next)"')
+    (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
+    out = wsl(f"sh '{path}'")
+    fpart = out.split("== F1", 1)
+    if len(fpart) != 2 or "== F2" not in fpart[1]:
+        die(f"perf1 boot-next sandbox, start F: {out}")
+    f1, f2 = fpart[1].split("== F2", 1)
+    if "Bluetooth" not in f1 or "(none)" not in f1 or "note finished" not in f1:
+        die(f"perf1 start F, first boot-next: {f1.strip()}")
+    if "stick done" not in f2 or "(none)" not in f2 or "FAIL" in f1 + f2:
+        die(f"perf1 start F, second boot-next: {f2.strip()}")
+    out = fpart[0]
+    blocks = out.split("== step ")[1:]
+    if len(blocks) != 4:
+        die(f"perf1 boot-next sandbox: {out}")
+    for block in blocks:
+        lines = [line for line in block.strip().splitlines() if line]
+        boot = lines[0].split("next ", 1)[1]
+        got = [line for line in lines[1:] if not line.startswith("check ")]
+        seen = [line[6:] for line in lines if line.startswith("check ")]
+        want = PERF1_BOOTS.get(boot, "unknown")
+        if want is None:
+            if got != ["(none)"]:
+                die(f"perf1: after boot R3 a settings file stays: {got}")
+        elif got != want:
+            die(f"perf1 boot {boot}: boot-next wrote {got}, want {want}")
+        if boot in PERF1_CHECK and seen != [PERF1_CHECK[boot]]:
+            die(f"perf1 boot {boot}: check says {seen}, want {PERF1_CHECK[boot]}")
+        print(f"perf1 boot {boot} settings ok")
+    print("perf1 start F: Bluetooth steps, then stick done")
+
+
+# GPU performance round 1, sticks 2 and 3 (boot-next, "GPU performance
+# round 1, stick 3"): what "plant-m10-stick.sh p6" plants, and the starts
+# boot-next writes after it (stick 3's since 16 Dec 2026).
+P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
+         "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
+         "gpu_glass_images true", "gpu_draw_spare_image true"]
+P6_PLANT = ["gpu_debug true", "gpu_p6_boot 1"]
+P6_STARTS = [
+    P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false",
+             "hardware_cursor true", "gpu_p6_boot 2"],
+    P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true",
+             "hardware_cursor true", "gpu_p6_boot 3"],
+    ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
+    None]
+
+
+def check_p6_boots(commit: str) -> None:
+    """The p6 starts from the planted file."""
+    stage = ROOT / "generated" / "_pre-stick-p6"
+    stage.mkdir(parents=True, exist_ok=True)
+    data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
+    (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "gpu_debug true\\ngpu_p6_boot 1" not in plant:
+        die("plant-m10-stick.sh p6 does not plant start 1")
+    settings = "$T/us/kernel/drivers/radeon_hd"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf '" + "\\n".join(P6_PLANT) + f"\\n' > {settings}"]
+    for i in range(len(P6_STARTS)):
+        script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
+        script.append(f'echo "== step {i}"')
+        script.append(f"cat {settings} 2>/dev/null || echo '(none)'")
+    run = stage / "run.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    blocks = out.split("== step ")[1:]
+    if len(blocks) != len(P6_STARTS) or "failed" in out:
+        die(f"p6 boot-next sandbox: {out}")
+    for i, (block, want) in enumerate(zip(blocks, P6_STARTS)):
+        got = [line for line in block.strip().splitlines()[1:] if line]
+        if want is None:
+            if got != ["(none)"]:
+                die(f"p6: after the last start a settings file stays: {got}")
+        elif got != want:
+            die(f"p6 step {i}: boot-next wrote {got}, want {want}")
+    print("p6 starts ok")
+    check_p7(commit, stage)
+
+
+# What plant-m10-stick.sh maker, video and hang plant for an Intel card, and the line
+# that video, and hang with HANG_VIDEO=1, add. No line turns the driver on.
+INTEL_MAKER = ["gpu_debug true"]
+INTEL_MAKER_VIDEO = "gpu_maker_video true"
+# The settings after "intel-next extreme" and the others, each for one start.
+EXTREME_START = INTEL_MAKER + ["gpu_maker_screen false"]
+ONCE = "gpu_maker_screen_once true"
+CPU_START = INTEL_MAKER + ["gpu_present false", "gpu_opengl false",
+    "gpu_compositor false", ONCE]
+STREAKS_START = INTEL_MAKER + ["gpu_screen_test true", ONCE]
+SLEEP_START = INTEL_MAKER + ["gpu_screen_test true", "gpu_screen_sleep true", ONCE]
+
+
+# r5-machine-file on a PC: Login's own rule (MachineFiles.h) for a folder that the
+# person cannot write. It counts the questions, and says no as Login does.
+MACHINE_FILE = r"""
+#include "MachineFiles.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int
+main(int argc, char** argv)
+{
+	const std::string settings = std::string(getenv("R5_SYSTEM_SETTINGS")) + "/";
+	const std::string folder = settings + "kernel/drivers";
+	const bool remove = argc >= 3 && strcmp(argv[1], "--remove") == 0;
+	if (argc < 3 || (!remove && (argc != 3 || strcmp(argv[2], "-") != 0)))
+		return 2;
+	FILE* asked = fopen(getenv("R5_ASKED"), "a");
+	fputs("asked\n", asked);
+	fclose(asked);
+	int result = 0;
+	for (int i = remove ? 2 : 1; i < (remove ? argc : 2); i++) {
+		if (strncmp(argv[i], "kernel/drivers/", 15) != 0
+			|| !is_driver_file_allowed(argv[i] + 15, remove)) {
+			fprintf(stderr, "r5-machine-file: %s: Operation not allowed\n",
+				argv[i]);
+			result = 1;
+			continue;
+		}
+		const std::string file = settings + argv[i];
+		chmod(folder.c_str(), 0755);
+		unlink(file.c_str());
+		if (!remove) {
+			FILE* out = fopen(file.c_str(), "w");
+			for (int c = getchar(); c != EOF; c = getchar())
+				fputc(c, out);
+			fclose(out);
+			chmod(file.c_str(), 0444);
+		}
+		chmod(folder.c_str(), 0555);
+	}
+	return result;
+}
+"""
+
+
+def check_as_administrator(commit: str) -> None:
+    """intel-next as somebody who is not root, right after a start with Intel's own
+    screen code, and what Login refuses. amd-next has the same marks."""
+    stage = ROOT / "generated" / "_pre-stick-administrator"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name, path in (("intel-next", "distro/graphics/boot/intel-next"),
+            ("amd-next", "distro/graphics/boot/amd-next"),
+            ("MachineFiles.h", "distro/users/MachineFiles.h")):
+        (stage / name).write_bytes(blob(commit, path).replace(b"\r\n", b"\n"))
+    (stage / "machine-file.cpp").write_text(MACHINE_FILE, encoding="utf-8",
+        newline="\n")
+    intel = ["intel_extreme_screen_screen_start", "intel_extreme_screen_start_try",
+        "intel_extreme_screen_video_start"]
+    amd = ["radeon_hd_screen_start", "radeon_hd_start_try", "radeon_hd_video_start"]
+    run = stage / "run.sh"
+    run.write_text("\n".join([
+        "#!/bin/sh", "set -u", 'H="$(cd "$(dirname "$0")" && pwd)"', "T=$(mktemp -d)",
+        "trap 'chmod -R u+w $T; rm -rf $T' EXIT", "d=$T/s/kernel/drivers",
+        "[ $(id -u) != 0 ] || { echo 'this needs somebody who is not root'; exit 1; }",
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes R5_ASKED=$T/asked R5_KERNEL_ADDONS=$T/addons",
+        "mkdir -p $HOME $T/nodes $T/bin $d", ": > $T/syslog",
+        "g++ -Wall -Wextra -Werror -I$H $H/machine-file.cpp "
+        "-o $T/bin/r5-machine-file || exit 1", "export PATH=$T/bin:$PATH",
+        "echo '- drivers/bin/radeon_hd' > $T/s/packages",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in INTEL_MAKER)
+        + " > $d/intel_extreme", ": > $d/radeon_hd",
+        f"for mark in {' '.join(intel + amd)}; do : > $d/$mark; done",
+        "chmod 444 $d/*", "chmod 555 $d",
+        'echo "== cpu"', ": > $T/asked", "sh $H/intel-next cpu",
+        'echo "== askedintel"', "cat $T/asked", 'echo "== settings"',
+        "cat $d/intel_extreme",
+        # the same card with marks again, and then the test of sleep
+        "mkdir -p $T/own/bin; : > $T/own/bin/r5-screen-test",
+        "chmod 755 $d",
+        f"for mark in {' '.join(intel)}; do : > $d/$mark; done",
+        "chmod 555 $d", 'echo "== sleep"', "R5_NON_PACKAGED=$T/own sh $H/intel-next sleep",
+        'echo "== sleepsettings"', "cat $d/intel_extreme",
+        'echo "== amd"', ": > $T/asked", "sh $H/amd-next amd",
+        'echo "== askedamd"', "cat $T/asked",
+        'echo "== left"', "ls $d",
+        'echo "== refused"',
+        "for target in kernel/drivers/other_start "
+        "kernel/drivers/radeon_hd_/../../x_start kernel/drivers/radeon_hd_start_other "
+        "network/x_start; do r5-machine-file --remove $target 2>&1; done",
+        "echo text | r5-machine-file kernel/drivers/radeon_hd_screen_start - 2>&1",
+        'echo "== end"']) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        return out.split(f"== {name}\n", 1)[1].split("== ", 1)[0].splitlines()
+
+    if part("cpu")[:1] != ["In the next start the processor renders."]:
+        die(f"intel-next cpu, not as root: {part('cpu')}")
+    if part("settings") != CPU_START:
+        die(f"intel-next cpu, not as root, writes {part('settings')}")
+    if not part("sleep") or not part("sleep")[0].startswith("In the next start: sign"):
+        die(f"intel-next sleep, not as root: {part('sleep')}")
+    if part("sleepsettings") != SLEEP_START:
+        die(f"intel-next sleep, not as root, writes {part('sleepsettings')}")
+    if part("amd") != ["The next start is with AMD's own driver. Restart now."]:
+        die(f"amd-next amd, not as root: {part('amd')}")
+    if part("left") != ["intel_extreme", "radeon_hd"]:
+        die(f"marks that stay, not as root: {part('left')}")
+    for name in ("askedintel", "askedamd"):
+        # the settings, and all marks together
+        if len(part(name)) != 2:
+            die(f"questions for an administrator ({name}): {part(name)}")
+    refused = part("refused")
+    if len(refused) != 5 or any("Operation not allowed" not in line
+            for line in refused):
+        die(f"Login does not refuse: {refused}")
+    print("not as root ok: the marks go with one Yes, and nothing else does")
+
+
+def check_intel_next(commit: str) -> None:
+    """What intel-next makes of the settings of the hang stick, and what it says in
+    each kind of start."""
+    stage = ROOT / "generated" / "_pre-stick-intel-next"
+    stage.mkdir(parents=True, exist_ok=True)
+    (stage / "intel-next").write_bytes(blob(commit,
+        "distro/graphics/boot/intel-next").replace(b"\r\n", b"\n"))
+    mark = "$d/intel_extreme_screen_screen_start"
+    script = [
+        "#!/bin/sh", "set -u", "T=$(mktemp -d)", "trap 'rm -rf $T' EXIT",
+        'N="$(dirname "$0")/intel-next"',
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes", "d=$T/s/kernel/drivers",
+        "export R5_NON_PACKAGED=$T/own R5_SCREEN_ANSWERS=$T/answers",
+        "mkdir -p $HOME $T/nodes $d $T/own/bin", ": > $T/syslog",
+        # a start with this node in it, and then intel-next
+        "say() { rm -f $T/nodes/*; [ -z \"$1\" ] || : > $T/nodes/$1; "
+        "echo \"== $2\"; sh $N; }",
+        # the settings, and which marks there are
+        "now() { echo \"== $1\"; cat $d/intel_extreme; ls $d | grep _start; }",
+        "ask() { sh $N $1 > $T/o; now $2; }",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in INTEL_MAKER)
+        + " > $d/intel_extreme",
+        "say intel_gpu_000200 usual", "now usualnow",
+        "ask extreme extreme",
+        # typed too early it changes nothing
+        "say intel_gpu_000200 early", "now earlynow",
+        "say intel_extreme_000200 compared", "now comparednow",
+        # a start that did not pass, and once more
+        f": > {mark}", "say intel_extreme_000200 failed", "now failednow",
+        "ask again again",
+        f": > {mark}", ": > $d/intel_extreme_screen_start_try", "ask cpu cpu",
+        "say intel_gpu_000200 cpuearly", "now cpuearlynow",
+        f": > {mark}", "say intel_gpu_000200 cpuruns", "now cpurunsnow",
+        "ask cpu cputwice", f": > {mark}",
+        "say intel_extreme_000200 cpublack", "now cpublacknow",
+        'echo "== noprogram"', "sh $N streaks", ": > $T/own/bin/r5-screen-test",
+        "ask sleep sleep", "ask streaks streaks",
+        # answers of an earlier start do not count
+        "echo 'ANSWER: old' > $T/answers", "touch -d '1 hour ago' $T/answers",
+        f": > {mark}", "say intel_gpu_000200 old",
+        "ask streaks streakstwice", f": > {mark}",
+        "printf 'ANSWER: new\\ndone after 1.0 s\\n' > $T/answers",
+        f"touch -d '1 minute ago' {mark}",
+        "say intel_gpu_000200 new", "now newnow", 'echo "== end"']
+    run = stage / "run.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return text.strip().splitlines()
+
+    marked = [mark.rsplit("/", 1)[1]]
+    for name, want in (("usualnow", INTEL_MAKER), ("extreme", EXTREME_START),
+            ("earlynow", EXTREME_START), ("comparednow", INTEL_MAKER),
+            ("failednow", INTEL_MAKER + marked), ("again", INTEL_MAKER),
+            ("cpu", CPU_START), ("cpuearlynow", CPU_START),
+            ("cpurunsnow", INTEL_MAKER), ("cputwice", CPU_START),
+            ("cpublacknow", INTEL_MAKER), ("sleep", SLEEP_START),
+            ("streaks", STREAKS_START), ("streakstwice", STREAKS_START),
+            ("newnow", INTEL_MAKER)):
+        if part(name) != want:
+            die(f"intel-next ({name}) leaves {part(name)}, want {want}")
+    for name, want in (("usual", "Intel's own screen code runs."),
+            ("early", "Intel's own screen code runs."),
+            ("compared", "intel_extreme has the screen, as asked."),
+            ("failed", "FAIL: Intel's own screen code does not run."),
+            ("cpuruns", "Intel's own screen code runs."),
+            ("cpublack", "The start that you asked for is over.")):
+        if not part(name)[0].startswith(want):
+            die(f"intel-next, {name}: {part(name)}")
+    if part("noprogram") != ["FAIL: this stick was made without r5-screen-test."]:
+        die(f"intel-next streaks without the program: {part('noprogram')}")
+    if "The test did NOT run." not in part("old") or "ANSWER: old" in part("old"):
+        die(f"intel-next with old answers: {part('old')}")
+    if not {"ANSWER: new", "The test is done."} <= set(part("new")):
+        die(f"intel-next with answers: {part('new')}")
+    print("intel-next ok: the usual start, one of each other kind, and back")
+
+
+# the functions that a driver shows
+DRIVER_HOOKS = {"api_version", "find_device", "init_driver", "init_hardware",
+    "publish_devices", "r5_driver_stays", "uninit_driver"}
+NM = f"{GENERATED}/cross-tools-x86_64/bin/x86_64-unknown-haiku-nm"
+
+
+def check_maker_driver(out: str, name: str) -> None:
+    """A maker's own driver in the image belongs to the kernel there:
+    it was made after that kernel, and the kernel has every name that it asks
+    for. check_image() compared it with the one of the last build already."""
+    built, relative = BUILT[name]
+    linked = f"{GENERATED}/objects/haiku/x86_64/release/system/kernel/kernel.so"
+    wsl(f"test ! '{linked}' -nt '{built}' "
+        f"|| {{ echo '{name} is older than the kernel of the last build'; exit 1; }}")
+
+    def names(path: str, which: str) -> dict[str, str]:
+        found = {}
+        for line in wsl(f"'{NM}' -D {which} '{path}'").splitlines():
+            kind, name = line.split()[-2:]
+            found[name.split("@")[0]] = kind
+        return found
+
+    driver = f"{out}/haiku/{relative}"
+    kernel = names(f"{out}/haiku/kernel_x86_64", "--defined-only")
+    asked = [name for name, kind in names(driver, "--undefined-only").items()
+        if kind == "U"]
+    if len(kernel) < 1000 or not asked:
+        die(f"cannot read the names: kernel {len(kernel)}, {name} {len(asked)}")
+    missing = sorted(one for one in asked if one not in kernel)
+    if missing:
+        die(f"{name} does not belong to this kernel, which has no {missing}")
+    shown = {name for name in names(driver, "--defined-only")
+        if not name.startswith("_gSharedObject")}
+    if shown != DRIVER_HOOKS:
+        die(f"{name} shows {sorted(shown)}")
+    print(f"{name} belongs to the kernel: {len(asked)} names of it")
+
+
+# The drivers that plant-m10-stick.sh puts beside the image's package.
+STICK_DRIVERS = ("intel_gpu", "intel_gpu_screen", "intel_xe", "amd_gpu")
+
+
+def two_copies(planted: set[str], packaged: set[str], packages: str) -> list[str]:
+    """What is wrong with the drivers of a stick. With a copy in the package and
+    one in non-packaged, the kernel keeps the first, and nothing says which one that is."""
+    blocked = set(re.findall(
+        r"^\s*add-ons/kernel/drivers/bin/(\S+)\s*$", packages, re.M))
+    wrong = []
+    for name in STICK_DRIVERS:
+        if name in planted and name in packaged - blocked:
+            wrong.append(f"{name} is in the image's package and in non-packaged")
+        if name in packaged & blocked and name not in planted:
+            wrong.append(f"{name} is blocked, and there is no other one")
+    return wrong
+
+
+def check_two_copies() -> None:
+    """two_copies() itself."""
+    both = {"intel_gpu"}
+    text = "Package haiku {\n\tBlockedEntries {\n\t\tadd-ons/kernel/drivers/bin/%s\n\t}\n}\n"
+    for planted, packaged, packages, wrong in (
+            (set(), both, "", 0), (both, set(), "", 0), (both, both, "", 1),
+            (both, both, text % "intel_gpu", 0), (set(), both, text % "intel_gpu", 1),
+            (both, both, text % "intel_gpu_screen", 1),
+            (set(), both, text % "radeon_hd", 0)):
+        if len(two_copies(planted, packaged, packages)) != wrong:
+            die(f"two_copies({planted}, {packaged}, {packages!r}) is wrong")
+    print("one copy of each driver: the check works")
+
+
+def check_one_copy(out: str) -> None:
+    found = wsl(f"cd {out}; for d in planted haiku/add-ons/kernel/drivers/bin; do "
+        "echo \"== $d\"; ls $d; done; echo '== end'; cat packages 2> /dev/null || true")
+    planted, rest = found.split("== planted\n", 1)[1].split("== haiku", 1)
+    packaged, packages = rest.split("\n", 1)[1].split("== end\n", 1)
+    if "radeon_hd" not in packaged.split():
+        die("cannot read which drivers are in the image's package")
+    wrong = two_copies(set(planted.split()), set(packaged.split()), packages)
+    if wrong:
+        die("; ".join(wrong))
+    print(f"one copy of each driver; planted: {' '.join(planted.split()) or 'none'}")
+
+
+def check_maker(commit: str) -> None:
+    """The settings of the stick for an Intel card: what users get. radeon_hd is the
+    usual one there, which check_image() compares."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\nmaker|video|hang)", 1)[1].split("\n\t;;", 1)[0]
+    planted = block.split("printf '", 1)[1].split("' > ", 1)[0]
+    lines = planted.removesuffix("\\n").split("\\n")
+    if lines != INTEL_MAKER:
+        die(f"plant-m10-stick.sh hang plants {lines}, want {INTEL_MAKER}")
+    if "gpu_maker_screen" in block or "gpu_maker_core" in block:
+        die("plant-m10-stick.sh hang turns the driver on or off by a setting")
+    if not maker_is_default(commit, 0x8086, 0x9b41):
+        die("Intel's own driver is not on by default (r5_gpu_maker.h)")
+    video = ('if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then\n'
+        f"\t\techo '{INTEL_MAKER_VIDEO}' >> \"$STAGE/intel_extreme\"\n")
+    if video not in block:
+        die(f"plant-m10-stick.sh: HANG_VIDEO does not add '{INTEL_MAKER_VIDEO}'")
+    if "boot/radeon_hd" not in block:
+        die("plant-m10-stick.sh hang does not plant the usual radeon_hd")
+    print("maker, video and hang settings ok")
+
+
+def check_amd_maker(commit: str) -> None:
+    """What plant-m10-stick.sh plants for AMD's own driver, made by the lines of the
+    script itself."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\namd | amd-flips)", 1)[1].split("\n\t;;", 1)[0]
+    lines = block.split("draws=false", 1)[1].split("tr -d", 1)[0]
+    default = plant.split("\namd-default | amd-hdr)", 1)[1].split("\n\t;;", 1)[0]
+    settings = "\n".join(line for line in default.splitlines()
+        if "$STAGE/radeon_hd" in line)
+    lines_of = {"amd": "draws=false" + lines, "amd-flips": "draws=false" + lines,
+        "amd-default": settings, "amd-hdr": settings}
+    for mode, script in lines_of.items():
+        got = wsl(f"d=$(mktemp -d); STAGE=$d; set -- {mode}\n{script}\n"
+            "cat $d/radeon_hd; rm -r $d")
+        if got.replace("\r\n", "\n") != AMD_MAKER[mode].decode():
+            die(f"plant-m10-stick.sh {mode} plants {got!r}")
+    print("amd, amd-flips, amd-default and amd-hdr settings ok")
+
+
+def maker_is_default(commit: str, vendor: int, device: int) -> bool:
+    """The answer of r5_gpu_maker.h itself, which the drivers get too."""
+    with tempfile.TemporaryDirectory() as folder:
+        for path in ("distro/graphics/headers/private/r5gpu/r5_gpu_maker.h",
+                "distro/graphics/headers/private/r5gpu/r5_gpu_cards.h",
+                "scripts/start-host/SupportDefs.h"):
+            (Path(folder) / Path(path).name).write_bytes(blob(commit, path))
+        (Path(folder) / "ask.cpp").write_text('#include "r5_gpu_maker.h"\n'
+            "#include <stdio.h>\n"
+            "int main() { puts(r5_gpu_maker_is_default("
+            f'{vendor:#x}, {device:#x}) ? "on" : "off"); }}\n')
+        answer = wsl(f"d=$(wslpath -u '{folder}'); p=$(mktemp); "
+            'g++ -std=c++17 -I"$d" "$d/ask.cpp" -o "$p" && "$p"; e=$?; rm -f "$p"; exit $e')
+    if answer.split()[-1:] not in (["on"], ["off"]):
+        die(f"r5_gpu_maker.h does not answer: {answer}")
+    return answer.split()[-1] == "on"
+
+
+def check_amd_default(commit: str, out: str, iso_wsl: str) -> None:
+    """The stick tests what users get: the driver of the package, on by the table,
+    with its firmware, and nothing that hides radeon_hd or puts another amd_gpu in
+    its place."""
+    if not maker_is_default(commit, 0x1002, 0x15e7):
+        die("AMD's own driver is not on by default (r5_gpu_maker.h)")
+    left = f"{out}/left"
+    for name in ("system/settings/packages",
+            "system/settings/kernel/drivers/radeon_hd_screen_start",
+            "system/non-packaged/add-ons/kernel/drivers/bin/amd_gpu"):
+        wsl(f"rm -f {left}; '{BFS}' --start-offset {OFFSET} '{iso_wsl}' "
+            f"> /dev/null 2>&1 <<EOF\ncp myfs/{name} :{left}\nquit\nEOF\n"
+            f"test ! -s {left} || {{ echo '{name} is in the image'; exit 1; }}")
+    listing = wsl(f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
+        "ls myfs/system/packages\nls myfs/system/non-packaged/bin\nquit\nEOF\n")
+    for name in ("r5_amd_gpu_firmware-", "amd-check", "play-test"):
+        if name not in listing:
+            die(f"the image has no {name}")
+    print("amd-default: the driver of the package, its firmware, amd-check, play-test")
+
+
+def check_p7(commit: str, stage: Path) -> None:
+    """#5567 P6 stick: "plant-m10-stick.sh p7" plants the start p7h (h1 with
+    every P6 switch on and gpu_debug), which ends the stick. p6-measure proves
+    each switch by its gpu_debug line."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    block = plant.split("\np7)", 1)[1].split(";;", 1)[0] if "\np7)" in plant else ""
+    for line in P7_HP:
+        if line.replace(" ", "\\ ") not in block:
+            die(f"plant-m10-stick.sh p7: no '{line}'")
+    if '"$STAGE/radeon_hd"' not in block:
+        die("plant-m10-stick.sh p7 does not plant radeon_hd")
+    def order(text: str, lines: list[str]) -> list[str]:
+        return sorted(lines, key=lambda l: text.index(l.replace(" ", "\\ ")))
+    if order(block, P7_HP) != P7_HP:
+        die(f"plant-m10-stick.sh p7: radeon_hd order is not {P7_HP}")
+    thermal = [b.split("\nfi", 1)[0] for b in plant.split("\nif ")[1:]]
+    thermal = [b for b in thermal if '= p7 ]' in b]
+    if len(thermal) != 1 or "echo 'r5_thermal_stats true' >> \"$STAGE/kernel\"" \
+            not in thermal[0]:
+        die("plant-m10-stick.sh p7: no r5_thermal_stats true appended to the kernel file")
+    r = "$T/us/kernel/drivers/radeon_hd"
+    hp_file = "printf '" + "\\n".join(P7_HP) + "\\n' > " + r
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p7", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers $T/bin",
+              "export PATH=$T/bin:$PATH",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              # HP-only p7h
+              hp_file,
+              'sh "$D/boot-next" > $T/o1 || echo "p7h boot-next failed"',
+              'echo "== p7h out"', "cat $T/o1",
+              'echo "== p7h radeon"', f"cat {r} 2>/dev/null || echo '(none)'"]
+    # p6-measure: every switch's line, and a start without them
+    good = ["KERN: [9.0] app_server: compositor: perf round 1 rect_compose 1 "
+            "lean_barriers 1 draw_two_runs 1 share_wait_us 1000",
+            "KERN: [9.1] app_server: gpu compositor on radv (AMD Radeon)",
+            "KERN: [9.3] app_server: gpu draw two runs in flight (setting)",
+            "KERN: [20.0] app_server: compositor: compose scanout regions 3 "
+            "rects 2 layer barriers 4 skipped 5 per frame (rect 1 lean 1) in layer 3",
+            "KERN: [20.0] app_server: compositor: compose async frames 40 "
+            "animating 7 of 600",
+            "KERN: [20.0] app_server: compositor: share wait landed 6 missed 1 "
+            "max 800 us of 1000",
+            "KERN: [20.1] app_server: gpu draw: draw snapshots glass 3 opaque 4 "
+            "runs overlapped 9 offscreen uploads 5 skipped 2"]
+    bad = ["KERN: [9.0] app_server: compositor: perf round 1 rect_compose 0 "
+           "lean_barriers 0 draw_two_runs 0 share_wait_us 0",
+           "KERN: [9.1] app_server: gpu compositor on radv (AMD Radeon)"]
+    for name, boot, lines in (("p7h-good", "p7h", good),
+                              ("p7h-bad", "p7h", bad)):
+        script += [f"mkdir -p $T/m/{name}",
+                   f"printf 'gpu_p6_boot {boot}\\n' > $T/m/{name}/settings",
+                   "printf '%s\\n' " + " ".join(f"'{l}'" for l in lines)
+                   + f" > $T/m/{name}/syslog.txt",
+                   f'echo "== m {name}"',
+                   f'sh "$D/p6-measure" checks $T/m/{name} || true']
+    run = stage / "run-p7.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p7: boot-next failed: {out}")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return [l for l in text.strip().splitlines() if l]
+
+    if part("p7h radeon") != ["(none)"]:
+        die(f"p7h: radeon_hd stays: {part('p7h radeon')}")
+    if "stick done" not in "\n".join(part("p7h out")):
+        die(f"p7h: the stick is not done: {part('p7h out')}")
+    m = {n: "\n".join(part(f"m {n}")) for n in ("p7h-good", "p7h-bad")}
+    proofs = ["PASS #5567 switches read",
+              "PASS A6 and A10: compose scanout regions",
+              "PASS A12: compose async frames",
+              "PASS I1: share wait landed 6 missed 1",
+              "PASS A9: gpu draw two runs in flight (setting)",
+              "PASS A5, A9, A14: draw snapshots",
+              "INFO A9 draw runs overlapped 9",
+              "INFO A10 barriers inside a layer per frame (largest) 3",
+              "INFO A14 offscreen uploads skipped (largest 10 s count) 2"]
+    for n, want in (("p7h-good", proofs),
+                    ("p7h-bad", ["FAIL #5567 switches not read",
+                                 "FAIL A6 and A10: no 'compose scanout regions",
+                                 "FAIL A12: no 'compose async frames",
+                                 "FAIL I1: no 'share wait landed",
+                                 "FAIL A9: no 'gpu draw two runs in flight (setting)'",
+                                 "FAIL no 'draw snapshots glass"])):
+        for w in want:
+            if w not in m[n]:
+                die(f"p7 {n}: p6-measure has no '{w}': {m[n]}")
+    print("p7 p7h start ok")
+
+
 def check_r3_boots(commit: str) -> None:
     """Round 3 from the planted file: boot-next saves twice (5625U, then a
     second computer), keeps the file as it is and restarts nothing."""
@@ -411,6 +1066,8 @@ def check_r3_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-r3", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss",
               "printf 'KERN: CPU 0: updated from revision 0x1 to 0x2\\n' > $T/syslog",
@@ -621,10 +1278,17 @@ def pinned_sha(package: str) -> str:
     return pinned
 
 
+# The host tools (package, bfs_shell) need libroot_build.so; jam sets this
+# path itself, a plain WSL shell does not, and an elevated write-stick.py
+# starts with a fresh environment (13 Dec 2026).
+HOST_LIBS = f"export LD_LIBRARY_PATH={GENERATED}/objects/linux/lib; "
+
+
 def wsl(script: str) -> str:
     try:
         out = subprocess.check_output(
-            ["wsl", "-e", "bash", "-lc", script], text=True, stderr=subprocess.STDOUT)
+            ["wsl", "-e", "bash", "-lc", HOST_LIBS + script], text=True,
+            stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as error:
         die(error.stdout or str(error))
     return out
@@ -697,20 +1361,24 @@ def extract(iso_wsl: str, out: str) -> None:
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "\n".join(gets) + "\nquit\nEOF\n"
         f"'{PKG}' extract -C {out}/haiku {out}/{HAIKU_PKG}\n"
-        f"'{PKG}' extract -C {out}/teapot {out}/vulkanteapot-1.0.0-6-x86_64.hpkg\n"
-        f"'{PKG}' extract -C {out}/tools {out}/vulkan_tools-1.4.367-2-x86_64.hpkg\n"
+        f"'{PKG}' extract -C {out}/teapot {out}/vulkanteapot-1.0.0-9-x86_64.hpkg\n"
+        f"'{PKG}' extract -C {out}/tools {out}/vulkan_tools-1.4.367-4-x86_64.hpkg\n"
         f"test -s {out}/haiku/bin/r5-gpu-selftest\n"
         f"test -s {out}/haiku/servers/app_server\n"
         f"test -s {out}/haiku/apps/Login\n"
         f"test -s {out}/haiku/add-ons/kernel/drivers/dev/graphics/radeon_hd\n"
         f"test -s {out}/teapot/bin/r5-wsi-window-test.sh\n"
-        f"mkdir -p {out}/home {out}/bin\n"
+        f"mkdir -p {out}/home {out}/bin {out}/planted\n"
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "".join(
             f"cp myfs/home/{name} :{out}/home/{name}\n" for name in HOME)
         + "".join(
             f"cp myfs/system/non-packaged/bin/{name} :{out}/bin/{name}\n"
             for name in SCRIPTS)
+        + "".join(
+            f"cp myfs/system/non-packaged/add-ons/kernel/drivers/bin/{name}"
+            f" :{out}/planted/{name}\n" for name in STICK_DRIVERS)
+        + f"cp myfs/system/settings/packages :{out}/packages\n"
         + f"cp myfs/system/settings/kernel/drivers/radeon_hd :{out}/home/radeon_hd\n"
         + f"cp myfs/system/settings/kernel/drivers/kernel :{out}/home/kernel\n"
         "quit\nEOF\n"
@@ -780,12 +1448,25 @@ def check_image(commit: str, iso: str) -> None:
                 f"image {image_sha} branch {committed}")
         print(f"home {name} {image_sha}")
     settings = file_sha_wsl(f"{out}/home/radeon_hd")
+    planted = next((mode for mode, data in AMD_MAKER.items()
+        if settings == sha256(data)), None)
     wanted = sha256(blob(commit, "distro/graphics/boot/radeon_hd"))
-    if settings != wanted:
+    # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead, a p6
+    # stick (plant-m10-stick.sh p6) its start HP 1.
+    if settings == sha256(PERF1_A):
+        print(f"home radeon_hd {settings} (perf1 boot A)")
+    elif settings == sha256(P6_HP1):
+        print(f"home radeon_hd {settings} (p6 start HP 1)")
+    elif planted is not None:
+        print(f"home radeon_hd {settings} (AMD's own driver, {planted})")
+    elif settings == sha256(P6_HP_P7H):
+        print(f"home radeon_hd {settings} (p7 start HP p7h)")
+    elif settings != wanted:
         die(
-            f"boot 1 settings are not {commit}: "
-            f"image {settings} branch {wanted}")
-    print(f"home radeon_hd {settings}")
+            f"boot 1 settings are not {commit} or perf1 boot A: "
+            f"image {settings} branch {wanted} perf1 {sha256(PERF1_A)}")
+    else:
+        print(f"home radeon_hd {settings}")
     kernel = Path(wsl(f"wslpath -w '{out}/home/kernel'").strip()).read_text(
         encoding="utf-8", errors="replace").split()
     for key, value in (("syslog_time_stamps", "true"), ("syslog_max_size", "4M"),
@@ -793,6 +1474,12 @@ def check_image(commit: str, iso: str) -> None:
         if key not in kernel or kernel[kernel.index(key) + 1] != value:
             die(f"planted kernel settings have no {key} {value}: {kernel}")
     print("home kernel syslog_buffer_size 262144")
+    check_maker_driver(out, "intel_gpu")
+    check_maker_driver(out, "intel_gpu_screen")
+    check_maker_driver(out, "amd_gpu")
+    check_one_copy(out)
+    if planted in ("amd-default", "amd-hdr"):
+        check_amd_default(commit, out, iso_wsl)
     check_m11_image(out)
 
 
@@ -833,6 +1520,13 @@ def main() -> int:
     check_m13_boots(commit)
     check_m13f_boots(commit)
     check_r3_boots(commit)
+    check_perf1_boots(commit)
+    check_p6_boots(commit)
+    check_intel_next(commit)
+    check_as_administrator(commit)
+    check_maker(commit)
+    check_two_copies()
+    check_amd_maker(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

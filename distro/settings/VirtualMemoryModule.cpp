@@ -117,7 +117,8 @@ private:
 };
 
 
-class VirtualMemoryModule : public SettingsModule {
+class VirtualMemoryModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								VirtualMemoryModule();
 	virtual						~VirtualMemoryModule();
@@ -657,7 +658,7 @@ VirtualMemoryModule::_LoadFile()
 	// From here on the file exists, so a file that cannot be read is
 	// reported, as the VirtualMemory program did.
 	static const char* kUnreadable = B_TRANSLATE_MARK(
-		"The settings file could not be read. "
+		"Couldn't read the settings file. "
 		"The defaults are shown; a change writes them.");
 	off_t length = 0;
 	if (file.GetSize(&length) != B_OK || length < 0 || length > 64 * 1024) {

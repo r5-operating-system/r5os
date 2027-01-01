@@ -1,0 +1,3 @@
+# Third-party files of the mockup (three.js, cannon-es), kept byte for byte
+# as released, so git diff --check does not judge their whitespace.
+* -whitespace

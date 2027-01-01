@@ -33,10 +33,6 @@ msgctxt "Login: Application"
 msgid "Could not start the desktop."
 msgstr ""
 
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be disabled."
-msgstr ""
-
 msgctxt "Login: Lock window"
 msgid "Password"
 msgstr ""
@@ -58,7 +54,7 @@ msgid "That password is not right."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -71,10 +67,6 @@ msgstr ""
 
 msgctxt "Users: Account admin"
 msgid "Please enter a password."
-msgstr ""
-
-msgctxt "Users: Account admin"
-msgid "The first administrator stays an administrator."
 msgstr ""
 
 msgctxt "Login: Driver admin"
@@ -113,6 +105,10 @@ msgctxt "Login: Administrator prompt"
 msgid "Publisher: Unknown"
 msgstr ""
 
+msgctxt "Users: Account admin"
+msgid "Too many wrong passwords. Wait a moment and try again."
+msgstr ""
+
 msgctxt "Login: Sign in view"
 msgid "Ready to sign in as Guest"
 msgstr ""
@@ -126,7 +122,7 @@ msgid "Only an administrator may shut down while others are signed in."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not encrypt the password."
+msgid "Couldn't encrypt the password."
 msgstr ""
 
 msgctxt "Login: Lock window"
@@ -134,7 +130,7 @@ msgid "Log out"
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The password could not be saved."
+msgid "Couldn't save the password."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -162,7 +158,7 @@ msgid "The account exists, but the password was not set."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The guest's old files could not be removed."
+msgid "Couldn't remove the guest's old files."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -174,7 +170,7 @@ msgid "This driver is needed to start the system and cannot be turned off."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The account type could not be changed."
+msgid "Couldn't change the account type."
 msgstr ""
 
 msgctxt "Login: Lock window"
@@ -192,10 +188,6 @@ msgstr ""
 #. A return message from fDesktopShelf->Save(). It can be "B_OK"
 msgctxt "Desktop Window"
 msgid "error %s\n"
-msgstr ""
-
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be deleted."
 msgstr ""
 
 msgctxt "Login: Lock window"
@@ -222,6 +214,10 @@ msgctxt "Users: Account admin"
 msgid "That name is too long."
 msgstr ""
 
+msgctxt "Users: Account admin"
+msgid "Couldn't delete all of the account's files, so the account was kept. Try again."
+msgstr ""
+
 msgctxt "Login: Sign in view"
 msgid "New password"
 msgstr ""
@@ -231,7 +227,7 @@ msgid "The last administrator cannot become a standard account."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not enable the account."
+msgid "Couldn't enable the account."
 msgstr ""
 
 msgctxt "Login: Driver settings admin"
@@ -247,7 +243,7 @@ msgid "Password"
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Your password was not changed because the key store could not be updated."
+msgid "Couldn't update the key store, so your password was not changed."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -283,7 +279,7 @@ msgid "Signing in as:"
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The clock could not be changed."
+msgid "Couldn't change the clock."
 msgstr ""
 
 msgctxt "Users: Account admin"
@@ -311,7 +307,7 @@ msgid "Verified publisher: %publisher%"
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
+msgid "Couldn't save the password. If you are later asked for your old password for saved passwords, enter the new password you just typed."
 msgstr ""
 
 msgctxt "Users: Account admin"
@@ -347,7 +343,7 @@ msgid "No driver was given."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not disable the account."
+msgid "Couldn't disable the account."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -375,7 +371,7 @@ msgid "Driver settings require the sign-in helper."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The picture could not be saved."
+msgid "Couldn't save the picture."
 msgstr ""
 
 msgctxt "Users: Account admin"
@@ -384,10 +380,6 @@ msgstr ""
 
 msgctxt "Login: Driver admin"
 msgid "The settings file could not be read."
-msgstr ""
-
-msgctxt "Users: Account admin"
-msgid "The account was removed, but its files could not be deleted."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -523,11 +515,11 @@ msgid "The password could not be reset."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not save the guest setting."
+msgid "Couldn't save the guest setting."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not create the guest account."
+msgid "Couldn't create the guest account."
 msgstr ""
 
 msgctxt "Users: Account admin"
@@ -535,7 +527,7 @@ msgid "That password is not right."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The account folder could not be updated."
+msgid "Couldn't update the account folder."
 msgstr ""
 
 msgctxt "Desktop Window"
@@ -550,12 +542,12 @@ msgctxt "Login: Sign in view"
 msgid "The passwords do not match."
 msgstr ""
 
-msgctxt "Login: Lock window"
-msgid "Unlock"
-msgstr ""
-
 msgctxt "Login: Administrator prompt"
 msgid "Package:"
+msgstr ""
+
+msgctxt "Login: Lock window"
+msgid "Unlock"
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -595,11 +587,11 @@ msgid "Restart"
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The email address could not be saved."
+msgid "Couldn't save the email address."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "Could not save the guest account."
+msgid "Couldn't save the guest account."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -679,7 +671,7 @@ msgid "That password is not right."
 msgstr ""
 
 msgctxt "Users: Account admin"
-msgid "The account could not become an administrator."
+msgid "Couldn't make the account an administrator."
 msgstr ""
 
 msgctxt "Login: Application"
@@ -688,6 +680,10 @@ msgstr ""
 
 msgctxt "Login: Lock window"
 msgid "Locked"
+msgstr ""
+
+msgctxt "Users: Account admin"
+msgid "That username is already the name of a group."
 msgstr ""
 
 msgctxt "Login: Administrator prompt"

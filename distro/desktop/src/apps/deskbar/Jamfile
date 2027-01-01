@@ -65,16 +65,26 @@ Application Deskbar :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	# the Deskbar menu panel (docs/design/DESKBAR-MENU.md)
+	DeskbarMenuPanel.cpp
+	# the edge app_server keeps free (docs/design/SNAP.md)
+	ScreenEdge.cpp
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	# the installer mode (docs/design/INSTALLER.md, step 2)
 	InstallerItems.cpp
 	Keymap.cpp
 	LanguageKeymap.cpp
+	# Sleep and its notifications (docs/POWER.md, section 6)
+	SleepItems.cpp
 # SPDX-SnippetEnd
 	: be translation localestub tracker $(targetLib) [ TargetLibstdc++ ] [ TargetLibsupc++ ]
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-	libr5ui.so libr5icons.so libr5admin.so
+	libr5ui.so libr5icons.so libr5admin.so libr5power.so
 # SPDX-SnippetEnd
 ;
 
@@ -86,7 +96,9 @@ DoCatalogs Deskbar :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	DeskbarMenuPanel.cpp
 	InstallerItems.cpp
+	SleepItems.cpp
 # SPDX-SnippetEnd
 	LocalizedFolders.h
 	PreferencesWindow.cpp

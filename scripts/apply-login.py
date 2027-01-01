@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "login"
 
@@ -69,6 +69,7 @@ def copy_sources() -> None:
         "SignInClock.h",
         "SignInLook.h",
         "TrayApp.cpp",
+        "TrayApp.rdef",
         "main.cpp",
     ):
         shutil.copy2(SRC / name, dest / name)
@@ -81,6 +82,10 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
+        "MachineFiles.h",
+        "MimeDatabaseConversion.cpp",
+        "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
     ):
         shutil.copy2(users / name, dest / name)
         (dest / name).touch()

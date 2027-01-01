@@ -17,6 +17,7 @@
 #include "r5_log.h"
 #include "r5_vm.h"
 #include "r5_vmid.h"
+#include "r5_sched.h"
 #include "r5_wait.h"
 #include "r5_hang.h"
 #include "r5_hang_ib.h"
@@ -29,12 +30,14 @@
 /* radeon_hd has its own lock.h (guard LOCK_H); the VM headers need the
  * kernel's (mutex, rw_lock), so it is named by its path. */
 #include <kernel/lock.h>
+#include <r5_sleep.h>
 #include <vm/VMAddressSpace.h>
 #include <vm/VMArea.h>
 #include <vm/VMCache.h>
 #include <vm/vm.h>
 
 #include <driver_settings.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +47,9 @@ area_id r5_gfx9_map_vram(uint64 offset, uint64 bytes, void** address);
 
 
 extern radeon_info* gDeviceInfo[];
+extern mutex gLock;
+static bool sAmdDetached = false;
+extern "C" bool r5_gfx9_started(void);
 
 
 static const uint32 kGcSegment = 0x2000;
@@ -66,6 +72,16 @@ static const uint32 kInactiveMask = 0xffff0000u;
 /* Kernel jobs (mark, stage P, the copies) use fence context 0. */
 static int32 sKernelPreamble;
 
+/* GPU performance round 1 (docs/design/GPU-PERF-ROUND-1.md). Off unless
+ * the radeon_hd settings say true. gfx9_vram_cached (K1): a user VRAM page
+ * is MTYPE_NC, cached in the GPU L2, as Linux gmc_v9_0_get_coherence_flags
+ * maps it; the job's end-of-pipe RELEASE_MEM (kR5CsEvent) writes the L2
+ * back. gfx9_flush_on_change (K3): amd_as_bind follows r5_vmid_reserve's
+ * flush answer, as amdgpu_vmid_grab does. */
+static int sVramCached = 0;
+static int sFlushOnChange = 0;
+static int sVramPteLogged = 0;
+
 
 static void gpu_ib_words(const char* why, uint64 ownVa = 0);
 static void gpu_dump_priv();
@@ -81,6 +97,7 @@ gpu_cache_log_settings()
 	bool renderOn = false;
 	uint32 hangTest = 0;
 	void* settings = load_driver_settings("radeon_hd");
+	r5_gpu_core_settings(settings);
 	if (settings != NULL) {
 		/* gpu_hang_test <n>: a test switch, off by default. */
 		const char* hang = get_driver_parameter(settings, "gpu_hang_test",
@@ -108,6 +125,14 @@ gpu_cache_log_settings()
 			"gfx9_gds_switch", false, true) ? 1 : 0);
 		sDeferred = get_driver_boolean_parameter(settings,
 			"gfx9_deferred_free", false, true) ? 1 : 0;
+		/* GPU performance round 1 (K1, K3, K4): default on for a
+		 * release-supported GPU since stick 1 (15 Dec 2026); "false"
+		 * turns one off. */
+		sVramCached = r5_gpu_switch_named(settings, "gfx9_vram_cached");
+		sFlushOnChange = r5_gpu_switch_named(settings,
+			"gfx9_flush_on_change");
+		r5_gfx9_set_lean_submit(r5_gpu_switch_named(settings,
+			"gfx9_lean_submit"));
 		unload_driver_settings(settings);
 	} else {
 		renderOn = r5_gpu_switch_named(NULL, "gpu_render") != 0;
@@ -117,6 +142,17 @@ gpu_cache_log_settings()
 		r5_gfx9_set_cond_exec(0);
 		r5_gfx9_set_gds_switch(0);
 		sDeferred = 0;
+		sVramCached = r5_gpu_switch_named(NULL, "gfx9_vram_cached");
+		sFlushOnChange = r5_gpu_switch_named(NULL, "gfx9_flush_on_change");
+		r5_gfx9_set_lean_submit(r5_gpu_switch_named(NULL,
+			"gfx9_lean_submit"));
+	}
+	r5_gfx9_set_flush_on_change(sFlushOnChange);
+	r5_gfx9_set_perf_log(debugOn ? 1 : 0);
+	if (sVramCached || sFlushOnChange) {
+		dprintf("radeon_hd: perf round 1 vram mtype %s, vm flush %s\n",
+			sVramCached ? "nc" : "uc",
+			sFlushOnChange ? "on change" : "every job");
 	}
 	r5_gfx9_set_defer_stamp(sDeferred ? gpu_defer_stamp : 0);
 	sDebugOn = debugOn ? 1 : 0;
@@ -132,7 +168,8 @@ static uint32
 gpu_mmio(radeon_info* info, uint32 segment, uint32 index)
 {
 	uint32 byte = (segment + index) * 4u;
-	if (info == NULL || info->registers_area < 0 || info->registers == 0)
+	if (info == NULL || info->open_count <= 0 || info->init_status != B_OK
+		|| info->registers_area < 0 || info->registers == 0)
 		return 0xffffffffu;
 	return *(volatile uint32*)(info->registers + byte);
 }
@@ -257,15 +294,15 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 		out.vram_bytes = (uint64)info->shared_info->frame_buffer_size * 1024ull;
 		// Review of the VRAM fallback (16 Nov 2026): this was the VRAM
 		// size again, which is the PCI frame buffer window and no GTT
-		// measure. GTT is what BO_CREATE allows a file: the limit below.
+		// measure. GTT is what BO_CREATE allows this file.
 		// RADV sizes its heaps from it, app_server its window memory.
-		out.gtt_bytes = gpu_gtt_limit();
+		out.gtt_bytes = gpu_gtt_limit(client);
 		if (out.gtt_bytes == 0)
 			out.gtt_bytes = out.vram_bytes;
 	}
 	/* M11 step 3b: the memory, not the handles. A shared buffer has a
 	 * slot in each file that holds it and is counted once. */
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (!sBacking[i].live)
 			continue;
 		if (sBacking[i].domain == R5_GPU_DOMAIN_VRAM)
@@ -288,6 +325,13 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	memset(&amd, 0, sizeof(amd));
 	amd.size = (uint32)sizeof(amd);
 	amd.version = 1;
+	mutex_lock(&gLock);
+	bool ready = info->open_count > 0 && info->init_status == B_OK
+		&& info->registers_area >= 0 && info->registers != 0;
+	if (!ready) {
+		mutex_unlock(&gLock);
+		return B_NO_INIT;
+	}
 	uint32 strap = gpu_strap_rev(info);
 	uint32 bitmap = 0;
 	amd.device.device_id = info->pci->device_id;
@@ -306,6 +350,11 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 		amd.device.num_rb_pipes = rbNum;
 		amd.device.enabled_rb_pipes_mask = rbMask;
 	}
+	for (uint32 i = 0; i < R5_AMDGPU_FW_COUNT && i < 32; i++) {
+		amd.firmware[i].ver = info->fw_version[i];
+		amd.firmware[i].feature = info->fw_feature[i];
+	}
+	mutex_unlock(&gLock);
 	/* Default VM fragment size 9. (1 << 9) * 4096. */
 	amd.device.pte_fragment_size = 2097152;
 	amd.device.virtual_address_offset = R5_GPU_VA_OFFSET;
@@ -323,13 +372,9 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	amd.hw_ip[R5_AMDGPU_HW_IP_GFX].available_rings = 1;
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE] = amd.hw_ip[R5_AMDGPU_HW_IP_GFX];
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
-	for (uint32 i = 0; i < R5_AMDGPU_FW_COUNT && i < 32; i++) {
-		amd.firmware[i].ver = info->fw_version[i];
-		amd.firmware[i].feature = info->fw_feature[i];
-	}
 	if (user_memcpy((uint8*)buffer + sizeof(out), &amd, sizeof(amd)) != B_OK)
 		return B_BAD_ADDRESS;
-	return B_OK;
+	return gpu_engine_info_out(buffer, length, sizeof(out) + sizeof(amd));
 }
 
 
@@ -756,6 +801,7 @@ gpu_stage_slot(uint64 sequence)
 			continue;
 		memset(&sJobs[i], 0, sizeof(sJobs[i]));
 		sJobs[i].live = true;
+		sJobs[i].written = true;
 		sJobs[i].sequence = sequence;
 		sJobs[i].submitted = system_time();
 		return (int)i;
@@ -859,9 +905,10 @@ gpu_stage_pace_wait(radeon_info* info, int slot, uint64 sequence,
 		 * retire may have freed this slot and a client's job (app_server's
 		 * compose) taken it. Clearing it then dropped that job: its sync
 		 * points were never signaled and the compositor waited for good.
-		 * Only this job's own sequence is cleared. */
-		if (slot >= 0 && slot < (int)kMaxJob && sJobs[slot].live
-			&& sJobs[slot].sequence == sequence)
+		 * Only this job itself is cleared; another ring's job can have
+		 * the same sequence. */
+		if (slot >= 0 && slot < (int)kMaxJob
+			&& r5_sched_kernel_job(sJobs[slot], sequence))
 			sJobs[slot].live = false;
 	} else if (slot >= 0) {
 		bigtime_t deadline = system_time() + 2000000;
@@ -1697,6 +1744,8 @@ gpu_debug_switch(void* buffer, size_t length)
 static void*
 amd_device(void)
 {
+	if (sAmdDetached)
+		return NULL;
 	return gDeviceInfo[0];
 }
 
@@ -1704,11 +1753,16 @@ amd_device(void)
 static int
 amd_read_reg(void* info, uint32 offset, uint32* value)
 {
+	radeon_info* device = (radeon_info*)info;
 	if (value == NULL)
 		return B_BAD_VALUE;
 	if (offset != kGbAddrConfig)
 		return B_NOT_ALLOWED;
-	*value = gpu_mmio((radeon_info*)info, kGcSegment, offset);
+	if (sAmdDetached || device == NULL || device->open_count <= 0
+		|| device->init_status != B_OK || device->registers_area < 0
+		|| device->registers == 0)
+		return B_NO_INIT;
+	*value = gpu_mmio(device, kGcSegment, offset);
 	return B_OK;
 }
 
@@ -1717,19 +1771,31 @@ static int
 amd_vram_bytes(void* info, uint64* bytes)
 {
 	radeon_info* device = (radeon_info*)info;
-	if (bytes == NULL || device == NULL || device->shared_info == NULL)
+	if (sAmdDetached || bytes == NULL || device == NULL
+		|| device->shared_info == NULL)
 		return B_ERROR;
 	*bytes = (uint64)device->shared_info->frame_buffer_size * 1024ull;
 	return B_OK;
 }
 
 
+/* GPU performance round 1, K13: MC_VM_FB_OFFSET is set by the firmware
+ * and not written by this driver, so it is read once per device instead of
+ * once per mapped page. */
 static int
 amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 {
-	if (phys == NULL)
+	radeon_info* device = (radeon_info*)info;
+	if (sAmdDetached || phys == NULL || device == NULL)
 		return B_BAD_VALUE;
-	uint32 fb = gpu_mmio((radeon_info*)info, kGcSegment, 0x096b) & 0x00ffffffu;
+	uint32 fb = device->r5FbOffset;
+	if (fb == 0) {
+		uint32 raw = gpu_mmio(device, kGcSegment, 0x096b);
+		if (raw == 0xffffffffu)
+			return B_NO_INIT;
+		fb = raw & 0x00ffffffu;
+		device->r5FbOffset = fb;
+	}
 	*phys = ((uint64)fb << 24) + byteOffset;
 	return B_OK;
 }
@@ -1738,6 +1804,8 @@ amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 static int
 amd_vram_alloc(uint64 bytes, uint64* offset)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_alloc_user_vram(bytes, offset);
 }
 
@@ -1745,6 +1813,8 @@ amd_vram_alloc(uint64 bytes, uint64* offset)
 static void
 amd_vram_free(uint64 offset)
 {
+	if (sAmdDetached)
+		return;
 	r5_gfx9_free_user_vram(offset);
 }
 
@@ -1752,21 +1822,43 @@ amd_vram_free(uint64 offset)
 static uint64
 amd_encode_pte(uint64 physical, uint32 flags, int system)
 {
-	return r5_gfx9_user_pte(physical, gpu_pte_flags(flags), system, 0,
-		&kR5Gfx93Mtype);
+	struct r5_gfx9_mtype_policy policy = kR5Gfx93Mtype;
+	policy.vram_live = sVramCached;
+	uint64 pte = r5_gfx9_user_pte(physical, gpu_pte_flags(flags), system, 0,
+		&policy);
+	if (!system && sVramCached && !sVramPteLogged) {
+		sVramPteLogged = 1;
+		dprintf("radeon_hd: k1 vram pte %016llx mtype %llu\n",
+			(unsigned long long)pte,
+			(unsigned long long)((pte >> 57) & 3u));
+	}
+	return pte;
 }
 
 
 static int
 amd_vm_map(void* vm, uint64 va, uint64 pte)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_map((r5_vm*)vm, va, pte) ? 1 : 0;
+}
+
+
+static void
+amd_vm_map_batch(int on)
+{
+	if (sAmdDetached)
+		return;
+	r5_gfx9_vm_map_batch(on);
 }
 
 
 static int
 amd_vm_lookup(void* vm, uint64 va)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_lookup((r5_vm*)vm, va) ? 1 : 0;
 }
 
@@ -1774,6 +1866,8 @@ amd_vm_lookup(void* vm, uint64 va)
 static int
 amd_map_prt(void* vm, uint64 va)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_map((r5_vm*)vm, va, kR5Gfx9PtePrt) ? 1 : 0;
 }
 
@@ -1781,6 +1875,8 @@ amd_map_prt(void* vm, uint64 va)
 static int
 amd_vm_flush(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vmid1_flush() ? 1 : 0;
 }
 
@@ -1788,6 +1884,8 @@ amd_vm_flush(void)
 static int
 amd_vmid_prepare(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vmid1_setup() ? 1 : 0;
 }
 
@@ -1802,6 +1900,8 @@ amd_vmid_per_file(void)
 static void*
 amd_shared_vm(void)
 {
+	if (sAmdDetached)
+		return NULL;
 	return r5_gfx9_shared_vm();
 }
 
@@ -1809,6 +1909,8 @@ amd_shared_vm(void)
 static int
 amd_file_vm_init(void* vm, void* pages, uint32 pagesN)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_file_vm_init((r5_vm*)vm, (r5_vm_page*)pages, pagesN) ? 1 : 0;
 }
 
@@ -1816,6 +1918,8 @@ amd_file_vm_init(void* vm, void* pages, uint32 pagesN)
 static void
 amd_file_vm_free(void* vm)
 {
+	if (sAmdDetached)
+		return;
 	r5_gfx9_file_vm_free((r5_vm*)vm);
 }
 
@@ -1823,6 +1927,8 @@ amd_file_vm_free(void* vm)
 static int
 amd_vram_alloc_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_alloc_user_vram_raw(bytes, offset, cpuOut);
 }
 
@@ -1830,6 +1936,8 @@ amd_vram_alloc_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 static uint32
 amd_commit_dwords(uint32 count, int fileTree, uint32 pasid)
 {
+	if (sAmdDetached)
+		return 0;
 	uint32 dwords = r5_gfx9_user_commit_dwords(count);
 	/* The file's page-table base is written after the room wait, so the
 	 * count includes one VM flush that touch() will make due. */
@@ -1846,6 +1954,8 @@ amd_commit_dwords(uint32 count, int fileTree, uint32 pasid)
 static int
 amd_user_room(uint32 dwords)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_user_room(dwords) ? 1 : 0;
 }
 
@@ -1853,6 +1963,8 @@ amd_user_room(uint32 dwords)
 static uint64
 amd_user_seen(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_user_seen();
 }
 
@@ -1899,8 +2011,9 @@ amd_user_submit(const uint64* va, const uint32* dwords, const uint32* vmid,
 {
 	r5_gfx9_user_ib ibs[kMaxList];
 	uint32 i;
-	if (count > kMaxList || va == NULL || dwords == NULL || vmid == NULL
-		|| flags == NULL || preamble == NULL || sequence == NULL)
+	if (sAmdDetached || count > kMaxList || va == NULL || dwords == NULL
+		|| vmid == NULL || flags == NULL || preamble == NULL
+		|| sequence == NULL)
 		return 0;
 	for (i = 0; i < count; i++) {
 		ibs[i].va = va[i];
@@ -1915,6 +2028,8 @@ amd_user_submit(const uint64* va, const uint32* dwords, const uint32* vmid,
 static int
 amd_fault_take(uint32* pasid, uint32* vmid, uint64* addr)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_fault_take(pasid, vmid, addr);
 }
 
@@ -1929,6 +2044,15 @@ amd_ring_waited(void)
 static void
 amd_ring_fill(uint32* waits, uint32* maxFill, uint32* dwords)
 {
+	if (sAmdDetached) {
+		if (waits != NULL)
+			*waits = 0;
+		if (maxFill != NULL)
+			*maxFill = 0;
+		if (dwords != NULL)
+			*dwords = 0;
+		return;
+	}
 	r5_gfx9_ring_fill(waits, maxFill, dwords);
 }
 
@@ -1936,6 +2060,8 @@ amd_ring_fill(uint32* waits, uint32* maxFill, uint32* dwords)
 static int
 amd_map_vram(uint64 offset, uint64 bytes, void** address)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_map_vram(offset, bytes, address);
 }
 
@@ -1957,6 +2083,8 @@ amd_debug_switch(void* buffer, size_t length)
 static int
 amd_stage_p(void* info, void* out)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	return gpu_stage_p((radeon_info*)info, (r5_gpu_stage_p*)out);
 }
 
@@ -1964,6 +2092,8 @@ amd_stage_p(void* info, void* out)
 static int
 amd_stage_u(void* info)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	return gpu_stage_u((radeon_info*)info);
 }
 
@@ -1972,6 +2102,8 @@ static int
 amd_stage_r1(void* info, uint32 which, uint64 x, uint64 y, uint32* oldWord,
 	uint32* newWord)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	gpu_stage_r1((radeon_info*)info, which, x, y, oldWord, newWord);
 	return B_OK;
 }
@@ -1980,6 +2112,8 @@ amd_stage_r1(void* info, uint32 which, uint64 x, uint64 y, uint32* oldWord,
 static int
 amd_log_state(const char* why, char* line, uint32 bytes)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	r5_gfx9_log_state(why, line, bytes);
 	return B_OK;
 }
@@ -1995,6 +2129,8 @@ amd_gtt_wc(void)
 static int
 amd_dump(const char* why)
 {
+	if (sAmdDetached)
+		return B_OK;
 	if (why == NULL)
 		gpu_dump_priv();
 	else
@@ -2150,9 +2286,11 @@ amd_as_bind(void* vm, uint32 owner, uint64 retired, uint64 tlbSeq)
 		&flush);
 	if (vmid == 0)
 		return 0;
-	(void)flush;
+	/* The root is always this file's, so a flush another change asked
+	 * for writes the right table into this VMID. */
 	amd_set_file_root(((r5_vm*)vm)->pages[0].physical);
-	amd_touch_root();
+	if (!sFlushOnChange || flush)
+		amd_touch_root();
 	return vmid;
 }
 
@@ -2165,7 +2303,10 @@ amd_as_unbind(int submitted, uint64 sequence)
 	else
 		r5_vmid_cancel(&sFileVmids);
 	amd_set_shared_root();
-	amd_touch_root();
+	/* File VMIDs start at 2 (r5_vmid_init_files), so a file job never
+	 * changed VMID 1; with gfx9_flush_on_change it is not flushed again. */
+	if (!sFlushOnChange)
+		amd_touch_root();
 }
 
 
@@ -2188,6 +2329,8 @@ amd_as_busy_until(uint32 owner)
 static void
 amd_as_after_reset(void)
 {
+	if (sAmdDetached)
+		return;
 	if (sFileVmidsReady)
 		r5_vmid_after_reset(&sFileVmids);
 }
@@ -2224,6 +2367,8 @@ static int
 amd_reset_mode2(void* info)
 {
 	(void)info;
+	if (sAmdDetached)
+		return B_ERROR;
 	return r5_gfx9_kernel_reset() ? B_OK : B_ERROR;
 }
 
@@ -2234,6 +2379,8 @@ static int
 amd_restart(void* info)
 {
 	(void)info;
+	if (sAmdDetached)
+		return B_ERROR;
 	if (!r5_gfx9_kernel_restart())
 		return B_ERROR;
 	r5_gfx9_after_restart();
@@ -2259,6 +2406,8 @@ gpu_hang_job_release()
 static void
 amd_hang_release()
 {
+	if (sAmdDetached)
+		return;
 	if (sHangWord.cpu != NULL) {
 		((volatile uint32*)sHangWord.cpu)[64 / 4] = 1;
 		r5_gfx9_stage_bytes(sHangWord.cpu, 4096);
@@ -2275,6 +2424,8 @@ static int
 amd_selftest(void* info)
 {
 	radeon_info* device = (radeon_info*)info;
+	if (sAmdDetached)
+		return B_NO_INIT;
 	if (!r5_gfx9_vmid1_setup()) {
 		dprintf("radeon_hd: mark selftest vmid\n");
 		return B_NO_INIT;
@@ -2328,7 +2479,7 @@ amd_hang_job(void* info, uint64* sequence)
 	if (sequence == NULL)
 		return B_BAD_VALUE;
 	*sequence = 0;
-	if (!r5_gfx9_vmid1_setup())
+	if (sAmdDetached || !r5_gfx9_vmid1_setup())
 		return B_NO_INIT;
 	gpu_hang_job_release();
 	int slot = -1;
@@ -2373,6 +2524,7 @@ amd_hang_job(void* info, uint64* sequence)
 	}
 	memset(&sJobs[slot], 0, sizeof(sJobs[slot]));
 	sJobs[slot].live = true;
+	sJobs[slot].written = true;
 	sJobs[slot].sequence = seq;
 	sJobs[slot].submitted = system_time();
 	*sequence = seq;
@@ -2383,6 +2535,8 @@ amd_hang_job(void* info, uint64* sequence)
 static int
 amd_fault_status(uint32* status)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_fault_status(status) ? B_OK : B_ERROR;
 }
 
@@ -2452,6 +2606,485 @@ amd_drop_copies(int32_t kernelArea)
 }
 
 
+// #pragma mark - GPU sensors design (docs/design/GPU-SENSORS.md)
+
+
+extern int32 radeon_thermal_query(radeon_info& info);
+extern "C" bool r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
+	const char** why);
+extern "C" bool r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
+	const volatile uint8* table, void* out, size_t bytes,
+	const volatile bool* resetting);
+
+
+/* SmuMetrics_t, Linux v6.18 drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/
+ * smu12_driver_if.h (MIT, Copyright 2019 AMD): every field is a uint16.
+ * Clocks in MHz, activity in 1/100 %, temperatures in 1/100 degree C. */
+struct amd_smu12_metrics {
+	uint16	ClockFrequency[18];
+	uint16	AverageGfxclkFrequency;
+	uint16	AverageSocclkFrequency;
+	uint16	AverageVclkFrequency;
+	uint16	AverageFclkFrequency;
+	uint16	AverageGfxActivity;
+	uint16	AverageUvdActivity;
+	uint16	Voltage[2];
+	uint16	Current[2];
+	uint16	Power[2];
+	uint16	FanPwm;
+	uint16	CurrentSocketPower;
+	uint16	CoreFrequency[8];
+	uint16	CorePower[8];
+	uint16	CoreTemperature[8];
+	uint16	L3Frequency[2];
+	uint16	L3Temperature[2];
+	uint16	GfxTemperature;
+	uint16	SocTemperature;
+	uint16	ThrottlerStatus;
+	uint16	spare;
+	uint16	StapmOriginalLimit;
+	uint16	StapmCurrentLimit;
+	uint16	ApuPower;
+	uint16	dGpuPower;
+	uint16	VddTdcValue;
+	uint16	SocTdcValue;
+	uint16	VddEdcValue;
+	uint16	SocEdcValue;
+	uint16	reserve[2];
+};
+
+static_assert(offsetof(amd_smu12_metrics, GfxTemperature) == 60 * 2,
+	"SmuMetrics_t layout");
+
+/* CLOCK_IDs_e of smu12_driver_if.h. */
+static const uint32 kSmu12ClockFclk = 15;
+static const uint32 kSmu12ClockGfxclk = 17;
+
+/* Linux caches the table for 1 ms (smu_cmn_get_metrics_table); R5 reads
+ * it at most every 250 ms (owner's choice 5). */
+static const bigtime_t kSensorCacheUs = 250000;
+static mutex sSensorLock = MUTEX_INITIALIZER("r5 gpu sensors");
+static r5_gpu_sensors sSensorLast;
+static bigtime_t sSensorAt = 0;
+static int32 sGfxPercentX100 = -1;
+static int32 sVideoPercentX100 = -1;
+
+
+/* GPU performance round 1, open item H1: with gpu_debug, the GFX clock
+ * the SMU reported over the last 10 s, from the sensor reads the power
+ * server already makes. Without SMU DPM messages this shows whether the
+ * firmware clocks the GPU up under load and whether it throttles. */
+static uint32 sSmuPerfSamples = 0;
+static uint32 sSmuPerfMin = 0;
+static uint32 sSmuPerfMax = 0;
+static uint64 sSmuPerfSum = 0;
+static uint32 sSmuPerfLoadMax = 0;
+static uint32 sSmuPerfTempMax = 0;
+static uint32 sSmuPerfThrottle = 0;
+static bigtime_t sSmuPerfSince = 0;
+
+
+static void
+amd_smu_perf_note(uint32 gfxMhz, uint32 temp, uint32 load, uint32 throttle)
+{
+	if (!sDebugOn)
+		return;
+	bigtime_t now = system_time();
+	if (sSmuPerfSamples == 0 || gfxMhz < sSmuPerfMin)
+		sSmuPerfMin = gfxMhz;
+	if (gfxMhz > sSmuPerfMax)
+		sSmuPerfMax = gfxMhz;
+	if (load > sSmuPerfLoadMax)
+		sSmuPerfLoadMax = load;
+	if (temp > sSmuPerfTempMax)
+		sSmuPerfTempMax = temp;
+	sSmuPerfThrottle |= throttle;
+	sSmuPerfSum += gfxMhz;
+	sSmuPerfSamples++;
+	if (sSmuPerfSince == 0)
+		sSmuPerfSince = now;
+	if (now - sSmuPerfSince < 10000000)
+		return;
+	dprintf("radeon_hd: 10 s smu gfxclk MHz min %u avg %u max %u load max"
+		" %u.%02u%% temp max %u.%02u C throttle 0x%x samples %u\n",
+		sSmuPerfMin, (uint32)(sSmuPerfSum / sSmuPerfSamples), sSmuPerfMax,
+		sSmuPerfLoadMax / 100, sSmuPerfLoadMax % 100, sSmuPerfTempMax / 100,
+		sSmuPerfTempMax % 100, sSmuPerfThrottle, sSmuPerfSamples);
+	sSmuPerfSince = now;
+	sSmuPerfSamples = 0;
+	sSmuPerfMin = sSmuPerfMax = 0;
+	sSmuPerfSum = 0;
+	sSmuPerfLoadMax = sSmuPerfTempMax = 0;
+	sSmuPerfThrottle = 0;
+}
+
+
+/* ThrottlerStatus bits (smu12_driver_if.h 157-169) in the groups of
+ * smu_cmn_get_indep_throttler_status(): power SPL, FPPT, SPPT, SPPT_APU;
+ * thermal THM_CORE, THM_GFX, THM_SOC, PROCHOT_CPU, PROCHOT_GFX; current
+ * TDC_VDD, TDC_SOC, EDC_CPU, EDC_GFX. */
+static uint32
+amd_smu12_throttle(uint16 status)
+{
+	uint32 groups = 0;
+	if ((status & 0x000f) != 0)
+		groups |= R5_GPU_THROTTLE_POWER;
+	if ((status & ((1u << 4) | (1u << 5) | (1u << 6) | (1u << 9)
+			| (1u << 10))) != 0)
+		groups |= R5_GPU_THROTTLE_THERMAL;
+	if ((status & ((1u << 7) | (1u << 8) | (1u << 11) | (1u << 12))) != 0)
+		groups |= R5_GPU_THROTTLE_CURRENT;
+	if ((status & ~0x1fffu) != 0)
+		groups |= R5_GPU_THROTTLE_OTHER;
+	return groups;
+}
+
+
+static void
+amd_sensor_add(r5_gpu_sensors* out, uint32 kind, int64 value)
+{
+	if (out->count >= R5_GPU_SENSOR_MAX)
+		return;
+	out->sensor[out->count].kind = kind;
+	out->sensor[out->count].flags = 0;
+	out->sensor[out->count].value = value;
+	out->count++;
+}
+
+
+/* Haiku's own register read (sensors.cpp), only for the families whose
+ * register it reads the way Linux radeon does: R700, Evergreen, Northern
+ * and Southern Islands (rv770_get_temp, evergreen_get_temp, sumo_get_temp,
+ * si_get_temp). Fusion PALM and Trinity (ARUBA) are read through the SMC
+ * on Linux and are left out, as every later family. */
+static bool
+amd_legacy_temp(uint16 chip)
+{
+	if (chip < RADEON_RV770 || chip > RADEON_HAINAN)
+		return false;
+	return chip != RADEON_PALM && chip != RADEON_ARUBA;
+}
+
+
+/* GPU sensors design: why a reading has no SMU values, once per reason
+ * and boot, so the syslog shows the failing step without a line per
+ * read. */
+static int32 sSensorLogged = 0;
+static const int32 kSensorLogNotOpen = 1 << 0;
+static const int32 kSensorLogReset = 1 << 1;
+static const int32 kSensorLogTable = 1 << 2;
+static const int32 kSensorLogSmu = 1 << 3;
+static const int32 kSensorLogFirst = 1 << 4;
+static const int32 kSensorLogLegacy = 1 << 5;
+
+
+static bool
+amd_sensor_log_once(int32 bit)
+{
+	return (atomic_or(&sSensorLogged, bit) & bit) == 0;
+}
+
+
+extern "C" void
+r5_gpu_amd_detach()
+{
+	gpu_lock();
+	gpu_wait_reset();
+	sAmdDetached = true;
+	gpu_detach_clients();
+	gpu_unlock();
+}
+
+
+extern "C" void
+r5_gpu_amd_attach(radeon_info& info)
+{
+	gpu_lock();
+	if (r5_gfx9_started()
+		&& (info.kernel_window == NULL || info.kernel_window_area < 0)) {
+		sAmdDetached = true;
+		sGpuOff = true;
+		dprintf("radeon_hd: reopened after stop; GPU stays off until reboot"
+			" (software path)\n");
+	} else {
+		sAmdDetached = false;
+	}
+	gpu_unlock();
+}
+
+
+static int
+amd_read_sensors(void* info, void* buffer)
+{
+	radeon_info* device = (radeon_info*)info;
+	r5_gpu_sensors* out = (r5_gpu_sensors*)buffer;
+	if (device == NULL || out == NULL)
+		return B_BAD_VALUE;
+	mutex_lock(&sSensorLock);
+	bigtime_t now = system_time();
+	if (sSensorAt != 0 && now - sSensorAt < kSensorCacheUs) {
+		out->count = sSensorLast.count;
+		out->throttle = sSensorLast.throttle;
+		out->time = sSensorLast.time;
+		memcpy(out->sensor, sSensorLast.sensor, sizeof(out->sensor));
+		mutex_unlock(&sSensorLock);
+		return B_OK;
+	}
+	r5_gpu_sensors fresh;
+	memset(&fresh, 0, sizeof(fresh));
+	int32 gfx = -1;
+	int32 video = -1;
+	/* Lock order: sSensorLock -> gLock -> r5_smu12.cpp sSmuLock (no sGpuLock
+	 * held across SMU mailbox waits). Holding gLock keeps registers mapped
+	 * across radeon_hd_uninit().
+	 * sResetting is read without sGpuLock here so sensor reads never take or
+	 * wait on sGpuLock; sResetting is a single bool updated under sGpuLock
+	 * on reset start/end, and r5_smu12_read_metrics() re-checks it under its
+	 * sensor SMU lock before each mailbox message. A read already inside a
+	 * mailbox can still overlap the start of a reset, as on main (the reset
+	 * path never waits for a sensor read). */
+	mutex_lock(&gLock);
+	bool resetting = sResetting || sSleeping;
+	bool open = !sAmdDetached && device->open_count > 0
+		&& device->init_status == B_OK && device->registers != 0
+		&& device->registers_area >= 0;
+	uint64 tableMc = 0;
+	const volatile uint8* table = NULL;
+	const char* why = NULL;
+	amd_smu12_metrics metrics;
+	bool haveTable = false;
+	bool smuOk = false;
+	if (!open) {
+		if (amd_sensor_log_once(kSensorLogNotOpen)) {
+			dprintf("radeon_hd: sensors: device not open (open %" B_PRId32
+				" init %s)\n", device->open_count,
+				strerror(device->init_status));
+		}
+	} else if (resetting) {
+		if (amd_sensor_log_once(kSensorLogReset))
+			dprintf("radeon_hd: sensors: skipped during a GPU reset\n");
+	} else {
+		haveTable = r5_gfx9_sensor_table(&tableMc, &table, &why);
+		if (!haveTable && !amd_legacy_temp(device->chipsetID)
+			&& amd_sensor_log_once(kSensorLogTable)) {
+			dprintf("radeon_hd: sensors: no SMU table: %s\n",
+				why != NULL ? why : "unknown");
+		}
+		if (haveTable) {
+			smuOk = r5_smu12_read_metrics(device, tableMc, table, &metrics,
+				sizeof(metrics), &sResetting);
+			if (sResetting) {
+				resetting = true;
+				smuOk = false;
+			} else if (!smuOk && amd_sensor_log_once(kSensorLogSmu)) {
+				dprintf("radeon_hd: sensors: SMU metrics read failed (table"
+					" mc 0x%" B_PRIx64 ")\n", tableMc);
+			}
+		}
+	}
+	if (smuOk) {
+		if (amd_sensor_log_once(kSensorLogFirst)) {
+			dprintf("radeon_hd: sensors: first SMU read: edge %u.%02u C, hot"
+				" spot %u.%02u C, gfx %u MHz, fclk %u MHz, load %u.%02u%%,"
+				" throttler 0x%x\n", metrics.GfxTemperature / 100,
+				metrics.GfxTemperature % 100, metrics.SocTemperature / 100,
+				metrics.SocTemperature % 100,
+				metrics.ClockFrequency[kSmu12ClockGfxclk],
+				metrics.ClockFrequency[kSmu12ClockFclk],
+				metrics.AverageGfxActivity / 100,
+				metrics.AverageGfxActivity % 100, metrics.ThrottlerStatus);
+		}
+		/* renoir_get_smu_metrics_data: edge is GfxTemperature, hot spot
+		 * SocTemperature; SCLK ClockFrequency[GFXCLK], MCLK [FCLK]. */
+		amd_sensor_add(&fresh, R5_GPU_SENSOR_TEMP_EDGE,
+			(int64)metrics.GfxTemperature * 10);
+		amd_sensor_add(&fresh, R5_GPU_SENSOR_TEMP_JUNCTION,
+			(int64)metrics.SocTemperature * 10);
+		amd_sensor_add(&fresh, R5_GPU_SENSOR_CLOCK_GFX,
+			(int64)metrics.ClockFrequency[kSmu12ClockGfxclk] * 1000);
+		amd_sensor_add(&fresh, R5_GPU_SENSOR_CLOCK_MEMORY,
+			(int64)metrics.ClockFrequency[kSmu12ClockFclk] * 1000);
+		amd_sensor_add(&fresh, R5_GPU_SENSOR_LOAD_GFX,
+			(int64)metrics.AverageGfxActivity / 10);
+		fresh.throttle = amd_smu12_throttle(metrics.ThrottlerStatus);
+		amd_smu_perf_note(metrics.ClockFrequency[kSmu12ClockGfxclk],
+			metrics.GfxTemperature, metrics.AverageGfxActivity,
+			metrics.ThrottlerStatus);
+		gfx = metrics.AverageGfxActivity;
+		video = metrics.AverageUvdActivity;
+	} else if (open && !resetting && amd_legacy_temp(device->chipsetID)) {
+		int32 temp = radeon_thermal_query(*device);
+		if (temp != -1)
+			amd_sensor_add(&fresh, R5_GPU_SENSOR_TEMP_EDGE, temp);
+		else if (amd_sensor_log_once(kSensorLogLegacy))
+			dprintf("radeon_hd: sensors: legacy temperature read failed\n");
+	}
+	mutex_unlock(&gLock);
+	if (resetting && sSensorAt != 0) {
+		out->count = sSensorLast.count;
+		out->throttle = sSensorLast.throttle;
+		out->time = sSensorLast.time;
+		memcpy(out->sensor, sSensorLast.sensor, sizeof(out->sensor));
+		mutex_unlock(&sSensorLock);
+		return B_OK;
+	}
+	fresh.time = (uint64)now;
+	sSensorLast = fresh;
+	sSensorAt = now;
+	sGfxPercentX100 = gfx;
+	sVideoPercentX100 = video;
+	out->count = fresh.count;
+	out->throttle = fresh.throttle;
+	out->time = fresh.time;
+	memcpy(out->sensor, fresh.sensor, sizeof(out->sensor));
+	mutex_unlock(&sSensorLock);
+	return B_OK;
+}
+
+
+/* The name and the PCI ids, and the SMU's own figures from the last
+ * sensor reading: the 3D engine's, and the video engine's, which R5 does
+ * not drive (owner's choice 12: R5's own measurement first, the firmware
+ * figure only for an engine R5 does not drive). */
+static int
+amd_read_activity(void* info, void* buffer)
+{
+	radeon_info* device = (radeon_info*)info;
+	r5_gpu_activity* out = (r5_gpu_activity*)buffer;
+	if (device == NULL || out == NULL)
+		return B_BAD_VALUE;
+	out->vendor = 0x1002;
+	if (device->pci != NULL)
+		out->device = device->pci->device_id;
+	if (device->deviceName != NULL)
+		strlcpy(out->name, device->deviceName, sizeof(out->name));
+	mutex_lock(&sSensorLock);
+	int32 gfx = sGfxPercentX100;
+	int32 video = sVideoPercentX100;
+	mutex_unlock(&sSensorLock);
+	for (uint32 i = 0; i < out->engine_count; i++) {
+		if (out->engine[i].engine == R5_GPU_ENGINE_3D && gfx >= 0) {
+			out->engine[i].percent_x100 = gfx;
+			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+		}
+		/* The core lists the engine itself once it has a ring for it. */
+		if (out->engine[i].engine == R5_GPU_ENGINE_VIDEO_DEC && video >= 0) {
+			out->engine[i].percent_x100 = video;
+			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+			video = -1;
+		}
+	}
+	if (video >= 0 && out->engine_count < R5_GPU_ENGINE_MAX) {
+		r5_gpu_engine_activity* engine = &out->engine[out->engine_count++];
+		engine->engine = R5_GPU_ENGINE_VIDEO_DEC;
+		engine->flags = R5_GPU_ACTIVITY_FIRMWARE;
+		engine->busy_ns = 0;
+		engine->percent_x100 = video;
+	}
+	return B_OK;
+}
+
+
+/* The GPU around S0ix (docs/GRAPHICS.md, "The GPU around S0ix"). The programs
+ * are stopped while the hook runs, the retire thread is not. */
+extern "C" void r5_smu12_forget_table();
+status_t r5_gfx9_sleep_off();
+bool r5_gfx9_sleep_on(bool* _interrupts);
+bool r5_gfx9_display_answers();
+
+static bool sSleepRegistered = false;
+static radeon_info* sSleepInfo = NULL;
+
+
+/* From S3 nothing of the GPU comes back without its whole start. The words are
+ * those of the PCI bus manager (PCI::_CheckSleep()), which SleepReason.h of
+ * Deskbar knows. */
+static status_t
+amd_sleep_check(void* cookie, char* reason, size_t size)
+{
+	radeon_info* info = (radeon_info*)cookie;
+	const char* why = NULL;
+	if (!r5_sleep_uses_s0ix())
+		why = " from S3";
+	else if (sAmdDetached || !r5_gfx9_started())
+		why = ": it is not started";
+	else if (sGpuOff)
+		why = ": it is off until the next start";
+	if (why == NULL)
+		return B_OK;
+	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
+		"that can sleep%s", info->pci->vendor_id, info->pci->device_id, why);
+	return B_NOT_SUPPORTED;
+}
+
+
+static status_t
+amd_sleep_hook(void* cookie, bool resume)
+{
+	(void)cookie;
+	if (!resume) {
+		status_t status = r5_gpu_sleep();
+		if (status != B_OK) {
+			dprintf("radeon_hd: sleep: the GPU is not idle: %s\n",
+				strerror(status));
+			return status;
+		}
+		/* gLock: a sensor read that talks to the SMU is over, and the next
+		 * one sees sSleeping. */
+		mutex_lock(&gLock);
+		status = r5_gfx9_sleep_off();
+		mutex_unlock(&gLock);
+		if (status != B_OK)
+			r5_gpu_sleep_cancel();
+		return status;
+	}
+
+	bool interrupts;
+	mutex_lock(&gLock);
+	bool answers = r5_gfx9_sleep_on(&interrupts);
+	mutex_unlock(&gLock);
+	r5_smu12_forget_table();
+	status_t status = r5_gpu_wake(answers, interrupts);
+	if (status != B_OK && !r5_gfx9_display_answers())
+		r5_sleep_restart("the graphics card and the screens did not come back");
+	return status;
+}
+
+
+/* Once, when the GPU has passed its checks. It stays registered when the
+ * device is closed: the hook then says that it cannot sleep. */
+extern "C" void
+r5_gpu_sleep_register(radeon_info* info)
+{
+	if (sSleepRegistered)
+		return;
+	r5_sleep_pci_device device = { info->pci->bus, info->pci->device,
+		info->pci->function };
+	status_t status = r5_register_sleep_check(amd_sleep_check, info);
+	if (status == B_OK) {
+		status = r5_register_sleep_hook("radeon_hd", &device, amd_sleep_hook,
+			info);
+		if (status != B_OK)
+			r5_unregister_sleep_check(amd_sleep_check, info);
+	}
+	if (status != B_OK)
+		dprintf("radeon_hd: sleep: no hook: %s\n", strerror(status));
+	sSleepRegistered = status == B_OK;
+	sSleepInfo = info;
+}
+
+
+extern "C" void
+r5_gpu_sleep_unregister()
+{
+	if (!sSleepRegistered)
+		return;
+	r5_unregister_sleep_hook(amd_sleep_hook, sSleepInfo);
+	r5_unregister_sleep_check(amd_sleep_check, sSleepInfo);
+	sSleepRegistered = false;
+}
+
+
 r5_gpu_backend_ops gR5GpuOps = {
 	amd_device,
 	amd_read_reg,
@@ -2515,7 +3148,11 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_as_after_reset,
 	amd_room_debug,
 	amd_ih_counts,
-	amd_vm_capacity
+	amd_vm_capacity,
+	amd_read_sensors,
+	amd_read_activity,
+	NULL,	// wait_boost
+	amd_vm_map_batch
 };
 
 
@@ -2524,7 +3161,8 @@ amd_scanout(void* info, uint32* width, uint32* height, uint32* bytesPerRow,
 	uint32* format, uint64* vramOffset, uint64* bytes)
 {
 	radeon_info* device = (radeon_info*)info;
-	if (device == NULL || device->shared_info == NULL || width == NULL
+	if (sAmdDetached || device == NULL || device->shared_info == NULL
+		|| width == NULL
 		|| height == NULL || bytesPerRow == NULL || format == NULL
 		|| vramOffset == NULL || bytes == NULL)
 		return B_ERROR;

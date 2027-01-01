@@ -1,47 +1,33 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Time is a launcher that opens the Date and time page of Settings (issue
+# #5666, docs/design/SETTINGS-LAUNCHERS.md). It keeps "Time --update", which
+# the time sync at boot runs as uid 0 (data/launch/r5-time): the network time
+# settings and the NTP client (NetworkTimeView.cpp, ntp.cpp) are built for
+# it. This Jamfile replaces Haiku's; Time.rdef (signature and icon) and
+# Time.h are kept. Haiku's window sources stay in the tree and are not built;
+# the page builds NetworkTimeView.cpp, ntp.cpp and the time zone list
+# (distro/settings/Jamfile), and the installer the time zone list.
+
 SubDir HAIKU_TOP src preferences time ;
 
 UsePrivateHeaders interface locale shared [ FDirName libroot time ] ;
 UsePrivateSystemHeaders ;
-UseBuildFeatureHeaders icu ;
-
-local sources =
-	AnalogClock.cpp
-	BaseView.cpp
-	ClockView.cpp
-	DateTimeView.cpp
-	NetworkTimeView.cpp
-	ntp.cpp
-	Time.cpp
-	TimeSettings.cpp
-	TimeWindow.cpp
-	TimeZoneList.cpp
-	TimeZoneListItem.cpp
-	TimeZoneListView.cpp
-	TZDisplay.cpp
-	ZoneView.cpp
-	;
-
-
-Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
-	# Dependency needed to trigger downloading/unzipping the package before
-	# compiling the files.
 
 Application Time
-	: $(sources)
-	: be libr5ui.so libr5admin.so bnetapi network shared [ TargetLibstdc++ ] localestub
+	: Time.cpp
+	NetworkTimeView.cpp
+	ntp.cpp
+	: be libr5ui.so libr5admin.so bnetapi network [ TargetLibstdc++ ]
+		localestub
 	: Time.rdef
 	;
 
 DoCatalogs Time :
 	x-vnd.Haiku-Time
 	:
-	ClockView.cpp
-	DateTimeView.cpp
 	NetworkTimeView.cpp
 	ntp.cpp
 	Time.cpp
-	TimeWindow.cpp
-	TimeZoneList.cpp
-	TimeZoneListView.cpp
-	ZoneView.cpp
 	;

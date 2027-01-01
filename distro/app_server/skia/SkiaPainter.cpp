@@ -28,6 +28,11 @@
 #include <nmmintrin.h>
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <Bitmap.h>
 #include <GradientConic.h>
 #include <GradientDiamond.h>
@@ -58,6 +63,11 @@
 #include <agg_trans_affine.h>
 
 #include "AlphaMask.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ColorConversion.h"
+// SPDX-SnippetEnd
 #include "DrawState.h"
 #include "ServerBitmap.h"
 #include "GlobalSubpixelSettings.h"
@@ -85,6 +95,66 @@ region_of(const clipping_rect& rect)
 	region.Set(rect);
 	return region;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#6460: between the drawing calls and R5ThinLines
+
+
+static BRegion
+region_of_pixels(const r5_thin_pixels& pixels)
+{
+	BRegion region;
+	for (int32 i = 0; i < pixels.count; i++)
+		region.Include(pixels.rects[i].Rect());
+	return region;
+}
+
+
+static SkIRect
+pixel_rect(const clipping_rect& r)
+{
+	return SkIRect::MakeLTRB(r.left, r.top, r.right + 1, r.bottom + 1);
+}
+
+
+//!	A coordinate of a program can be anything; far out is outside.
+static int32
+line_unit(float coord)
+{
+	const float kFar = 1 << 20;
+	if (!(coord > -kFar))
+		return (int32)-kFar;
+	return coord < kFar ? (int32)coord : (int32)kFar;
+}
+
+
+//!	From the first and the last unit to edges.
+static r5_edges
+line_units(float left, float top, float right, float bottom)
+{
+	return r5_edges(line_unit(left), line_unit(top), line_unit(right) + 1,
+		line_unit(bottom) + 1);
+}
+
+
+static uint32
+pack_color(const rgb_color& color)
+{
+	return ((uint32)color.red << 16) | ((uint32)color.green << 8)
+		| color.blue;
+}
+
+
+static rgb_color
+unpack_color(uint32 color)
+{
+	return (rgb_color){ (uint8)(color >> 16), (uint8)(color >> 8),
+		(uint8)color, 255 };
+}
+// SPDX-SnippetEnd
 
 
 static bool
@@ -154,20 +224,102 @@ upload_texture(SkiaTarget* target, sk_sp<SkImage> image)
 // SPDX-SnippetEnd
 
 
-static sk_sp<SkRuntimeEffect>
-blend_effect()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	14 Dec 2026 (performance audit P1): the R5 shader in four sizes, put
+	together from the pieces in SkiaShaders.h. blend_variant() picks the
+	smallest one that reaches every branch the uniforms of a draw take.
+*/
+enum {
+	kBlendFill		= 0,	// no special, no Painter sampling, no compOp
+	kBlendBitmap	= 1,	// specials and Painter's sampling, no compOp
+	kBlendLcd		= 2,	// subpixel text in the solid high colour
+	kBlendAll		= 3,	// everything (compOps, the rest)
+	kBlendCount
+};
+
+
+static SkString
+blend_text(int variant)
 {
-	static const sk_sp<SkRuntimeEffect> sEffect = []() {
-		SkRuntimeEffect::Result result
-			= SkRuntimeEffect::MakeForShader(SkString(kR5BlendSkSL));
-		if (!result.effect) {
-			fprintf(stderr, "app_server: r5 blend shader: %s\n",
-				result.errorText.c_str());
-		}
-		return result.effect;
-	}();
-	return sEffect;
+	SkString text(kR5BlendHead);
+	if (variant == kBlendLcd) {
+		text.append(kR5BlendLcdSolid);
+		text.append(kR5BlendMainOpen);
+		text.append(kR5BlendMainLcd);
+		text.append(kR5BlendMainLcdOnly);
+		return text;
+	}
+	text.append(variant == kBlendAll ? kR5BlendCompOp : kR5BlendCompOpNone);
+	text.append(kR5BlendPattern);
+	text.append(variant == kBlendFill
+		? kR5BlendSamplingNone : kR5BlendSampling);
+	text.append(variant == kBlendFill ? kR5BlendSpecialNone : kR5BlendSpecial);
+	text.append(variant == kBlendBitmap
+		? kR5BlendPatternPixelNone : kR5BlendPatternPixel);
+	text.append(kR5BlendColorsPixel);
+	text.append(kR5BlendPixel);
+	if (variant == kBlendAll)
+		text.append(kR5BlendLcdAny);
+	text.append(kR5BlendMainOpen);
+	if (variant == kBlendAll)
+		text.append(kR5BlendMainLcd);
+	text.append(kR5BlendMainGrey);
+	return text;
 }
+
+
+static sk_sp<SkRuntimeEffect>
+blend_effect(int variant)
+{
+	struct Effects {
+		sk_sp<SkRuntimeEffect> effect[kBlendCount];
+	};
+	// SkSL is only parsed here (no pipeline is compiled), so all four at once
+	static const Effects sEffects = []() {
+		static const char* const kNames[kBlendCount]
+			= { "fill", "bitmap", "subpixel text", "all" };
+		Effects effects;
+		for (int i = 0; i < kBlendCount; i++) {
+			SkRuntimeEffect::Result result
+				= SkRuntimeEffect::MakeForShader(blend_text(i));
+			if (!result.effect) {
+				fprintf(stderr, "app_server: r5 blend shader (%s): %s\n",
+					kNames[i], result.errorText.c_str());
+			}
+			effects.effect[i] = result.effect;
+		}
+		return effects;
+	}();
+	if (variant < 0 || variant >= kBlendCount)
+		variant = kBlendAll;
+	return sEffects.effect[variant];
+}
+
+
+/*!	The shader of blend_effect() for these uniforms (_Composite()): every
+	branch blendPixel() takes with them is in it.
+*/
+static int
+blend_variant(int mode, int alphaKind, int hasCover, int special,
+	int sampling, bool useColors, bool solid, bool solidLow)
+{
+	if (hasCover == 2) {
+		if (special == 0 && !useColors && solid && !solidLow
+			&& (mode == B_OP_COPY || mode == B_OP_OVER))
+			return kBlendLcd;
+		return kBlendAll;
+	}
+	if (mode == B_OP_ALPHA && alphaKind >= 4)
+		return kBlendAll;
+	if (special == 0 && sampling == 0)
+		return kBlendFill;
+	if (special != 0 || useColors)
+		return kBlendBitmap;
+	return kBlendAll;
+}
+// SPDX-SnippetEnd
 
 
 /*!	A colour written as it is: an SkPaint colour is premultiplied by Skia,
@@ -354,6 +506,7 @@ SkiaTarget::MakeRaster()
 {
 	if (fRaster)
 		return;
+	_DropSpare();
 	fSurface.reset();
 	fImage.Unset();
 	fScratch.reset();
@@ -415,6 +568,13 @@ SkiaTarget::LeakGpu()
 	// SPDX-SnippetEnd
 	// release() drops the pointer and does not unref. The device may
 	// already be gone, or about to be left in place.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: the spare leaks with the rest
+	(void)fSpareSurface.release();
+	fSpare.Detach();
+	// SPDX-SnippetEnd
 	(void)fSurface.release();
 	(void)fScratch.release();
 	(void)fScratchLcd.release();
@@ -447,6 +607,11 @@ SkiaTarget::~SkiaTarget()
 	fTextures.clear();
 	fTextureBytes = 0;
 	fGradients.clear();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface.reset();
 	fScratch.reset();
 	fScratchLcd.reset();
@@ -482,6 +647,12 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		return true;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5587: a new image
+	ForgetKnown();
+	// SPDX-SnippetEnd
 	// the text settings (step 5b) for text drawn straight into the image
 	SkSurfaceProps props = text_props();
 	sk_sp<SkSurface> surface;
@@ -507,6 +678,38 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 			reused = true;
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: a moved origin cannot shift the pixels in
+	// the VkImage the compositor still shows at the old place; it draws
+	// into the spare instead, the VkImage of the size before, when no
+	// window buffer and no compose frame holds it any more (only the
+	// spare's reference and Graphite's, through the surface)
+	bool moved = left != fLeft || top != fTop;
+	bool fromSpare = false;
+	if (!reused && moved && fSpare.IsSet() && UsesSharedImage()
+		&& fGpu != NULL && fSpareSurface != nullptr
+		&& fSpare->CountReferences() == 2
+		&& width <= fSpare->AllocatedWidth()
+		&& height <= fSpare->AllocatedHeight()
+		&& fSpare->AllocatedWidth() - width < 2 * kImageStep
+		&& fSpare->AllocatedHeight() - height < 2 * kImageStep) {
+		image.SetTo(fGpu->ShareImage(fSpare.Get(), width, height), true);
+		if (image.IsSet()) {
+			surface = fSpareSurface;
+			fromSpare = true;
+			SkiaGpu::Profile(SkiaGpu::kCountImagesSpare);
+		}
+	}
+	if (reused)
+		SkiaGpu::Profile(SkiaGpu::kCountImagesInPlace);
+	// the spare's surface is set up below as a new image is (cleared, the
+	// old pixels copied at the new place: the origin moved), so nothing
+	// is made for it
+	if (fromSpare)
+		reused = true;
+	// SPDX-SnippetEnd
 	if (reused) {
 		// the image's pixels stay where the window's origin stays
 	} else if (UsesSharedImage()) {
@@ -536,6 +739,11 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		}
 		if (!image.IsSet())
 			return false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SkiaGpu::Profile(SkiaGpu::kCountImagesNew);
+		// SPDX-SnippetEnd
 		image->AcquireReference();
 		surface = SkSurfaces::WrapBackendTexture(fRecorder,
 			*(const skgpu::graphite::BackendTexture*)image->Texture(),
@@ -605,10 +813,34 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 				SkSamplingOptions(), &copy);
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: after a moved origin the VkImage before becomes the spare
+	// (the one taken from the spare is in use now); otherwise there is
+	// no spare to keep
+	if (moved && (!reused || fromSpare) && UsesSharedImage()
+		&& fImage.IsSet() && fSurface != nullptr && SkiaGpu::SpareImages()) {
+		fSpare.SetTo(fImage->Owner());
+		fSpareSurface = fSurface;
+		fSpareUsed = system_time();
+	} else if (!moved)
+		_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface = surface;
 	fImage = image;
-	fScratch.reset();
-	fScratchLcd.reset();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU performance round 1, A11: the scratch surfaces are sized by the
+	// area drawn, not the window (Scratch()), so a resize that keeps the
+	// VkImage keeps them as well instead of making them again on the next
+	// antialiased draw.
+	if (!reused) {
+		fScratch.reset();
+		fScratchLcd.reset();
+	}
+	// SPDX-SnippetEnd
 	fWidth = width;
 	fHeight = height;
 	fLeft = left;
@@ -617,6 +849,27 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	canvas->translate((float)-fLeft, (float)-fTop);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::_DropSpare()
+{
+	// the surface first: its release gives Graphite's reference back
+	fSpareSurface.reset();
+	fSpare.Unset();
+}
+
+
+void
+SkiaTarget::DropStaleSpare()
+{
+	if (fSpare.IsSet() && system_time() - fSpareUsed > 1000000)
+		_DropSpare();
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -701,6 +954,7 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	ForgetKnown();
 	// 7 Dec 2026 (Skia CPU): a raster surface on that very memory
 	if (fRaster && bits == fRasterBits)
 		return true;
@@ -717,16 +971,81 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5587: under the lock, when a run takes this target's drawing: the
+	image it belongs to. Two runs can be on their way, so each delivery
+	brings its own.
+*/
+uint32
+SkiaTarget::ImageUploads()
+{
+	BAutolock _(fKnownLock);
+	return fUploads;
+}
+
+
+//!	The image changed otherwise, or a delivery did not come.
+void
+SkiaTarget::ForgetKnown()
+{
+	BAutolock _(fKnownLock);
+	fKnownRows.Forget();
+	fUploads++;
+}
+
+
+/*!	Under the lock, after a read point. \a delivered: its Finish()
+	copied all that was drawn into the memory.
+*/
+void
+SkiaTarget::SetUploadPending(bool delivered)
+{
+	fUploadPending = true;
+	if (!delivered)
+		ForgetKnown();
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::UploadIfPending()
 {
 	if (!fUploadPending)
 		return;
 	fUploadPending = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory is still what the image holds.
+	// The hashes are taken before the upload reads the memory: a write in
+	// between makes the next look upload again, never skip.
+	const uint8* memory;
+	size_t rowBytes;
+	int32 rows;
+	std::vector<uint64> hashes;
+	bool hashed = MemorySource(&memory, &rowBytes, &rows)
+		&& MemoryRows::Read(memory, rowBytes, rows, hashes);
+	if (hashed) {
+		BAutolock _(fKnownLock);
+		if (fKnownRows.Matches(hashes)) {
+			SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
+			return;
+		}
+	}
 	const uint8* bits;
 	uint32 bytesPerRow;
-	if (UploadSource(&bits, &bytesPerRow))
-		Upload(bits, bytesPerRow);
+	// Upload() forgets what was known
+	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
+		// the image holds these bytes now
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
+		if (hashed) {
+			BAutolock _(fKnownLock);
+			fKnownRows.Set(hashes);
+		}
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -763,6 +1082,7 @@ SkiaTarget::ReleaseSurface()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fRasterBits = NULL;
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -794,6 +1114,8 @@ SkiaTarget::DropGpu()
 		fRecorder = NULL;
 		return;
 	}
+	// A11: the spare goes with the device
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -818,58 +1140,18 @@ SkiaTarget::DropGpu()
 static const size_t kTextureCount = 64;
 static const size_t kTextureBytes = 96 * 1024 * 1024;
 static const int32 kTextureLargest = 64 * 1024 * 1024;
-
-
-/*!	M13 step 1: a fast 64-bit hash of a bitmap's bytes, so a cached texture
-	is checked without a copy of the bitmap and a memcmp against it. A
-	program writes its BBitmap's memory at any time, so every byte counts:
-	four lanes of 8-byte words (multiply and rotate), the tail byte by
-	byte. Not for an attacker: a collision only shows the program's own
-	old picture.
-*/
-static uint64
-bitmap_hash(const uint8* bits, int32 length)
-{
-	// 4-lane nonlinear 64-bit multiply-xor-rotate hash over every byte:
-	// keeps the full-bitmap guarantee (#4684) with 64 bits per lane so
-	// single-lane/column edits cannot hit linear 32-bit CRC collisions.
-	const uint64 kPrime = 0x9e3779b97f4a7c15ull;
-	uint64 l0 = kPrime;
-	uint64 l1 = kPrime * 3;
-	uint64 l2 = kPrime * 5;
-	uint64 l3 = kPrime * 7;
-	int32 words = length / 8;
-	int32 i = 0;
-	for (; i + 4 <= words; i += 4) {
-		uint64 w0, w1, w2, w3;
-		const uint8* p = bits + (size_t)i * 8;
-		memcpy(&w0, p, 8);
-		memcpy(&w1, p + 8, 8);
-		memcpy(&w2, p + 16, 8);
-		memcpy(&w3, p + 24, 8);
-		uint64 h0 = (l0 ^ w0) * kPrime;
-		uint64 h1 = (l1 ^ w1) * kPrime;
-		uint64 h2 = (l2 ^ w2) * kPrime;
-		uint64 h3 = (l3 ^ w3) * kPrime;
-		l0 = (h0 << 31) | (h0 >> 33);
-		l1 = (h1 << 31) | (h1 >> 33);
-		l2 = (h2 << 31) | (h2 >> 33);
-		l3 = (h3 << 31) | (h3 >> 33);
-	}
-	uint64 hash = (uint64)length;
-	hash = (hash ^ l0) * kPrime;
-	hash = (hash ^ l1) * kPrime;
-	hash = (hash ^ l2) * kPrime;
-	hash = (hash ^ l3) * kPrime;
-	for (; i < words; i++) {
-		uint64 word;
-		memcpy(&word, bits + (size_t)i * 8, 8);
-		hash = (hash ^ word) * kPrime;
-	}
-	for (int32 j = words * 8; j < length; j++)
-		hash = (hash ^ bits[j]) * kPrime;
-	return hash ^ (hash >> 29);
-}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// GPU performance round 1, A8: a client bitmap whose bytes changed on this
+// many draws in a row is "streaming" (a video, a browser page): it is
+// uploaded without the hash, which only said "changed" again. Every
+// kStreamProbe-th draw is hashed, and the draw after it too, so a bitmap
+// that stopped changing is found and cached again. Every upload reads the
+// current bytes, so no old picture is shown (#4684).
+static const uint32 kStreamAfter = 3;
+static const uint32 kStreamProbe = 16;
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -887,13 +1169,19 @@ bitmap_hash(const uint8* bits, int32 length)
 */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 sk_sp<SkImage>
 SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
-	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash)
+	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash,
+	bool* _streaming)
 {
 	if (_hasFullHash != NULL)
 		*_hasFullHash = false;
+	if (_streaming != NULL)
+		*_streaming = false;
 	for (Texture& texture : fTextures) {
 		if (texture.id != id || texture.width != width
 			|| texture.height != height || texture.bytesPerRow != bytesPerRow
@@ -906,23 +1194,28 @@ SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 			if (generation == 0)
 				return nullptr;
 		} else {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+			if (texture.changed >= kStreamAfter
+				&& texture.skipped < kStreamProbe - 1) {
+				texture.skipped++;
+				if (_streaming != NULL)
+					*_streaming = true;
+				return nullptr;
+			}
 			uint64 hash = bitmap_hash(bits, length);
 			if (_hasFullHash != NULL && _fullHash != NULL) {
 				*_hasFullHash = true;
 				*_fullHash = hash;
 			}
-			if (texture.hash != hash)
-			// SPDX-SnippetEnd
+			if (texture.hashless || texture.hash != hash)
 				return nullptr;
+			texture.changed = 0;
 		}
 		texture.used = system_time();
 		return texture.image;
 	}
 	return nullptr;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1013,16 +1306,27 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
 	uint32 generation, bool owned, const sk_sp<SkImage>& image,
-	bool hasFullHash, uint64 fullHash)
+	bool hasFullHash, uint64 fullHash, bool streaming)
 {
 	if (length <= 0 || length > kTextureLargest || image == nullptr)
 		return;
+	bool before = false;
+	uint32 beforeChanged = 0;
+	uint32 beforeSkipped = 0;
+	bool beforeHashless = false;
 	for (size_t i = 0; i < fTextures.size(); i++) {
 		if (fTextures[i].id == id && fTextures[i].raw == raw) {
+			before = !fTextures[i].owned && !owned;
+			beforeChanged = fTextures[i].changed;
+			beforeSkipped = fTextures[i].skipped;
+			beforeHashless = fTextures[i].hashless;
 			fTextureBytes -= fTextures[i].length;
 			fTextures.erase(fTextures.begin() + i);
 			break;
@@ -1052,14 +1356,26 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 		if (owned) {
 			texture.sample = 0;
 			texture.hash = 0;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		} else {
-		// SPDX-SnippetEnd
-			uint64 hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
+			uint64 hash = 0;
+			if (!streaming)
+				hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
 			texture.sample = hash;
 			texture.hash = hash;
+		}
+		texture.hashless = !owned && streaming;
+		if (owned || !before) {
+			texture.changed = 0;
+			texture.skipped = 0;
+		} else if (streaming) {
+			texture.changed = beforeChanged;
+			texture.skipped = beforeSkipped;
+		} else {
+			// A hash after hashless uploads compared with nothing: the
+			// next draw is hashed too, to see whether the bytes still
+			// change.
+			texture.changed = beforeChanged + 1;
+			texture.skipped = beforeHashless ? kStreamProbe - 1 : 0;
 		}
 		texture.lookups = 0;
 		texture.image = image;
@@ -1069,6 +1385,7 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	} catch (...) {
 	}
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1083,8 +1400,12 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 SkSurface*
 SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 {
-	if (!fRaster)
-		return Scratch(lcd);
+	// 14 Dec 2026 (performance audit P15): a GPU scratch was a full-window
+	// render target (8 MB at 1080p, each) for the first antialiased shape or
+	// line of text; it now covers the area drawn too, grown in steps of 128
+	// pixels so a few sizes cover most draws without a new texture each time
+	if (!fRaster && fRecorder == NULL)
+		return NULL;
 	if (lcd && fScratchLcd != nullptr
 		&& fScratchLcdRGB != gSubpixelOrderingRGB)
 		fScratchLcd.reset();
@@ -1101,10 +1422,19 @@ SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 			width = max_c(width, scratch->width());
 			height = max_c(height, scratch->height());
 		}
+		if (!fRaster) {
+			width = min_c((width + 127) & ~127, max_c(fWidth, need.width()));
+			height = min_c((height + 127) & ~127, max_c(fHeight, need.height()));
+		}
 		SkSurfaceProps props = text_props();
 		// the old one goes first, so both are never in memory at once
 		scratch.reset();
-		scratch = SkSurfaces::Raster(target_info(width, height), 0, &props);
+		if (fRaster) {
+			scratch = SkSurfaces::Raster(target_info(width, height), 0, &props);
+		} else {
+			scratch = SkSurfaces::RenderTarget(fRecorder,
+				target_info(width, height), skgpu::Mipmapped::kNo, &props);
+		}
 		if (scratch == nullptr)
 			return NULL;
 		if (lcd)
@@ -1122,7 +1452,7 @@ SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 SkIRect
 SkiaTarget::ScratchRect(const SkSurface* scratch, const SkIRect& screen) const
 {
-	if (fRaster && scratch != NULL) {
+	if (scratch != NULL) {
 		const SkIPoint& origin = scratch == fScratchLcd.get()
 			? fScratchLcdOrigin : fScratchOrigin;
 		return screen.makeOffset(-origin.fX, -origin.fY);
@@ -1130,66 +1460,6 @@ SkiaTarget::ScratchRect(const SkSurface* scratch, const SkIRect& screen) const
 	return screen.makeOffset(-fLeft, -fTop);
 }
 // SPDX-SnippetEnd
-
-
-SkSurface*
-SkiaTarget::Scratch(bool lcd)
-{
-	if (lcd) {
-		if (fScratchLcd != nullptr && fScratchLcdRGB != gSubpixelOrderingRGB)
-			fScratchLcd.reset();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fScratchLcd == nullptr && (fRecorder != NULL || fRaster)
-			&& fWidth > 0 && fHeight > 0) {
-		// SPDX-SnippetEnd
-			fScratchLcdRGB = gSubpixelOrderingRGB;
-			SkSurfaceProps props = text_props();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			if (fRaster) {
-				fScratchLcd = SkSurfaces::Raster(target_info(fWidth, fHeight),
-					0, &props);
-			} else {
-				fScratchLcd = SkSurfaces::RenderTarget(fRecorder,
-					target_info(fWidth, fHeight), skgpu::Mipmapped::kNo,
-					&props);
-			}
-			// SPDX-SnippetEnd
-			if (fScratchLcd != nullptr) {
-				SkCanvas* canvas = fScratchLcd->getCanvas();
-				canvas->translate((float)-fLeft, (float)-fTop);
-			}
-		}
-		return fScratchLcd.get();
-	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (fScratch == nullptr && (fRecorder != NULL || fRaster) && fWidth > 0
-		&& fHeight > 0) {
-	// SPDX-SnippetEnd
-		SkSurfaceProps props = text_props();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fRaster) {
-			fScratch = SkSurfaces::Raster(target_info(fWidth, fHeight), 0,
-				&props);
-		} else {
-			fScratch = SkSurfaces::RenderTarget(fRecorder,
-				target_info(fWidth, fHeight), skgpu::Mipmapped::kNo, &props);
-		}
-		// SPDX-SnippetEnd
-		if (fScratch != nullptr) {
-			SkCanvas* canvas = fScratch->getCanvas();
-			canvas->translate((float)-fLeft, (float)-fTop);
-		}
-	}
-	return fScratch.get();
-}
 
 
 void
@@ -1321,12 +1591,18 @@ SkiaTarget::AddPendingPixels(int32 width, int32 height)
 
 SkiaPainter::SkiaPainter()
 	:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fTarget(NULL),
-	fScale(1.0f),
+	fScaled(false),
+	fClippingCount(0),
+	fBitmapPlace(NULL),
 	fSubpixelPrecise(false),
 	fIdentityTransform(true),
 	fPenSize(1.0f),
 	fClippingRegion(NULL),
+	fLogicalClipping(NULL),
 	fDrawingMode(B_OP_COPY),
 	fAlphaSrcMode(B_PIXEL_ALPHA),
 	fAlphaFncMode(B_ALPHA_OVERLAY),
@@ -1351,16 +1627,13 @@ SkiaPainter::SkiaPainter()
 	fCachedMaskOutside(0),
 	fCachedMaskInverted(false),
 	fCachedMaskClipped(false),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	fCachedMaskBounds(SkIRect::MakeEmpty()),
 	fCachedMaskGeneration(0)
-	// SPDX-SnippetEnd
 {
 	fHighColor = (rgb_color){ 0, 0, 0, 255 };
 	fLowColor = (rgb_color){ 255, 255, 255, 255 };
 }
+// SPDX-SnippetEnd
 
 
 SkiaPainter::~SkiaPainter()
@@ -1379,6 +1652,11 @@ SkiaPainter::SetTarget(SkiaTarget* target)
 		fCachedMaskShader.reset();
 	}
 	fTarget = target;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ForgetLines();
+// SPDX-SnippetEnd
 }
 
 
@@ -1436,11 +1714,104 @@ SkiaPainter::SetDrawState(const DrawState* state, int32 xOffset,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SkiaPainter::ConstrainClipping(const BRegion* region)
 {
+	fLogicalClipping = region;
 	fClippingRegion = region;
+	if (fScaled && region != NULL) {
+		fLogicalCopy = *region;
+		fRealClipping = fLogicalCopy;
+		fMap.ToReal(fRealClipping);
+		fClippingRegion = &fRealClipping;
+	}
+	// a clipping of its own, until SetLineClipping() names a known one
+	fClippingCount++;
+	fLines.SetClipping(~fClippingCount, 0);
 }
+
+
+/*!	The clipping just set belongs to \a view; \a clipping stands for what the
+	program clips it to, without what has to be drawn again.
+*/
+void
+SkiaPainter::SetLineClipping(const void* view, uint64 clipping)
+{
+	fLines.SetClipping((uint64)(addr_t)view, clipping);
+}
+
+
+//!	An update starts: \a dirty, in units, is drawn again from its background.
+void
+SkiaPainter::StartDrawing(const BRegion& dirty)
+{
+	if (!RemembersLines())
+		return;
+	BRegion real(dirty);
+	fMap.ToReal(real);
+	fLines.ForgetLines();
+	fLines.RemovePainted(real);
+}
+
+
+//!	The pixels are others now.
+void
+SkiaPainter::ForgetLines()
+{
+	fLines.SetMap(fMap);
+}
+
+
+//!	A line that comes later in the same line array.
+void
+SkiaPainter::AnnounceLine(BPoint a, BPoint b)
+{
+	if (!_EvenLines() || fSubpixelPrecise || fPenSize != 1.0f)
+		return;
+	_Align(&a, false);
+	_Align(&b, false);
+	if (a.x == b.x || a.y == b.y) {
+		fLines.Announce(line_units(min_c(a.x, b.x), min_c(a.y, b.y),
+			max_c(a.x, b.x), max_c(a.y, b.y)));
+	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaPainter::SetMap(const r5_scale_map& map)
+{
+	if (map == fMap)
+		return;
+	bool wasScaled = fScaled;
+	fMap = map;
+	fScaled = !map.IsIdentity();
+	fLines.SetMap(map);
+	if (fLogicalClipping == NULL || (!fScaled && !wasScaled))
+		return;
+	// the caller's region may be gone by now: only the copy is read. The
+	// clipping comes again before the next drawing call; without a copy
+	// nothing is drawn until then.
+	if (!wasScaled) {
+		fClippingRegion = NULL;
+		fLogicalClipping = NULL;
+		return;
+	}
+	fLogicalClipping = &fLogicalCopy;
+	fClippingRegion = &fLogicalCopy;
+	if (fScaled) {
+		fRealClipping = fLogicalCopy;
+		fMap.ToReal(fRealClipping);
+		fClippingRegion = &fRealClipping;
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1449,7 +1820,11 @@ SkiaPainter::SetTransform(BAffineTransform transform, int32 xOffset,
 {
 	// Painter::SetTransform(): translate(-offset), the transform,
 	// translate(offset)
-	fIdentityTransform = transform.IsIdentity() && fScale == 1.0f;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fIdentityTransform = transform.IsIdentity();
+// SPDX-SnippetEnd
 	if (fIdentityTransform) {
 		fTransform.Reset();
 		return;
@@ -1460,9 +1835,7 @@ SkiaPainter::SetTransform(BAffineTransform transform, int32 xOffset,
 	combined *= agg::trans_affine(transform.sx, transform.shy, transform.shx,
 		transform.sy, transform.tx, transform.ty);
 	combined *= agg::trans_affine_translation(xOffset, yOffset);
-	// "Scaling later" point 1: the window's factor is the outermost matrix
-	if (fScale != 1.0f)
-		combined *= agg::trans_affine_scaling(fScale);
+	// the scale of the screen is not in it: _Matrix() has it outermost
 	double m[6];
 	combined.store_to(m);
 	fTransform = BAffineTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -1543,8 +1916,12 @@ SkiaPainter::_Align(BPoint* point, bool round, bool centerOffset) const
 BRect
 SkiaPainter::_Clipped(const BRect& rect) const
 {
-	if (rect.IsValid() && fClippingRegion != NULL)
-		return BRect(rect & fClippingRegion->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (rect.IsValid() && fLogicalClipping != NULL)
+		return BRect(rect & fLogicalClipping->Frame());
+// SPDX-SnippetEnd
 	return BRect(rect);
 }
 
@@ -1572,11 +1949,115 @@ SkiaPainter::_TransformBounds(const BRect& rect) const
 SkMatrix
 SkiaPainter::_Matrix() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fScaled) {
+		// the scale of the screen is the outermost matrix
+		SkMatrix real = SkMatrix::MakeAll(fMap.scale, 0, fMap.ExactX(0),
+			0, fMap.scale, fMap.ExactY(0), 0, 0, 1);
+		if (!fIdentityTransform) {
+			real.preConcat(SkMatrix::MakeAll(fTransform.sx, fTransform.shx,
+				fTransform.tx, fTransform.shy, fTransform.sy, fTransform.ty,
+				0, 0, 1));
+		}
+		return real;
+	}
+// SPDX-SnippetEnd
 	if (fIdentityTransform)
 		return SkMatrix::I();
 	return SkMatrix::MakeAll(fTransform.sx, fTransform.shx, fTransform.tx,
 		fTransform.shy, fTransform.sy, fTransform.ty, 0, 0, 1);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaPainter::DamageToReal(BRegion& region) const
+{
+	if (!fScaled)
+		return;
+	// a line may lie anywhere in its unit, and gives pixels to its neighbours
+	const int32 reach = fMap.IsFractional() ? 3 : 1;
+	BRegion real;
+	for (int32 i = 0; i < region.CountRects(); i++) {
+		clipping_rect r = fMap.ToReal(region.RectAtInt(i));
+		r.left -= reach;
+		r.top -= reach;
+		r.right += reach;
+		r.bottom += reach;
+		real.Include(r);
+	}
+	// FillRegion() is not limited by the clipping; the interface keeps all
+	// of it inside the buffer
+	region = real;
+}
+// SPDX-SnippetEnd
+
+
+//!	A rectangle of whole logical units as pixels.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+SkIRect
+SkiaPainter::_ToReal(const SkIRect& rect) const
+{
+	return SkIRect::MakeLTRB(fMap.EdgeX(rect.fLeft), fMap.EdgeY(rect.fTop),
+		fMap.EdgeX(rect.fRight), fMap.EdgeY(rect.fBottom));
+}
+// SPDX-SnippetEnd
+
+
+/*!	The same for edges (right and bottom are edges, not the last unit). What
+	is not empty has at least one pixel.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+SkRect
+SkiaPainter::_ToReal(float left, float top, float right, float bottom) const
+{
+	int32 l = fMap.EdgeX(left);
+	int32 t = fMap.EdgeY(top);
+	int32 r = fMap.EdgeX(right);
+	int32 b = fMap.EdgeY(bottom);
+	if (r <= l && right > left)
+		r = l + 1;
+	if (b <= t && bottom > top)
+		b = t + 1;
+	return SkRect::MakeLTRB(l, t, r, b);
+}
+// SPDX-SnippetEnd
+
+
+//!	The pen in whole pixels.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+float
+SkiaPainter::_RealPen() const
+{
+	return max_c(1.0f, floorf(fPenSize * fMap.scale + 0.5f));
+}
+// SPDX-SnippetEnd
+
+
+/*!	The middle of the pen at an aligned point: the pen's left top edge lies
+	on a whole pixel, where the edge of a filled rectangle there lies.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BPoint
+SkiaPainter::_RealPenPoint(BPoint point) const
+{
+	float half = _RealPen() / 2;
+	return BPoint(fMap.EdgeX(point.x - fPenSize / 2) + half,
+		fMap.EdgeY(point.y - fPenSize / 2) + half);
+}
+// SPDX-SnippetEnd
 
 
 BRect
@@ -1679,7 +2160,21 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 {
 	if (fTarget == NULL || !fTarget->HasSurface())
 		return false;
-	sk_sp<SkRuntimeEffect> effect = blend_effect();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 14 Dec 2026 (performance audit P1): the smallest of the four shaders
+	// that has every branch these uniforms take
+	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
+		kR5SolidHigh);
+	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
+		kR5SolidLow);
+	int alphaKind = _AlphaKind();
+	int hasCover = coverage == nullptr ? 0 : source.lcd ? 2 : 1;
+	sk_sp<SkRuntimeEffect> effect = blend_effect(blend_variant(
+		(int)fDrawingMode, alphaKind, hasCover, source.special,
+		source.sampling, source.useColors, solidHigh || solidLow, solidLow));
+	// SPDX-SnippetEnd
 	if (effect == nullptr)
 		return false;
 
@@ -1733,6 +2228,10 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 			-fTarget->Left(), -fTarget->Top()));
 		if (dst == nullptr)
 			return false;
+		// GPU perf round 1, A5: how many of these copies a destination
+		// read would save, on glass (not opaque) and opaque targets
+		SkiaGpu::Profile(fTarget->IsOpaque() ? SkiaGpu::kCountSnapshotOpaque
+			: SkiaGpu::kCountSnapshotGlass);
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());
 		builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
 			SkTileMode::kClamp, nearest, &at);
@@ -1770,19 +2269,16 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	// SPDX-SnippetEnd
 	builder.child("maskImage") = mask != nullptr ? mask : none;
 
-	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
-		kR5SolidHigh);
-	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
-		kR5SolidLow);
-	int alphaKind = _AlphaKind();
-
 	builder.uniform("mode") = (int)fDrawingMode;
 	builder.uniform("alphaKind") = alphaKind;
 	builder.uniform("solid") = (solidHigh || solidLow) ? 1 : 0;
 	builder.uniform("solidLow") = solidLow ? 1 : 0;
 	builder.uniform("useColors") = source.useColors ? 1 : 0;
-	builder.uniform("hasCover") = coverage == nullptr ? 0
-		: source.lcd ? 2 : 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	builder.uniform("hasCover") = hasCover;
+	// SPDX-SnippetEnd
 	builder.uniform("hasMask") = mask != nullptr ? 1 : 0;
 	builder.uniform("special") = source.special;
 	builder.uniform("blendAlpha") = source.blendAlpha;
@@ -1799,11 +2295,22 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	builder.uniform("pat1") = SkV4{ (float)bits[4], (float)bits[5],
 		(float)bits[6], (float)bits[7] };
 	// PatternHandler::SetOffsets() keeps them as uint16; only & 7 counts
-	builder.uniform("patOffset") = SkV2{ (float)(fPatternX & 7),
-		(float)(fPatternY & 7) };
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32 patternX = fScaled ? fMap.EdgeX(fPatternX) : fPatternX;
+	int32 patternY = fScaled ? fMap.EdgeY(fPatternY) : fPatternY;
+	builder.uniform("patOffset") = SkV2{ (float)(patternX & 7),
+		(float)(patternY & 7) };
+// SPDX-SnippetEnd
 	builder.uniform("sampling") = source.sampling;
 	// step 5b; text keeps Skia's own text contrast and gamma instead
 	builder.uniform("linear") = !sClassic && !source.text ? 1 : 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	builder.uniform("glass") = fTarget->IsGlass() ? 1 : 0;
+	// SPDX-SnippetEnd
 	builder.uniform("destOrigin") = SkV2{ source.destOrigin[0],
 		source.destOrigin[1] };
 	builder.uniform("srcSize") = SkV2{ source.srcSize[0], source.srcSize[1] };
@@ -1826,28 +2333,28 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	if (coverage != nullptr)
 		SkiaGpu::Profile(SkiaGpu::kCountCoverage);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	SkCanvas* canvas = fTarget->Canvas();
 	for (int32 i = 0; i < rects.CountRects(); i++) {
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
 		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 	}
 	fTarget->AddDamage(rects);
 	return true;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	6 Dec 2026: whether the R5 shader reads the destination for this
-	source at full coverage without a mask (kR5BlendSkSL, blendPixel()).
+	source at full coverage without a mask (the R5 shader, blendPixel()).
 	B_OP_COPY writes the pattern's colour, the gradient's or the bitmap's
 	colour with alpha 255 (or the colour as it is), whatever was there.
 	B_OP_OVER does the same for the solid high colour and for colours that
@@ -1887,11 +2394,12 @@ SkiaPainter::_ReadsDestination(const Source& source) const
 */
 bool
 SkiaPainter::_DirectGradient(const SkIRect& bounds, const BGradient& gradient,
-	const SkPaint* shapePaint, bool edges,
+	const SkPaint* shapePaint, bool edges, bool onPixels,
 	const std::function<void(SkCanvas*, const SkPaint&)>& draw)
 {
+	// the shader works in the target's pixels, so the shape must be too
 	if (fTarget == NULL || !fTarget->HasSurface() || fHasAlphaMask
-		|| !fIdentityTransform)
+		|| !fIdentityTransform || (fScaled && !onPixels))
 		return false;
 	// 7 Dec 2026 (Skia CPU): on a raster target the gradient is a runtime
 	// shader Skia interprets per pixel; _Composite()'s C++ blend draws it
@@ -2080,8 +2588,11 @@ SkiaPainter::_MaskImageShader(const SkIRect& bounds)
 
 /*!	The solid fills of Painter that write the colour straight into the
 	buffer (FillRect(rect, color), StraightLine(), FillRectNoClipping()):
-	kSrc, exact. The region is in screen pixels.
+	kSrc, exact. The region is in the coordinates of the drawing calls.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SkiaPainter::_FillSolid(const BRegion& region, const rgb_color& color,
 	bool clip)
@@ -2089,6 +2600,24 @@ SkiaPainter::_FillSolid(const BRegion& region, const rgb_color& color,
 	if (fTarget == NULL || !fTarget->HasSurface())
 		return;
 	BRegion rects(region);
+	if (fScaled)
+		fMap.ToReal(rects);
+	_FillSolidPixels(rects, color, clip);
+	// what is left of rects was drawn
+	if (RemembersLines() && (!clip || fClippingRegion != NULL))
+		fLines.AddPainted(rects);
+}
+// SPDX-SnippetEnd
+
+
+//!	_FillSolid() for a region in the target's pixels.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaPainter::_FillSolidPixels(BRegion& rects, const rgb_color& color,
+	bool clip)
+{
 	if (clip) {
 		if (fClippingRegion == NULL)
 			return;
@@ -2123,15 +2652,12 @@ SkiaPainter::_FillSolid(const BRegion& region, const rgb_color& color,
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
 		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
-		// SPDX-SnippetEnd
 	}
 	fTarget->AddDamage(rects);
 }
+// SPDX-SnippetEnd
 
 
 /*!	B_OP_COPY and B_OP_OVER with one colour on an opaque image: Haiku's
@@ -2170,7 +2696,7 @@ int
 SkiaPainter::_AlphaKind() const
 {
 	// PixelFormat::SetDrawingMode(): overlay and composite per alpha
-	// source; the other functions are AGG's comp ops (pixel alpha)
+	// source; the other functions are comp_op.h's (pixel alpha)
 	switch (fAlphaFncMode) {
 		case B_ALPHA_OVERLAY:
 			return fAlphaSrcMode == B_CONSTANT_ALPHA ? 0 : 2;
@@ -2261,11 +2787,15 @@ SkiaPainter::_DirectDraw(const SkIRect& _bounds, const SkMatrix& matrix,
 /*!	Skia computes the coverage of the shape (white on clear, in the scratch
 	image) under the current transform; the R5 shader blends it.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
 SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	const SkPaint* shapePaint, const SkRRect* rrect, bool oval,
-	const BGradient* gradient)
+	const BGradient* gradient, bool onPixels)
 {
+	const SkMatrix matrix = onPixels ? SkMatrix::I() : _Matrix();
 	if (fTarget == NULL || !fTarget->HasSurface())
 		return BRect(0, 0, -1, -1);
 	SkIRect bounds = deviceBounds.roundOut();
@@ -2295,7 +2825,7 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 			paint.setColor(directColor);
 			paint.setBlendMode(SkBlendMode::kSrcOver);
 			paint.setAntiAlias(true);
-			_DirectDraw(bounds, _Matrix(), [&](SkCanvas* canvas) {
+			_DirectDraw(bounds, matrix, [&](SkCanvas* canvas) {
 				if (rrect != NULL)
 					canvas->drawRRect(*rrect, paint);
 				else if (path != NULL)
@@ -2305,11 +2835,8 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		return _Clipped(BRect(deviceBounds.fLeft, deviceBounds.fTop,
 			deviceBounds.fRight, deviceBounds.fBottom));
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (gradient != NULL && (rrect != NULL || path != NULL)
-		&& _DirectGradient(bounds, *gradient, shapePaint, true,
+		&& _DirectGradient(bounds, *gradient, shapePaint, true, onPixels,
 			[&](SkCanvas* canvas, const SkPaint& paint) {
 				if (rrect != NULL)
 					canvas->drawRRect(*rrect, paint);
@@ -2319,20 +2846,15 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		return _Clipped(BRect(deviceBounds.fLeft, deviceBounds.fTop,
 			deviceBounds.fRight, deviceBounds.fBottom));
 	}
-	// SPDX-SnippetEnd
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	SkSurface* scratch = fTarget->Scratch(false, bounds);
-	// SPDX-SnippetEnd
 	if (scratch == NULL)
 		return BRect(0, 0, -1, -1);
 	SkCanvas* canvas = scratch->getCanvas();
 	canvas->save();
 	canvas->clipIRect(bounds);
 	canvas->clear(SK_ColorTRANSPARENT);
-	canvas->concat(_Matrix());
+	canvas->concat(matrix);
 	SkPaint paint;
 	if (shapePaint != NULL)
 		paint = *shapePaint;
@@ -2347,30 +2869,18 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		canvas->drawPath(*path, paint);
 	canvas->restore();
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
 		fTarget->ScratchRect(scratch, bounds));
-	// SPDX-SnippetEnd
 	if (coverage == nullptr)
 		return BRect(0, 0, -1, -1);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	fTarget->AddPendingBytes(bounds.width(), bounds.height());
-	// SPDX-SnippetEnd
 
 	Source source;
 	if (gradient != NULL) {
 		bool ok = false;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		source.colors = _GradientShader(*gradient, &ok, NULL,
 			&source.cpuGradient);
 		source.gradient = gradient;
-		// SPDX-SnippetEnd
 		if (!ok)
 			return BRect(0, 0, -1, -1);
 		source.useColors = true;
@@ -2380,6 +2890,7 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	return _Clipped(BRect(deviceBounds.fLeft, deviceBounds.fTop,
 		deviceBounds.fRight, deviceBounds.fBottom));
 }
+// SPDX-SnippetEnd
 
 
 static SkPaint::Cap
@@ -2415,37 +2926,286 @@ skia_join(join_mode mode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
-SkiaPainter::_FillPath(const SkPath& _path, const BGradient* gradient)
+SkiaPainter::_FillPath(const SkPath& _path, const BGradient* gradient,
+	bool onPixels)
 {
 	ScopedProfile prof(SkiaGpu::kCountPath, SkiaGpu::kTimePath);
 	SkPath path(_path);
 	path.setFillType(fFillRule == B_EVEN_ODD ? SkPathFillType::kEvenOdd
 		: SkPathFillType::kWinding);
-	SkRect bounds = _Matrix().mapRect(path.getBounds());
+	SkRect bounds = onPixels ? path.getBounds()
+		: _Matrix().mapRect(path.getBounds());
 	SkPaint paint;
 	paint.setStyle(SkPaint::kFill_Style);
-	return _DrawCoverage(bounds, &path, &paint, NULL, false, gradient);
+	return _DrawCoverage(bounds, &path, &paint, NULL, false, gradient,
+		onPixels);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
 SkiaPainter::_StrokePath(const SkPath& path, cap_mode cap,
-	const BGradient* gradient)
+	const BGradient* gradient, bool onPixels)
 {
+	const float pen = onPixels ? _RealPen() : fPenSize;
 	ScopedProfile prof(SkiaGpu::kCountPath, SkiaGpu::kTimePath);
 	SkPaint paint;
 	paint.setStyle(SkPaint::kStroke_Style);
-	paint.setStrokeWidth(fPenSize);
+	paint.setStrokeWidth(pen);
 	paint.setStrokeCap(skia_cap(cap));
 	paint.setStrokeJoin(skia_join(fLineJoinMode));
 	paint.setStrokeMiter(fMiterLimit);
 	SkRect local = path.getBounds();
-	float reach = fPenSize / 2 * fmaxf(1.0f, fMiterLimit) + 1;
+	float reach = pen / 2 * fmaxf(1.0f, fMiterLimit) + 1;
 	local.outset(reach, reach);
-	SkRect bounds = _Matrix().mapRect(local);
-	return _DrawCoverage(bounds, &path, &paint, NULL, false, gradient);
+	SkRect bounds = onPixels ? local : _Matrix().mapRect(local);
+	return _DrawCoverage(bounds, &path, &paint, NULL, false, gradient,
+		onPixels);
 }
+// SPDX-SnippetEnd
+
+
+/*!	Whole pixels at full coverage with the current colour, pattern or
+	gradient: the parts of a frame or a straight line on a scaled screen.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaPainter::_FillPixels(const BRegion& region, const BGradient* gradient)
+{
+	bool high = same_pattern(fPattern, kR5SolidHigh);
+	if (gradient == NULL && !fHasAlphaMask
+		&& (fDrawingMode == B_OP_COPY || fDrawingMode == B_OP_OVER)
+		&& (high || same_pattern(fPattern, kR5SolidLow))) {
+		rgb_color color = high ? fHighColor : fLowColor;
+		color.alpha = 255;
+		BRegion rects(region);
+		_FillSolidPixels(rects, color, true);
+		return;
+	}
+	Source source;
+	if (gradient != NULL) {
+		bool ok = false;
+		source.colors = _GradientShader(*gradient, &ok, &source.opaque,
+			&source.cpuGradient);
+		source.gradient = gradient;
+		if (!ok)
+			return;
+		source.useColors = true;
+		source.forceSolidHigh = true;
+	}
+	for (int32 i = 0; i < region.CountRects(); i++) {
+		clipping_rect r = region.RectAtInt(i);
+		_Composite(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
+			r.bottom + 1), nullptr, source);
+	}
+}
+// SPDX-SnippetEnd
+
+
+//	#pragma mark - lines of one width (#6460, R5ThinLines.h)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+SkiaPainter::_EvenLines() const
+{
+	return RemembersLines() && fIdentityTransform && !fHasAlphaMask
+		&& (fDrawingMode == B_OP_COPY || fDrawingMode == B_OP_OVER
+			|| fDrawingMode == B_OP_ALPHA);
+}
+
+
+//!	Whether what is drawn now is opaque and has one colour.
+bool
+SkiaPainter::_LineColor(const BGradient* gradient, uint32& _color) const
+{
+	_color = 0;
+	const bool high = same_pattern(fPattern, kR5SolidHigh);
+	if (gradient != NULL || (!high && !same_pattern(fPattern, kR5SolidLow)))
+		return false;
+	if (fDrawingMode == B_OP_ALPHA && (fAlphaFncMode != B_ALPHA_OVERLAY
+			|| fHighColor.alpha != 255 || fLowColor.alpha != 255))
+		return false;
+	_color = pack_color(high ? fHighColor : fLowColor);
+	return true;
+}
+
+
+//!	Pixels beside a line, in the colour of the fill that touches it.
+void
+SkiaPainter::_FillSpares(const r5_thin_pixels& pixels)
+{
+	for (int32 i = 0; i < pixels.spareCount; i++) {
+		BRegion spare(region_of(pixels.spares[i].Rect()));
+		_FillSolidPixels(spare, unpack_color(pixels.colors[i]), true);
+	}
+}
+
+
+/*!	A line in one opaque \a color, or (NULL) with the pattern or gradient.
+	False when it is not a line of one unit.
+*/
+bool
+SkiaPainter::_EvenLine(const r5_edges& units, const rgb_color* color,
+	const BGradient* gradient)
+{
+	if (!R5ThinLines::IsLine(units))
+		return false;
+	uint32 packed = 0;
+	const bool solid = color != NULL || _LineColor(gradient, packed);
+	if (color != NULL)
+		packed = pack_color(*color);
+	r5_thin_pixels pixels;
+	fLines.Line(units, false, solid, packed, fClippingRegion, pixels);
+	_FillSpares(pixels);
+	BRegion region(region_of_pixels(pixels));
+	if (color != NULL)
+		_FillSolidPixels(region, *color, true);
+	else
+		_FillPixels(region, gradient);
+	return true;
+}
+
+
+//!	The outline of a rectangle, as _EvenLine().
+bool
+SkiaPainter::_EvenFrame(const r5_edges& units, const rgb_color* color,
+	const BGradient* gradient)
+{
+	uint32 packed = 0;
+	const bool solid = color != NULL || _LineColor(gradient, packed);
+	if (color != NULL)
+		packed = pack_color(*color);
+	r5_thin_pixels pixels;
+	if (!fLines.Frame(units, solid, packed, fClippingRegion, pixels))
+		return false;
+	_FillSpares(pixels);
+	BRegion region(region_of_pixels(pixels));
+	if (color != NULL)
+		_FillSolidPixels(region, *color, true);
+	else
+		_FillPixels(region, gradient);
+	return true;
+}
+
+
+/*!	The pixels of a filled rectangle. rects[0] is all of it; the others are
+	for a fill of one colour.
+*/
+void
+SkiaPainter::_EvenFill(const r5_edges& units, bool solid, uint32 color,
+	r5_thin_pixels& _pixels)
+{
+	if (R5ThinLines::IsLine(units))
+		fLines.Line(units, true, solid, color, fClippingRegion, _pixels);
+	else
+		fLines.Fill(units, solid, color, _pixels);
+	_FillSpares(_pixels);
+}
+
+
+void
+SkiaPainter::_AddPainted(const r5_thin_pixels& pixels)
+{
+	BRegion painted(region_of_pixels(pixels));
+	painted.IntersectWith(fClippingRegion);
+	fLines.AddPainted(painted);
+}
+
+
+//!	Something else is drawn over the lines in \a units.
+void
+SkiaPainter::_CoverLines(const clipping_rect& units)
+{
+	fLines.Cover(r5_edges(units.left, units.top, units.right + 1,
+		units.bottom + 1));
+}
+
+
+/*!	The edges of a shape with round corners: \a outside, and for an outline
+	of one unit \a inside. The points are the middle of the pen. \a outerRadii
+	and \a innerRadii are the corners in pixels, NULL for an ellipse.
+*/
+void
+SkiaPainter::_EvenRound(BPoint leftTop, BPoint rightBottom, bool filled,
+	R5ThinLines::round_kind kind, SkRect& outside, SkRect& inside,
+	float* outerRadii, float* innerRadii)
+{
+	if (!_EvenLines() || (!filled && fPenSize != 1.0f))
+		return;
+	const float half = filled ? 0 : 0.5f;
+	r5_edges units(line_unit(floorf(leftTop.x - half)),
+		line_unit(floorf(leftTop.y - half)),
+		line_unit(floorf(rightBottom.x + half)),
+		line_unit(floorf(rightBottom.y + half)));
+	if (units.IsEmpty())
+		return;
+	r5_edges outer;
+	if (filled) {
+		r5_thin_pixels around;
+		outer = fLines.Round(units, kind, outerRadii, around);
+		_FillSpares(around);
+	} else {
+		r5_edges inner;
+		if (!fLines.RoundFrame(units, fClippingRegion, outerRadii, innerRadii,
+				outer, inner))
+			return;
+		inside = SkRect::Make(pixel_rect(inner.Rect()));
+	}
+	outside = SkRect::Make(pixel_rect(outer.Rect()));
+}
+// SPDX-SnippetEnd
+
+
+/*!	A horizontal or vertical line on a scaled screen, as a rectangle of
+	whole pixels. The points are aligned, not centred. False for a line the
+	path draws.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+SkiaPainter::_StrokeStraight(BPoint a, BPoint b, const BGradient* gradient)
+{
+	if (!_Snaps() || fSubpixelPrecise || fPenSize < 1
+		|| (a.x != b.x && a.y != b.y))
+		return false;
+	cap_mode cap = fPenSize == 1.0f ? B_SQUARE_CAP : fLineCapMode;
+	if (cap == B_ROUND_CAP)
+		return false;
+	if (fPenSize == 1.0f && _EvenLines()
+		&& _EvenLine(line_units(min_c(a.x, b.x), min_c(a.y, b.y),
+			max_c(a.x, b.x), max_c(a.y, b.y)), NULL, gradient))
+		return true;
+	SkRect real;
+	if (a == b)
+		real = _ToReal(a.x, a.y, a.x + 1, a.y + 1);
+	else {
+		float center = fmodf(fPenSize, 2.0) != 0.0 ? 0.5f : 0.0f;
+		float half = fPenSize / 2;
+		float end = cap == B_SQUARE_CAP ? half : 0.0f;
+		float x = a.x == b.x ? half : end;
+		float y = a.x == b.x ? end : half;
+		real = _ToReal(min_c(a.x, b.x) + center - x,
+			min_c(a.y, b.y) + center - y, max_c(a.x, b.x) + center + x,
+			max_c(a.y, b.y) + center + y);
+	}
+	_FillPixels(region_of(clipping_rect{ (int32)real.fLeft, (int32)real.fTop,
+		(int32)real.fRight - 1, (int32)real.fBottom - 1 }), gradient);
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - drawing
@@ -2481,9 +3241,19 @@ SkiaPainter::StrokeLine(BPoint a, BPoint b)
 			return;
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_StrokeStraight(a, b, NULL))
+		return;
+// SPDX-SnippetEnd
 
 	if (a == b) {
-		if (fPenSize == 1.0 && !fSubpixelPrecise && fIdentityTransform) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fPenSize == 1.0 && !fSubpixelPrecise && fIdentityTransform
+			&& !fScaled) {
 			if (fClippingRegion->Contains(a)) {
 				int32 x = (int32)a.x;
 				int32 y = (int32)a.y;
@@ -2498,6 +3268,7 @@ SkiaPainter::StrokeLine(BPoint a, BPoint b)
 			builder.close();
 			_FillPath(builder.detach(), NULL);
 		}
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -2523,6 +3294,12 @@ SkiaPainter::StrokeLine(BPoint a, BPoint b, const BGradient& gradient)
 
 	_Align(&a, false);
 	_Align(&b, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_StrokeStraight(a, b, &gradient))
+		return;
+// SPDX-SnippetEnd
 
 	SkPathBuilder builder;
 	if (a == b) {
@@ -2557,6 +3334,14 @@ SkiaPainter::StraightLine(BPoint a, BPoint b, const rgb_color& c)
 
 	rgb_color color = c;
 	color.alpha = 255;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (RemembersLines() && (a.x == b.x || a.y == b.y)
+		&& _EvenLine(line_units(min_c(a.x, b.x), min_c(a.y, b.y),
+			max_c(a.x, b.x), max_c(a.y, b.y)), &color, NULL))
+		return true;
+// SPDX-SnippetEnd
 	if (a.x == b.x) {
 		int32 x = (int32)a.x;
 		int32 y1 = (int32)min_c(a.y, b.y);
@@ -2566,8 +3351,13 @@ SkiaPainter::StraightLine(BPoint a, BPoint b, const rgb_color& c)
 	}
 	if (a.y == b.y) {
 		int32 y = (int32)a.y;
-		if (y < fTarget->Top() || y >= fTarget->Top() + fTarget->Height())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!fScaled && (y < fTarget->Top()
+				|| y >= fTarget->Top() + fTarget->Height()))
 			return true;
+// SPDX-SnippetEnd
 		int32 x1 = (int32)min_c(a.x, b.x);
 		int32 x2 = (int32)max_c(a.x, b.x);
 		_FillSolid(region_of(clipping_rect{ x1, y, x2, y }), color, true);
@@ -2587,6 +3377,16 @@ SkiaPainter::DrawTriangle(BPoint p1, BPoint p2, BPoint p3, bool fill,
 	_Align(&p1);
 	_Align(&p2);
 	_Align(&p3);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool onPixels = !fill && _Snaps() && !fSubpixelPrecise && fPenSize >= 1;
+	if (onPixels) {
+		p1 = _RealPenPoint(p1);
+		p2 = _RealPenPoint(p2);
+		p3 = _RealPenPoint(p3);
+	}
+// SPDX-SnippetEnd
 	SkPathBuilder builder;
 	builder.moveTo(p1.x, p1.y);
 	builder.lineTo(p2.x, p2.y);
@@ -2594,7 +3394,11 @@ SkiaPainter::DrawTriangle(BPoint p1, BPoint p2, BPoint p3, bool fill,
 	builder.close();
 	if (fill)
 		return _FillPath(builder.detach(), gradient);
-	return _StrokePath(builder.detach(), fLineCapMode, gradient);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return _StrokePath(builder.detach(), fLineCapMode, gradient, onPixels);
+// SPDX-SnippetEnd
 }
 
 
@@ -2610,18 +3414,33 @@ SkiaPainter::DrawPolygon(BPoint* p, int32 count, bool filled, bool closed,
 	bool centerOffset = !filled && fIdentityTransform
 		&& fmodf(fPenSize, 2.0) != 0.0;
 	SkPathBuilder builder;
-	_Align(p, centerOffset);
-	builder.moveTo(p->x, p->y);
-	for (int32 i = 1; i < count; i++) {
-		p++;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool onPixels = _Snaps() && !fSubpixelPrecise
+		&& (filled || fPenSize >= 1);
+	for (int32 i = 0; i < count; i++, p++) {
 		_Align(p, centerOffset);
-		builder.lineTo(p->x, p->y);
+		BPoint point = *p;
+		if (onPixels) {
+			point = filled ? BPoint(fMap.EdgeX(p->x), fMap.EdgeY(p->y))
+				: _RealPenPoint(*p);
+		}
+		if (i == 0)
+			builder.moveTo(point.x, point.y);
+		else
+			builder.lineTo(point.x, point.y);
 	}
+// SPDX-SnippetEnd
 	if (closed)
 		builder.close();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (filled)
-		return _FillPath(builder.detach(), gradient);
-	return _StrokePath(builder.detach(), fLineCapMode, gradient);
+		return _FillPath(builder.detach(), gradient, onPixels);
+	return _StrokePath(builder.detach(), fLineCapMode, gradient, onPixels);
+// SPDX-SnippetEnd
 }
 
 
@@ -2785,6 +3604,35 @@ SkiaPainter::StrokeRect(const BRect& r, const BGradient* gradient)
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Snaps() && !fSubpixelPrecise && fPenSize >= 1
+		&& (fPenSize == 1.0f || fLineJoinMode == B_MITER_JOIN)) {
+		// the frame between two rectangles on whole pixels
+		float center = fmodf(fPenSize, 2.0) != 0.0 ? 0.5f : 0.0f;
+		float outside = fPenSize / 2 - center;
+		float inside = fPenSize / 2 + center;
+		BPoint lt(min_c(a.x, b.x), min_c(a.y, b.y));
+		BPoint rb(max_c(a.x, b.x), max_c(a.y, b.y));
+		if (fPenSize == 1.0f && _EvenLines()
+			&& _EvenFrame(line_units(lt.x, lt.y, rb.x, rb.y), NULL, gradient))
+			return _Clipped(BRect(a, b));
+		SkIRect outer = _ToReal(lt.x - outside, lt.y - outside, rb.x + inside,
+			rb.y + inside).round();
+		SkIRect inner = _ToReal(lt.x + inside, lt.y + inside, rb.x - outside,
+			rb.y - outside).round();
+		BRegion frame(region_of(clipping_rect{ outer.fLeft, outer.fTop,
+			outer.fRight - 1, outer.fBottom - 1 }));
+		if (inner.fLeft < inner.fRight && inner.fTop < inner.fBottom) {
+			frame.Exclude(clipping_rect{ inner.fLeft, inner.fTop,
+				inner.fRight - 1, inner.fBottom - 1 });
+		}
+		_FillPixels(frame, gradient);
+		return _Clipped(BRect(a, b));
+	}
+// SPDX-SnippetEnd
+
 	if (fIdentityTransform && fmodf(fPenSize, 2.0) != 0.0) {
 		a.x += 0.5;
 		a.y += 0.5;
@@ -2809,6 +3657,18 @@ SkiaPainter::StrokeRect(const BRect& r, const BGradient* gradient)
 void
 SkiaPainter::StrokeRect(const BRect& r, const rgb_color& c)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (RemembersLines() && fClippingRegion != NULL && fTarget != NULL
+		&& fTarget->HasSurface()) {
+		rgb_color color = c;
+		color.alpha = 255;
+		if (_EvenFrame(line_units(r.left, r.top, r.right, r.bottom), &color,
+				NULL))
+			return;
+	}
+// SPDX-SnippetEnd
 	StraightLine(BPoint(r.left, r.top), BPoint(r.right - 1, r.top), c);
 	StraightLine(BPoint(r.right, r.top), BPoint(r.right, r.bottom - 1), c);
 	StraightLine(BPoint(r.right, r.bottom), BPoint(r.left + 1, r.bottom), c);
@@ -2898,11 +3758,61 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			BRect rect(a, b);
 			SkIRect bounds = SkIRect::MakeLTRB((int32)rect.left,
 				(int32)rect.top, (int32)rect.right + 1, (int32)rect.bottom + 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #6460: more than one where lines touch a part of a side
+			r5_thin_pixels pixels;
+			if (_EvenLines()) {
+				uint32 color = 0;
+				bool solid = _LineColor(NULL, color);
+				_EvenFill(line_units(rect.left, rect.top, rect.right,
+					rect.bottom), solid, color, pixels);
+				if (solid)
+					_AddPainted(pixels);
+			} else if (fScaled)
+				bounds = _ToReal(bounds);
+			BRegion parts(region_of_pixels(pixels));
+			if (pixels.count == 0) {
+				parts = region_of(clipping_rect{ bounds.fLeft, bounds.fTop,
+					bounds.fRight - 1, bounds.fBottom - 1 });
+			}
+// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// 14 Dec 2026 (performance audit, P16): a translucent solid
+			// rectangle (selections, hover, overlays) took a copy of the
+			// destination and the R5 shader. On an opaque image in the new
+			// look it is the hardware's own blend, by the rule of M13
+			// option E for bitmaps above (a step of 1 at most, alpha 255
+			// stays 255). The classic look, where the compare set runs,
+			// keeps blend_line32().
+			if (sHardwareBlend && fTarget->IsOpaque() && !sClassic) {
+				SkPaint paint;
+				paint.setColor(SkColorSetARGB(c.alpha, c.red, c.green,
+					c.blue));
+				paint.setBlendMode(SkBlendMode::kSrcOver);
+				for (int32 i = 0; i < parts.CountRects(); i++) {
+					bounds = pixel_rect(parts.RectAtInt(i));
+					SkRect fill = SkRect::Make(bounds);
+					_DirectDraw(bounds, SkMatrix::I(), [&](SkCanvas* canvas) {
+						canvas->drawRect(fill, paint);
+					});
+				}
+				return _Clipped(rect);
+			}
+			// SPDX-SnippetEnd
 			Source source;
 			source.special = kSpecialBlendLine32;
 			source.blendAlpha = c.alpha;
 			source.specialColor = c;
-			_Composite(bounds, nullptr, source);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			for (int32 i = 0; i < parts.CountRects(); i++)
+				_Composite(pixel_rect(parts.RectAtInt(i)), nullptr, source);
+// SPDX-SnippetEnd
 			return _Clipped(rect);
 		}
 	}
@@ -2923,10 +3833,29 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			// Painter::FillRectVerticalGradient(): the colours of
 			// _MakeGradient() straight into the rows
 			BRect rect(a, b);
-			rect = rect & fClippingRegion->Frame();
-			int32 size = rect.IntegerHeight() + 1;
 			int32 top = (int32)linear->Start().y;
 			int32 bottom = (int32)linear->End().y;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (fScaled) {
+				// one colour per row of pixels
+				if (_EvenLines()) {
+					r5_thin_pixels pixels;
+					_EvenFill(line_units(rect.left, rect.top, rect.right,
+						rect.bottom), false, 0, pixels);
+					pixels.count = min_c(pixels.count, (int32)1);
+					_AddPainted(pixels);
+					clipping_rect r = pixels.rects[0].Rect();
+					rect.Set(r.left, r.top, r.right, r.bottom);
+				} else
+					rect = fMap.ToReal(rect);
+				top = fMap.EdgeY(top);
+				bottom = fMap.EdgeY((double)bottom + 1) - 1;
+			}
+			rect = rect & fClippingRegion->Frame();
+			int32 size = rect.IntegerHeight() + 1;
+// SPDX-SnippetEnd
 			int32 colorCount = bottom - top + 1;
 			if (colorCount < 0 || size <= 0)
 				return _Clipped(BRect(a, b));
@@ -3013,6 +3942,27 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #6416: see Painter::FillRect(). An opaque image keeps alpha 255.
+	if (gradient == NULL && fDrawingMode == B_OP_COPY
+		&& !fTarget->IsOpaque()) {
+		bool high = same_pattern(fPattern, kR5SolidHigh);
+		bool low = same_pattern(fPattern, kR5SolidLow);
+		const rgb_color nothing = { 0, 0, 0, 0 };
+		if ((high || low) && (high ? fHighColor : fLowColor) == nothing) {
+			alpha_function function = fAlphaFncMode;
+			fDrawingMode = B_OP_ALPHA;
+			fAlphaFncMode = B_ALPHA_COMPOSITE_CLEAR;
+			BRect touched = FillRect(r, NULL);
+			fDrawingMode = B_OP_COPY;
+			fAlphaFncMode = function;
+			return touched;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	b.x += 1.0;
 	b.y += 1.0;
 	if (fIdentityTransform && !fHasAlphaMask) {
@@ -3022,12 +3972,22 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 		// SPDX-License-Identifier: MIT
 		SkIRect bounds = SkIRect::MakeLTRB((int32)a.x, (int32)a.y,
 			(int32)b.x, (int32)b.y);
+		if (_EvenLines()) {
+			r5_thin_pixels pixels;
+			_EvenFill(r5_edges(line_unit(a.x), line_unit(a.y),
+				line_unit(b.x), line_unit(b.y)), false, 0, pixels);
+			pixels.count = min_c(pixels.count, (int32)1);
+			if (fDrawingMode != B_OP_ALPHA)
+				_AddPainted(pixels);
+			bounds = pixel_rect(pixels.rects[0].Rect());
+		} else if (fScaled)
+			bounds = _ToReal(bounds);
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (gradient != NULL && _DirectGradient(bounds, *gradient, NULL,
-				false, [&](SkCanvas* canvas, const SkPaint& paint) {
+				false, true, [&](SkCanvas* canvas, const SkPaint& paint) {
 					canvas->drawIRect(bounds, paint);
 				})) {
 			return _Clipped(BRect(a.x, a.y, b.x, b.y));
@@ -3052,6 +4012,14 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 		return _Clipped(BRect(a.x, a.y, b.x, b.y));
 	}
 	SkPathBuilder builder;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Snaps()) {
+		builder.addRect(_ToReal(a.x, a.y, b.x, b.y));
+		return _FillPath(builder.detach(), gradient, true);
+	}
+// SPDX-SnippetEnd
 	builder.addRect(SkRect::MakeLTRB(a.x, a.y, b.x, b.y));
 	return _FillPath(builder.detach(), gradient);
 }
@@ -3063,6 +4031,19 @@ SkiaPainter::FillRect(const BRect& r, const rgb_color& c)
 {
 	if (fClippingRegion == NULL || !fClippingRegion->Frame().IsValid())
 		return;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (RemembersLines() && fTarget != NULL && fTarget->HasSurface()) {
+		r5_thin_pixels pixels;
+		_EvenFill(line_units(r.left, r.top, r.right, r.bottom),
+			c.alpha == 255, pack_color(c), pixels);
+		BRegion region(region_of_pixels(pixels));
+		_FillSolidPixels(region, c, true);
+		fLines.AddPainted(region);
+		return;
+	}
+// SPDX-SnippetEnd
 	_FillSolid(region_of(clipping_rect{ (int32)r.left, (int32)r.top,
 		(int32)r.right, (int32)r.bottom }), c, true);
 }
@@ -3102,6 +4083,49 @@ SkiaPainter::DrawRoundRect(const BRect& r, float xRadius, float yRadius,
 		_Align(&lt, centerOffset);
 		_Align(&rb, centerOffset);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Snaps() && !fSubpixelPrecise && (filled || (fPenSize >= 1
+			&& (fLineJoinMode == B_MITER_JOIN
+				|| (xRadius > 0 && yRadius > 0))))) {
+		// the edges on whole pixels; an outline is what lies between two
+		// round rectangles, so it touches a fill of the same rectangle
+		float half = filled ? 0 : fPenSize / 2;
+		float scale = fMap.scale;
+		SkRect outside = _ToReal(lt.x - half, lt.y - half, rb.x + half,
+			rb.y + half);
+		SkRect inside = SkRect::MakeEmpty();
+		if (rb.x - half > lt.x + half && rb.y - half > lt.y + half) {
+			inside = _ToReal(lt.x + half, lt.y + half, rb.x - half,
+				rb.y - half);
+		}
+		float outerRadii[2] = { xRadius > 0 ? (xRadius + half) * scale : 0,
+			yRadius > 0 ? (yRadius + half) * scale : 0 };
+		float innerRadii[2] = { max_c(0.0f, (xRadius - half) * scale),
+			max_c(0.0f, (yRadius - half) * scale) };
+		_EvenRound(lt, rb, filled, R5ThinLines::kRoundRect, outside, inside,
+			outerRadii, innerRadii);
+		SkRRect outer = SkRRect::MakeRectXY(outside, outerRadii[0],
+			outerRadii[1]);
+		SkPaint fill;
+		fill.setStyle(SkPaint::kFill_Style);
+		if (filled) {
+			return _DrawCoverage(outside, NULL, &fill, &outer, false,
+				gradient, true);
+		}
+		SkPathBuilder builder;
+		builder.addRRect(outer);
+		if (!inside.isEmpty()) {
+			builder.addRRect(SkRRect::MakeRectXY(inside, innerRadii[0],
+				innerRadii[1]));
+		}
+		builder.setFillType(SkPathFillType::kEvenOdd);
+		SkPath path = builder.detach();
+		return _DrawCoverage(outside, &path, &fill, NULL, false, gradient,
+			true);
+	}
+// SPDX-SnippetEnd
 	SkRRect rrect = SkRRect::MakeRectXY(SkRect::MakeLTRB(lt.x, lt.y, rb.x,
 		rb.y), xRadius, yRadius);
 	SkPaint paint;
@@ -3127,6 +4151,38 @@ SkiaPainter::DrawEllipse(BRect r, bool fill, const BGradient* gradient)
 	CHECK_CLIPPING
 
 	AlignEllipseRect(&r, fill);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Snaps() && !fSubpixelPrecise && (fill || fPenSize >= 1)) {
+		// as DrawRoundRect(): the box on whole pixels
+		float half = fill ? 0 : fPenSize / 2;
+		SkRect outside = _ToReal(r.left - half, r.top - half, r.right + half,
+			r.bottom + half);
+		SkRect inside = SkRect::MakeEmpty();
+		if (r.right - half > r.left + half && r.bottom - half > r.top + half) {
+			inside = _ToReal(r.left + half, r.top + half, r.right - half,
+				r.bottom - half);
+		}
+		_EvenRound(r.LeftTop(), r.RightBottom(), fill, R5ThinLines::kEllipse,
+			outside, inside);
+		SkRRect outer = SkRRect::MakeOval(outside);
+		SkPaint paint;
+		paint.setStyle(SkPaint::kFill_Style);
+		if (fill) {
+			return _DrawCoverage(outside, NULL, &paint, &outer, false,
+				gradient, true);
+		}
+		SkPathBuilder builder;
+		builder.addOval(outside);
+		if (!inside.isEmpty())
+			builder.addOval(inside);
+		builder.setFillType(SkPathFillType::kEvenOdd);
+		SkPath path = builder.detach();
+		return _DrawCoverage(outside, &path, &paint, NULL, false, gradient,
+			true);
+	}
+// SPDX-SnippetEnd
 	SkRect oval = SkRect::MakeLTRB(r.left, r.top, r.right, r.bottom);
 	SkPaint paint;
 	SkRect local = oval;
@@ -3178,6 +4234,14 @@ SkiaPainter::FillRegion(const BRegion* region, const BGradient* gradient)
 	int32 count = region->CountRects();
 	if (count == 0)
 		return BRect(0, 0, -1, -1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (RemembersLines()) {
+		for (int32 i = 0; i < count; i++)
+			_CoverLines(region->RectAtInt(i));
+	}
+// SPDX-SnippetEnd
 
 	if (gradient == NULL && (fDrawingMode == B_OP_COPY
 			|| fDrawingMode == B_OP_OVER)
@@ -3206,6 +4270,12 @@ SkiaPainter::InvertRect(const BRect& r)
 	CHECK_CLIPPING
 
 	BRegion region(r);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fScaled)
+		fMap.ToReal(region);
+// SPDX-SnippetEnd
 	region.IntersectWith(fClippingRegion);
 	Source source;
 	source.special = kSpecialInvertRect;
@@ -3220,15 +4290,26 @@ SkiaPainter::InvertRect(const BRect& r)
 
 /*!	DrawingEngine::CopyRegion(): every rectangle is copied from the image as
 	it was before the call (a snapshot is a copy), so the order does not
-	matter. kSrc, exact.
+	matter. kSrc, exact. _touched is in the target's pixels.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
-SkiaPainter::CopyRegion(const BRegion& region, int32 xOffset, int32 yOffset,
+SkiaPainter::CopyRegion(const BRegion& _region, int32 xOffset, int32 yOffset,
 	BRegion& _touched)
 {
 	_touched.MakeEmpty();
 	if (fTarget == NULL || !fTarget->HasSurface())
 		return;
+	BRegion region(_region);
+	if (fScaled) {
+		// Window::CopyContents() only asks for a whole number of pixels
+		// (r5_scale_map::IsWhole())
+		fMap.ToReal(region);
+		xOffset = fMap.Length(xOffset);
+		yOffset = fMap.Length(yOffset);
+	}
 	SkIRect surface = SkIRect::MakeXYWH(fTarget->Left(), fTarget->Top(),
 		fTarget->Width(), fTarget->Height());
 	int32 count = region.CountRects();
@@ -3252,12 +4333,8 @@ SkiaPainter::CopyRegion(const BRegion& region, int32 xOffset, int32 yOffset,
 			continue;
 		copies[i].image = fTarget->Surface()->makeImageSnapshot(
 			src.makeOffset(-fTarget->Left(), -fTarget->Top()));
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (copies[i].image != nullptr)
 			fTarget->AddPendingBytes(src.width(), src.height());
-		// SPDX-SnippetEnd
 		copies[i].to = src.makeOffset(xOffset, yOffset);
 	}
 	SkPaint paint;
@@ -3274,7 +4351,12 @@ SkiaPainter::CopyRegion(const BRegion& region, int32 xOffset, int32 yOffset,
 	}
 	delete[] copies;
 	fTarget->AddDamage(_touched);
+	if (RemembersLines()) {
+		fLines.CopyPainted(region, xOffset, yOffset);
+		fLines.ForgetLines();
+	}
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - bitmaps
@@ -3287,7 +4369,10 @@ static sk_sp<SkRuntimeEffect> bitmap_over_effect();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect();
+static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect(bool strict);
+static sk_sp<SkShader> bitmap_straight_linear_shader(
+	const sk_sp<SkImage>& image, const SkMatrix& toImage, SkTileMode tile,
+	const SkV4& limits, bool straight);
 // SPDX-SnippetEnd
 
 
@@ -3296,6 +4381,29 @@ static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect();
 	not drawing), one upload, and the drawing on the GPU with the variant
 	Painter picks.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_on_pixel(float edge)
+{
+	// what a float loses in a size of a few thousand pixels
+	return fabsf(edge - roundf(edge)) < 0.001f;
+}
+
+
+BRect
+SkiaPainter::R5DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
+	BRect viewRect, const BRect& realRect, uint32 options)
+{
+	fBitmapPlace = &realRect;
+	BRect touched = DrawBitmap(bitmap, bitmapRect, viewRect, options);
+	fBitmapPlace = NULL;
+	return touched;
+}
+// SPDX-SnippetEnd
+
+
 BRect
 SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	BRect viewRect, uint32 options)
@@ -3306,6 +4414,34 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	BRect touched = TransformAlignAndClipRect(viewRect);
 	if (!touched.IsValid() || bitmap == NULL || !bitmap->IsValid())
 		return touched;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Phase 3 of docs/design/SCALING.md: the same picture with more pixels.
+	// Sharp() compares the pixels now, after the program asked for this
+	// drawing: what it wrote before that is seen. The part that is drawn has
+	// to lie on whole pixels of the sharp picture.
+	BReference<ServerBitmap> sharp;
+	if (fScaled && (options & B_TILE_BITMAP) == 0)
+		sharp = bitmap->Sharp();
+	if (sharp.IsSet()) {
+		if (!fSubpixelPrecise)
+			align_rect_to_pixels(&bitmapRect);
+		double byX = (double)sharp->Width() / bitmap->Width();
+		double byY = (double)sharp->Height() / bitmap->Height();
+		BRect part(bitmapRect.left * byX, bitmapRect.top * byY,
+			(bitmapRect.right + 1) * byX - 1,
+			(bitmapRect.bottom + 1) * byY - 1);
+		if (is_on_pixel(part.left) && is_on_pixel(part.top)
+			&& is_on_pixel(part.right) && is_on_pixel(part.bottom)) {
+			bitmapRect.Set(roundf(part.left), roundf(part.top),
+				roundf(part.right), roundf(part.bottom));
+			bitmap = sharp;
+		} else
+			sharp.Unset();
+	}
+// SPDX-SnippetEnd
 
 	// BitmapPainter::_DetermineTransform()
 	BRect bitmapBounds = bitmap->Bounds();
@@ -3323,7 +4459,11 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	}
 	double scaleX = 1.0;
 	double scaleY = 1.0;
-	if ((options & B_TILE_BITMAP) == 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const bool tile = (options & B_TILE_BITMAP) != 0;
+	if (!tile) {
 		scaleX = (destinationRect.Width() + 1) / (sourceRect.Width() + 1);
 		scaleY = (destinationRect.Height() + 1) / (sourceRect.Height() + 1);
 		if (scaleX == 0.0 || scaleY == 0.0)
@@ -3349,8 +4489,42 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			sourceRect.bottom = bitmapBounds.bottom;
 		}
 	}
+	const bool onPixels = _Snaps();
+	if (onPixels) {
+		// the destination on whole pixels, so a bitmap a program made at
+		// the real size is drawn 1:1
+		SkRect real = _ToReal(destinationRect.left, destinationRect.top,
+			destinationRect.right + 1, destinationRect.bottom + 1);
+		if (fBitmapPlace != NULL) {
+			real = SkRect::MakeLTRB(fBitmapPlace->left, fBitmapPlace->top,
+				fBitmapPlace->right + 1, fBitmapPlace->bottom + 1);
+		}
+		if (tile) {
+			destinationRect.OffsetTo(real.fLeft, real.fTop);
+			scaleX = fMap.scale;
+			scaleY = fMap.scale;
+		} else {
+			destinationRect.Set(real.fLeft, real.fTop, real.fRight - 1,
+				real.fBottom - 1);
+			// A sharp picture has its size rounded down to whole pixels.
+			// The place on the screen can be one pixel larger: 1:1 at its
+			// left top then, not stretched by that pixel. A copy fills its
+			// place.
+			if (sharp.IsSet() && fDrawingMode != B_OP_COPY) {
+				float spareX = destinationRect.Width() - sourceRect.Width();
+				float spareY = destinationRect.Height() - sourceRect.Height();
+				if (spareX >= 0 && spareX <= 1 && spareY >= 0 && spareY <= 1) {
+					destinationRect.right -= spareX;
+					destinationRect.bottom -= spareY;
+				}
+			}
+			scaleX = (destinationRect.Width() + 1) / (sourceRect.Width() + 1);
+			scaleY = (destinationRect.Height() + 1)
+				/ (sourceRect.Height() + 1);
+		}
+	}
 	bool hasScale = scaleX != 1.0 || scaleY != 1.0;
-	bool tile = (options & B_TILE_BITMAP) != 0;
+// SPDX-SnippetEnd
 	color_space space = bitmap->ColorSpace();
 
 	// BitmapPainter::_ConvertColorSpace()
@@ -3369,24 +4543,30 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	bool opaqueCopy = space == B_RGB32 && fDrawingMode == B_OP_COPY
 		&& !fTarget->IsOpaque();
 	bool raw = !opaqueCopy && (space == B_RGBA32
-	// SPDX-SnippetEnd
 		|| (space == B_RGB32 && (fDrawingMode == B_OP_COPY
 			|| fDrawingMode == B_OP_ALPHA))
 		|| (space == B_RGB32 && fDrawingMode == B_OP_OVER && !hasScale
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			&& fIdentityTransform && !fHasAlphaMask && !tile));
 	int32 textureSpace = opaqueCopy ? (int32)space | 0x40000000
 		: (int32)space;
-			// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// step 5c: the texture of the same bytes, from an earlier drawing
-	bool owned = bitmap->Owner() == NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// nobody writes into a sharp picture: no hash of its pixels
+	bool owned = bitmap->Owner() == NULL || sharp.IsSet();
+// SPDX-SnippetEnd
 	// The key is the bitmap's serial, not its address: a deleted bitmap's
 	// address can come back for a new one of the same size (R5).
 	const void* textureId = (const void*)(addr_t)bitmap->Serial();
 	bool hasFullHash = false;
 	uint64 fullHash = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool streaming = false;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -3426,7 +4606,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		image = fTarget->FindTexture(textureId, bitmap->Bits(),
 			bitmap->BitsLength(), width, height, bitmap->BytesPerRow(),
 			textureSpace, raw, bitmap->Generation(), owned, &hasFullHash,
-			&fullHash);
+			&fullHash, &streaming);
 	}
 	// SPDX-SnippetEnd
 	if (image == nullptr) {
@@ -3449,23 +4629,23 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		SkBitmap pixels;
 		if (!pixels.tryAllocPixels(target_info(width, height)))
 			return touched;
-		BBitmap converted(BRect(0, 0, width - 1, height - 1),
-			B_BITMAP_NO_SERVER_LINK, B_RGBA32);
-		if (converted.InitCheck() != B_OK
-			|| converted.ImportBits(bitmap->Bits(), bitmap->BitsLength(),
-				bitmap->BytesPerRow(), 0, space) < B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// 14 Dec 2026 (performance audit P13): converted straight into the
+		// SkBitmap, as BBitmap::ImportBits() does, instead of into a BBitmap
+		// first (its own allocation) and a row copy after
+		if (BPrivate::ConvertBits(bitmap->Bits(), pixels.getPixels(),
+				bitmap->BitsLength(), (int32)pixels.computeByteSize(),
+				bitmap->BytesPerRow(), (int32)pixels.rowBytes(), space,
+				B_RGBA32, width, height) < B_OK)
 			return touched;
-		for (int32 y = 0; y < height; y++) {
-			memcpy((uint8*)pixels.getAddr32(0, y),
-				(const uint8*)converted.Bits() + y * converted.BytesPerRow(),
-				width * 4);
-		}
+		// SPDX-SnippetEnd
 		// BitmapPainter::_TransparentMagicToAlpha()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (!opaqueCopy && (space == B_RGB32 || space == B_RGB15)) {
-		// SPDX-SnippetEnd
 			for (int32 y = 0; y < height; y++) {
 				const uint8* row = bitmap->Bits() + y * bitmap->BytesPerRow();
 				uint32* out = pixels.getAddr32(0, y);
@@ -3478,6 +4658,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				}
 			}
 		}
+		// SPDX-SnippetEnd
 		pixels.setImmutable();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -3487,13 +4668,13 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	}
 	if (image == nullptr)
 		return touched;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fTarget->KeepTexture(textureId, bitmap->Bits(), bitmap->BitsLength(), width,
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		height, bitmap->BytesPerRow(), textureSpace, raw, bitmap->Generation(),
-		// SPDX-SnippetEnd
-		owned, image, hasFullHash, fullHash);
+		owned, image, hasFullHash, fullHash, streaming);
+	// SPDX-SnippetEnd
 	}
 
 	// bitmap pixel (sx, sy) covers screen [offset + s * scale, ...)
@@ -3501,21 +4682,79 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	float offsetY = destinationRect.top - sourceRect.top * scaleY;
 	SkMatrix place = SkMatrix::Translate(offsetX, offsetY);
 	place.preScale(scaleX, scaleY);
-	SkMatrix at = _Matrix();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const SkMatrix matrix = onPixels ? SkMatrix::I() : _Matrix();
+	SkMatrix at = matrix;
+// SPDX-SnippetEnd
 	at.preConcat(place);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (RemembersLines() && fIdentityTransform && !tile) {
+		clipping_rect units = { (int32)floorf(viewRect.left),
+			(int32)floorf(viewRect.top), (int32)ceilf(viewRect.right),
+			(int32)ceilf(viewRect.bottom) };
+		if (fDrawingMode == B_OP_COPY) {
+			_CoverLines(units);
+			BRegion painted(region_of(fMap.ToReal(units)));
+			painted.IntersectWith(fClippingRegion);
+			fLines.AddPainted(painted);
+		}
+	}
+// SPDX-SnippetEnd
 	bool bilinear = (options & B_FILTER_BITMAP_BILINEAR) != 0;
+	// V7 of docs/design/SCALING.md: sharp whole steps, smooth ones between
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fScaled && (fMap.IsFractional() || sharp.IsSet())
+		&& (hasScale || !onPixels))
+		bilinear = true;
+// SPDX-SnippetEnd
 	SkSamplingOptions sampling(bilinear && (hasScale || !fIdentityTransform)
 		? SkFilterMode::kLinear : SkFilterMode::kNearest);
-	SkTileMode tileMode = tile ? SkTileMode::kRepeat : SkTileMode::kDecal;
+	// the scale of the screen alone must not fade a bitmap's edges
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SkTileMode edgeMode = fScaled ? SkTileMode::kClamp : SkTileMode::kDecal;
+	SkTileMode tileMode = tile ? SkTileMode::kRepeat : edgeMode;
+// SPDX-SnippetEnd
 
 	Source source;
 	source.useColors = true;
 	source.colors = image->makeShader(tileMode, tileMode, sampling, &at);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SkMatrix straightToImage;
+	// The filter must not take a colour from beside the part that is drawn
+	// (a strip of icons): the middles of its first and last pixels. A tiled
+	// bitmap repeats as a whole.
+	const SkV4 limits = tile
+		? SkV4{ -1.0e6f, -1.0e6f, 1.0e6f, 1.0e6f }
+		: SkV4{ floorf(sourceRect.left) + 0.5f, floorf(sourceRect.top) + 0.5f,
+			ceilf(sourceRect.right) + 0.5f, ceilf(sourceRect.bottom) + 0.5f };
+	if (fScaled && sampling.filter == SkFilterMode::kLinear
+		&& at.invert(&straightToImage)) {
+		// a program's bitmap that did not ask for a filter must not get
+		// dark edges next to transparent pixels
+		sk_sp<SkShader> filtered = bitmap_straight_linear_shader(image,
+			straightToImage, tileMode, limits, space != B_CMAP8);
+		if (filtered != nullptr)
+			source.colors = filtered;
+	}
 
 	SkRect dest = SkRect::MakeLTRB(destinationRect.left, destinationRect.top,
 		destinationRect.right + 1, destinationRect.bottom + 1);
+// SPDX-SnippetEnd
 	if (fIdentityTransform && !fHasAlphaMask && !tile) {
 		SkIRect bounds = dest.round();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (!hasScale) {
 			if (fDrawingMode == B_OP_COPY && !fHasAlphaMask) {
 				// Bgr32Copy, CMap8Copy: the bytes as they are, kSrc
@@ -3538,7 +4777,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 					&& fAlphaSrcMode == B_PIXEL_ALPHA
 					&& fAlphaFncMode == B_ALPHA_OVERLAY))
 				source.special = kSpecialAlphaBlend;
-			// M13 (option E of docs/M13-PLAN.md): on an opaque image in the
+			// M13 (option E of docs/archive/M13-PLAN.md): on an opaque image in the
 			// new look these three are the hardware's own blend over the
 			// bitmap made premultiplied, with no copy of the destination.
 			// B_OP_OVER on B_CMAP8 (alpha 0 or 255) writes a pixel whole
@@ -3567,6 +4806,14 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				}
 			}
 			if (source.special != kSpecialNone) {
+				// audit P13: nearest sampling at a whole-pixel offset reads
+				// the bitmap's own pixels
+				if (fTarget->IsRaster() && offsetX == floorf(offsetX)
+					&& offsetY == floorf(offsetY)) {
+					source.rasterImage = image;
+					source.rasterLeft = (int32)offsetX;
+					source.rasterTop = (int32)offsetY;
+				}
 				_Composite(bounds, nullptr, source);
 				return touched;
 			}
@@ -3588,32 +4835,31 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			&& ((fDrawingMode == B_OP_ALPHA
 					&& fAlphaSrcMode == B_PIXEL_ALPHA
 					&& fAlphaFncMode == B_ALPHA_OVERLAY)
-				|| (fDrawingMode == B_OP_OVER && space != B_RGB32))) {
+				|| (fDrawingMode == B_OP_OVER
+					&& (space != B_RGB32 || fScaled)))) {
 			// Direct hardware-sampled scaled alpha/over blend on an opaque
 			// target in the new look (same bitmap_over_effect as unscaled).
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// 6 Dec 2026 (audit 2.4): bilinear filters the premultiplied
 			// texels; filtering Haiku's straight-alpha bytes first gave
 			// dark fringes next to transparent pixels
 			SkMatrix toImage;
 			bool premultiplied = bilinear && at.invert(&toImage);
 			sk_sp<SkRuntimeEffect> effect = premultiplied
-				? bitmap_over_linear_effect() : bitmap_over_effect();
+				? bitmap_over_linear_effect(fScaled) : bitmap_over_effect();
 			if (effect != nullptr) {
 				SkRuntimeShaderBuilder builder(effect);
 				if (premultiplied) {
 					builder.child("image") = image->makeShader(
-						SkTileMode::kDecal, SkTileMode::kDecal,
+						edgeMode, edgeMode,
 						SkSamplingOptions(SkFilterMode::kNearest));
 					builder.uniform("toImageX") = SkV3{ toImage.getScaleX(),
 						toImage.getSkewX(), toImage.getTranslateX() };
 					builder.uniform("toImageY") = SkV3{ toImage.getSkewY(),
 						toImage.getScaleY(), toImage.getTranslateY() };
+					if (fScaled)
+						builder.uniform("limits") = limits;
 				} else
 					builder.child("image") = source.colors;
-			// SPDX-SnippetEnd
 				builder.uniform("mode") = (space == B_CMAP8
 					&& fDrawingMode == B_OP_OVER) ? 2 : 0;
 				SkPaint over;
@@ -3653,6 +4899,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			_Composite(bounds, nullptr, source);
 			return touched;
 		}
+// SPDX-SnippetEnd
 		// DrawBitmapGeneric<Fill>: the mode's colour span, full coverage
 		_Composite(bounds, nullptr, source);
 		return touched;
@@ -3660,13 +4907,24 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 
 	// DrawBitmapGeneric: the destination rectangle under the transform
 	SkPathBuilder builder;
-	if (tile) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (tile && onPixels) {
+		builder.addRect(_ToReal(viewRect.left, viewRect.top,
+			viewRect.right + 1, viewRect.bottom + 1));
+	} else if (tile) {
 		builder.addRect(SkRect::MakeLTRB(viewRect.left, viewRect.top,
 			viewRect.right + 1, viewRect.bottom + 1));
 	} else
 		builder.addRect(dest);
+// SPDX-SnippetEnd
 	SkPath path = builder.detach();
-	SkRect bounds = _Matrix().mapRect(path.getBounds());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SkRect bounds = matrix.mapRect(path.getBounds());
+// SPDX-SnippetEnd
 	SkIRect ibounds = bounds.roundOut();
 	ibounds.outset(1, 1);
 	// SPDX-SnippetBegin
@@ -3680,7 +4938,11 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	canvas->save();
 	canvas->clipIRect(ibounds);
 	canvas->clear(SK_ColorTRANSPARENT);
-	canvas->concat(_Matrix());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	canvas->concat(matrix);
+// SPDX-SnippetEnd
 	SkPaint paint;
 	paint.setColor(SK_ColorWHITE);
 	paint.setAntiAlias(true);
@@ -3752,10 +5014,40 @@ bitmap_over_effect()
 	the premultiplied texels. image is sampled nearest in its own pixels
 	(decal outside, as the filtered shader was); toImageX and toImageY are
 	the rows of the screen to bitmap matrix.
+	strict is for display scaling only: limits (left, top, right, bottom) are
+	the middles of the pixels it may read. Without it the source is as it was,
+	so nothing changes at 100 %.
 */
 static sk_sp<SkRuntimeEffect>
-bitmap_over_linear_effect()
+bitmap_over_linear_effect(bool strict)
 {
+	if (strict) {
+		static sk_sp<SkRuntimeEffect> sStrict = SkRuntimeEffect::MakeForShader(
+			SkString(
+				"uniform shader image;\n"
+				"uniform int mode;\n"
+				"uniform float3 toImageX;\n"
+				"uniform float3 toImageY;\n"
+				"uniform float4 limits;\n"
+				"half4 texel(float2 q) {\n"
+				"  half4 c = image.eval(clamp(q, limits.xy, limits.zw));\n"
+				"  if (mode == 2)\n"
+				"    return c.a > 0.0 ? half4(c.rgb, 1) : half4(0);\n"
+				"  return half4(c.rgb * c.a, c.a);\n"
+				"}\n"
+				"half4 main(float2 p) {\n"
+				"  float2 q = float2(dot(toImageX, float3(p, 1)),\n"
+				"    dot(toImageY, float3(p, 1))) - 0.5;\n"
+				"  float2 b = floor(q);\n"
+				"  half2 f = half2(q - b);\n"
+				"  b += 0.5;\n"
+				"  half4 top = mix(texel(b), texel(b + float2(1, 0)), f.x);\n"
+				"  half4 bottom = mix(texel(b + float2(0, 1)),\n"
+				"    texel(b + float2(1, 1)), f.x);\n"
+				"  return mix(top, bottom, f.y);\n"
+				"}\n")).effect;
+		return sStrict;
+	}
 	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
 		SkString(
 			"uniform shader image;\n"
@@ -3780,6 +5072,60 @@ bitmap_over_linear_effect()
 			"  return mix(top, bottom, f.y);\n"
 			"}\n")).effect;
 	return sEffect;
+}
+// SPDX-SnippetEnd
+
+
+/*!	The same filter for the R5 shader, which takes straight alpha: the
+	texels are filtered premultiplied, then divided by the alpha. Without
+	straight they are filtered as they are (B_CMAP8). limits: as in
+	bitmap_over_linear_effect(). Only used with display scaling.
+*/
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static sk_sp<SkShader>
+bitmap_straight_linear_shader(const sk_sp<SkImage>& image,
+	const SkMatrix& toImage, SkTileMode tile, const SkV4& limits,
+	bool straight)
+{
+	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
+		SkString(
+			"uniform shader image;\n"
+			"uniform float3 toImageX;\n"
+			"uniform float3 toImageY;\n"
+			"uniform float4 limits;\n"
+			"uniform int straight;\n"
+			"half4 texel(float2 q) {\n"
+			"  half4 c = image.eval(clamp(q, limits.xy, limits.zw));\n"
+			"  return straight != 0 ? half4(c.rgb * c.a, c.a) : c;\n"
+			"}\n"
+			"half4 main(float2 p) {\n"
+			"  float2 q = float2(dot(toImageX, float3(p, 1)),\n"
+			"    dot(toImageY, float3(p, 1))) - 0.5;\n"
+			"  float2 b = floor(q);\n"
+			"  half2 f = half2(q - b);\n"
+			"  b += 0.5;\n"
+			"  half4 top = mix(texel(b), texel(b + float2(1, 0)), f.x);\n"
+			"  half4 bottom = mix(texel(b + float2(0, 1)),\n"
+			"    texel(b + float2(1, 1)), f.x);\n"
+			"  half4 c = mix(top, bottom, f.y);\n"
+			"  if (straight == 0)\n"
+			"    return c;\n"
+			"  return c.a > 0.0 ? half4(c.rgb / c.a, c.a) : half4(0);\n"
+			"}\n")).effect;
+	if (sEffect == nullptr)
+		return nullptr;
+	SkRuntimeShaderBuilder builder(sEffect);
+	builder.child("image") = image->makeShader(tile, tile,
+		SkSamplingOptions(SkFilterMode::kNearest));
+	builder.uniform("toImageX") = SkV3{ toImage.getScaleX(),
+		toImage.getSkewX(), toImage.getTranslateX() };
+	builder.uniform("toImageY") = SkV3{ toImage.getSkewY(),
+		toImage.getScaleY(), toImage.getTranslateY() };
+	builder.uniform("limits") = limits;
+	builder.uniform("straight") = straight ? 1 : 0;
+	return builder.makeShader();
 }
 // SPDX-SnippetEnd
 
@@ -3809,6 +5155,14 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 		transform = agg::trans_affine(fTransform.sx, fTransform.shy,
 			fTransform.shx, fTransform.sy, fTransform.tx, fTransform.ty);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fScaled) {
+		transform *= agg::trans_affine(fMap.scale, 0, 0, fMap.scale,
+			fMap.ExactX(0), fMap.ExactY(0));
+	}
+// SPDX-SnippetEnd
 	agg::trans_affine matrix;
 	int type = 0;
 	float d2 = 100;
@@ -3927,9 +5281,22 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 		} catch (...) {
 		}
 	}
+	// 14 Dec 2026 (performance audit, P19): two stops in the new look on
+	// the GPU make no ramp image (twoStops below), so their entries go into
+	// memory on the stack instead of a new SkBitmap; they are still
+	// computed, for "opaque"
+	int32 stops = gradient.CountColorStops();
+	if (stops <= 0)
+		return nullptr;
+	bool twoStops = !sClassic && stops == 2
+		&& isfinite(gradient.ColorStopAtFast(0)->offset)
+		&& isfinite(gradient.ColorStopAtFast(1)->offset);
+	uint32 stackRamp[256];
 	uint32* colors;
 	if (cpu != nullptr)
 		colors = cpu->ramp;
+	else if (twoStops)
+		colors = stackRamp;
 	else {
 		// allocPixels() aborts app_server when there is no memory
 		if (!ramp.tryAllocPixels(target_info(256, 1)))
@@ -3938,9 +5305,6 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	}
 	// SPDX-SnippetEnd
 	memset(colors, 0, 256 * 4);
-	int32 stops = gradient.CountColorStops();
-	if (stops <= 0)
-		return nullptr;
 	for (int32 i = 0; i < stops - 1; i++) {
 		BGradient::ColorStop* from = gradient.ColorStopAtFast(i);
 		BGradient::ColorStop* to = gradient.ColorStopAtFast(i + 1);
@@ -4013,8 +5377,7 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	// from the stops. The classic look keeps the image: its entries are
 	// Painter's to the bit, where the GPU's division may round a step
 	// differently at an exact half.
-	bool twoStops = !sClassic && stops == 2 && isfinite(first->offset)
-		&& isfinite(last->offset);
+	// (twoStops is set above, before the ramp's memory is chosen)
 	sk_sp<SkImage> image;
 	if (!twoStops && cpu == nullptr) {
 		ramp.setImmutable();
@@ -4160,7 +5523,7 @@ render_shader(const sk_sp<SkShader>& shader, const SkIRect& bounds,
 
 
 /*!	7 Dec 2026 (Skia CPU): _Composite() on a raster target. The R5 shader
-	(kR5BlendSkSL) in C++ (SkiaRasterBlend.cpp), on the target's memory:
+	(SkiaShaders.h) in C++ (SkiaRasterBlend.cpp), on the target's memory:
 	no copy of the destination, and the gradient computed per row instead
 	of interpreted per pixel. Returns false when it cannot read a plane;
 	the shader draws it then.
@@ -4202,7 +5565,25 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 		blend.hasMask = 1;
 	}
 	SkBitmap colorBits;
-	if ((source.colors != nullptr || source.cpuGradient != nullptr)
+	// 14 Dec 2026 (performance audit P13): an unscaled bitmap in the
+	// target's own format is read where it is; drawing it with kSrc into
+	// colorBits gave the same bytes (target_info(): Skia never converts)
+	SkPixmap imagePixels;
+	bool direct = source.rasterImage != nullptr
+		&& source.rasterImage->peekPixels(&imagePixels)
+		&& imagePixels.colorType() == kBGRA_8888_SkColorType
+		&& imagePixels.alphaType() == kPremul_SkAlphaType
+		&& imagePixels.colorSpace() == nullptr
+		&& SkIRect::MakeXYWH(source.rasterLeft, source.rasterTop,
+			imagePixels.width(), imagePixels.height()).contains(bounds);
+	if (direct) {
+		blend.colors.bits = (const uint8*)imagePixels.addr();
+		blend.colors.bytesPerRow = (int32)imagePixels.rowBytes();
+		blend.colors.left = source.rasterLeft;
+		blend.colors.top = source.rasterTop;
+		blend.colors.width = imagePixels.width();
+		blend.colors.height = imagePixels.height();
+	} else if ((source.colors != nullptr || source.cpuGradient != nullptr)
 		&& (source.useColors || source.special != 0)) {
 		if (source.cpuGradient != nullptr)
 			blend.gradient = source.cpuGradient.get();
@@ -4223,6 +5604,7 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 	blend.special = source.special;
 	blend.blendAlpha = source.blendAlpha;
 	blend.linear = !sClassic && !source.text ? 1 : 0;
+	blend.glass = fTarget->IsGlass() ? 1 : 0;
 	rgb_color high = source.special == kSpecialBlendLine32
 		? source.specialColor : fHighColor;
 	blend.high[0] = high.red;
@@ -4234,8 +5616,8 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 	blend.low[2] = fLowColor.blue;
 	blend.low[3] = fLowColor.alpha;
 	memcpy(blend.pattern, fPattern.data, sizeof(blend.pattern));
-	blend.patOffsetX = fPatternX & 7;
-	blend.patOffsetY = fPatternY & 7;
+	blend.patOffsetX = (fScaled ? fMap.EdgeX(fPatternX) : fPatternX) & 7;
+	blend.patOffsetY = (fScaled ? fMap.EdgeY(fPatternY) : fPatternY) & 7;
 	blend.magic = B_TRANSPARENT_MAGIC_RGBA32;
 	blend.readsDestination = coverage != nullptr || mask != nullptr
 		|| _ReadsDestination(source);

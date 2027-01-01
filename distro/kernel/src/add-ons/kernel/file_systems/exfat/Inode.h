@@ -41,7 +41,11 @@ public:
 							{ return fFileInfoEntry.file_info.StartCluster(); }
 			bool		IsContiguous() const
 							{ return fFileInfoEntry.file_info.IsContiguous(); }
-			cluster_t	NextCluster(cluster_t cluster) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	NextCluster(cluster_t cluster, cluster_t& _next) const;
+			// SPDX-SnippetEnd
 
 			rw_lock*	Lock() { return &fLock; }
 			// SPDX-SnippetBegin
@@ -60,6 +64,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			void		EnsureCache();
+			bool		HasCaches() const;
 			// SPDX-SnippetEnd
 
 			bool		IsDirectory() const
@@ -98,6 +103,11 @@ public:
 			bool		RecallChain(uint64 index, cluster_t& cluster,
 							uint64& from);
 			void		RememberChain(uint64 index, cluster_t cluster);
+			status_t	CheckChain();
+			// Its length on the disk is damaged. It can be read, as far as
+			// there is something, but not changed or removed: the clusters
+			// it seems to have can be of other files.
+			bool		IsDamaged() const { return fDamaged; }
 			bool		IsDeleted() const { return fDeleted; }
 			void		SetDeleted() { fDeleted = true; }
 			void		SetParent(ino_t parent) { fParent = parent; }
@@ -107,10 +117,17 @@ public:
 							{ fLastCluster = cluster; fLastIndex = index; }
 			bool		IsDataDirty() const { return fDataDirty; }
 			void		SetDataDirty(bool dirty) { fDataDirty = dirty; }
+			// The times that were set after the last write, EXFAT_TIME_*.
+			uint32		KeptTimes() const { return fKeptTimes; }
+			void		KeepTimes(uint32 times) { fKeptTimes |= times; }
+			void		ClearKeptTimes() { fKeptTimes = 0; }
 			bool		NeedsCommit() const
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
 									|| (uint64)ValidSize() != fCommittedValid); }
+			// How often a program changed the data or the size. WriteLock().
+			uint32		Changes() const { return fChanges; }
+			void		SetChanged() { fChanges++; }
 			void		ApplyCacheSize(off_t invalidateFrom = -1);
 			void		AdoptStream(uint32 first, uint64 dataLength,
 							uint64 validLength, uint8 flags, uint16 attributes,
@@ -126,41 +143,41 @@ public:
 			// SPDX-SnippetEnd
 			void		GetChangeTime(struct timespec &timespec) const
 							{ GetModificationTime(timespec); }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetModificationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.ModificationDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.ModificationTime(),
 								fFileEntry.file.modification_time_low,
 								fFileEntry.file.reserved2[1], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetCreationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.CreationDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.CreationTime(),
 								fFileEntry.file.creation_time_low,
 								fFileEntry.file.reserved2[0], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetAccessTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.AccessDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.AccessTime(), 0,
 								fFileEntry.file.reserved2[2], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			Volume*		GetVolume() const { return fVolume; }
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t	FindBlock(off_t logical, off_t& physical,
-							// SPDX-SnippetBegin
-							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-							// SPDX-License-Identifier: MIT
 							off_t *_length = NULL, off_t maxRun = 0);
-							// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			status_t	ReadAt(off_t pos, uint8 *buffer, size_t *length);
 			status_t	FillGapWithZeros(off_t start, off_t end);
 
@@ -200,8 +217,11 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
+			bool		fDamaged;
 			bool		fDeleted;
 			bool		fDataDirty;
+			uint32		fKeptTimes;
+			uint32		fChanges;
 			mutex		fWriterLock;
 			int32		fWriter;
 			int32		fWriteDepth;
@@ -223,6 +243,7 @@ private:
 			mutable mutex		fLookupCacheLock;
 			LookupCacheEntry*	fLookupCache;
 			uint32				fLookupCacheNext;
+			int32				fChainState;
 			// SPDX-SnippetEnd
 
 			SplayTreeLink<Inode> fInoTreeLink;

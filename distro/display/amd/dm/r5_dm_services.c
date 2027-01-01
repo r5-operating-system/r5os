@@ -637,7 +637,8 @@ dm_helpers_mst_enable_stream_features(const struct dc_stream_state *stream)
 /* --- EDID ------------------------------------------------------------------ */
 
 /* CTA-861 extension: HDMI vendor block (OUI 00-0C-03), HDMI Forum block
- * (OUI C4-5D-D8), short audio descriptors, speaker allocation. */
+ * (OUI C4-5D-D8), short audio descriptors, speaker allocation, video
+ * capability. */
 static void
 r5_parse_cta(const uint8_t *block, struct dc_edid_caps *caps)
 {
@@ -681,6 +682,10 @@ r5_parse_cta(const uint8_t *block, struct dc_edid_caps *caps)
 			}
 		} else if (tag == 4 && len >= 1) {
 			caps->speaker_flags = p[0];
+		} else if (tag == 7 && len >= 2 && p[0] == 0) {
+			/* Video capability data block, bit 6 (QS): the monitor goes by
+			 * the range of RGB that the AVI infoframe names. */
+			caps->qs_bit = (p[1] & 0x40) != 0;
 		}
 		i += 1 + len;
 	}

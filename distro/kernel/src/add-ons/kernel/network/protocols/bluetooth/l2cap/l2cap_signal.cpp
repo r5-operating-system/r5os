@@ -63,6 +63,12 @@ l2cap_handle_connection_req(HciConnection* conn, uint8 ident, net_buffer* buffer
 
 	L2capEndpoint* endpoint = gL2capEndpointManager.GetForPSM(psm);
 	if (endpoint == NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		dprintf("l2cap: incoming PSM %#x scid %u refused (no listener)\n",
+			psm, scid);
+		// SPDX-SnippetEnd
 		// Refuse connection.
 		send_l2cap_connection_rsp(conn, ident, 0, scid,
 			l2cap_connection_rsp::RESULT_PSM_NOT_SUPPORTED, 0);
@@ -133,6 +139,19 @@ l2cap_handle_connection_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	if (target == NULL) {
 		ERROR("l2cap: unexpected connection response: ident %d scid %d unknown\n",
 			ident, response.scid);
+		// A success that came after we gave up (L2capEndpoint::Connect()'s
+		// deadline, or a close before the answer): the device opened a
+		// channel nobody uses. Close it on its side, as Linux does
+		// (l2cap_core.c, l2cap_connect_create_rsp()).
+		if (response.result == l2cap_connection_rsp::RESULT_SUCCESS
+			&& response.dcid != L2CAP_NULL_CID) {
+			uint8 closeIdent = btCoreData->allocate_command_ident(conn,
+				NULL);
+			if (closeIdent != L2CAP_NULL_IDENT) {
+				send_l2cap_disconnection_req(conn, closeIdent, response.dcid,
+					response.scid);
+			}
+		}
 		return;
 	}
 	// SPDX-SnippetEnd
@@ -828,7 +847,11 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 			// SPDX-License-Identifier: MIT
 			result = EMSGSIZE;
 			break;
+			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (check == L2CAP_PARSE_REJECT) {
 			ERROR("%s: L2CAP command %#x too short (%d bytes)\n", __func__,
 				code, length);
@@ -844,6 +867,19 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 		// A handler clears this when more answers with this identifier
 		// follow (a pending connection, a configuration continuation).
 		bool releaseIdent = true;
+
+		// Every signal of a BR/EDR link, a few per channel: whether the
+		// device answered a request at all, and with which identifier
+		// (#5550). Not on LE, where credits come often. At most 256 lines
+		// per boot, so a device that floods Echo or Information Requests
+		// cannot flood the kernel log.
+		static int32 sSignalLines = 0;
+		if (!le && atomic_add(&sSignalLines, 1) < 256) {
+			dprintf("l2cap: link %#x signal code %#x ident %u length %u%s\n",
+				connection->handle, code, ident, length,
+				l2cap_parse_is_response(code) && endpoint == NULL
+					? " (no request waits for it)" : "");
+		}
 			// SPDX-SnippetEnd
 
 		switch (code) {

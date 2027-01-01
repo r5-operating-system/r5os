@@ -30,9 +30,11 @@
 #include <algorithm>
 
 #include <Application.h>
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <Locker.h>
 #include <View.h>
 
 #include <R5Icons.h>
@@ -567,17 +569,43 @@ DrawChevron(BView* view, BRect frame, bool up)
 }
 
 
+/*!	The pebble at one size, kept for the life of Deskbar. X1 boot i7
+	(14 Dec 2026): this was one bitmap for every size, deleted when another
+	size was asked. The bar's button draws it in the window's thread and
+	the Deskbar menu copies it in the menu window's own thread ("DeskbarMenu
+	cached menu"), at another size: one thread deleted the bitmap the other
+	was reading, and the menu thread crashed (a segment violation; the slow
+	frames of that boot made the two meet). Now each size has its own
+	bitmap, under a lock, and none is deleted while Deskbar runs. A size
+	beyond the table, or a failed bitmap, gives NULL: both callers draw no
+	icon then.
+*/
 const BBitmap*
 Pebble(float side)
 {
-	static BBitmap* sPebble = NULL;
-	static float sSide = 0;
-	if (sPebble == NULL || sSide != side) {
-		delete sPebble;
-		sPebble = r5_pebble_bitmap(side);
-		sSide = side;
+	// a scale of the desktop has its own bitmap too, for the sharp picture
+	static const int32 kSizes = 64;
+	static BLocker sLock("deskbar pebble");
+	static float sSide[kSizes];
+	static float sScale[kSizes];
+	static BBitmap* sPebble[kSizes];
+	static int32 sCount = 0;
+	BAutolock locker(sLock);
+	float scale = r5_sharp_scale();
+	for (int32 i = 0; i < sCount; i++) {
+		if (sSide[i] == side && sScale[i] == scale)
+			return sPebble[i];
 	}
-	return sPebble;
+	if (sCount >= kSizes)
+		return NULL;
+	BBitmap* pebble = r5_pebble_bitmap(side);
+	if (pebble == NULL)
+		return NULL;
+	sSide[sCount] = side;
+	sScale[sCount] = scale;
+	sPebble[sCount] = pebble;
+	sCount++;
+	return pebble;
 }
 
 

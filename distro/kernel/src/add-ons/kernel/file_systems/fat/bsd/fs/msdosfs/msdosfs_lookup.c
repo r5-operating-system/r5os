@@ -334,11 +334,22 @@ r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 	diroff = 0;
 	for (frcn = 0;; frcn++) {
 		error = pcbmap(dp, frcn, &bn, &cluster, &blsize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (error) {
 			if (error == E2BIG)
 				break;
+			/*
+			 * Haiku: a damaged folder ends where deget() found the
+			 * last good cluster. What is not before it, is not there.
+			 */
+			if (CHANGES_REFUSED(pmp) && dp->de_FileSize != 0 &&
+			    (u_long)de_cn2off(pmp, frcn) >= dp->de_FileSize)
+				break;
 			return (error);
 		}
+		// SPDX-SnippetEnd
 		error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
 		if (error) {
 			return (error);
@@ -813,6 +824,18 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 
 	DE_EXTERNALIZE(ndep, dep);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: from here on, the new entry with its start cluster can get to the
+	 * disk, also when an error follows. The caller must not free the cluster
+	 * then, and the old entry of a renamed file points to it as well. So each
+	 * error below is damage.
+	 */
+	cnp->cn_flags |= R5_CREATE_BEGAN;
+	// SPDX-SnippetEnd
+
 	/*
 	 * Now write the Win95 long name
 	 */
@@ -826,24 +849,37 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 
 		while (--ddep->de_fndcnt >= 0) {
 			if (!(ddep->de_fndoffset & pmp->pm_crbomask)) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (DOINGASYNC(DETOV(ddep)))
 					bdwrite(bp);
-				else if ((error = bwrite(bp)) != 0)
+				else if ((error = bwrite(bp)) != 0) {
+					msdosfs_integrity_error(pmp);
 					return error;
+				}
+				// SPDX-SnippetEnd
 
 				ddep->de_fndoffset -= sizeof(struct direntry);
 				error = pcbmap(ddep,
 					       de_cluster(pmp,
 							  ddep->de_fndoffset),
 					       &bn, 0, &blsize);
-				if (error)
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (error) {
+					msdosfs_integrity_error(pmp);
 					return error;
+				}
 
 				error = bread(pmp->pm_devvp, bn, blsize,
 					      NOCRED, &bp);
 				if (error) {
+					msdosfs_integrity_error(pmp);
 					return error;
 				}
+				// SPDX-SnippetEnd
 				ndep = bptoep(pmp, bp, ddep->de_fndoffset);
 			} else {
 				ndep--;
@@ -857,10 +893,16 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (DOINGASYNC(DETOV(ddep)))
 		bdwrite(bp);
-	else if ((error = bwrite(bp)) != 0)
+	else if ((error = bwrite(bp)) != 0) {
+		msdosfs_integrity_error(pmp);
 		return error;
+	}
+	// SPDX-SnippetEnd
 
 	/*
 	 * If they want us to return with the denode gotten.
@@ -948,105 +990,6 @@ dosdirempty(struct denode *dep)
 }
 
 /*
- * Check to see if the directory described by target is in some
- * subdirectory of source.  This prevents something like the following from
- * succeeding and leaving a bunch or files and directories orphaned. mv
- * /a/b/c /a/b/c/d/e/f Where c and f are directories.
- *
- * source - the inode for /a/b/c
- * target - the inode for /a/b/c/d/e/f
- *
- * Returns 0 if target is NOT a subdirectory of source.
- * Otherwise returns a non-zero error number.
- */
-int
-doscheckpath(struct denode *source, struct denode *target, daddr_t *wait_scn)
-{
-	u_long scn;
-		// Haiku port:  type changed to avoid compiler warning
-	struct msdosfsmount *pmp;
-	struct direntry *ep;
-	struct denode *dep;
-	struct buf *bp = NULL;
-	int error = 0;
-
-	*wait_scn = 0;
-
-	pmp = target->de_pmp;
-	lockmgr_assert(&pmp->pm_checkpath_lock, KA_XLOCKED);
-	KASSERT(pmp == source->de_pmp,
-	    ("doscheckpath: source and target on different filesystems"));
-
-	if ((target->de_Attributes & ATTR_DIRECTORY) == 0 ||
-	    (source->de_Attributes & ATTR_DIRECTORY) == 0)
-		return (ENOTDIR);
-
-	if (target->de_StartCluster == source->de_StartCluster)
-		return (EEXIST);
-
-	if (target->de_StartCluster == MSDOSFSROOT ||
-	    (FAT32(pmp) && target->de_StartCluster == pmp->pm_rootdirblk))
-		return (0);
-
-	dep = target;
-	vget(DETOV(dep), LK_EXCLUSIVE);
-	for (;;) {
-		if ((dep->de_Attributes & ATTR_DIRECTORY) == 0) {
-			error = ENOTDIR;
-			break;
-		}
-		scn = dep->de_StartCluster;
-		error = bread(pmp->pm_devvp, cntobn(pmp, scn),
-		    pmp->pm_bpcluster, NOCRED, &bp);
-		if (error != 0)
-			break;
-
-		ep = (struct direntry *)bp->b_data + 1;
-		if ((ep->deAttributes & ATTR_DIRECTORY) == 0 ||
-		    bcmp(ep->deName, "..         ", 11) != 0) {
-			error = ENOTDIR;
-			brelse(bp);
-			break;
-		}
-
-		scn = getushort(ep->deStartCluster);
-		if (FAT32(pmp))
-			scn |= getushort(ep->deHighClust) << 16;
-		brelse(bp);
-
-		if (scn == source->de_StartCluster) {
-			error = EINVAL;
-			break;
-		}
-		if (scn == MSDOSFSROOT)
-			break;
-		if (FAT32(pmp) && scn == pmp->pm_rootdirblk) {
-			/*
-			 * scn should be 0 in this case,
-			 * but we silently ignore the error.
-			 */
-			break;
-		}
-
-		vput(DETOV(dep));
-		dep = NULL;
-		/* NOTE: deget() clears dep on error */
-		error = deget(pmp, scn, 0, LK_EXCLUSIVE | LK_NOWAIT, &dep);
-		if (error != 0) {
-			*wait_scn = scn;
-			break;
-		}
-	}
-#ifdef MSDOSFS_DEBUG
-	if (error == ENOTDIR)
-		printf("doscheckpath(): .. not a directory?\n");
-#endif
-	if (dep != NULL)
-		vput(DETOV(dep));
-	return (error);
-}
-
-/*
  * Read in the disk block containing the directory entry (dirclu, dirofs)
  * and return the address of the buf header, and the address of the
  * directory entry within the block.
@@ -1063,6 +1006,20 @@ readep(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
 	if (dirclust == MSDOSFSROOT
 	    && de_blk(pmp, diroffset + blsize) > pmp->pm_rootdirsize)
 		blsize = de_bn2off(pmp, pmp->pm_rootdirsize) & pmp->pm_crbomask;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: the cluster of a directory comes from the disk (its entry's
+	 * start cluster); one outside the volume would be read from past its
+	 * end.
+	 */
+	if (dirclust != MSDOSFSROOT
+	    && (dirclust < CLUST_FIRST || dirclust > pmp->pm_maxcluster)) {
+		*bpp = NULL;
+		return (EIO);
+	}
+	// SPDX-SnippetEnd
 	bn = detobn(pmp, dirclust, diroffset);
 	if ((error = bread(pmp->pm_devvp, bn, blsize, NOCRED, bpp)) != 0) {
 		brelse(*bpp);
@@ -1118,13 +1075,33 @@ removede(struct denode *pdep, struct denode *dep)
 	offset += sizeof(struct direntry);
 	do {
 		offset -= sizeof(struct direntry);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		error = pcbmap(pdep, de_cluster(pmp, offset), &bn, 0, &blsize);
-		if (error)
-			return error;
-		error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
+		if (error == 0)
+			error = bread(pmp->pm_devvp, bn, blsize, NOCRED, &bp);
 		if (error) {
-			return error;
+			/*
+			 * Haiku: when nothing was removed yet, the file stays.
+			 * Without its reference, deupdat() would not write its
+			 * size any more.
+			 */
+			if (offset == pdep->de_fndoffset) {
+				dep->de_refcnt++;
+				return error;
+			}
+			/*
+			 * The entry itself is gone already, so the file is
+			 * removed. The rest of its long name does no harm, and a
+			 * disk check takes it away.
+			 */
+			printf("%s: part of a long name was not removed: %s\n",
+			    pmp->pm_mountp->mnt_stat.f_mntonname, strerror(error));
+			pmp->pm_mountp->mnt_needs_check = 1;
+			return 0;
 		}
+		// SPDX-SnippetEnd
 		ep = bptoep(pmp, bp, offset);
 		/*
 		 * Check whether, if we came here the second time, i.e.
@@ -1152,10 +1129,22 @@ removede(struct denode *pdep, struct denode *dep)
 			    || ep->deAttributes != ATTR_WIN95)
 				break;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (DOINGASYNC(DETOV(pdep)))
 			bdwrite(bp);
-		else if ((error = bwrite(bp)) != 0)
-			return error;
+		else if ((error = bwrite(bp)) != 0) {
+			/*
+			 * Haiku: the entry is removed in the block cache, which
+			 * tries to write it again later. For everybody the file is
+			 * gone, so the caller must finish the removal.
+			 */
+			printf("%s: a removed entry is not on the disk yet: %s\n",
+			    pmp->pm_mountp->mnt_stat.f_mntonname, strerror(error));
+			pmp->pm_mountp->mnt_needs_check = 1;
+		}
+		// SPDX-SnippetEnd
 	} while (!(pmp->pm_flags & MSDOSFSMNT_NOWIN95)
 	    && !(offset & pmp->pm_crbomask)
 	    && offset);

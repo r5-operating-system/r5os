@@ -19,6 +19,16 @@
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <boot/r5_acpi_nvs.h>
+
+
+extern r5_acpi_nvs_args gR5ACPINVS;
+	// mmu.cpp
+// SPDX-SnippetEnd
+
 
 //#define TRACE_CPU
 #ifdef TRACE_CPU
@@ -85,4 +95,14 @@ void
 platform_load_ucode(BootVolume& volume)
 {
 	arch_ucode_load(volume);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// for the way back from S3 (docs/POWER.md, section 6)
+	if (gR5ACPINVS.magic == R5_ACPI_NVS_MAGIC) {
+		gBootParams.SetData(R5_ACPI_NVS_DATA_KEY, B_RAW_TYPE, &gR5ACPINVS,
+			sizeof(gR5ACPINVS));
+	}
+	// SPDX-SnippetEnd
 }

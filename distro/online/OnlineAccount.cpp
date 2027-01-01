@@ -178,7 +178,8 @@ BOnlineKit::Private::load_secret(const char* accountID, const char* kind,
 void
 BOnlineKit::Private::remove_secrets(const char* accountID)
 {
-	static const char* kKinds[] = { "refresh", "access", "password" };
+	static const char* kKinds[] = { "refresh", "access", "password",
+		"server" };
 	BKeyStore keyStore;
 	for (size_t i = 0; i < sizeof(kKinds) / sizeof(kKinds[0]); i++) {
 		BPasswordKey key;
@@ -226,22 +227,31 @@ namespace {
 // left behind.
 static const size_t kMaxTokenAnswer = 65536;
 static const bigtime_t kTokenTimeout = 30000000LL;
+static const bigtime_t kCancelInterval = 250000LL;
 
 
-class TokenAnswerIO : public BMallocIO {
+class AnswerIO : public BMallocIO {
 public:
-	TokenAnswerIO()
+	AnswerIO(size_t limit)
 		:
+		fLimit(limit),
 		fTooLong(false)
 	{
-		SetBlockSize(kMaxTokenAnswer);
+		SetBlockSize(limit);
+	}
+
+	~AnswerIO()
+	{
+		if (Buffer() != NULL) {
+			BSecureBuffer::WipeMemory(const_cast<void*>(Buffer()),
+				BufferLength());
+		}
 	}
 
 	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
 	{
 		// One byte is kept for the NUL the parser needs.
-		if (position < 0
-			|| position + (off_t)size >= (off_t)kMaxTokenAnswer) {
+		if (position < 0 || position + (off_t)size >= (off_t)fLimit) {
 			fTooLong = true;
 			return B_NO_MEMORY;
 		}
@@ -254,21 +264,37 @@ public:
 	}
 
 private:
-	bool fTooLong;
+	size_t	fLimit;
+	bool	fTooLong;
 };
 
 }	// namespace
 
 
-status_t
-BOnlineKit::Private::post_token_request(const char* url, const BString& form,
-	BMessage& reply)
+online_call::online_call(const char* url)
+	:
+	url(url),
+	form(NULL),
+	token(NULL),
+	limit(kMaxTokenAnswer),
+	timeout(kTokenTimeout),
+	cancelled(NULL),
+	code(0)
 {
-	BUrl address(url, false);
+}
+
+
+status_t
+BOnlineKit::Private::run_call(online_call& call, BMessage& reply)
+{
+	call.code = 0;
+	call.location.Truncate(0);
+
+	BUrl address(call.url, false);
 	if (!address.IsValid())
 		return B_BAD_VALUE;
 
-	TokenAnswerIO answer;
+	AnswerIO answer(call.limit);
 	BUrlRequest* request = BUrlProtocolRoster::MakeRequest(address, &answer,
 		NULL, NULL);
 	BHttpRequest* http = dynamic_cast<BHttpRequest*>(request);
@@ -276,35 +302,44 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		delete request;
 		return B_NOT_SUPPORTED;
 	}
-	// The form holds a code or a refresh token: it goes to the provider's
-	// token address and nowhere else, so a redirect is not followed (code
-	// review S13).
+	// The form or the header holds a code or a token: it goes to this
+	// address and nowhere else, so a redirect is not followed (code review
+	// S13).
 	http->SetFollowLocation(false);
 
-	// The form holds a refresh token or a code. The request adopts only a
-	// BMemoryIO over this buffer; the buffer stays here and is wiped once
-	// the request's thread is done with it.
-	BSecureBuffer body;
-	status_t status = body.SetTo(form.String(), form.Length());
-	BMemoryIO* input = NULL;
-	if (status == B_OK) {
-		input = new(std::nothrow) BMemoryIO(
-			static_cast<const void*>(body.Data()), body.Size());
-		if (input == NULL)
-			status = B_NO_MEMORY;
-	}
-	if (status != B_OK) {
-		delete http;
-		body.Wipe();
-		return status;
+	BHttpHeaders headers;
+	headers.AddHeader("Accept", "application/json");
+	if (call.token != NULL) {
+		BString value("Bearer ");
+		value << call.token;
+		headers.AddHeader("Authorization", value);
+		wipe(value);
 	}
 
-	BHttpHeaders headers;
-	headers.AddHeader("Content-Type", "application/x-www-form-urlencoded");
-	headers.AddHeader("Accept", "application/json");
-	http->SetMethod(B_HTTP_POST);
+	// The request adopts only a BMemoryIO over this buffer; the buffer
+	// stays here and is wiped once the request's thread is done with it.
+	BSecureBuffer body;
+	if (call.form != NULL) {
+		status_t status = body.SetTo(call.form->String(),
+			call.form->Length());
+		BMemoryIO* input = NULL;
+		if (status == B_OK) {
+			input = new(std::nothrow) BMemoryIO(
+				static_cast<const void*>(body.Data()), body.Size());
+			if (input == NULL)
+				status = B_NO_MEMORY;
+		}
+		if (status != B_OK) {
+			delete http;
+			body.Wipe();
+			return status;
+		}
+		headers.AddHeader("Content-Type",
+			"application/x-www-form-urlencoded");
+		http->SetMethod(B_HTTP_POST);
+		http->AdoptInputData(input, body.Size());
+	}
 	http->SetHeaders(headers);
-	http->AdoptInputData(input, body.Size());
 
 	thread_id thread = http->Run();
 	if (thread < 0) {
@@ -314,40 +349,68 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 	}
 	// Not forever: the mail add-ons wait for a token while they hold the
 	// refresh lock (code review S13).
-	bool timedOut = false;
-	if (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, kTokenTimeout, NULL)
-			!= B_OK) {
-		timedOut = true;
-		http->Stop();
-		wait_for_thread(thread, NULL);
+	status_t stopped = B_OK;
+	bigtime_t end = system_time() + call.timeout;
+	while (true) {
+		bigtime_t wait = end - system_time();
+		if (wait <= 0)
+			stopped = B_TIMED_OUT;
+		else if (call.cancelled != NULL && atomic_get(call.cancelled) != 0)
+			stopped = B_CANCELED;
+		if (stopped != B_OK) {
+			http->Stop();
+			wait_for_thread(thread, NULL);
+			break;
+		}
+		if (call.cancelled != NULL && wait > kCancelInterval)
+			wait = kCancelInterval;
+		status_t waited = wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT,
+			wait, NULL);
+		if (waited != B_TIMED_OUT && waited != B_WOULD_BLOCK
+			&& waited != B_INTERRUPTED) {
+			break;
+		}
 	}
 
+	status_t sent = http->Status();
 	const BHttpResult& result
 		= dynamic_cast<const BHttpResult&>(http->Result());
-	int32 statusCode = result.StatusCode();
+	call.code = result.StatusCode();
+	call.location = result.Headers()["Location"];
 	delete http;
 	body.Wipe();
 
-	// The answer holds tokens: parse it, then wipe the buffer.
-	if (timedOut || answer.TooLong()) {
-		if (answer.Buffer() != NULL) {
-			BSecureBuffer::WipeMemory(const_cast<void*>(answer.Buffer()),
-				answer.BufferLength());
-		}
-		return timedOut ? B_TIMED_OUT : B_ERROR;
-	}
-	answer.Write("", 1);
-	status = BPrivate::BJson::Parse(
-		static_cast<const char*>(answer.Buffer()), reply);
-	BSecureBuffer::WipeMemory(const_cast<void*>(answer.Buffer()),
-		answer.BufferLength());
+	if (stopped != B_OK)
+		return stopped;
+	if (answer.TooLong())
+		return B_BAD_DATA;
+	if (call.code == 0)
+		return sent != B_OK ? sent : B_ERROR;
+
+	// The answer may hold tokens: it is parsed, and wiped with its buffer.
+	if (answer.Write("", 1) != 1)
+		return B_BAD_DATA;
+	return BPrivate::BJson::Parse(static_cast<const char*>(answer.Buffer()),
+		reply);
+}
+
+
+status_t
+BOnlineKit::Private::post_token_request(const char* url, const BString& form,
+	BMessage& reply)
+{
+	online_call call(url);
+	call.form = &form;
+	status_t status = run_call(call, reply);
+	if (status == B_TIMED_OUT || status == B_BAD_VALUE)
+		return status;
 	if (status != B_OK)
-		status = statusCode == 200 ? status : B_ERROR;
-	else if (statusCode == 400 || statusCode == 401) {
+		status = call.code == 200 ? status : B_ERROR;
+	else if (call.code == 400 || call.code == 401) {
 		// RFC 6749, 5.2: "invalid_grant" means the person has to sign in
 		// again.
 		status = B_NOT_ALLOWED;
-	} else if (statusCode != 200)
+	} else if (call.code != 200)
 		status = B_ERROR;
 	if (status != B_OK)
 		wipe_token_reply(reply);
@@ -375,8 +438,8 @@ list_path(BPath& path, bool create)
 }
 
 
-static BString
-new_account_id()
+BString
+BOnlineKit::Private::new_account_id()
 {
 	uint8 bytes[8];
 	BString id;
@@ -664,13 +727,17 @@ BOnlineAccountRoster::AddAccount(BOnlineAccount* account,
 
 	account->fSignIn = B_ONLINE_SIGN_IN_PASSWORD;
 	account->fSignedInSince = real_time_clock_usecs();
-	status_t status = _Store(*account, true);
-	if (status != B_OK)
-		return status;
 
-	status = store_secret(account->ID(), "password", password);
+	// The password first: a program sees the account as soon as it is in the
+	// list, and asks for its password right away (#6429).
+	account->fID = new_account_id();
+	if (account->fID.IsEmpty())
+		return B_ERROR;
+	status_t status = store_secret(account->ID(), "password", password);
+	if (status == B_OK)
+		status = _Store(*account, true);
 	if (status != B_OK)
-		RemoveAccount(account->ID());
+		remove_secrets(account->ID());
 	return status;
 }
 
@@ -971,11 +1038,9 @@ BOnlineAccountRoster::_Store(BOnlineAccount& account, bool add)
 	if (status != B_OK)
 		return status;
 
-	if (add) {
-		account.fID = new_account_id();
-		if (account.fID.IsEmpty())
-			return B_ERROR;
-	}
+	// A new account has its ID already, as its secrets are stored first.
+	if (account.fID.IsEmpty())
+		return B_BAD_VALUE;
 
 	BMessage archive;
 	status = account.Archive(&archive);

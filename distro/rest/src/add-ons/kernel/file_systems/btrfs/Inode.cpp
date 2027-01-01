@@ -41,8 +41,17 @@ Inode::Inode(Volume* volume, ino_t id)
 	fInitStatus = UpdateNodeFromDisk();
 	if (fInitStatus == B_OK) {
 		if (!IsDirectory() && !IsSymLink()) {
-			fCache = file_cache_create(fVolume->ID(), ID(), Size());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The map comes first: the VFS keeps its own reference to a cache
+			// once it is created.
 			fMap = file_map_create(fVolume->ID(), ID(), Size());
+			if (fMap != NULL)
+				fCache = file_cache_create(fVolume->ID(), ID(), Size());
+			if (fCache == NULL)
+				fInitStatus = B_NO_MEMORY;
+			// SPDX-SnippetEnd
 		}
 	}
 }
@@ -58,8 +67,17 @@ Inode::Inode(Volume* volume, ino_t id, const btrfs_inode& item)
 	fNode(item)
 {
 	if (!IsDirectory() && !IsSymLink()) {
-		fCache = file_cache_create(fVolume->ID(), ID(), Size());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache
+		// once it is created.
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+		if (fMap != NULL)
+			fCache = file_cache_create(fVolume->ID(), ID(), Size());
+		if (fCache == NULL)
+			fInitStatus = B_NO_MEMORY;
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -465,7 +483,7 @@ Inode::FindNextIndex(BTree::Path* path) const
 	key.SetType(BTRFS_KEY_TYPE_DIR_INDEX);
 	key.SetOffset(-1);
 
-	if (fVolume->FSTree()->FindPrevious(path, key, NULL))
+	if (fVolume->FSTree()->FindPrevious(path, key, NULL) != B_OK)
 		return 2;		// not found any dir index item
 
 	return key.Offset() + 1;

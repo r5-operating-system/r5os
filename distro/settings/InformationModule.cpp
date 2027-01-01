@@ -13,6 +13,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -50,12 +51,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <SensorRoster.h>
 #include <StringForSize.h>
-#include <r5_gpu.h>
 #include <system/r5_os_version.h>
 #if defined(__i386__) || defined(__x86_64__)
 #include <r5_x86_cpu.h>
@@ -340,33 +340,44 @@ storage_numbers(BString& name, uint64& capacity, uint64& used)
 static BString
 graphics_name()
 {
-	accelerant_device_info device;
-	memset(&device, 0, sizeof(device));
-	BScreen screen;
-	if (!screen.IsValid() || screen.GetDeviceInfo(&device) != B_OK
-		|| device.name[0] == '\0')
-		return BString(B_TRANSLATE("Unknown"));
-	return BString(device.name);
+	BString name(B_TRANSLATE("Unknown"));
+	r5_graphics_card_name(&name);
+	return name;
 }
 
 
-static const char*
+/*!	"Hardware accelerated · 48 °C". The sensor node is read-only and costs
+	no GPU address space, so reading it at every refresh is cheap
+	(docs/design/GPU-SENSORS.md, decision 6). Without a GPU temperature
+	the detail stays as it was.
+*/
+static BString
 graphics_detail()
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
-	if (fd < 0)
-		return B_TRANSLATE("Drawn by the processor (software)");
-	r5_gpu_info info;
-	memset(&info, 0, sizeof(info));
-	info.size = sizeof(info);
-	info.version = 1;
-	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
-	close(fd);
-	if (ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (info.capabilities & R5_GPU_CAP_LOST) == 0) {
-		return B_TRANSLATE("Hardware accelerated");
+	// The Power Kit holds the rule, the same as app_server's (X1 boot 54).
+	bool accelerated = r5_is_gpu_accelerated();
+	BSensorRoster roster;
+
+	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
+		: B_TRANSLATE("Rendered by the processor");
+
+	// GPUs come first in the roster's list.
+	for (int32 i = 0; i < roster.CountSensors(); i++) {
+		r5_sensor_info sensor;
+		if (roster.GetSensorInfo(i, &sensor) != B_OK)
+			continue;
+		if (sensor.source != B_SENSOR_SOURCE_GPU)
+			break;
+		if (sensor.index != 0 || sensor.kind != B_SENSOR_TEMPERATURE)
+			continue;
+		BString temperature;
+		temperature.SetToFormat("%" B_PRId64 " °C",
+			(sensor.value + 500) / 1000);
+		detail << " · " << temperature;
+		break;
 	}
-	return B_TRANSLATE("Drawn by the processor (software)");
+
+	return detail;
 }
 
 
@@ -562,7 +573,8 @@ InfoTile::_ReloadIcon()
 void
 InfoTile::MessageReceived(BMessage* message)
 {
-	if (message->what == B_FONTS_UPDATED) {
+	if (message->what == B_FONTS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
 		_ReloadIcon();
 		Invalidate();
 	}
@@ -838,7 +850,8 @@ DeviceCard::_ReloadIcon()
 void
 DeviceCard::MessageReceived(BMessage* message)
 {
-	if (message->what == B_FONTS_UPDATED) {
+	if (message->what == B_FONTS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
 		_ReloadIcon();
 		Invalidate();
 	}
@@ -857,6 +870,8 @@ DeviceCard::SetName(const char* name, bool canRename)
 {
 	fName = name != NULL ? name : "";
 	fCanRename = canRename;
+	// Only the Rename link waits for the lock, not the whole card.
+	r5_admin_mark_locked(this, !canRename, false);
 	Invalidate();
 }
 
@@ -1007,6 +1022,10 @@ DeviceCard::Draw(BRect update)
 void
 DeviceCard::MouseDown(BPoint where)
 {
+	if (!fCanRename && fRename.Contains(where)) {
+		r5_admin_press_locked(this);
+		return;
+	}
 	if (fCanRename && fRename.Contains(where)) {
 		BMessage message(kMsgRename);
 		if (Window() != NULL)
@@ -1227,7 +1246,7 @@ InformationView::InformationView(SettingsContext* context)
 		storageBar);
 
 	fGraphics->SetLines(graphics_name().String(),
-		graphics_detail(), -1.0f);
+		graphics_detail().String(), -1.0f);
 	fDisplay->SetLines(display_value().String(), display_detail().String(),
 		-1.0f);
 	fRunningValue = running_value();
@@ -1436,7 +1455,7 @@ InformationView::_ApplyName(const char* name)
 		return;
 	if (settings_set_host_name(name) != B_OK) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Rename"),
-			B_TRANSLATE("The name could not be saved."), B_TRANSLATE("OK"),
+			B_TRANSLATE("Couldn't save the name."), B_TRANSLATE("OK"),
 			NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go(NULL);
@@ -1495,7 +1514,7 @@ InformationView::_CopyText() const
 	add_copy_line(text, B_TRANSLATE("Graphics: %value%"),
 		graphics_name().String());
 	add_copy_line(text, B_TRANSLATE("Graphics detail: %value%"),
-		graphics_detail());
+		graphics_detail().String());
 	add_copy_line(text, B_TRANSLATE("Display: %value%"),
 		display_value().String());
 	add_copy_line(text, B_TRANSLATE("Display detail: %value%"),
@@ -1532,7 +1551,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Information"); }
 	virtual	const char*			Category() const { return "system"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("View system details",
+		{ return B_TRANSLATE_COMMENT("About this computer",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(

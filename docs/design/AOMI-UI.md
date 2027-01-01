@@ -3,20 +3,21 @@
 
 # Aomi window: layout options
 
-Design only, 25 Nov 2026. Nothing is built.
+**Built** as option B (`distro/apps/aomi/AomiWindow.cpp`). The design of 25 Nov 2026.
 
-**Owner's choice (25 Nov 2026): option B, Compact.** Options A and C stay below as the record of what was weighed. No brief or code before the owner's explicit go.
+**Owner's choice (25 Nov 2026): option B, Compact.** Options A and C stay below as the record of what was weighed.
 
 **Changed after the owner's review (27 Nov 2026).** The downloads button opens the Downloads window, a normal titled R5 window, instead of a panel under the button: the panel did not look or behave like a window. The settings form became a window in the frame of R5's Settings (a list of pages on the left, the page heading, the page, Revert and Defaults), with five pages: General, Search, Appearance, Downloads, Privacy. Both are opaque, like Settings: glass behind a form showed a box behind every label. The chrome of the browser window keeps the glass.
 
-Aomi is the R5 browser (`docs/AOMI.md`). Its engine changes: Servo first, Gecko as the fallback (`docs/design/LADYBIRD-PORT.md`, PR #4657). This document designs the window apart from the engine, so the window survives an engine change. The mockups are in `aomi-mockup/`.
+Aomi is the R5 browser (`docs/AOMI.md`). Its engine became Servo, the only one since 26 Nov 2026 (the comparison: `docs/archive/LADYBIRD-PORT.md`, PR #4657). This document designs the window apart from the engine, so the window survives an engine change. The mockups are in `aomi-mockup/`.
 
 ## What every option keeps
 
 - **The R5 frame.** The yellow Haiku tab (`#ffd42e`, dark `#e8b923`) with the close box and zoom box, and the 1 px window line. The frame comes from the decorator, not from Aomi. No brand colour in the frame.
 - **Glass with the fallback.** `BAppearanceKit::set_window_glass(this, true)` on the window. The toolbar area and the tab strip draw with `B_OP_ALPHA`, so the blur shows through in the GPU mode with frosted glass on. In the CPU mode, Safe mode, or with glass off, the same window is the flat theme panel, with no blur and no shadow. The web page itself is always opaque: the engine view never becomes glass. Light and dark come from the theme (`ui_color()`, `docs/design/THEMING.md`); Aomi has no colours of its own in the frame.
 - **Brand colours** (sky blue `#3898ff`, white, deep navy `#0f2a4a`; the navy is a stand-in until the brand kit names it) only in the app icon, the new tab page and the promo. The slogan stays off the window.
-- **App icon** (owner, 26 Nov 2026): the R5 pebble shape with a lagoon gradient (`#5eead4`, `#14b8a6`, `#0e4f5c`) and one blue ring `#4e7bfb` around it, behind the pebble at 55 % and in front at full strength, medium weight. Reference: `distro/artwork/aomi-icon.svg` (GPL-3.0-or-later, derived from the R5 mark). The HVIF in `Aomi.rdef` follows it; at 16 and 22 px it uses the `r5-small` pebble and a slightly thicker ring. The new tab page shows the R5 wave pebble.
+- **App icon** (owner, 20 Dec 2026): Haiku's WebPositive icon in Aomi's colours: the globe all lagoon water (no land), the board in the ring blue `#4e7bfb`, a spray of lagoon water in place of the fire, the surfer all white with dark hair and the outline at his foot. WebPositive stays installed next to Aomi, so Aomi does not carry its icon unchanged. `scripts/generate-aomi-icon.py` writes it from WebPositive's own HVIF, changing only colours and leaving out the land; Haiku's copyright, MIT. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 11.
+- **Earlier app icon** (owner, 26 Nov 2026, replaced 20 Dec 2026): the R5 pebble shape with a lagoon gradient (`#5eead4`, `#14b8a6`, `#0e4f5c`) and one blue ring `#4e7bfb` around it, behind the pebble at 55 % and in front at full strength, medium weight. Reference: `distro/artwork/aomi-icon.svg` (GPL-3.0-or-later, derived from the R5 mark). The HVIF in `Aomi.rdef` followed it; at 16 and 22 px it used the `r5-small` pebble and a slightly thicker ring. The new tab page shows the R5 wave pebble.
 - **Haiku habits.** Every command is a `BMenuItem` with its Command shortcut from WebPositive (`docs/AOMI.md`, "Wat mee gaat"): N, T, W, Shift-W, F, R, U, + − 0, Command-1 to 9, F5, F11. Bookmarks stay files in `WebPositive/Bookmarks`, so Tracker can sort, rename and drag them. Downloads land in the folder from settings, Desktop by default.
 - **The settings form.** Its own small window, "Aomi settings", from the menu (Command-comma). Not a page in the Settings application: that list is fixed (`AGENTS.md`). The form follows `docs/STYLE.md`: panel colour, right-aligned labels, one line per field. Fields: Start with (New tab page, Home page, Last session), Home page, Search engine (menu plus the search address), Show home button, Show bookmarks bar, Zoom text only, Save downloads to (with Choose…), Ask where to save each file, and Private windows (forget everything when closed, always on, shown as a note). A change applies at once; Revert and Defaults at the bottom, as in Settings.
 - **Private window.** A second window with its own session (no history, no cookies or cache on disk, downloads stay). The frame is unchanged; the tab title says "Private", the toolbar shows a "Private" label with the mask icon, and the new tab page is navy. Command-Shift-N.
@@ -72,7 +73,7 @@ Missing (named, not designed here):
 
 The window talks to the engine through one view, `BWebContentView`, and nothing else. A WebKit, Servo or Gecko view implements it (`BServoView`, `BGeckoView`, a wrapper around `BWebView`). The header lives in `distro/apps/aomi`, MIT, not in `libbe` and not in `libr5ui`, until a second program (a help viewer, Appsolutely) needs a web view; then it moves to a library with a fixed ABI.
 
-The view is a `BView` and draws itself, on the GPU where the engine can (`docs/design/LADYBIRD-PORT.md`, "GPU from the first step"); the window does not know how. It reports to a `BMessenger` the window hands it, in `BMessage`s with fixed codes, so the window code has no engine types in it.
+The view is a `BView` and draws itself, on the GPU where the engine can (`docs/archive/LADYBIRD-PORT.md`, "GPU from the first step"); the window does not know how. It reports to a `BMessenger` the window hands it, in `BMessage`s with fixed codes, so the window code has no engine types in it.
 
 | Area | The window asks | The view reports |
 |---|---|---|
@@ -86,7 +87,7 @@ The view is a `BView` and draws itself, on the GPU where the engine can (`docs/d
 | Dialogs | | alert, confirm, prompt, leave this page, HTTP sign-in, choose a file, a permission (camera, microphone, location, notifications), a context menu with its items. Each carries a reply message; the window shows a native Haiku dialog and sends the answer back |
 | Session | created with a `BWebSession` (cookies, cache, storage, a private flag); private windows get a session that keeps nothing on disk | |
 
-That list covers what WebPositive uses today from `BWebView` and `BWebPage` (`docs/AOMI.md`) and what the Servo `WebViewDelegate` and a GeckoView-style bridge offer (`docs/design/LADYBIRD-PORT.md`). Something one engine cannot do (for example `SavePage` as MHTML) returns `B_NOT_SUPPORTED`, and the window greys out that item. A new call goes at the end; a call that shipped does not change.
+That list covers what WebPositive uses today from `BWebView` and `BWebPage` (`docs/AOMI.md`) and what the Servo `WebViewDelegate` and a GeckoView-style bridge offer (`docs/archive/LADYBIRD-PORT.md`). Something one engine cannot do (for example `SavePage` as MHTML) returns `B_NOT_SUPPORTED`, and the window greys out that item. A new call goes at the end; a call that shipped does not change.
 
 ## The header is the contract
 

@@ -1,0 +1,159 @@
+1	english	x-vnd.R5OS-settings_filetypes	1648260188
+Left	Attribute Window	Attribute column alignment in Tracker	Left
+Float	Attribute ListView		Float
+Final	Application Types Window		Final
+{0, plural, =0{No missing apps found.} one{Removed # missing app.} other{Removed # missing apps.}}	Application Types Window		{0, plural, =0{No missing apps found.} one{Removed # missing app.} other{Removed # missing apps.}}
+This file type already exists	New File Type Window		This file type already exists
+Width:	Attribute Window	Default column width in Tracker for this attribute.	Width:
+Image	Settings: File types		Image
+Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings.	Settings: File types		Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings.
+This recognition rule isn't valid:\n\n	Settings: File types		This recognition rule isn't valid:\n\n
+More	Settings: File types		More
+Could not change attributes	Attribute Window		Could not change attributes
+Remove	Settings: File types		Remove
+Add…	Application Type Window		Add…
+Attribute name:	Attribute Window		Attribute name:
+Long description:	Application Type Window		Long description:
+Cancel	Preferred App Menu		Cancel
+Move down	Settings: File types		Move down
+Remove	Application Type Window		Remove
+The application \"%s\" does not support this file type.\nAre you sure you want to set it anyway?	Preferred App Menu		The application \"%s\" does not support this file type.\nAre you sure you want to set it anyway?
+Gamma	Application Type Window		Gamma
+Cancel	Application Type Window		Cancel
+Attribute	Attribute Window		Attribute
+Multiple launch	Application Type Window		Multiple launch
+file types mime extension open with preferred application icon recognition rule attributes filetypes	Settings: File types	Search words, separated by spaces. Keep the English words and add words in your language.	file types mime extension open with preferred application icon recognition rule attributes filetypes
+Edit…	Application Types Window		Edit…
+Signature:	Application Types Window		Signature:
+Exclusive launch	Application Type Window		Exclusive launch
+Integer 64 bit	Attribute ListView		Integer 64 bit
+Cancel	New File Type Window		Cancel
+Cancel	Type List Window		Cancel
+Don't save	Application Type Window		Don't save
+Remove missing apps	Application Types Window		Remove missing apps
+Center	Attribute Window	Attribute column alignment in Tracker	Center
+Removing missing apps	Application Types Window		Removing missing apps
+Done	Extension Window		Done
+Development	Application Types Window		Development
+Save	Application Type Window		Save
+Abort	Application Types Window		Abort
+%1 application type	Application Type Window		%1 application type
+Icon	Application Type Window		Icon
+Other app…	Settings: File types		Other app…
+Apps	Settings: File types		Apps
+Duration	Attribute ListView		Duration
+Version:	Application Type Window		Version:
+Internal name:	New File Type Window		Internal name:
+Integer 8 bit	Attribute ListView		Integer 8 bit
+Extension:	Extension Window		Extension:
+Time	Attribute ListView		Time
+None	Settings: File types		None
+File types	FileTypes		File types
+Add new group	New File Type Window		Add new group
+File	Application Type Window		File
+Progress	Application Types Window		Progress
+Done	Attribute Window		Done
+Text	Settings: File types		Text
+Version:	Application Types Window		Version:
+Description:	Application Types Window		Description:
+Move up	Settings: File types		Move up
+Name:	Application Types Window		Name:
+Rating	Attribute ListView		Rating
+duration	Attribute ListView		duration
+File could not be opened	Preferred App Menu		File could not be opened
+Font	Settings: File types		Font
+Args only	Application Type Window		Args only
+Message	Settings: File types		Message
+Cancel	Settings: File types		Cancel
+Right	Attribute Window	Attribute column alignment in Tracker	Right
+Icons, extensions and apps for each file type	Settings: File types	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Icons, extensions and apps for each file type
+Save changes before closing?	Application Type Window		Save changes before closing?
+Background app	Application Type Window		Background app
+Editable	Attribute Window	If Tracker allows to edit this attribute.	Editable
+Couldn't delete this file type.	Settings: File types		Couldn't delete this file type.
+Recognition rule:	Settings: File types		Recognition rule:
+Application type	Application Type Window		Application type
+Visible	Attribute Window		Visible
+Recognition rule, Tracker columns, and adding or deleting file types	Settings: File types		Recognition rule, Tracker columns, and adding or deleting file types
+New file type…	Settings: File types		New file type…
+rating	Attribute ListView		rating
+Could not install file type	New File Type Window		Could not install file type
+Couldn't open this app's file types.	Application Types Window		Couldn't open this app's file types.
+Golden master	Application Type Window		Golden master
+Description:	Settings: File types		Description:
+Drop an icon here to change it	Settings: File types		Drop an icon here to change it
+Checkbox	Attribute ListView		Checkbox
+FileTypes request	Preferred App Menu		FileTypes request
+Video	Settings: File types		Video
+Search file types	Settings: File types		Search file types
+Columns in Tracker:	Settings: File types		Columns in Tracker:
+Single launch	Application Type Window		Single launch
+no icon	FileTypes Window		no icon
+Default	Attribute ListView		Default
+3D model	Settings: File types		3D model
+Multipart	Settings: File types		Multipart
+String	Attribute ListView		String
+Add type	New File Type Window		Add type
+Remove icon	Icon View		Remove icon
+Cancel	Extension Window		Cancel
+Boolean	Attribute ListView		Boolean
+Alignment:	Attribute Window		Alignment:
+Signature:	Application Type Window		Signature:
+Development	Application Type Window		Development
+Golden master	Application Types Window		Golden master
+Delete the group \"%name%\" and all its file types?\n\nThis can't be undone, not even with Revert.	Settings: File types		Delete the group \"%name%\" and all its file types?\n\nThis can't be undone, not even with Revert.
+Couldn't change the app for this file type.	Settings: File types		Couldn't change the app for this file type.
+(from the group)	FileTypes Window		(from the group)
+Add	Extension Window		Add
+checkbox	Attribute ListView		checkbox
+Could not change file extensions	Extension Window		Could not change file extensions
+Choose type	Type List Window		Choose type
+Add icon…	Icon View		Add icon…
+Save into resource file…	Application Type Window		Save into resource file…
+Special:	Attribute Window		Special:
+Type:	Attribute Window		Type:
+Could not retrieve application signature	Preferred App Menu		Could not retrieve application signature
+Beta	Application Types Window		Beta
+Add group	New File Type Window		Add group
+Cancel	Attribute Window		Cancel
+Gamma	Application Types Window		Gamma
+Supported types	Application Type Window		Supported types
+Integer 32 bit	Attribute ListView		Integer 32 bit
+Beta	Application Type Window		Beta
+Application flags	Application Type Window		Application flags
+Could not retrieve preferred application of this file	Preferred App Menu		Could not retrieve preferred application of this file
+OK	FileTypes		OK
+Open with:	Settings: File types		Open with:
+Delete	Settings: File types		Delete
+Group name:	New File Type Window		Group name:
+File types	Settings: File types		File types
+Extensions:	Settings: File types		Extensions:
+Not installed (%signature%)	Settings: File types		Not installed (%signature%)
+Add	Attribute Window		Add
+Final	Application Type Window		Final
+Version info	Application Type Window		Version info
+Short description:	Application Type Window		Short description:
+Set preferred application	Preferred App Menu		Set preferred application
+New file type	New File Type Window		New file type
+Choose the app that opens %type%	Settings: File types		Choose the app that opens %type%
+Save request	Application Type Window		Save request
+Display as:	Attribute Window	Tracker offers different display modes for attributes.	Display as:
+Done	Type List Window		Done
+Show in Tracker	Application Types Window		Show in Tracker
+Group:	New File Type Window		Group:
+Alpha	Application Types Window		Alpha
+Close	Application Type Window		Close
+Delete file type	Settings: File types		Delete file type
+Audio	Settings: File types		Audio
+Integer 16 bit	Attribute ListView		Integer 16 bit
+Extension	Extension Window		Extension
+Folder:	Application Types Window		Folder:
+Language	Settings: File types		Language
+Edit icon…	Icon View		Edit icon…
+Internal name:	Attribute Window		Internal name:
+Open	Application Types Window		Open
+Add…	Settings: File types		Add…
+Double	Attribute ListView		Double
+Alpha	Application Type Window		Alpha
+Application	Settings: File types		Application
+(from the app)	FileTypes Window		(from the app)

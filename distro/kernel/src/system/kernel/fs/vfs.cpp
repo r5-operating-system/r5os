@@ -12,6 +12,11 @@
 
 
 #include <ctype.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+// SPDX-SnippetEnd
 #include <fcntl.h>
 #include <limits.h>
 #include <stddef.h>
@@ -65,6 +70,12 @@
 #include <vfs.h>
 #include <vm/vm.h>
 #include <vm/VMCache.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vm/PageWriteFailures.h>
+#include <vm/vm_page.h>
+// SPDX-SnippetEnd
 #include <wait_for_objects.h>
 
 #include "EntryCache.h"
@@ -179,6 +190,15 @@ struct fs_mount {
 	EntryCache		entry_cache;
 	bool			unmounting;
 	bool			owns_file_device;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			write_back_failed = false;
+						// It is unmounted by force after a sync that failed:
+						// pages that failed are not tried again.
+	bool			device_gone = false;
+						// ... and nothing at all could be written.
+	// SPDX-SnippetEnd
 };
 
 
@@ -350,6 +370,23 @@ static spinlock sToBeFreedVnodesLock;
 static int32 sFreeUnusedVnodes;
 static ConditionVariable sVnodeUndertakerCondition;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The volumes that are no longer in sMountsTable, but whose file system can
+	still be writing. An entry is on the stack of the thread that unmounts.
+*/
+struct unfinished_unmount {
+	dev_t				volume;
+	unfinished_unmount*	next;
+};
+
+static mutex sUnfinishedUnmountsLock
+	= MUTEX_INITIALIZER("vfs unfinished unmounts");
+static unfinished_unmount* sUnfinishedUnmounts;
+static ConditionVariable sUnmountFinishedCondition;
+// SPDX-SnippetEnd
+
 #define MOUNTS_HASH_TABLE_SIZE 16
 static MountTable* sMountsTable;
 static dev_t sNextMountID = 1;
@@ -384,6 +421,14 @@ static status_t file_select(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
 static status_t file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static status_t file_select_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync, uint16* _selected);
+static status_t file_deselect_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync);
+// SPDX-SnippetEnd
 static status_t dir_read(struct io_context* context,
 	struct file_descriptor* descriptor, struct dirent* buffer,
 	size_t bufferSize, uint32* _count);
@@ -445,10 +490,22 @@ static status_t dec_vnode_ref_count(struct vnode* vnode, bool alwaysFree,
 static inline void put_vnode(struct vnode* vnode);
 static status_t fs_unmount(char* path, dev_t mountID, uint32 flags,
 	bool kernel);
-static status_t fs_sync(dev_t device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t fs_sync(dev_t device, PageWriteFailures* failures = NULL);
+// SPDX-SnippetEnd
 static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t fs_read_info(dev_t device, struct fs_info* info);
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static struct fd_ops sFileOps = {
 	file_close,
 	file_free_fd,
@@ -465,7 +522,10 @@ static struct fd_ops sFileOps = {
 	NULL,		// rewind_dir()
 	common_read_stat,
 	common_write_stat,
+	file_select_events,
+	file_deselect_events,
 };
+// SPDX-SnippetEnd
 
 static struct fd_ops sDirectoryOps = {
 	dir_close,
@@ -1003,8 +1063,83 @@ free_vnode(struct vnode* vnode, bool reenter)
 	// if the vnode won't be deleted, in which case the changes
 	// will be discarded
 
-	if (!vnode->IsRemoved() && HAS_FS_CALL(vnode, fsync))
-		FS_CALL(vnode, fsync, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!vnode->IsRemoved() && HAS_FS_CALL(vnode, fsync)) {
+		// The file system's io hook takes a reference of its own for each
+		// request (acquire_vnode()), which it may only do while there is
+		// one: give the vnode one for the time. Usually there is nothing
+		// left to write here, but a page whose write failed is tried again,
+		// for example when the device is gone (airos-works/haiku#222).
+		// Nobody else gets a reference: the vnode is busy, and once we have
+		// had sVnodeLock write locked, anyone who looked at it before it
+		// became busy (get_vnode()) is done.
+		rw_lock_write_lock(&sVnodeLock);
+		vnode->ref_count = 1;
+		rw_lock_write_unlock(&sVnodeLock);
+
+		// only the data needs to go back, this is no request to make it
+		// durable (that would cost a journal commit for every unlink, whose
+		// parent directory is freed here)
+
+		if (vnode->mount->write_back_failed && vnode->cache != NULL) {
+			// The sync of this forced unmount has tried all pages already. Only
+			// write what was added since, if the device still takes anything;
+			// what is left then is lost. The file system may write the cache
+			// back more than once from here on: that fails at once.
+			if (!vnode->mount->device_gone) {
+				PageWriteFailures failures(true);
+				vnode->cache->WriteModified(&failures);
+			}
+			if (vnode->cache->HasUnwrittenPages())
+				vnode->cache->GiveUpWriting();
+		}
+
+		status_t status = FS_CALL(vnode, fsync, true);
+		if (status != B_OK && vnode->cache != NULL
+			&& vnode->cache->HasUnwrittenPages()) {
+			// A forced unmount gets here with data that cannot be written, and
+			// the device may be gone with many files open. Everybody else who
+			// frees a vnode has looked before that nothing is left to write
+			// (free_unused_vnodes()); only what a program writes in the moment
+			// between can still fail here. (A file system can also return an
+			// error for a file that has nothing left to write, as BFS does once
+			// its journal has stopped.)
+			static bigtime_t sLastLog = -10 * 1000 * 1000;
+			if (system_time() - sLastLog > 10 * 1000 * 1000) {
+				sLastLog = system_time();
+				dprintf("free_vnode(): changes of node %" B_PRIdDEV ":%"
+					B_PRIdINO " are lost: %s\n", vnode->device, vnode->id,
+					strerror(status));
+			}
+		}
+
+		// An io hook's reference can be put after the request's waiter was
+		// woken: wait for the last one.
+		bigtime_t start = system_time();
+		bool reported = false;
+		while (atomic_test_and_set(&vnode->ref_count, 0, 1) != 1) {
+			if (!reported && system_time() - start > 10 * 1000 * 1000) {
+				dprintf("free_vnode(): vnode %p (%" B_PRIdDEV ":%" B_PRIdINO
+					") still has %" B_PRId32 " references after its "
+					"write-back\n", vnode, vnode->device, vnode->id,
+					atomic_get(&vnode->ref_count) - 1);
+				reported = true;
+			}
+			snooze(1000);
+		}
+	}
+	// SPDX-SnippetEnd
+
+	// If the vnode has a VMCache attached, make sure that it won't try to get
+	// another reference via VMVnodeCache::AcquireUnreferencedStoreRef(). As
+	// long as the vnode is busy and in the hash, that won't happen, but as
+	// soon as we've removed it from the hash, it could reload the vnode -- with
+	// a new cache attached!
+	if (vnode->cache != NULL && vnode->cache->type == CACHE_TYPE_VNODE)
+		((VMVnodeCache*)vnode->cache)->VnodeGone();
 
 	// Note: If this vnode has a cache attached, there will still be two
 	// references to that cache at this point. The last one belongs to the vnode
@@ -1019,20 +1154,23 @@ free_vnode(struct vnode* vnode, bool reenter)
 	// vnode's ref count negative.
 	vnode->ref_count = -1;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A removed directory's ".." may have been cached again by a lookup
+	// after its removal took it out of the cache. Its ID may be handed out
+	// again as soon as the file system frees it below, and the new
+	// directory must not find the old parent (#5539).
+	if (vnode->IsRemoved() && S_ISDIR(vnode->Type()))
+		vnode->mount->entry_cache.Remove(vnode->id, "..");
+	// SPDX-SnippetEnd
+
 	if (!vnode->IsUnpublished()) {
 		if (vnode->IsRemoved())
 			FS_CALL(vnode, remove_vnode, reenter);
 		else
 			FS_CALL(vnode, put_vnode, reenter);
 	}
-
-	// If the vnode has a VMCache attached, make sure that it won't try to get
-	// another reference via VMVnodeCache::AcquireUnreferencedStoreRef(). As
-	// long as the vnode is busy and in the hash, that won't happen, but as
-	// soon as we've removed it from the hash, it could reload the vnode -- with
-	// a new cache attached!
-	if (vnode->cache != NULL && vnode->cache->type == CACHE_TYPE_VNODE)
-		((VMVnodeCache*)vnode->cache)->VnodeDeleted();
 
 	// The file system has removed the resources of the vnode now, so we can
 	// make it available again (by removing the busy vnode from the hash).
@@ -1069,9 +1207,17 @@ static status_t
 dec_vnode_ref_count(struct vnode* vnode, bool alwaysFree, bool reenter)
 {
 	ReadLocker locker(sVnodeLock);
+
+	// Try to decrement the vnode's reference count without locking.
+	int32 oldRefCount = atomic_get(&vnode->ref_count);
+	if (oldRefCount > 1 && atomic_test_and_set(&vnode->ref_count,
+			oldRefCount - 1, oldRefCount) == oldRefCount) {
+		return B_OK;
+	}
+
 	AutoLocker<Vnode> nodeLocker(vnode);
 
-	const int32 oldRefCount = atomic_add(&vnode->ref_count, -1);
+	oldRefCount = atomic_add(&vnode->ref_count, -1);
 	ASSERT_PRINT(oldRefCount > 0, "vnode %p\n", vnode);
 
 	TRACE(("dec_vnode_ref_count: vnode %p, ref now %" B_PRId32 "\n", vnode,
@@ -1204,18 +1350,20 @@ restart:
 	AutoLocker<Vnode> nodeLocker(vnode);
 
 	if (vnode != NULL && vnode->IsBusy()) {
-		// vnodes in the Removed state (except ones still Unpublished)
-		// which are also Busy will disappear soon, so we do not wait for them.
+		// vnodes in the Removed state (except ones still Unpublished) which
+		// are also Busy will likely be deleted soon, so don't wait for them.
 		const bool doNotWait = vnode->IsRemoved() && !vnode->IsUnpublished();
 
 		nodeLocker.Unlock();
 		rw_lock_read_unlock(&sVnodeLock);
+		if (doNotWait)
+			return B_BUSY;
 		if (!canWait) {
 			dprintf("vnode %" B_PRIdDEV ":%" B_PRIdINO " is busy!\n",
 				mountID, vnodeID);
 			return B_BUSY;
 		}
-		if (doNotWait || !retry_busy_vnode(tries, mountID, vnodeID))
+		if (!retry_busy_vnode(tries, mountID, vnodeID))
 			return B_BUSY;
 
 		rw_lock_read_lock(&sVnodeLock);
@@ -1391,15 +1539,101 @@ free_unused_vnodes(int32 level)
 		nodeLocker.Unlock();
 		vnodesReadLocker.Unlock();
 
-		if (vnode->cache != NULL)
-			vnode->cache->WriteModified();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Pages whose last write failed are not tried again: a disk can take
+		// long to fail, and the memory is needed now.
+		bool canFree = true;
+		if (vnode->cache != NULL) {
+			PageWriteFailures failures(true);
+			vnode->cache->WriteModified(&failures);
 
-		dec_vnode_ref_count(vnode, true, false);
+			// Freeing the vnode frees its pages, and those the disk does not
+			// have are the only copy. That includes a page the page writer is
+			// writing at this time: the write-back skipped it, and it is not
+			// known how that ends.
+			canFree = !vnode->cache->HasUnwrittenPages();
+		}
+
+		// (a vnode that is kept goes to the end of the list)
+		dec_vnode_ref_count(vnode, canFree, false);
 			// this should free the vnode when it's still unused
+		// SPDX-SnippetEnd
 	}
 
 	unused_vnodes_check_done();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Frees unused vnodes that nobody has used for kUnusedVnodeIdleTime, as
+	long as more than kMaxUnusedVnodes are unused. Unlike free_unused_vnodes(),
+	this does not wait for memory to run low: one walk over a large tree would
+	otherwise keep a vnode (and the file system's node and file cache objects)
+	for each entry it looked at until then, which on a machine with lots of
+	memory is never (airos-works/haiku#284).
+	A vnode whose file cache still holds pages is kept: freeing it would throw
+	those pages away too, and they are left to the page daemon. It goes to the
+	end of the list to be looked at again later.
+*/
+static void
+free_idle_unused_vnodes()
+{
+	static const uint32 kMaxExaminedPerRun = 4096;
+
+	const uint32 now = unused_vnode_clock();
+
+	for (uint32 i = 0; i < kMaxExaminedPerRun; i++) {
+		ReadLocker vnodesReadLocker(sVnodeLock);
+
+		// get the first (least recently used) node, if it has been unused
+		// long enough
+		rw_lock_read_lock(&sHotVnodesLock);
+		InterruptsSpinLocker unusedVnodesLocker(sUnusedVnodesLock);
+		struct vnode* vnode = NULL;
+		if (sUnusedVnodes > kMaxUnusedVnodes) {
+			vnode = sUnusedVnodeList.First();
+			if (vnode != NULL && now - vnode->unused_since < kUnusedVnodeIdleTime)
+				vnode = NULL;
+		}
+		unusedVnodesLocker.Unlock();
+		rw_lock_read_unlock(&sHotVnodesLock);
+
+		if (vnode == NULL)
+			break;
+
+		AutoLocker<Vnode> nodeLocker(vnode);
+
+		// still unused and not touched since (see free_unused_vnodes())
+		if (vnode != sUnusedVnodeList.First())
+			continue;
+
+		ASSERT(!vnode->IsBusy() && vnode->ref_count == 0);
+
+		if (vnode->cache != NULL && vnode->cache->page_count > 0) {
+			ReadLocker hotReadLocker(sHotVnodesLock);
+			InterruptsSpinLocker unusedLocker(sUnusedVnodesLock);
+			sUnusedVnodeList.Remove(vnode);
+			vnode->unused_since = now;
+			sUnusedVnodeList.Add(vnode);
+			continue;
+		}
+
+		// grab a reference
+		inc_vnode_ref_count(vnode);
+		vnode_used(vnode);
+
+		nodeLocker.Unlock();
+		vnodesReadLocker.Unlock();
+
+		dec_vnode_ref_count(vnode, true, false);
+			// this frees the vnode when it is still unused
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*!	\brief Thread that frees vnodes.
@@ -1412,12 +1646,26 @@ free_unused_vnodes(int32 level)
 static status_t
 vnode_undertaker(void*)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	static const bigtime_t kIdleCheckInterval = 10000000;
+	bigtime_t nextIdleCheck = system_time() + kIdleCheckInterval;
+	// SPDX-SnippetEnd
+
 	while (true) {
 		{
 			ConditionVariableEntry entry;
 			sVnodeUndertakerCondition.Add(&entry);
-			if (sToBeFreedVnodes.IsEmpty() && atomic_get(&sFreeUnusedVnodes) == 0)
-				entry.Wait();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			bigtime_t timeout = nextIdleCheck - system_time();
+			if (sToBeFreedVnodes.IsEmpty() && atomic_get(&sFreeUnusedVnodes) == 0
+				&& timeout > 0) {
+				entry.Wait(B_RELATIVE_TIMEOUT, timeout);
+			}
+			// SPDX-SnippetEnd
 		}
 
 		while (true) {
@@ -1432,6 +1680,15 @@ vnode_undertaker(void*)
 
 		if (atomic_get_and_set(&sFreeUnusedVnodes, 0) != 0)
 			free_unused_vnodes();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (system_time() >= nextIdleCheck) {
+			free_idle_unused_vnodes();
+			nextIdleCheck = system_time() + kIdleCheckInterval;
+		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1544,11 +1801,14 @@ free_unused_vnodes()
 
 
 static void
-vnode_low_resource_handler(void* /*data*/, uint32 resources, int32 level)
+vnode_low_resource_handler(void* /*data*/, uint32, int32)
 {
 	TRACE(("vnode_low_resource_handler(level = %" B_PRId32 ")\n", level));
 
-	free_unused_vnodes(level);
+	// In order to not block the low resource manager, we don't free
+	// unused vnodes here, but notify the undertaker to do so.
+	atomic_add(&sFreeUnusedVnodes, 1);
+	sVnodeUndertakerCondition.NotifyAll();
 }
 
 
@@ -1653,11 +1913,71 @@ advisory_lock_intersects(struct advisory_lock* lock, struct flock* flock)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Cuts the range of \a flock out of the POSIX lock \a lock, which must
+	intersect it. Sets \a removeLock when nothing of \a lock is left. When the
+	range lies inside \a lock, the part behind it becomes a new lock in
+	\a locking. \a flock must be normalized.
+*/
+static status_t
+cut_advisory_lock(struct advisory_locking* locking, struct advisory_lock* lock,
+	struct flock* flock, bool& removeLock)
+{
+	removeLock = false;
+
+	bool startsBefore = false;
+	bool endsBeyond = false;
+	if (flock != NULL) {
+		startsBefore = lock->start < flock->l_start;
+		endsBeyond = lock->end > flock->l_start - 1 + flock->l_len;
+	}
+
+	if (!startsBefore && !endsBeyond) {
+		// lock is completely contained in flock
+		removeLock = true;
+	} else if (startsBefore && !endsBeyond) {
+		// cut the end of the lock
+		lock->end = flock->l_start - 1;
+	} else if (!startsBefore && endsBeyond) {
+		// cut the start of the lock
+		lock->start = flock->l_start + flock->l_len;
+	} else {
+		// divide the lock into two locks
+		struct advisory_lock* secondLock = new(std::nothrow) advisory_lock;
+		if (secondLock == NULL)
+			return B_NO_MEMORY;
+
+		secondLock->bound_to = lock->bound_to;
+		secondLock->team = lock->team;
+		secondLock->session = lock->session;
+		secondLock->start = flock->l_start + flock->l_len;
+		// the second part keeps the old end, so take it before the cut
+		secondLock->end = lock->end;
+		secondLock->shared = lock->shared;
+		lock->end = flock->l_start - 1;
+
+		locking->locks.Add(secondLock);
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Tests whether acquiring a lock would block.
 */
 static status_t
 test_advisory_lock(struct vnode* vnode, struct flock* flock)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remember the asked type: a read lock does not collide with another
+	// read lock, and the reply below overwrites l_type.
+	const bool askShared = flock->l_type == F_RDLCK;
+	// SPDX-SnippetEnd
 	flock->l_type = F_UNLCK;
 
 	struct advisory_locking* locking = get_advisory_locking(vnode);
@@ -1672,7 +1992,11 @@ test_advisory_lock(struct vnode* vnode, struct flock* flock)
 
 		 if (lock->team != team && advisory_lock_intersects(lock, flock)) {
 			// locks do overlap
-			if (flock->l_type != F_RDLCK || !lock->shared) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!askShared || !lock->shared) {
+			// SPDX-SnippetEnd
 				// collision
 				flock->l_type = lock->shared ? F_RDLCK : F_WRLCK;
 				flock->l_whence = SEEK_SET;
@@ -1714,45 +2038,19 @@ release_advisory_lock(struct vnode* vnode, struct io_context* context,
 			removeLock = true;
 		} else if (lock->bound_to == context
 				&& advisory_lock_intersects(lock, flock)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// Remove POSIX locks
-			bool endsBeyond = false;
-			bool startsBefore = false;
-			if (flock != NULL) {
-				startsBefore = lock->start < flock->l_start;
-				endsBeyond = lock->end > flock->l_start - 1 + flock->l_len;
+			status_t status = cut_advisory_lock(locking, lock, flock,
+				removeLock);
+			if (status != B_OK) {
+				// TODO: we should probably revert the locks we already
+				// changed... (ie. allocate upfront)
+				put_advisory_locking(locking);
+				return status;
 			}
-
-			if (!startsBefore && !endsBeyond) {
-				// lock is completely contained in flock
-				removeLock = true;
-			} else if (startsBefore && !endsBeyond) {
-				// cut the end of the lock
-				lock->end = flock->l_start - 1;
-			} else if (!startsBefore && endsBeyond) {
-				// cut the start of the lock
-				lock->start = flock->l_start + flock->l_len;
-			} else {
-				// divide the lock into two locks
-				struct advisory_lock* secondLock = new advisory_lock;
-				if (secondLock == NULL) {
-					// TODO: we should probably revert the locks we already
-					// changed... (ie. allocate upfront)
-					put_advisory_locking(locking);
-					return B_NO_MEMORY;
-				}
-
-				lock->end = flock->l_start - 1;
-
-				secondLock->bound_to = context;
-				secondLock->team = lock->team;
-				secondLock->session = lock->session;
-				// values must already be normalized when getting here
-				secondLock->start = flock->l_start + flock->l_len;
-				secondLock->end = lock->end;
-				secondLock->shared = lock->shared;
-
-				locking->locks.Add(secondLock);
-			}
+			// SPDX-SnippetEnd
 		}
 
 		if (removeLock) {
@@ -1876,6 +2174,46 @@ acquire_advisory_lock(struct vnode* vnode, io_context* context,
 		return B_NO_MEMORY;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (descriptor == NULL) {
+		// POSIX: the new lock replaces what this team already holds in its
+		// range, so a write lock can become a read lock and the other way
+		// around.
+		bool changed = false;
+		LockList::Iterator ownIterator = locking->locks.GetIterator();
+		while (ownIterator.HasNext()) {
+			struct advisory_lock* ownLock = ownIterator.Next();
+			if (ownLock->bound_to != boundTo
+				|| !advisory_lock_intersects(ownLock, flock)) {
+				continue;
+			}
+
+			bool removeLock;
+			status = cut_advisory_lock(locking, ownLock, flock, removeLock);
+			if (status != B_OK) {
+				delete lock;
+				if (changed)
+					release_sem_etc(locking->wait_sem, 1, B_RELEASE_ALL);
+				put_advisory_locking(locking);
+				return status;
+			}
+
+			changed = true;
+			if (removeLock) {
+				ownIterator.Remove();
+				delete ownLock;
+			}
+		}
+
+		// whoever waits may get the range now
+		if (changed)
+			release_sem_etc(locking->wait_sem, 1, B_RELEASE_ALL);
+	}
+
+	// SPDX-SnippetEnd
+
 	lock->bound_to = boundTo;
 	lock->team = team_get_current_team_id();
 	lock->session = thread_get_current_thread()->team->session_id;
@@ -1981,6 +2319,15 @@ replace_vnode_if_disconnected(struct fs_mount* mount,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void disconnect_shared_fd(struct file_descriptor* descriptor);
+static struct file_descriptor* disconnect_team_fds(Team* team,
+	struct fs_mount* mount, struct vnode* vnodeToDisconnect);
+// SPDX-SnippetEnd
+
+
 /*!	Disconnects all file descriptors that are associated with the
 	\a vnodeToDisconnect, or if this is NULL, all vnodes of the specified
 	\a mount object.
@@ -1996,45 +2343,21 @@ static void
 disconnect_mount_or_vnode_fds(struct fs_mount* mount,
 	struct vnode* vnodeToDisconnect)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// iterate over all teams and peek into their file descriptors
 	TeamListIterator teamIterator;
 	while (Team* team = teamIterator.Next()) {
 		BReference<Team> teamReference(team, true);
-		TeamLocker teamLocker(team);
 
-		// lock the I/O context
-		io_context* context = team->io_context;
-		if (context == NULL)
-			continue;
-		WriteLocker contextLocker(context->lock);
-
-		teamLocker.Unlock();
-
-		replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->root,
-			sRoot, true);
-		replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->cwd,
-			sRoot, false);
-
-		for (uint32 i = 0; i < context->table_size; i++) {
-			struct file_descriptor* descriptor = context->fds[i];
-			if (descriptor == NULL || (descriptor->open_mode & O_DISCONNECTED) != 0)
-				continue;
-
-			inc_fd_ref_count(descriptor);
-
-			// if this descriptor points at this mount, we
-			// need to disconnect it to be able to unmount
-			struct vnode* vnode = fd_vnode(descriptor);
-			if (vnodeToDisconnect != NULL) {
-				if (vnode == vnodeToDisconnect)
-					disconnect_fd(descriptor);
-			} else if ((vnode != NULL && vnode->mount == mount)
-				|| (vnode == NULL && descriptor->u.mount == mount))
-				disconnect_fd(descriptor);
-
+		while (struct file_descriptor* descriptor = disconnect_team_fds(team,
+				mount, vnodeToDisconnect)) {
+			disconnect_shared_fd(descriptor);
 			put_fd(descriptor);
 		}
 	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2068,6 +2391,106 @@ get_root_vnode(bool kernel)
 	inc_vnode_ref_count(sRoot);
 	return sRoot;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_fd_of(struct file_descriptor* descriptor, struct fs_mount* mount,
+	struct vnode* vnodeToDisconnect)
+{
+	struct vnode* vnode = fd_vnode(descriptor);
+	if (vnodeToDisconnect != NULL)
+		return vnode == vnodeToDisconnect;
+	if (vnode != NULL)
+		return vnode->mount == mount;
+	return descriptor->u.mount == mount;
+}
+
+
+/*!	Disconnects \a descriptor in every slot of every team that has it, after a
+	fork() or a dup(). Each slot has its own list of those who wait for it. The
+	caller has a reference to the descriptor and must not have an I/O context
+	locked. That reference keeps the descriptor's ops until all lists are empty.
+*/
+static void
+disconnect_shared_fd(struct file_descriptor* descriptor)
+{
+	TeamListIterator teamIterator;
+	while (Team* team = teamIterator.Next()) {
+		BReference<Team> teamReference(team, true);
+		TeamLocker teamLocker(team);
+
+		io_context* context = team->io_context;
+		if (context == NULL)
+			continue;
+		WriteLocker contextLocker(context->lock);
+
+		teamLocker.Unlock();
+
+		for (uint32 i = 0; i < context->table_size; i++) {
+			if (context->fds[i] == descriptor)
+				disconnect_fd(context, i);
+		}
+	}
+}
+
+
+/*!	Disconnects the descriptors of \a team that belong to the vnode or the
+	mount. Returns a descriptor that has other slots too, with a reference, or
+	NULL when the team is done. The next call looks at every slot again: the
+	table was unlocked, and a dup2() can have moved a descriptor to a lower one.
+*/
+static struct file_descriptor*
+disconnect_team_fds(Team* team, struct fs_mount* mount,
+	struct vnode* vnodeToDisconnect)
+{
+	TeamLocker teamLocker(team);
+
+	// lock the I/O context
+	io_context* context = team->io_context;
+	if (context == NULL)
+		return NULL;
+	WriteLocker contextLocker(context->lock);
+
+	teamLocker.Unlock();
+
+	replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->root,
+		sRoot, true);
+	replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->cwd,
+		sRoot, false);
+
+	for (uint32 i = 0; i < context->table_size; i++) {
+		struct file_descriptor* descriptor = context->fds[i];
+		if (descriptor == NULL)
+			continue;
+
+		inc_fd_ref_count(descriptor);
+
+		if ((descriptor->open_mode & O_DISCONNECTED) != 0) {
+			// A put_fd() that read the mode just before this was set does not
+			// close it. This one does, when nobody uses it anymore.
+			put_fd(descriptor);
+			continue;
+		}
+
+		// if this descriptor points at this mount, we
+		// need to disconnect it to be able to unmount
+		if (is_fd_of(descriptor, mount, vnodeToDisconnect)) {
+			// Here first: the team may not be in the list of teams anymore, and
+			// a fork() must not hand the descriptor on.
+			disconnect_fd(context, i);
+			if (atomic_get(&descriptor->open_count) > 1)
+				return descriptor;
+		}
+
+		put_fd(descriptor);
+	}
+
+	return NULL;
+}
+// SPDX-SnippetEnd
 
 
 /*!	\brief Gets the directory path and leaf name for a given path.
@@ -2183,6 +2606,35 @@ entry_ref_to_vnode(dev_t mountID, ino_t directoryID, const char* name,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the target of a symlink, to follow it. \a buffer has
+	\c B_PATH_NAME_LENGTH bytes, and is a string afterwards.
+	A file system returns the length of the target, without the null. When the
+	target does not fit, that is the length of the whole target, or what was
+	copied. So one that fills the buffer is too long, also when the file system
+	ended the string there: a part of a path could be another file.
+*/
+static status_t
+read_link_target(struct vnode* vnode, char* buffer)
+{
+	if (!HAS_FS_CALL(vnode, read_symlink))
+		return B_BAD_VALUE;
+
+	size_t size = B_PATH_NAME_LENGTH;
+	status_t status = FS_CALL(vnode, read_symlink, buffer, &size);
+	if (status != B_OK)
+		return status;
+
+	if (size >= B_PATH_NAME_LENGTH)
+		return B_NAME_TOO_LONG;
+	buffer[size] = '\0';
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Looks up the entry with name \a name in the directory represented by \a dir
 	and returns the respective vnode.
 	On success a reference to the vnode is acquired for the caller.
@@ -2191,11 +2643,14 @@ static status_t
 lookup_dir_entry(struct vnode* dir, const char* name, struct vnode** _vnode)
 {
 	ino_t id;
-	bool missing;
 
-	if (dir->mount->entry_cache.Lookup(dir->id, name, id, missing)) {
-		return missing ? B_ENTRY_NOT_FOUND
-			: get_vnode(dir->device, id, _vnode, true, false);
+	if (dir->mount->entry_cache.Lookup(dir->id, name, id)) {
+		if (id < 0)
+			return B_ENTRY_NOT_FOUND;
+		if (get_vnode(dir->device, id, _vnode, true, false) == B_OK)
+			return B_OK;
+
+		// If getting the cached node failed, fall back to a regular lookup.
 	}
 
 	status_t status = FS_CALL(dir, lookup, name, &id);
@@ -2329,20 +2784,15 @@ vnode_path_to_vnode(struct vnode* start, char* path, bool traverseLeafLink,
 			if ((count + 1) > B_MAX_SYMLINKS)
 				return B_LINK_LIMIT;
 
-			size_t bufferSize = B_PATH_NAME_LENGTH;
 			char* buffer = (char*)object_cache_alloc(sPathNameCache, 0);
 			if (buffer == NULL)
 				return B_NO_MEMORY;
 
-			if (HAS_FS_CALL(nextVnode, read_symlink)) {
-				bufferSize--;
-				status = FS_CALL(nextVnode.Get(), read_symlink, buffer, &bufferSize);
-				// null-terminate
-				if (status >= 0 && bufferSize < B_PATH_NAME_LENGTH)
-					buffer[bufferSize] = '\0';
-			} else
-				status = B_BAD_VALUE;
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = read_link_target(nextVnode.Get(), buffer);
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				object_cache_free(sPathNameCache, buffer, 0);
 				return status;
@@ -3192,6 +3642,18 @@ fd_is_file(struct file_descriptor* descriptor)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+fd_is_regular_file(struct file_descriptor* descriptor)
+{
+	return descriptor->ops == &sFileOps
+		&& S_ISREG(descriptor->u.vnode->Type());
+}
+// SPDX-SnippetEnd
+
+
 static int
 get_new_fd(struct fd_ops* ops, struct fs_mount* mount, struct vnode* vnode,
 	void* cookie, int openMode, bool kernel)
@@ -3310,15 +3772,13 @@ normalize_path(char* path, size_t pathSize, bool traverseLink, bool kernel)
 		}
 
 		// read link
-		if (HAS_FS_CALL(fileVnode, read_symlink)) {
-			size_t bufferSize = B_PATH_NAME_LENGTH - 1;
-			error = FS_CALL(fileVnode.Get(), read_symlink, path, &bufferSize);
-			if (error != B_OK)
-				return error;
-			if (bufferSize < B_PATH_NAME_LENGTH)
-				path[bufferSize] = '\0';
-		} else
-			return B_BAD_VALUE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		error = read_link_target(fileVnode.Get(), path);
+		if (error != B_OK)
+			return error;
+		// SPDX-SnippetEnd
 	}
 
 	return B_LINK_LIMIT;
@@ -4258,7 +4718,15 @@ put_vnode(fs_volume* volume, ino_t vnodeID)
 		return B_BAD_VALUE;
 	}
 
-	dec_vnode_ref_count(vnode, false, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The file system expects the vnode to be gone when this returns, if this was
+	// the last reference. Not so in the hook that is told about finished I/O,
+	// see do_iterative_fd_io_finish().
+	const bool reenter = thread_get_current_thread()->io_finished_hooks == 0;
+	dec_vnode_ref_count(vnode, false, reenter);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -4497,7 +4965,10 @@ entry_cache_add(dev_t mountID, ino_t dirID, const char* name, ino_t nodeID)
 		return B_BAD_VALUE;
 	locker.Unlock();
 
-	return mount->entry_cache.Add(dirID, name, nodeID, false);
+	// Missing nodes should only be added via add_missing.
+	ASSERT(nodeID >= 0);
+
+	return mount->entry_cache.Add(dirID, name, nodeID);
 }
 
 
@@ -4512,7 +4983,7 @@ entry_cache_add_missing(dev_t mountID, ino_t dirID, const char* name)
 		return B_BAD_VALUE;
 	locker.Unlock();
 
-	return mount->entry_cache.Add(dirID, name, -1, true);
+	return mount->entry_cache.Add(dirID, name, -1);
 }
 
 
@@ -5341,6 +5812,11 @@ vfs_new_io_context(const io_context* parentContext, bool purgeCloseOnExec)
 	memset(context, 0, sizeof(io_context));
 	context->ref_count = 1;
 	rw_lock_init(&context->lock, "I/O context");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	B_INITIALIZE_SPINLOCK(&context->select_infos_lock);
+	// SPDX-SnippetEnd
 
 	WriteLocker contextLocker(context->lock);
 	ReadLocker parentLocker;
@@ -5693,6 +6169,11 @@ vfs_init(kernel_args* args)
 		panic("vfs_init: error creating vnode hash table\n");
 
 	sVnodeUndertakerCondition.Init(NULL, "vnode undertaker");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sUnmountFinishedCondition.Init(NULL, "unmount finished");
+	// SPDX-SnippetEnd
 	thread_id vnodeUndertaker = spawn_kernel_thread(vnode_undertaker, "vnode undertaker",
 		B_NORMAL_PRIORITY, NULL);
 	if (vnodeUndertaker < 0)
@@ -5796,6 +6277,16 @@ open_vnode(struct vnode* vnode, int openMode, bool kernel)
 	status_t status = check_open_mode(vnode, openMode);
 	if (status != B_OK)
 		return status;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With O_NOTRAVERSE this can be a symlink. It has no contents to cut, and a
+	// file system can have its target where a file has its block numbers. (Not
+	// in check_open_mode(): the attributes of a symlink can be cut.)
+	if ((openMode & O_TRUNC) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	void* cookie;
 	status = FS_CALL(vnode, open, openMode, &cookie);
@@ -6119,13 +6610,21 @@ file_close(struct file_descriptor* descriptor)
 		status = FS_CALL(vnode, close, descriptor->cookie);
 	}
 
-	if (status == B_OK) {
-		// remove all outstanding locks for this team
-		if (HAS_FS_CALL(vnode, release_lock))
-			status = FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
-		else
-			status = release_advisory_lock(vnode, NULL, descriptor, NULL);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remove all outstanding locks for this team, also after an error: the
+	// descriptor is gone either way, and nobody else could remove them.
+	if (HAS_FS_CALL(vnode, release_lock))
+		FS_CALL(vnode, release_lock, descriptor->cookie, NULL);
+	else
+		release_advisory_lock(vnode, NULL, descriptor, NULL);
+
+	// Only for a file that could be written the error says that data is lost.
+	// Several drivers return one for a close() that went well.
+	if (!S_ISREG(vnode->Type()) || (descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_OK;
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -6152,8 +6651,6 @@ file_read(struct file_descriptor* descriptor, off_t pos, void* buffer,
 
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
 
 	return FS_CALL(vnode, read, descriptor->cookie, pos, buffer, length);
 }
@@ -6169,8 +6666,12 @@ file_write(struct file_descriptor* descriptor, off_t pos, const void* buffer,
 
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (!HAS_FS_CALL(vnode, write))
 		return B_READ_ONLY_DEVICE;
@@ -6184,10 +6685,14 @@ file_vector_io(struct file_descriptor* descriptor, off_t pos,
 	const struct iovec *vecs, int count, bool write)
 {
 	struct vnode* vnode = descriptor->u.vnode;
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (write && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (pos == -1)
 		return B_UNSUPPORTED;
@@ -6368,6 +6873,9 @@ file_select(struct file_descriptor* descriptor, uint8 event,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static status_t
 file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync)
@@ -6379,6 +6887,44 @@ file_deselect(struct file_descriptor* descriptor, uint8 event,
 
 	return FS_CALL(vnode, deselect, descriptor->cookie, event, sync);
 }
+
+
+/*!	All of \a events at once where that is possible: for FIFOs and pipes,
+	and for a file system without a select() hook, which file_select() would
+	report ready event by event. Other nodes are selected per event through
+	the file system's hook (airos-works/haiku#227).
+*/
+static status_t
+file_select_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync, uint16* _selected)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, select)) {
+		events &= ~SELECT_OUTPUT_ONLY_FLAGS;
+		if (events != 0)
+			notify_select_events((select_info*)sync, events);
+		*_selected = 0;
+		return B_OK;
+	}
+
+	return fifo_select_events(vnode, descriptor->cookie, events, sync,
+		_selected);
+}
+
+
+static status_t
+file_deselect_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, deselect))
+		return B_OK;
+
+	return fifo_deselect_events(vnode, descriptor->cookie, events, sync);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -6642,6 +7188,41 @@ dir_rewind(struct file_descriptor* descriptor)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether something is mounted on the entry \a name of \a directory.
+	remove_vnode() refuses such a folder, but a file system calls that when the
+	entry is gone already. So the VFS has to ask first.
+	With \a from and \a fromName, the entry that will be renamed to it, it is no
+	obstacle when both are the same node: then only the case of the name changes.
+*/
+static bool
+r5_is_mount_point(struct vnode* directory, const char* name,
+	struct vnode* from = NULL, const char* fromName = NULL)
+{
+	if (!HAS_FS_CALL(directory, lookup))
+		return false;
+
+	struct vnode* vnode;
+	if (lookup_dir_entry(directory, name, &vnode) != B_OK)
+		return false;
+	VnodePutter putter(vnode);
+
+	if (!vnode->IsCovered())
+		return false;
+	if (from == NULL)
+		return true;
+
+	struct vnode* fromVnode;
+	if (lookup_dir_entry(from, fromName, &fromVnode) != B_OK)
+		return true;
+	VnodePutter fromPutter(fromVnode);
+	return fromVnode != vnode;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dir_remove(int fd, char* path, bool kernel)
 {
@@ -6677,6 +7258,13 @@ dir_remove(int fd, char* path, bool kernel)
 	status = fd_and_path_to_dir_vnode(fd, path, directory, name, kernel);
 	if (status != B_OK)
 		return status;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_mount_point(directory.Get(), name))
+		return B_BUSY;
+	// SPDX-SnippetEnd
 
 	if (HAS_FS_CALL(directory, remove_dir))
 		status = FS_CALL(directory.Get(), remove_dir, name);
@@ -6758,6 +7346,7 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 		case F_SETFL:
 		{
 			// Set file descriptor open mode
+			WriteLocker contextLocker(context->lock);
 
 			// we only accept changes to certain flags
 			const int32 modifiableFlags = O_APPEND | O_NONBLOCK;
@@ -6773,10 +7362,15 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 
 			if (status == B_OK) {
 				// update this descriptor's open_mode field
-				descriptor->open_mode = (descriptor->open_mode
-					& ~modifiableFlags) | argument;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Another team can disconnect a shared descriptor meanwhile: that
+				// flag must stay (#6341).
+				atomic_and(&descriptor->open_mode, ~modifiableFlags | argument);
+				atomic_or(&descriptor->open_mode, argument);
+				// SPDX-SnippetEnd
 			}
-
 			break;
 		}
 
@@ -6790,6 +7384,18 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 		case F_DUPFD_CLOFORK:
 		{
 			WriteLocker contextLocker(context->lock);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Another thread can have closed it since get_fd(): a new slot must
+			// not open it again (#6341).
+			if ((uint32)fd >= context->table_size
+				|| context->fds[fd] != descriptor.Get()
+				|| (descriptor->open_mode & O_DISCONNECTED) != 0) {
+				status = B_FILE_ERROR;
+				break;
+			}
+			// SPDX-SnippetEnd
 			status = new_fd_etc(context, descriptor.Get(), (int)argument);
 			if (status >= 0) {
 				if (op == F_DUPFD_CLOEXEC)
@@ -6892,6 +7498,91 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes back what is modified in the file cache of \a vnode, also what the
+	page writer is writing at this time, or what a program is reading: the
+	fsync() hook of a file system skips those pages, and cannot wait for them
+	with its locks held.
+	The caller must have a reference to the vnode and must not hold any file
+	system lock.
+	\param useHook Call the fsync() hook of the file system after that, for the
+		rest of its work. It can also flush the write cache of the drive
+		(exFAT), so it comes when the pages are there. It is called after an
+		error, too: exFAT then commits the part of the file that is written.
+	\param failures When to give up on the pages, see PageWriteFailures; can be
+		\c NULL.
+*/
+static status_t
+write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
+	PageWriteFailures* failures)
+{
+	status_t status = B_OK;
+	if (vnode->cache != NULL)
+		status = vnode->cache->WriteBack(failures);
+	if (!useHook || status == B_INTERRUPTED)
+		return status;
+
+	status_t hookStatus = FS_CALL(vnode, fsync, dataOnly);
+	return status != B_OK ? status : hookStatus;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a flush that failed says that data is lost. Many drives have no
+	cache, and devices that are not a disk do not know the call. They say that
+	in all kinds of ways.
+*/
+static bool
+is_lost_data_error(status_t status)
+{
+	switch (status) {
+		case B_IO_ERROR:
+		case B_TIMED_OUT:
+		case B_DEV_TIMEOUT:
+		case B_DEV_NOT_READY:
+		case B_DEV_BAD_DRIVE_NUM:
+		case B_DEV_UNREADABLE:
+		case B_DEV_RECALIBRATE_ERROR:
+		case B_DEV_SEEK_ERROR:
+		case B_DEV_READ_ERROR:
+		case B_DEV_WRITE_ERROR:
+		case B_DEV_CRC_ERROR:
+			return true;
+	}
+	return false;
+}
+
+
+static bool
+is_device(struct vnode* vnode)
+{
+	return S_ISCHR(vnode->Type()) || S_ISBLK(vnode->Type());
+}
+
+
+/*!	fsync() for a device. What was written to a disk is there already, or in the
+	write cache of the drive. The file system that has the device cannot do
+	this in its fsync() hook, as that does not get the cookie.
+*/
+static status_t
+sync_device(struct file_descriptor* descriptor)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+	if (!HAS_FS_CALL(vnode, ioctl))
+		return B_OK;
+
+	status_t status = FS_CALL(vnode, ioctl, descriptor->cookie,
+		B_FLUSH_DRIVE_CACHE, NULL, 0);
+	return is_lost_data_error(status) ? status : B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 common_sync(int fd, bool dataOnly, bool kernel)
 {
@@ -6903,13 +7594,113 @@ common_sync(int fd, bool dataOnly, bool kernel)
 		return B_FILE_ERROR;
 
 	status_t status;
-	if (HAS_FS_CALL(vnode, fsync))
-		status = FS_CALL(vnode, fsync, dataOnly);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (descriptor->ops == &sFileOps && is_device(vnode))
+		status = sync_device(descriptor.Get());
+	else if (HAS_FS_CALL(vnode, fsync))
+		status = write_back_vnode(vnode, true, dataOnly, NULL);
 	else
 		status = B_UNSUPPORTED;
+	// SPDX-SnippetEnd
 
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	To be called before something is written to \a descriptor. Returns the end
+	of the file, which vfs_sync_after_write() needs, or 0 when it does not.
+*/
+off_t
+vfs_sync_write_start(struct file_descriptor* descriptor)
+{
+	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
+		|| descriptor->ops != &sFileOps) {
+		return 0;
+	}
+
+	VMCache* cache = descriptor->u.vnode->cache;
+	if (cache == NULL)
+		return 0;
+	AutoLocker<VMCache> locker(cache);
+	return cache->virtual_end;
+}
+
+
+/*!	To be called after something was written to \a descriptor. If it was opened
+	with O_SYNC or O_DSYNC, this only returns when that is on the disk, as far
+	as fsync() or fdatasync() of the file system sees to that.
+	\param pos Where it was written. Not used with O_APPEND: the file system
+		chooses the place itself then.
+	\param oldEnd What vfs_sync_write_start() returned before the write.
+	\param length The number of bytes that were written.
+*/
+status_t
+vfs_sync_after_write(struct file_descriptor* descriptor, off_t pos,
+	off_t oldEnd, size_t length)
+{
+	if ((descriptor->open_mode & (O_SYNC | O_DSYNC)) == 0
+		|| descriptor->ops != &sFileOps) {
+		return B_OK;
+	}
+
+	struct vnode* vnode = descriptor->u.vnode;
+	if (is_device(vnode)) {
+		return sync_device(descriptor);
+	}
+	if (!S_ISREG(vnode->Type()))
+		return B_OK;
+
+	const bool dataOnly = (descriptor->open_mode & O_SYNC) == 0;
+	const bool hasHook = HAS_FS_CALL(vnode, fsync);
+
+	status_t status;
+	do {
+		status = B_OK;
+		VMCache* cache = vnode->cache;
+		if (cache != NULL && !cache->temporary) {
+			// Only wait for the pages of this write, not for all those of a
+			// large file.
+			AutoLocker<VMCache> locker(cache);
+			off_t from = 0;
+			off_t to = cache->virtual_end;
+			if ((descriptor->open_mode & O_APPEND) != 0) {
+				// Somebody else can have changed the end in the meantime, then
+				// it is not known where this write went.
+				if (to - oldEnd == (off_t)length)
+					from = oldEnd;
+			} else if (pos >= 0 && to - pos >= (off_t)length) {
+				// The file system fills the gap between the old end and this
+				// write with zeros, and they belong to it.
+				from = min_c(pos, oldEnd);
+				to = pos + length;
+			}
+			status = vm_page_write_back_range(cache, from >> PAGE_SHIFT,
+				(to + B_PAGE_SIZE - 1) >> PAGE_SHIFT);
+		}
+		if (hasHook && status != B_INTERRUPTED) {
+			// also after an error, see write_back_vnode()
+			status_t hookStatus = FS_CALL(vnode, fsync, dataOnly);
+			if (status == B_OK && hookStatus != B_UNSUPPORTED)
+				status = hookStatus;
+		}
+		// Only exFAT stops for a signal, while it fills a gap with zeros. It
+		// goes on where it was. The write itself is done, so the signal can
+		// wait until this is, unless it ends the thread.
+	} while (status == B_INTERRUPTED
+		&& !thread_is_interrupted(thread_get_current_thread(),
+			B_KILL_CAN_INTERRUPT));
+
+	// With B_INTERRUPTED the syscall would start again, and a file that is
+	// appended to would get the data twice.
+	return status == B_INTERRUPTED ? B_IO_ERROR : status;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -7149,6 +7940,13 @@ common_rename(int fd, char* path, int newFD, char* newPath, bool kernel)
 		return B_BAD_VALUE;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_mount_point(toVnode.Get(), toName, fromVnode.Get(), fromName))
+		return B_BUSY;
+	// SPDX-SnippetEnd
+
 	if (HAS_FS_CALL(fromVnode, rename))
 		status = FS_CALL(fromVnode.Get(), rename, fromName, toVnode.Get(), toName);
 	else
@@ -7184,10 +7982,19 @@ common_write_stat(struct file_descriptor* descriptor, const struct stat* stat,
 	FUNCTION(("common_write_stat(vnode = %p, stat = %p, statMask = %d)\n",
 		vnode, stat, statMask));
 
-	if ((descriptor->open_mode & O_RWMASK) == O_RDONLY
-		&& (statMask & B_STAT_SIZE) != 0) {
-		return B_BAD_VALUE;
+	if ((statMask & B_STAT_SIZE) != 0) {
+		if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+			return B_BAD_VALUE;
+		if (stat->st_size < 0)
+			return B_BAD_VALUE;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & B_STAT_SIZE) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	if (!HAS_FS_CALL(vnode, write_stat))
 		return B_READ_ONLY_DEVICE;
@@ -7227,6 +8034,16 @@ common_path_write_stat(int fd, char* path, bool traverseLeafLink,
 		NULL, kernel);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size of a symlink is that of its target.
+	if ((statMask & B_STAT_SIZE) != 0 && S_ISLNK(vnode->Type()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
+	if ((statMask & B_STAT_SIZE) != 0 && stat->st_size < 0)
+		return B_BAD_VALUE;
 
 	if (HAS_FS_CALL(vnode, write_stat))
 		status = FS_CALL(vnode.Get(), write_stat, stat, statMask);
@@ -7432,6 +8249,9 @@ attr_read(struct file_descriptor* descriptor, off_t pos, void* buffer,
 	FUNCTION(("attr_read: buf %p, pos %" B_PRIdOFF ", len %p = %ld\n", buffer,
 		pos, length, *length));
 
+	if ((descriptor->open_mode & O_RWMASK) == O_WRONLY)
+		return B_BAD_VALUE;
+
 	if (!HAS_FS_CALL(vnode, read_attr))
 		return B_UNSUPPORTED;
 
@@ -7447,6 +8267,9 @@ attr_write(struct file_descriptor* descriptor, off_t pos, const void* buffer,
 
 	FUNCTION(("attr_write: buf %p, pos %" B_PRIdOFF ", len %p\n", buffer, pos,
 		length));
+
+	if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_BAD_VALUE;
 
 	if (!HAS_FS_CALL(vnode, write_attr))
 		return B_UNSUPPORTED;
@@ -7505,6 +8328,9 @@ attr_read_stat(struct file_descriptor* descriptor, struct stat* stat)
 
 	FUNCTION(("attr_read_stat: stat 0x%p\n", stat));
 
+	if ((descriptor->open_mode & O_RWMASK) == O_WRONLY)
+		return B_BAD_VALUE;
+
 	if (!HAS_FS_CALL(vnode, read_attr_stat))
 		return B_UNSUPPORTED;
 
@@ -7519,6 +8345,13 @@ attr_write_stat(struct file_descriptor* descriptor, const struct stat* stat,
 	struct vnode* vnode = descriptor->u.vnode;
 
 	FUNCTION(("attr_write_stat: stat = %p, statMask %d\n", stat, statMask));
+
+	if ((statMask & B_STAT_SIZE) != 0) {
+		if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+			return B_BAD_VALUE;
+		if (stat->st_size < 0)
+			return B_BAD_VALUE;
+	}
 
 	if (!HAS_FS_CALL(vnode, write_attr_stat))
 		return B_READ_ONLY_DEVICE;
@@ -8308,6 +9141,62 @@ err1:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+add_unfinished_unmount(unfinished_unmount* unmount, dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unmount->volume = volume;
+	unmount->next = sUnfinishedUnmounts;
+	sUnfinishedUnmounts = unmount;
+}
+
+
+static void
+remove_unfinished_unmount(unfinished_unmount* unmount)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	unfinished_unmount** link = &sUnfinishedUnmounts;
+	while (*link != unmount)
+		link = &(*link)->next;
+	*link = unmount->next;
+
+	sUnmountFinishedCondition.NotifyAll();
+}
+
+
+/*!	Waits until another thread that is unmounting \a volume is done, so that
+	its disk can be taken out. The caller must not hold sMountOpLock: the other
+	thread can need it once more.
+*/
+static void
+wait_for_unfinished_unmount(dev_t volume)
+{
+	MutexLocker locker(sUnfinishedUnmountsLock);
+	while (true) {
+		unfinished_unmount* unmount = sUnfinishedUnmounts;
+		while (unmount != NULL && unmount->volume != volume)
+			unmount = unmount->next;
+		if (unmount == NULL)
+			return;
+
+		sUnmountFinishedCondition.Wait(&sUnfinishedUnmountsLock);
+	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+// SPDX-License-Identifier: MIT
+// How long a forced unmount waits for the last users of the volume, after it
+// has closed their files.
+static const bigtime_t kForcedUnmountTimeout = 10 * 1000000LL;
+// SPDX-SnippetEnd
+
+
 static status_t
 fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 {
@@ -8324,43 +9213,77 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 			return B_ENTRY_NOT_FOUND;
 	}
 
-	// sync() first, so there's less to write during teardown
-	err = fs_sync(path != NULL ? pathVnode->device : mountID);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0)
-	// SPDX-SnippetEnd
-		return err;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	if (err != B_OK) {
-		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
-			" (%s), continuing forced unmount\n",
-			path != NULL ? pathVnode->device : mountID, strerror(err));
+	if (path != NULL) {
+		// Do not keep the reference while waiting for sMountOpLock. When a stick
+		// is pulled out, the system unmounts the volume itself. It holds that
+		// lock, and waits until nobody has a reference to the root (#6127).
+		const bool isMountPoint
+			= pathVnode->mount->root_vnode == pathVnode.Get();
+		mountID = pathVnode->device;
+		pathVnode.Unset();
+		if (!isMountPoint)
+			return B_BAD_VALUE;
 	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file system that is read-only already, because its disk refused writes,
+	// cannot write what is left, now or later. Refusing the unmount would not
+	// save anything. A damaged FAT volume is read-only too, but can still write.
+	struct fs_info info;
+	const bool readOnly = fs_read_info(mountID, &info) == B_OK
+		&& (info.flags & B_FS_IS_READONLY) != 0
+		&& (info.flags & R5_FS_STILL_WRITES_BACK) == 0;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// sync() first, so there's less to write during teardown. A forced
+	// unmount goes on when that fails: the device may be gone, and then
+	// nothing will ever be written (airos-works/haiku#222).
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	PageWriteFailures failures;
+	err = fs_sync(mountID, &failures);
+	const bool syncFailed = err != B_OK;
 	// SPDX-SnippetEnd
 
 	RecursiveLocker mountOpLocker(sMountOpLock);
 	ReadLocker mountLocker(sMountLock);
 
-	mount = find_mount(path != NULL ? pathVnode->device : mountID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mount = find_mount(mountID);
 	if (mount == NULL) {
-		panic("fs_unmount: find_mount() failed on root vnode @%p of mount\n",
-			pathVnode.Get());
+		// Somebody else unmounted it while we waited, so the error of our sync
+		// says nothing. With a path, we know that it was mounted before. Its
+		// file system can still be writing, and the disk must stay until then.
+		mountLocker.Unlock();
+		mountOpLocker.Unlock();
+		if (path == NULL)
+			return B_BAD_VALUE;
+		wait_for_unfinished_unmount(mountID);
+		return B_OK;
 	}
 
 	mountLocker.Unlock();
 
-	if (path != NULL) {
-		if (mount->root_vnode != pathVnode.Get()) {
-			// not mountpoint
-			return B_BAD_VALUE;
-		}
-
-		pathVnode.Unset();
+	if (syncFailed) {
+		if ((flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
+			return err;
+		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
+			" (%s), unmounting anyway\n", mountID, strerror(err));
 	}
+	// SPDX-SnippetEnd
 
 	// if the volume is associated with a partition, lock the device of the
 	// partition as long as we are unmounting
@@ -8394,16 +9317,40 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	WriteLocker vnodesWriteLocker(&sVnodeLock);
 
 	bool disconnectedDescriptors = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+	// SPDX-License-Identifier: MIT
+	bigtime_t waitEnd = 0;
+	bool giveUp = false;
+	// When a disk or its medium is gone, KPartition::UninitializeContents()
+	// takes the partition as unmounted, whatever we return. A volume that stays
+	// mounted could be mounted or initialized a second time then, so keep
+	// waiting for its last user.
+	const bool mayGiveUp = (flags & B_UNMOUNT_BUSY_PARTITION) == 0;
+	// SPDX-SnippetEnd
 
 	while (true) {
 		bool busy = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+		// SPDX-License-Identifier: MIT
+		// tell what is in the way, but not with every try
+		const bool print = !disconnectedDescriptors || giveUp;
+		// SPDX-SnippetEnd
 
 		// cycle through the list of vnodes associated with this mount and
 		// make sure all of them are not busy or have refs on them
 		VnodeList::Iterator iterator = mount->vnodes.GetIterator();
 		while (struct vnode* vnode = iterator.Next()) {
 			if (vnode->IsBusy()) {
-				dprintf("fs_unmount(): inode %" B_PRIdINO " is busy\n", vnode->id);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+				// SPDX-License-Identifier: MIT
+				if (print) {
+					dprintf("fs_unmount(): inode %" B_PRIdINO " is busy\n",
+						vnode->id);
+				}
+				// SPDX-SnippetEnd
 				busy = true;
 				break;
 			}
@@ -8419,7 +9366,17 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 				refCount--;
 
 			if (refCount != 0) {
-				dprintf("fs_unmount(): inode %" B_PRIdINO " is still referenced\n", vnode->id);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (print) {
+					dprintf("fs_unmount(): inode %" B_PRIdINO " is still "
+						"referenced (volume %" B_PRIdDEV "%s, %" B_PRId32
+						" too many)\n", vnode->id, mount->id,
+						vnode == mount->root_vnode ? ", its root" : "",
+						refCount);
+				}
+				// SPDX-SnippetEnd
 				// there are still vnodes in use on this mount, so we cannot
 				// unmount yet
 				busy = true;
@@ -8434,11 +9391,38 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 			return B_BUSY;
 
 		if (disconnectedDescriptors) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+			// SPDX-License-Identifier: MIT
+			if (giveUp) {
+				// The volume is still used by something that is not an open
+				// file: a program that was started from it, a file that is
+				// mapped, or a volume that is mounted in it. Let it be used
+				// again, instead of keeping everyone else from mounting
+				// anything. The files stay closed, and programs that had their
+				// current directory on the volume stay moved to "/".
+				mount->unmounting = false;
+				return B_BUSY;
+			}
+			// SPDX-SnippetEnd
+
 			// wait a bit until the last access is finished, and then try again
 			vnodesWriteLocker.Unlock();
-			snooze(100000);
-			// TODO: if there is some kind of bug that prevents the ref counts
-			// from getting back to zero, this will fall into an endless loop...
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+			// SPDX-License-Identifier: MIT
+			status_t status = snooze_etc(100000, B_SYSTEM_TIMEBASE,
+				B_RELATIVE_TIMEOUT | (mayGiveUp ? B_KILL_CAN_INTERRUPT : 0));
+			giveUp = mayGiveUp
+				&& (status == B_INTERRUPTED || system_time() >= waitEnd);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Look again: a descriptor can have come from another team after
+			// this one was done, or have missed its close (#6341).
+			disconnect_mount_or_vnode_fds(mount, NULL);
+			// SPDX-SnippetEnd
 			vnodesWriteLocker.Lock();
 			continue;
 		}
@@ -8453,9 +9437,21 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 		disconnect_mount_or_vnode_fds(mount, NULL);
 		disconnectedDescriptors = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 pm-rxtech
+		// SPDX-License-Identifier: MIT
+		waitEnd = system_time() + kForcedUnmountTimeout;
+		// SPDX-SnippetEnd
 
 		vnodesWriteLocker.Lock();
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mount->write_back_failed = syncFailed;
+	mount->device_gone = failures.IsDiskGone();
+	// SPDX-SnippetEnd
 
 	// We can safely continue. Mark all of the vnodes busy and this mount
 	// structure in unmounting state. Also undo the vnode covers/covered_by
@@ -8537,6 +9533,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	add_vnode_to_mount_list(mount->root_vnode, mount);
 	mount->root_vnode = NULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	unfinished_unmount unfinished;
+	add_unfinished_unmount(&unfinished, mount->id);
+	// SPDX-SnippetEnd
+
 	// remove the mount structure from the hash table
 	rw_lock_write_lock(&sMountLock);
 	sMountsTable->Remove(mount);
@@ -8544,25 +9547,55 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 	mountOpLocker.Unlock();
 
-	FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The volume is gone after this, whatever the file system says. An error is
+	// not returned, because the caller would take the volume for mounted. What
+	// was written before is safe: fs_sync() above said so.
+	err = FS_MOUNT_CALL_NO_PARAMS(mount, unmount);
+	if (err != B_OK && !syncFailed) {
+		dprintf("fs_unmount(): the last writes to dev %" B_PRId32 " failed: "
+			"%s\n", mount->id, strerror(err));
+	}
+	// SPDX-SnippetEnd
 	notify_unmount(mount->id);
 
 	// dereference the partition and mark it unmounted
 	if (partition) {
 		partition->SetVolumeID(-1);
 
-		if (mount->owns_file_device)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (mount->owns_file_device) {
+			// This unmounts what else is mounted from the image, and must not
+			// do that with the device locked. Being busy, it is not mounted
+			// again meanwhile.
+			partition->SetBusy(true);
+			writeLocker.Unlock();
 			KDiskDeviceManager::Default()->DeleteFileDevice(partition->ID());
+		}
+		// SPDX-SnippetEnd
 		partition->Unregister();
 	}
 
 	delete mount;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	remove_unfinished_unmount(&unfinished);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
-fs_sync(dev_t device)
+fs_sync(dev_t device, PageWriteFailures* failures)
+// SPDX-SnippetEnd
 {
 	struct fs_mount* mount;
 	status_t status = get_mount(device, &mount);
@@ -8575,6 +9608,20 @@ fs_sync(dev_t device)
 	marker.SetRemoved(true);
 
 	// First, synchronize all file caches
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t pagesStatus = B_OK;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One object for all files: when the disk is gone, the first ones find out,
+	// and the others are not tried. A shutdown waits for this.
+	PageWriteFailures ownFailures;
+	if (failures == NULL)
+		failures = &ownFailures;
+	// SPDX-SnippetEnd
 
 	while (true) {
 		WriteLocker locker(sVnodeLock);
@@ -8625,8 +9672,20 @@ fs_sync(dev_t device)
 
 		locker.Unlock();
 
-		if (vnode->cache != NULL && !vnode->IsRemoved())
-			vnode->cache->WriteModified();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (vnode->cache != NULL && !vnode->IsRemoved()
+			&& !failures->IsDiskGone()) {
+			// (a page that cannot be written makes it an error: an unmount
+			// then fails unless it is forced, its vnode would lose it)
+			status_t writeStatus = write_back_vnode(vnode, false, true,
+				failures);
+			if (writeStatus != B_OK && pagesStatus == B_OK)
+				pagesStatus = writeStatus;
+		}
+		// SPDX-SnippetEnd
 
 		put_vnode(vnode);
 	}
@@ -8634,10 +9693,24 @@ fs_sync(dev_t device)
 	// Let the file systems do their synchronizing work
 	if (HAS_FS_MOUNT_CALL(mount, sync))
 		status = FS_MOUNT_CALL_NO_PARAMS(mount, sync);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		status = pagesStatus;
+	// SPDX-SnippetEnd
 
 	// Finally, flush the underlying device's write cache (if possible.)
-	if (mount->partition != NULL && mount->partition->Device() != NULL)
-		ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mount->partition != NULL && mount->partition->Device() != NULL
+		&& ioctl(mount->partition->Device()->FD(), B_FLUSH_DRIVE_CACHE) != 0) {
+		const status_t flushStatus = errno;
+		if (status == B_OK && is_lost_data_error(flushStatus))
+			status = flushStatus;
+	}
+	// SPDX-SnippetEnd
 
 	put_mount(mount);
 	return status;
@@ -8881,6 +9954,11 @@ status_t
 _kern_sync(void)
 {
 	// Note: _kern_sync() is also called from _user_sync()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t firstError = B_OK;
+	// SPDX-SnippetEnd
 	int32 cookie = 0;
 	dev_t device;
 	while ((device = next_dev(&cookie)) >= 0) {
@@ -8888,11 +9966,33 @@ _kern_sync(void)
 		if (status != B_OK && status != B_BAD_VALUE) {
 			dprintf("sync: device %" B_PRIdDEV " couldn't sync: %s\n", device,
 				strerror(status));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (firstError == B_OK)
+				firstError = status;
+			// SPDX-SnippetEnd
 		}
 	}
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return firstError;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	sync() for one volume. */
+status_t
+vfs_sync_volume(dev_t device)
+{
+	return fs_sync(device);
+}
+// SPDX-SnippetEnd
 
 
 dev_t
@@ -10049,12 +11149,19 @@ _user_remove_dir(int fd, const char* userPath)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// What _user_read_link() gives at most: the longest target that Linux makes.
+static const size_t kMaxLinkLength = 4096;
+
+
 status_t
 _user_read_link(int fd, const char* userPath, char* userBuffer,
 	size_t* userBufferSize)
 {
-	KPath pathBuffer, linkBuffer;
-	if (pathBuffer.InitCheck() != B_OK || linkBuffer.InitCheck() != B_OK)
+	KPath pathBuffer;
+	if (pathBuffer.InitCheck() != B_OK)
 		return B_NO_MEMORY;
 
 	size_t bufferSize;
@@ -10064,7 +11171,6 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 		return B_BAD_ADDRESS;
 
 	char* path = pathBuffer.LockBuffer();
-	char* buffer = linkBuffer.LockBuffer();
 
 	if (userPath) {
 		if (!IS_USER_ADDRESS(userPath))
@@ -10072,14 +11178,25 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 		status_t status = user_copy_name(path, userPath, B_PATH_NAME_LENGTH);
 		if (status != B_OK)
 			return status;
-
-		if (bufferSize > B_PATH_NAME_LENGTH)
-			bufferSize = B_PATH_NAME_LENGTH;
 	}
+
+	// Some file systems have targets of more than B_PATH_NAME_LENGTH. Nothing
+	// can follow those, but a program can still read and copy them.
+	const size_t userSize = bufferSize;
+	if (bufferSize > kMaxLinkLength)
+		bufferSize = kMaxLinkLength;
+	char* buffer = (char*)malloc(max_c(bufferSize, 1));
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter bufferDeleter(buffer);
 
 	size_t newBufferSize = bufferSize;
 	status_t status = common_read_link(fd, userPath ? path : NULL, buffer,
 		&newBufferSize, false);
+	// The length can be more than fits, but then the buffer of the program has
+	// to be the reason for it. It takes the rest for filled in otherwise.
+	if (userSize > bufferSize && newBufferSize > bufferSize)
+		newBufferSize = bufferSize;
 
 	// we also update the bufferSize in case of errors
 	// (the real length will be returned in case of B_BUFFER_OVERFLOW)
@@ -10095,6 +11212,7 @@ _user_read_link(int fd, const char* userPath, char* userBuffer,
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -10390,6 +11508,15 @@ _user_write_stat(int fd, const char* userPath, bool traverseLeafLink,
 	// clear additional stat fields
 	if (statSize < sizeof(struct stat))
 		memset((uint8*)&stat + statSize, 0, sizeof(struct stat) - statSize);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With this flag a file is made longer without zeros in the new part, so a
+	// program could read there what was in deleted files. BFile::SetSize()
+	// asks for it. Only the kernel may, for its swap file.
+	statMask &= ~B_STAT_SIZE_INSECURE;
+	// SPDX-SnippetEnd
 
 	status_t status;
 

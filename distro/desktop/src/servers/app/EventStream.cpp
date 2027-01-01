@@ -15,6 +15,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5TouchEvents.h>
 #include <R5AdminWire.h>
 // SPDX-SnippetEnd
 
@@ -28,6 +29,11 @@
 
 EventStream::EventStream()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fEventTimeout = B_INFINITE_TIMEOUT;
+// SPDX-SnippetEnd
 }
 
 
@@ -177,13 +183,43 @@ InputServerStream::R5UpdateScreens(const BMessage& update)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+EventStream::R5TouchTarget(int32 serial, int32 target)
+{
+}
+
+
+void
+InputServerStream::R5TouchTarget(int32 serial, int32 target)
+{
+	BMessage answer(B_R5_TOUCH_TARGET);
+	answer.AddInt32("serial", serial);
+	answer.AddInt32("target", target);
+	// This is the event loop: when input_server does not take it at once, the
+	// filter goes on without an answer.
+	r5_admin_wire_post(fAdminPort, fInputServer.Team(), &answer, 5000);
+}
+// SPDX-SnippetEnd
+
+
 bool
 InputServerStream::GetNextEvent(BMessage** _event)
 {
 	while (fEvents.IsEmpty()) {
 		// wait for new events
 		BMessage* event;
-		status_t status = _MessageFromPort(&event);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+		status_t status = _MessageFromPort(&event, fEventTimeout);
+		if (status == B_TIMED_OUT) {
+			*_event = NULL;
+			return true;
+		}
+// SPDX-SnippetEnd
 		if (status == B_OK) {
 			if (event->what == B_MOUSE_MOVED)
 				fLatestMouseMoved = event;

@@ -54,8 +54,7 @@ class BView;
 // draws in its location bar. R5_ICON_HOME is the house Tracker draws
 // on the home folder. Those bytes are unmodified Tracker HVIF.
 // R5_ICON_UNLOCKED is Haiku's Action_Login (open lock). R5_ICON_LOCKED
-// is Haiku's Action_Logout (closed lock). None of these pictures
-// includes the preferences wrench. About R5 does not use this header.
+// is Haiku's Action_Logout (closed lock).
 enum r5_icon {
 	R5_ICON_BACK = 1,
 	R5_ICON_FORWARD = 2,
@@ -72,11 +71,14 @@ enum r5_icon {
 	// Added 10 Dec 2026: the standard folders of a person's home
 	// (docs/ICONS.md, "Standard folder icons"). Haiku's folder with a Haiku
 	// icon as the badge, made by scripts/generate-user-folder-icons.py.
-	// Downloads keeps Tracker's own folder icon.
+	// Downloads is Tracker's own folder icon.
 	R5_ICON_DOCUMENTS_FOLDER = 10,
 	R5_ICON_PICTURES_FOLDER = 11,
 	R5_ICON_VIDEOS_FOLDER = 12,
-	R5_ICON_MUSIC_FOLDER = 13
+	R5_ICON_MUSIC_FOLDER = 13,
+	// Added 23 Dec 2026: the folder for everyone on this computer
+	// (R5_SHARED_FOLDER_PATH in R5Admin.h), with two people on it.
+	R5_ICON_SHARED_FOLDER = 14
 };
 
 
@@ -99,7 +101,7 @@ BBitmap* r5_mime_icon_bitmap(const char* type, float side);
 // Makes `button` a square of `buttonHeight` and draws the icon inside
 // it, with the same outer height as a text button on that row. The
 // label is left as the caller set it. An empty label keeps the icon
-// centered. These calls do not draw the preferences wrench.
+// centered.
 status_t r5_button_set_icon(BButton* button, r5_icon which,
 	float buttonHeight);
 status_t r5_button_set_vector(BButton* button, const uint8* data,
@@ -111,7 +113,7 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type,
 
 // Draws the open lock when `locked` is false, and the closed lock when
 // `locked` is true. Same square and height as r5_button_set_icon().
-// The label is left as the caller set it. No preferences wrench.
+// The label is left as the caller set it.
 status_t r5_button_set_lock(BButton* button, bool locked,
 	float buttonHeight);
 
@@ -190,7 +192,40 @@ enum r5_glyph {
 	// The marks of a message in Sendan's list (docs/design/MAIL.md): a
 	// paperclip for an attachment, a flag for a flagged message.
 	R5_GLYPH_PAPERCLIP = 50,
-	R5_GLYPH_FLAG = 51
+	R5_GLYPH_FLAG = 51,
+	// The glyph row of the game Doubles (docs/design/DOUBLES.md), for any
+	// game: a square board of 3 x 3 cells (the board size), a cup (the
+	// high scores), and three dots in a row (more). Undo and new game are
+	// R5_GLYPH_UNDO and R5_GLYPH_RELOAD.
+	R5_GLYPH_GRID = 52,
+	R5_GLYPH_TROPHY = 53,
+	R5_GLYPH_MORE = 54,
+	// The glyph row of Sudoku (docs/design/SUDOKU.md), for any game: a
+	// pencil on the slant (notes) and a light bulb (a hint; Patience
+	// uses it too).
+	R5_GLYPH_PENCIL = 55,
+	R5_GLYPH_LIGHT_BULB = 56,
+	// An upright playing card with a diamond pip (the moves in Patience,
+	// docs/design/PATIENCE.md).
+	R5_GLYPH_CARD = 57,
+	// Two people, one in front of the other (Switch user in the Deskbar
+	// menu, docs/design/DESKBAR-MENU.md).
+	R5_GLYPH_PEOPLE = 58,
+	// The list of "Play on" (docs/design/CHROMECAST.md): a TV on its foot,
+	// a laptop (this computer) and a speaker box. The button of that window
+	// is R5_GLYPH_AIRPLAY.
+	R5_GLYPH_TV = 59,
+	R5_GLYPH_COMPUTER = 60,
+	R5_GLYPH_SPEAKER = 61,
+	// The buttons of a player (docs/design/mediaplayer-mockup): play and
+	// pause, the previous and the next one, full screen and back. Stop is
+	// R5_GLYPH_SQUARE.
+	R5_GLYPH_PLAY = 62,
+	R5_GLYPH_PAUSE = 63,
+	R5_GLYPH_PREVIOUS = 64,
+	R5_GLYPH_NEXT = 65,
+	R5_GLYPH_FULL_SCREEN = 66,
+	R5_GLYPH_LEAVE_FULL_SCREEN = 67
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's
@@ -241,8 +276,7 @@ void r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame,
 	r5_level_style style);
 
 // Added 30 Nov 2026 (issue #4725). Lays an overlay icon (HVIF `data` of
-// `size` bytes) over the lower right of `icon`, as Haiku lays the
-// preferences wrench over a preferences icon: rendered at `fraction` of the
+// `size` bytes) over the lower right of `icon`: rendered at `fraction` of the
 // icon's side (1.0: the whole icon, for an overlay drawn for that, such as
 // Haiku's Overlay_prefs) and blended in place with its alpha. `icon` must be
 // B_RGBA32. B_BAD_VALUE otherwise; the error of BIconUtils when the data
@@ -312,8 +346,7 @@ status_t r5_thumbnail_cache_directory(BPath& path, bool create);
 
 // Added 10 Dec 2026 (Settings, Online accounts). As
 // r5_icon_apply_overlay(), in the chosen corner: the Online accounts page
-// lays People over the lower left of the Locale globe, where the wrench
-// would be on the right. r5_icon_apply_overlay() is this call with
+// lays People over the lower left of the Locale globe. r5_icon_apply_overlay() is this call with
 // R5_ICON_CORNER_BOTTOM_RIGHT.
 enum r5_icon_corner {
 	R5_ICON_CORNER_TOP_LEFT		= 0,
@@ -324,6 +357,51 @@ enum r5_icon_corner {
 
 status_t r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data,
 	size_t size, float fraction, r5_icon_corner corner);
+
+
+// Added 24 Dec 2026 (display scaling, docs/design/SCALING.md, phase 3).
+
+// On a desktop larger than 100 % a bitmap is enlarged. A sharp picture is the
+// same picture made with more pixels, which app_server draws in the bitmap's
+// place. The bitmap keeps its size, so a layout and DrawBitmap() stay as they
+// are. Every call above that makes a bitmap gives it one, and so does
+// BIconUtils::GetVectorIcon(). These calls are for a picture a program makes
+// itself.
+
+// The sharp picture is shown as long as the bitmap has the pixels it had when
+// it got it. A program that writes into the bitmap afterwards shows what it
+// wrote, enlarged. A copy (new BBitmap(bitmap)) and an archive have none.
+
+// How much larger to make it: the largest scale of the screens in use, 1 at
+// 100 % and in a program without app_server. Cheap: no message. After
+// B_SCREEN_CHANGED, make the pictures again.
+float r5_sharp_scale();
+
+// Gives `bitmap` its sharp picture, after both were drawn: the same color
+// space, floorf(width * r5_sharp_scale()) by floorf(height * ...) pixels, and
+// neither with B_BITMAP_ACCEPTS_VIEWS. The call takes `sharp` over, also when
+// it fails. NULL takes the one it has away.
+status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp);
+
+// The sharp picture of `bitmap`, or NULL when it has none or was changed
+// since. It belongs to the bitmap; do not write into it.
+const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap);
+
+// Gives `to` a copy of the sharp picture of `from`, a bitmap with the same
+// pixels: after an ImportBits(), or after a change of the scale, when a
+// program made its icon again and keeps the bitmap other threads may be
+// drawing. B_BAD_VALUE when the pixels are not the same; then nothing changes.
+status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to);
+
+// A copy of `bitmap` with a copy of its sharp picture, or NULL. The caller
+// deletes it. For a view that keeps a bitmap of its own.
+BBitmap* r5_bitmap_copy(const BBitmap* bitmap);
+
+// As r5_bitmap_copy(), with `change` called for every pixel (blue, green, red,
+// alpha) of the copy and of its sharp picture: a gray or a faded icon.
+// B_RGBA32 only; NULL for another color space.
+BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap,
+	void (*change)(uint8* pixel, void* data), void* data);
 
 
 #endif

@@ -10,11 +10,11 @@ around each change, also outside the changed lines.
 | [#4915](https://github.com/r5-operating-system/r5os/pull/4915) | Tracker - folder sizes, rename many files at once, one question when a file is already there | 4 Dec 2026 |
 
 Method: the PR diffs were read with `gh pr diff`. The R5 sources were read on `main`
-at `394604ff865` in `distro/desktop/src/kits/tracker/`. Haiku's originals were read with
+at `5da6778c1b8` in `distro/desktop/src/kits/tracker/`. Haiku's originals were read with
 `git show HEAD:haiku/src/kits/tracker/<file>`. Nothing was built, booted or run. Quick
 Preview (#4921) and the icon grid are out of scope.
 
-Every line number below is in `distro/desktop/src/kits/tracker/` on `394604ff865`.
+Every line number below is in `distro/desktop/src/kits/tracker/` on `5da6778c1b8`.
 
 **Confirmed** means the whole path from the trigger to the result was followed in the
 code. **Plausible** means part of the path depends on behavior outside this tree (a

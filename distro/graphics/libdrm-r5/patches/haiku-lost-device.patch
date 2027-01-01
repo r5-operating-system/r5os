@@ -1,0 +1,29 @@
+--- a/amdgpu/amdgpu_device.c
++++ b/amdgpu/amdgpu_device.c
+@@ -40,6 +40,7 @@
+ #include "amdgpu_drm.h"
+ #include "amdgpu_internal.h"
+ #include "util_math.h"
++#include "r5_translate.h"
+ 
+ #define PTR_TO_UINT(x) ((unsigned)((intptr_t)(x)))
+ 
+@@ -205,9 +206,17 @@
+ 	}
+ 
+ 	if (deduplicate_device)
+-		for (dev = dev_list; dev; dev = dev->next)
++		for (dev = dev_list; dev; dev = dev->next) {
++#if defined(__HAIKU__) || defined(R5_HOST_TEST)
++			/* R5: a file that a GPU reset lost gets no new context.
++			 * Its device may stay (app_server never frees one), so
++			 * the next device takes the file it was given. */
++			if (r5_drm_file_lost(dev->fd))
++				continue;
++#endif
+ 			if (fd_compare(dev->fd, fd) == 0)
+ 				break;
++		}
+ 
+ 	if (dev) {
+ 		r = amdgpu_get_auth(dev->fd, &flag_authexist);

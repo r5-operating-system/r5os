@@ -187,11 +187,28 @@ send_syslog_message(syslog_context *context, int priority, const char *text,
 		message.message[length++] = '\n';
 
 	status_t status;
-	do {
-		// make sure the message gets sent (if there is a valid port)
-		status = write_port(port, SYSLOG_MESSAGE, &message,
-			offsetof(syslog_message, message) + length);
-	} while (status == B_INTERRUPTED);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	for (int attempt = 0; attempt < 2; attempt++) {
+		do {
+			// make sure the message gets sent (if there is a valid port)
+			status = write_port(port, SYSLOG_MESSAGE, &message,
+				offsetof(syslog_message, message) + length);
+		} while (status == B_INTERRUPTED);
+
+		if (status != B_BAD_PORT_ID)
+			break;
+
+		// The syslog daemon was restarted: the port we knew is gone. Ask
+		// for the new one once, or everything this team logs from now on
+		// would be lost.
+		sSystemLoggerPort = -1;
+		port = get_system_logger_port();
+		if (port < B_OK)
+			break;
+	}
+	// SPDX-SnippetEnd
 
 	if (status < B_OK && (options & LOG_CONS) != 0
 		&& (options & LOG_PERROR) == 0) {

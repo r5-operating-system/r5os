@@ -7,7 +7,8 @@
 - Secure Boot has to be off.
 - On most computers the processor does all the drawing. That works, just slower. The graphics card takes over only on selected hardware.
 - Wi-Fi works with some network cards, not all.
-- The installer can use a whole disk or the free space on one, but it can't shrink Windows yet. To install next to Windows, make free space in Windows first.
+- The installer can use a whole disk, or free space next to Windows. It can't shrink Windows yet, so make the free space in Windows first (Disk Management, Shrink Volume). R5 then adds its own start menu, which starts Windows after 10 seconds unless you pick R5.
+- If Windows uses BitLocker, have your recovery key ready. Windows may ask for it when it starts from R5's menu.
 - R5 can't update itself online yet. For a newer version, download the next release.
 - Some programs and settings aren't translated yet.
 

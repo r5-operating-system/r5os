@@ -153,14 +153,19 @@ choose_core(const ThreadData* threadData)
 			core = gCoreLoadHeap.PeekMinimum(index++);
 		} while (useMask && core != NULL && !core->CPUMask().Matches(mask));
 		if (core == NULL) {
-			coreLocker.Unlock();
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Keep the read lock across both heaps. The only core the
+			// thread can use might otherwise move from the high load heap
+			// to the one we have just searched.
+			// (NULL when no core has all of its CPUs idle)
 			core = choose_idle_core();
-			if (useMask && !core->CPUMask().Matches(mask))
+			if (core != NULL && useMask && !core->CPUMask().Matches(mask))
 				core = NULL;
+			// SPDX-SnippetEnd
 
 			if (core == NULL) {
-				coreLocker.Lock();
 				index = 0;
 				do {
 					core = gCoreHighLoadHeap.PeekMinimum(index++);
@@ -335,6 +340,8 @@ pack_irqs()
 {
 	SCHEDULER_ENTER_FUNCTION();
 
+	ReadSpinLocker coreLocker(gCoreHeapsLock);
+
 	CoreEntry* smallTaskCore = atomic_pointer_get(&sSmallTaskCore);
 	if (smallTaskCore == NULL)
 		return;
@@ -345,10 +352,12 @@ pack_irqs()
 		return;
 
 	// Avoid packing IRQs if it's not really going to change much.
-	if (thisCore->GetLoad() >= smallTaskCore->GetLoad()
-			|| (smallTaskCore->GetLoad() - thisCore->GetLoad()) < kLoadDifference) {
+	if (thisCore->CPUCount() != 0 && (thisCore->GetLoad() >= smallTaskCore->GetLoad()
+			|| (smallTaskCore->GetLoad() - thisCore->GetLoad()) < kLoadDifference)) {
 		return;
 	}
+
+	coreLocker.Unlock();
 
 	SpinLocker locker(cpu->irqs_lock);
 	irq_assignment* irq = cpu->irqs.First();

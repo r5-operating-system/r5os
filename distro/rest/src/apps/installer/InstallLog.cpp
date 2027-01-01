@@ -122,16 +122,17 @@ install_log(const char* format, ...)
 }
 
 
-/*!	Copies the log to the installation medium: the Desktop of the live
-	system's home, which is on the medium R5 runs from. Returns the path in
-	\a savedPath.
+/*!	Copies the log to \a folder. With NULL that is the installation medium:
+	the Desktop of the live system's home, which is on the medium R5 runs
+	from. Returns the path in \a savedPath.
 */
 status_t
-install_log_save_copy(BString& savedPath)
+install_log_save_copy(const char* folder, BString& savedPath)
 {
 	BAutolock _(sLogLock);
 	BPath path;
-	status_t status = find_directory(B_DESKTOP_DIRECTORY, &path, true);
+	status_t status = folder != NULL ? path.SetTo(folder)
+		: find_directory(B_DESKTOP_DIRECTORY, &path, true);
 	if (status != B_OK)
 		return status;
 	char name[64];
@@ -161,8 +162,9 @@ install_log_save_copy(BString& savedPath)
 		close(source);
 		return status;
 	}
+	// On a USB drive the person reads it on another computer, not as root.
 	int target = open(path.Path(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
-		| O_CLOEXEC, 0600);
+		| O_CLOEXEC, folder != NULL ? 0644 : 0600);
 	if (target < 0) {
 		status = errno;
 		close(source);

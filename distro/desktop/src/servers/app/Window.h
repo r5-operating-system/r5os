@@ -41,6 +41,7 @@ class Window;
 struct window_outline;
 struct window_outline_cache;
 struct window_outline_rect;
+struct r5_scale_map;
 // SPDX-SnippetEnd
 
 
@@ -165,18 +166,30 @@ public:
 			// the radius the program asked for. \a blended: the GPU mode.
 			void				GetOutline(window_outline* outline,
 									bool blended);
-			void				SetCornerRadius(float radius);
+			void				GetRealOutline(window_outline* outline,
+									const r5_scale_map& map);
+			// four radii, as window_corner::kind
+			void				SetCornerRadii(const float* radii);
+			void				GetFrameRadii(float* radii);
 			// the cut corners and the CPU rim of the outline now (empty
 			// for a square window), for a radius change (as ResizeBy())
 			void				GetOutlineCorners(BRegion* corners);
-			float				CornerRadius() const
-									{ return fCornerRadius; }
+			const float*		CornerRadii() const
+									{ return fCornerRadii; }
 			// The shadow a program asked for its own window
 			// (set_window_shadow(); 0: as the decorator gives it).
 			void				SetShadowKind(int32 kind)
 									{ fShadowKind = kind; }
 			int32				ShadowKind() const
 									{ return fShadowKind; }
+			// The message a program wants for a click on the tab of its own
+			// window (set_window_tab_button(); 0: an ordinary tab). The
+			// decorator then draws it as that of the active window, and
+			// nothing else of the window shows. The caller has all windows
+			// locked and rebuilds the clipping.
+			void				SetTabButton(uint32 what);
+			uint32				TabButton() const
+									{ return fTabButton; }
 			// The line along the outer edge, carried round the arc: the
 			// decorator's (Decorator::GetEdgeLine()), else the one the
 			// program asked for (set_window_edge_line()).
@@ -206,6 +219,30 @@ public:
 									{ return fTransitionShow; }
 			bigtime_t			TransitionHide() const
 									{ return fTransitionHide; }
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Display scaling: the id of the screen the window is drawn
+			// for (Desktop::_R5SetHome()), -1 without one, and the map to
+			// that screen's pixels. Written with all windows locked.
+			void				SetR5Home(int32 id) { fR5Home = id; }
+			int32				R5Home() const { return fR5Home; }
+			r5_scale_map		R5Map() const;
+			// The unit that lies on a whole pixel: the window's left top.
+			// Of a desktop window, which covers every screen, the main
+			// screen's, so that screen is drawn on its own grid.
+			BPoint				R5Anchor() const;
+			// Of a desktop window: the view that is all there is on the
+			// screen \a frame (R5_VIEW_BITMAP_OWN_SCREEN), or NULL.
+			View*				R5ScreenView(const BRect& frame) const;
+			// The edge of the screen this window keeps free (WorkArea.h);
+			// written with all windows locked.
+			void				SetReservedEdge(int32 edge, float margin);
+			int32				ReservedEdge() const
+									{ return fReservedEdge; }
+			float				ReservedMargin() const
+									{ return fReservedMargin; }
 // SPDX-SnippetEnd
 
 			void				ScrollViewBy(View* view, int32 dx, int32 dy);
@@ -354,6 +391,13 @@ public:
 			bool				IsNormal() const;
 
 			bool				HasModal() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A view gets the fingers and no mouse click: the window comes
+			// to the front as with one.
+			void				R5ActivateForTouch();
+			// SPDX-SnippetEnd
 
 			Window*				Frontmost(Window* first = NULL,
 									int32 workspace = -1);
@@ -422,6 +466,7 @@ protected:
 			const window_outline* _SteppedRim(rgb_color* color);
 			void				_DrawProgramRim();
 			bool				_OutlineBlended();
+			void				_KeepOnlyTab(BRegion* region);
 			void				_DecoratorShapeChanged();
 			void				_StackShapeChanged();
 // SPDX-SnippetEnd
@@ -433,6 +478,11 @@ protected:
 			// TODO: no fp rects anywhere
 			BRect				fFrame;
 			const ::Screen*		fScreen;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fR5Home;
+// SPDX-SnippetEnd
 
 			window_anchor		fAnchor[kListCount];
 
@@ -452,9 +502,11 @@ protected:
 			bool				fDrawableWarned;
 			// M13 step 4: how far the outline was moved to the left and up
 			BPoint				fOutlinesShift;
-			// The radius a program asked for (set_window_corner_radius()).
-			float				fCornerRadius;
+			// The radii a program asked for (set_window_corner_radii()), as
+			// window_corner::kind
+			float				fCornerRadii[4];
 			int32				fShadowKind;
+			uint32				fTabButton;
 			rgb_color			fEdgeColor;
 			float				fEdgeWidth;
 			int32				fTransitionEdge;
@@ -463,6 +515,12 @@ protected:
 			bigtime_t			fTransitionHide;
 			// the outline's regions, built once per shape (WindowOutline.h)
 			window_outline_cache* fOutlineCache;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fReservedEdge;
+			float				fReservedMargin;
 // SPDX-SnippetEnd
 
 			// Our part of the "global" dirty region (what needs to be redrawn).

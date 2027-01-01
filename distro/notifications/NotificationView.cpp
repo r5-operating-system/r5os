@@ -433,7 +433,16 @@ NotificationView::MouseDown(BPoint point)
 
 				for (int32 i = 0; i < fNotification->CountOnClickRefs(); i++)
 					refMsg.AddRef("refs", fNotification->OnClickRefAt(i));
-				messages.AddItem((void*)&refMsg);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Only when the notification names files: an empty
+				// B_REFS_RECEIVED made MediaPlayer say "None of the files you
+				// wanted to play appear to be media files" before it played
+				// the clicked file (Haiku ticket 18178, R5 #3009).
+				if (refMsg.HasRef("refs"))
+					messages.AddItem((void*)&refMsg);
+// SPDX-SnippetEnd
 
 				if (useArgv) {
 					int32 argc = fNotification->CountOnClickArgs() + 1;
@@ -801,7 +810,7 @@ NotificationView::_SetIcon(const BBitmap* icon)
 	delete fBitmap;
 	fBitmap = NULL;
 	if (icon != NULL)
-		fBitmap = new BBitmap(icon);
+		fBitmap = r5_bitmap_copy(icon);
 	else if (fNotification->SourceSignature() != NULL) {
 		// no icon in the message: the application's, as BNotification
 		// takes it from a running program
@@ -1112,26 +1121,8 @@ NotificationView::_DrawR5(BRect updateRect)
 
 	// the progress bar: track and fill, the theme's corners
 	if (fBarRect.IsValid()) {
-		float radius = std::min(look.tileRadius,
-			floorf((fBarRect.Height() + 1) / 2));
-		SetHighColor(faded(look.track, alpha));
-		if (radius > 0)
-			FillRoundRect(fBarRect, radius, radius);
-		else
-			FillRect(fBarRect);
-		float progress = std::max(0.0f, std::min(1.0f,
-			fNotification->Progress()));
-		if (progress > 0) {
-			BRect fill = fBarRect;
-			fill.right = fill.left + std::max(radius * 2,
-				floorf((fBarRect.Width() + 1) * progress)) - 1;
-			fill.right = std::min(fill.right, fBarRect.right);
-			SetHighColor(faded(look.fill, alpha));
-			if (radius > 0)
-				FillRoundRect(fill, radius, radius);
-			else
-				FillRect(fill);
-		}
+		draw_level_bar(this, fBarRect, fNotification->Progress(),
+			faded(look.track, alpha), faded(look.fill, alpha));
 	}
 	PopState();
 }

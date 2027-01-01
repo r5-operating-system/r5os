@@ -29,6 +29,14 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// between two attempts to queue a transfer
+static const bigtime_t kRetryDelay = 100000;
+// SPDX-SnippetEnd
+
+
 HIDDevice::HIDDevice(usb_device device, const usb_configuration_info *config,
 	size_t interfaceIndex, int32 quirkyIndex)
 	:	fStatus(B_NO_INIT),
@@ -289,6 +297,28 @@ HIDDevice::HIDDevice(usb_device device, const usb_configuration_info *config,
 	}
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (!hasFixedDescriptor
+		&& interface->descr->interface_subclass
+			== B_USB_HID_INTERFACE_BOOT_SUBCLASS) {
+		// The reports are parsed as the report descriptor has them. A boot
+		// interface the firmware left in boot protocol sends the short boot
+		// reports instead (the folio keyboard of the Lenovo X12 Detachable
+		// does, with its pointing devices then reading nothing but errors).
+		size_t actualLength;
+		status_t status = gUSBModule->send_request(device,
+			USB_REQTYPE_INTERFACE_OUT | USB_REQTYPE_CLASS,
+			B_USB_REQUEST_HID_SET_PROTOCOL, 1 /* report protocol */,
+			interfaceIndex, 0, NULL, &actualLength);
+		if (status != B_OK) {
+			TRACE("interface %" B_PRIuSIZE ": cannot select the report "
+				"protocol: %s\n", interfaceIndex, strerror(status));
+		}
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	_R5Start();
@@ -338,12 +368,34 @@ HIDDevice::Open(ProtocolHandler *handler, uint32 flags)
 status_t
 HIDDevice::Close(ProtocolHandler *handler)
 {
-	atomic_add(&fOpenCount, -1);
-	gUSBModule->cancel_queued_transfers(fInterruptPipe);
-		// This will wake up any listeners. Whether they should close or retry
-		// is handeled internally by the handlers.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only for the last one: the others still wait for this transfer, and a
+	// report that comes in while it is canceled would be lost (#6233). This
+	// wakes up any listeners. Whether they should close or retry is handled
+	// internally by the handlers.
+	if (atomic_add(&fOpenCount, -1) == 1)
+		gUSBModule->cancel_queued_transfers(fInterruptPipe);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets the listeners look whether they were closed. The transfer goes on, and
+	a report that one of them was just told about stays.
+*/
+void
+HIDDevice::WakeListeners()
+{
+	const uint8 count = fParser.CountReports(HID_REPORT_TYPE_INPUT);
+	for (uint8 i = 0; i < count; i++)
+		fParser.ReportAt(HID_REPORT_TYPE_INPUT, i)->WakeListeners();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -351,11 +403,22 @@ HIDDevice::Removed()
 {
 	fRemoved = true;
 	gUSBModule->cancel_queued_transfers(fInterruptPipe);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The stack ended the transfer before it told us. A listener that woke up
+	// then was refused another one, and waits for a transfer that is not there.
+	_SetReport(B_CANCELED, NULL, 0);
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-HIDDevice::MaybeScheduleTransfer(HIDReport*)
+HIDDevice::MaybeScheduleTransfer(HIDReport*, int32*, int32, int32)
+// SPDX-SnippetEnd
 {
 	if (fRemoved)
 		return ENODEV;
@@ -368,24 +431,76 @@ HIDDevice::MaybeScheduleTransfer(HIDReport*)
 	TRACE("scheduling interrupt transfer of %lu bytes\n", fTransferBufferSize);
 	status_t result = gUSBModule->queue_interrupt(fInterruptPipe,
 		fTransferBuffer, fTransferBufferSize, _TransferCallback, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result != B_OK) {
-		TRACE_ALWAYS("failed to schedule interrupt transfer 0x%08" B_PRIx32
-			"\n", result);
-		return result;
+		if (atomic_add(&fFailedTransfers, 1) == 0) {
+			TRACE_ALWAYS("failed to schedule interrupt transfer 0x%08" B_PRIx32
+				", trying again\n", result);
+		}
+
+		// The readers try again at once. Without a pause that takes a whole
+		// CPU, with a controller that no longer works for instance.
+		result = snooze_etc(kRetryDelay, B_SYSTEM_TIMEBASE,
+			B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
+		if (result != B_INTERRUPTED)
+			result = B_BUSY;
+
+		// Others can have started to wait for this transfer. They have to
+		// queue one as well. Under the lock: from the first line on another
+		// reader can queue a transfer, and its report must not be replaced by
+		// this "busy".
+		InterruptsSpinLocker locker(fReportLock);
+		atomic_set(&fTransferScheduled, 0);
+		fParser.SetReport(B_BUSY, NULL, 0);
+		locker.Unlock();
+		return fRemoved ? ENODEV : result;
 	}
 
+	atomic_set(&fFailedTransfers, 0);
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
 status_t
 HIDDevice::SendReport(HIDReport *report)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// SET_REPORT has the report type in the high byte of the value (1 input,
+	// 2 output, 3 feature): a feature report sent as an output report is one
+	// a touchpad never answers, and it stays a mouse.
+	uint8 type = 2;
+	if (report->Type() == HID_REPORT_TYPE_FEATURE)
+		type = 3;
+	else if (report->Type() == HID_REPORT_TYPE_INPUT)
+		type = 1;
+
+	// A device that numbers its reports expects the number first in the data.
+	uint8* data = report->CurrentReport();
+	size_t length = report->ReportSize();
+	uint8* buffer = NULL;
+	if (fParser.UsesReportIDs()) {
+		buffer = (uint8*)malloc(length + 1);
+		if (buffer == NULL)
+			return B_NO_MEMORY;
+		buffer[0] = report->ID();
+		memcpy(buffer + 1, data, length);
+		data = buffer;
+		length++;
+	}
+
 	size_t actualLength;
-	return gUSBModule->send_request(fDevice,
+	status_t result = gUSBModule->send_request(fDevice,
 		USB_REQTYPE_INTERFACE_OUT | USB_REQTYPE_CLASS,
-		B_USB_REQUEST_HID_SET_REPORT, 0x200 | report->ID(), fInterfaceIndex,
-		report->ReportSize(), report->CurrentReport(), &actualLength);
+		B_USB_REQUEST_HID_SET_REPORT, (type << 8) | report->ID(),
+		fInterfaceIndex, length, data, &actualLength);
+	free(buffer);
+	return result;
+	// SPDX-SnippetEnd
 }
 
 
@@ -426,11 +541,18 @@ HIDDevice::_TransferCallback(void *cookie, status_t status, void *data,
 	HIDDevice *device = (HIDDevice *)cookie;
 	if (status == B_DEV_STALLED && !device->fRemoved) {
 		// try clearing stalls right away, the report listeners will resubmit
-		gUSBModule->queue_request(device->fDevice,
-			USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
-			USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
-			device->fEndpointAddress, 0, NULL, _UnstallCallback, device);
-		return;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (without the request no callback comes, and they are told below)
+		if (gUSBModule->queue_request(device->fDevice,
+				USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+				USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+				device->fEndpointAddress, 0, NULL, _UnstallCallback, device)
+					== B_OK) {
+			return;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	atomic_set(&device->fTransferScheduled, 0);
@@ -452,8 +574,24 @@ HIDDevice::_TransferCallback(void *cookie, status_t status, void *data,
 		actualLength = device->_R5Translate(actualLength);
 	// SPDX-SnippetEnd
 
-	device->fParser.SetReport(status, device->fTransferBuffer, actualLength);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->_SetReport(status, device->fTransferBuffer, actualLength);
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+HIDDevice::_SetReport(status_t status, uint8* report, size_t length)
+{
+	InterruptsSpinLocker locker(fReportLock);
+	fParser.SetReport(status, report, length);
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

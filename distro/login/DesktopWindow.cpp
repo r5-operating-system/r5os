@@ -22,6 +22,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Wallpaper.h>
+
 #include "SignInBackground.h"
 // SPDX-SnippetEnd
 
@@ -45,6 +47,9 @@ DesktopWindow::DesktopWindow(BRect frame, bool editMode)
 	// The R5 Sign in background instead of the plain desktop color.
 	BView *desktop = new SignInBackground(Bounds());
 	AddChild(desktop);
+	desktop->SetResizingMode(B_FOLLOW_NONE);
+	fBackground = desktop;
+	_Layout();
 // SPDX-SnippetEnd
 
 	// load the shelf
@@ -74,6 +79,60 @@ DesktopWindow::~DesktopWindow()
 {
 	delete fDesktopShelf;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+DesktopWindow::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	_Layout();
+}
+
+
+/*!	app_server keeps a desktop window at the top left of the desktop, over
+	every screen (Desktop::MoveWindowBy()). So it covers all of them, as
+	Tracker's BDeskWindow and the installer's InstallBackdrop do. The
+	background is on the main screen and the others have the plain desktop
+	color.
+*/
+void
+DesktopWindow::_Layout()
+{
+	const int32 kMaxScreens = 8;
+		// As BDeskWindow's kR5MaxScreens.
+	BPrivate::r5_wallpaper_screen screens[kMaxScreens];
+	int32 count = BPrivate::r5_wallpaper_screens(screens, kMaxScreens);
+	if (count <= 0) {
+		screens[0].frame = BScreen(this).Frame();
+		count = 1;
+	}
+	BRect all = screens[0].frame;
+	for (int32 index = 1; index < count; index++)
+		all = all | screens[index].frame;
+	MoveTo(all.LeftTop());
+	ResizeTo(all.Width(), all.Height());
+
+	fBackground->MoveTo(screens[0].frame.LeftTop() - all.LeftTop());
+	fBackground->ResizeTo(screens[0].frame.Width(),
+		screens[0].frame.Height());
+
+	while (BView* child = fBackground->NextSibling()) {
+		child->RemoveSelf();
+		delete child;
+	}
+	const rgb_color color = BScreen(this).DesktopColor();
+	for (int32 index = 1; index < count; index++) {
+		BRect frame = screens[index].frame;
+		frame.OffsetBy(-all.left, -all.top);
+		BView* view = new BView(frame, "screen", B_FOLLOW_NONE, 0);
+		view->SetViewColor(color);
+		AddChild(view);
+	}
+}
+// SPDX-SnippetEnd
 
 
 bool

@@ -32,6 +32,11 @@ public:
 			void				SetDefaults();
 			void				Revert();
 			void				UpdateFonts();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				ApplySizes();
+// SPDX-SnippetEnd
 
 			bool				IsDefaultable();
 			bool				IsRevertable();
@@ -39,6 +44,12 @@ public:
 
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_SetLabelColumn();
+
+// SPDX-SnippetEnd
 			FontSelectionView*	fPlainView;
 			FontSelectionView*	fBoldView;
 			FontSelectionView*	fFixedView;

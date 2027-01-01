@@ -43,23 +43,22 @@ DataStream::~DataStream()
 }
 
 
-status_t
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t
 DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 {
 	if (pos < 0)
 		return B_BAD_VALUE;
-// SPDX-SnippetEnd
 	if (pos >= fSize) {
 		TRACE("FindBlock: offset larger than size\n");
 		return B_ENTRY_NOT_FOUND;
 	}
-	cluster_t cluster = fInode->StartCluster();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
+	const cluster_t first = fInode->StartCluster();
+	const bool contiguous = fInode->IsContiguous();
+	cluster_t cluster = first;
 	exfat_disk* disk = fVolume->Disk();
 	uint32 heap = disk->cluster_count + 1;
 	if (cluster < 2 || cluster > heap) {
@@ -69,26 +68,32 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 				" cluster %" B_PRIu32 " heap %" B_PRIu32 "\n",
 				fInode->ID(), pos, cluster, heap);
 		}
-	// SPDX-SnippetEnd
 		return B_BAD_DATA;
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	uint64 clusterIndex = (uint64)pos / kClusterSize;
 	uint64 within = (uint64)pos % kClusterSize;
-	if (fInode->IsContiguous()) {
+	// No file has more clusters than the volume. The size comes from the
+	// disk, so this also ends the walk of a chain that loops.
+	if (clusterIndex >= disk->cluster_count)
+		return B_BAD_DATA;
+	if (contiguous) {
 		uint64 next = (uint64)cluster + clusterIndex;
 		if (next < 2 || next > heap)
 			return B_BAD_DATA;
 		cluster = (cluster_t)next;
 	} else {
+		status_t chain = fInode->CheckChain();
+		if (chain != B_OK)
+			return chain;
 		uint64 from = 0;
 		cluster_t recalled = 0;
 		if (fInode->RecallChain(clusterIndex, recalled, from))
 			cluster = recalled;
 		for (uint64 step = from; step < clusterIndex; step++) {
-			cluster_t next = fInode->NextCluster(cluster);
+			cluster_t next;
+			status_t status = fInode->NextCluster(cluster, next);
+			if (status != B_OK)
+				return status;
 			if (next < 2 || next > heap)
 				return B_BAD_DATA;
 			cluster = next;
@@ -104,6 +109,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	// length in its last cluster. A FAT chain stops at the requested
 	// length (at most 1 MiB) instead of walking the rest of the file.
 	uint64 lastIndex = (uint64)(fSize - 1) / kClusterSize;
+	// A damaged entry can claim more clusters than there are behind the first.
+	if (contiguous && lastIndex > heap - first)
+		lastIndex = heap - first;
 	off_t clusterRest = (off_t)(kClusterSize - within);
 	off_t limit = maxRun;
 	if (limit <= 0 || limit > (off_t)(1024 * 1024))
@@ -114,14 +122,16 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		- within);
 	if (run > limit)
 		run = limit;
-	if (!fInode->IsContiguous()) {
+	if (!contiguous) {
 		run = clusterRest;
 		cluster_t current = cluster;
 		for (uint64 covered = clusterIndex; run < limit && covered < lastIndex;
 				covered++) {
-			cluster_t next = fInode->NextCluster(current);
-			if (next != (cluster_t)(current + 1) || next < 2 || next > heap)
+			cluster_t next;
+			if (fInode->NextCluster(current, next) != B_OK
+				|| next != (cluster_t)(current + 1) || next > heap) {
 				break;
+			}
 			current = next;
 			run += (off_t)kClusterSize;
 		}
@@ -130,7 +140,6 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		*_length = run;
 	TRACE("inode %" B_PRIdINO ": pos %" B_PRIdOFF ", %" B_PRIdOFF "\n",
 		fInode->ID(), pos, physical);
-	// SPDX-SnippetEnd
 	return B_OK;
 }
-
+// SPDX-SnippetEnd

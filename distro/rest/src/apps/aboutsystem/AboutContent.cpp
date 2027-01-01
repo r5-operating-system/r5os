@@ -412,11 +412,15 @@ InsertCopyrightEntries(HyperTextView* view, const TextColors& colors)
 
 	PackageCreditMap packageCredits;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	AddPackageCredit(packageCredits, PackageCredit("FFmpeg")
-		.SetCopyright(B_TRANSLATE(COPYRIGHT_STRING "2000-2019 Fabrice "
-			"Bellard, et al."))
-		.SetLicenses(kLGPLv21, kLGPLv2, NULL)
+		.SetCopyright(B_TRANSLATE(COPYRIGHT_STRING "2000-2026 Fabrice "
+			"Bellard and the FFmpeg developers."))
+		.SetLicense(kLGPLv21)
 		.SetURL("https://www.ffmpeg.org"));
+	// SPDX-SnippetEnd
 
 	AddPackageCredit(packageCredits, PackageCredit("AntiGrain Geometry")
 		.SetCopyright(B_TRANSLATE(COPYRIGHT_STRING "2002-2006 Maxim "

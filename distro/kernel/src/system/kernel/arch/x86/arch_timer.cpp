@@ -633,6 +633,9 @@ init_tsc_with_cpuid(kernel_args* args, uint32* conversionFactor)
 	const uint64 tscKhz = uint64(khz) * numerator / denominator;
 	if (tscKhz == 0)
 		return;
+	// The speed of the TSC, not leaf 0x16's base frequency: the deadline timer
+	// counts in it, and not every processor with leaf 0x15 has leaf 0x16.
+	gCPUClockSpeed = tscKhz * 1000;
 	// SPDX-SnippetEnd
 
 	// compute for microseconds as follows (1000000 << 32) / (tsc freq in Hz),
@@ -683,6 +686,7 @@ init_tsc_with_msr(kernel_args* args, uint32* conversionFactor)
 	const uint64 tscKhz = khz * numerator / denominator;
 	if (tscKhz == 0)
 		return;
+	gCPUClockSpeed = tscKhz * 1000;
 
 	dprintf("CPU: using TSC frequency from MSR %" B_PRIu64 "\n", tscKhz);
 	// SPDX-SnippetEnd
@@ -805,3 +809,15 @@ x86_init_tsc(kernel_args* args)
 	}
 #endif
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The timer in use, for the check before a sleep (r5_suspend.cpp). */
+const char*
+r5_timer_name(void)
+{
+	return sTimer != NULL ? sTimer->name : "missing";
+}
+// SPDX-SnippetEnd

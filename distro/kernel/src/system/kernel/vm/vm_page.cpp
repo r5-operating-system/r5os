@@ -897,6 +897,11 @@ dump_page_long(int argc, char **argv)
 	kprintf("busy_io:         %d\n", page->busy_io);
 	kprintf("accessed:        %d\n", page->accessed);
 	kprintf("modified:        %d\n", page->modified);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	kprintf("write_failed:    %d\n", page->write_failed);
+	// SPDX-SnippetEnd
 #if DEBUG_PAGE_QUEUE
 	kprintf("queue:           %p\n", page->queue);
 #endif
@@ -1389,9 +1394,11 @@ get_page_stats(page_stats& _pageStats)
 static bool
 do_active_paging(const page_stats& pageStats)
 {
+	if (pageStats.unsatisfiedReservations != 0)
+		return true;
+
 	return pageStats.totalFreePages + pageStats.cachedPages
-		< pageStats.unsatisfiedReservations
-			+ (int32)sFreeOrCachedPagesTarget;
+		< (int32)sFreeOrCachedPagesTarget;
 }
 
 
@@ -1577,6 +1584,16 @@ set_page_state(vm_page *page, int pageState)
 
 	VMPageQueue* fromQueue = page_queue_for(page, page->State());
 	VMPageQueue* toQueue = page_queue_for(page, pageState);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (page->write_failed) {
+		// It leaves PAGE_STATE_MODIFIED: it was written, or its cache drops it.
+		page->write_failed = false;
+		((ModifiedPageQueue*)fromQueue)->AddFailedPages(-1);
+	}
+	// SPDX-SnippetEnd
 
 	VMCache* cache = page->Cache();
 	if (cache != NULL && cache->temporary) {
@@ -2319,7 +2336,7 @@ page_daemon(void* /*unused*/)
 			sPageDaemonCondition.Wait(kIdleScanWaitInterval, false);
 		} else {
 			// Not enough free pages. We need to do some real work.
-			despairLevel = std::max(despairLevel + 1, (int32)3);
+			despairLevel = std::min(despairLevel + 1, (int32)3);
 			page_daemon_full_scan(pageStats, despairLevel);
 
 			// Don't wait after the first full scan, but rather immediately
@@ -2825,7 +2842,7 @@ vm_page_allocate_page(vm_page_reservation* reservation, uint32 flags)
 
 			page = queue->RemoveHead();
 			if (page == NULL)
-				otherQueue->RemoveHead();
+				page = otherQueue->RemoveHead();
 
 			if (page == NULL) {
 				panic("Had reserved page, but there is none!");

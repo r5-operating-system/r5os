@@ -1820,14 +1820,20 @@ usb_disk_io(void* cookie, io_request* request)
 
 	MutexLocker deviceLocker(lun->device->lock);
 
-	if (lun->device->removed)
-		return B_DEV_NOT_READY;
-	if (!lun->media_present)
-		return B_DEV_NO_MEDIA;
-
-	if (lun->io_scheduler == NULL) {
+	status_t status = B_OK;
+	if (lun->device->removed) {
+		status = B_DEV_NOT_READY;
+	} else if (!lun->media_present) {
+		status = B_DEV_NO_MEDIA;
+	} else if (lun->io_scheduler == NULL) {
 		// We must be in the middle of a media change.
-		return B_BUSY;
+		status = B_BUSY;
+	}
+
+	if (status != B_OK) {
+		deviceLocker.Unlock();
+		request->SetStatusAndNotify(status);
+		return B_OK;
 	}
 
 	return lun->io_scheduler->ScheduleRequest(request);
@@ -1844,7 +1850,7 @@ usb_disk_supports_device(device_node* parent)
 	const char* bus;
 
 	// make sure parent is really the usb bus manager
-	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (gDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 	if (strcmp(bus, "usb") != 0)
 		return 0.0;

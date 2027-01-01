@@ -44,11 +44,19 @@ load_face(BFont& font, const char* fileName)
 static void
 ensure_fonts()
 {
-	if (sPlain != NULL)
-		return;
-
 	float plainSize = be_plain_font->Size();
 	float boldSize = be_bold_font->Size();
+	if (sPlain != NULL) {
+		// The size may have changed since, by the person or with the scale.
+		if (sPlain->Size() != plainSize)
+			sPlain->SetSize(plainSize);
+		if (sBold->Size() != boldSize) {
+			sBold->SetSize(boldSize);
+			sTitle->SetSize(boldSize + 8);
+		}
+		return;
+	}
+
 	sPlain = new BFont(be_plain_font);
 	sBold = new BFont(be_bold_font);
 
@@ -134,6 +142,36 @@ r5_settings_follow_tile_fill(BView* view, rgb_color before, rgb_color now)
 		view->Invalidate();
 	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
 		r5_settings_follow_tile_fill(child, before, now);
+}
+
+
+rgb_color
+r5_settings_quiet_text()
+{
+	return mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 140);
+}
+
+
+rgb_color
+r5_settings_disabled_text()
+{
+	return disable_color(ui_color(B_PANEL_TEXT_COLOR),
+		ui_color(B_PANEL_BACKGROUND_COLOR));
+}
+
+
+void
+r5_settings_follow_text(BView* view, rgb_color before, rgb_color now)
+{
+	if (view == NULL || before == now)
+		return;
+	if (view->HighUIColor() == B_NO_COLOR && view->HighColor() == before) {
+		view->SetHighColor(now);
+		view->Invalidate();
+	}
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		r5_settings_follow_text(child, before, now);
 }
 
 

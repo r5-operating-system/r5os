@@ -38,12 +38,18 @@
 #include "r5_gpu.h"
 #include "r5_gpu_checks.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_gpu_maker.h"
+// SPDX-SnippetEnd
 
 extern "C" void r5_gpu_init();
 extern "C" void r5_gpu_uninit();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+extern "C" void r5_gpu_sleep_unregister();
 extern "C" void r5_gpu_set_level(uint32_t level, int optOut);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 // SPDX-SnippetEnd
@@ -764,8 +770,17 @@ radeon_info* gDeviceInfo[MAX_CARDS];
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static char* sR5GpuName = NULL;
-static const char* sR5Published[3];
+static const char* sR5Published[4];
 extern device_hooks gR5GpuHooks;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* GPU sensors design: the read-only sensor node of the first device. */
+static const char* const kR5SensorName = "sensors/gpu/radeon_hd/0";
+static bool sR5SensorNode = false;
+extern device_hooks gR5GpuSensorHooks;
+extern "C" void r5_gpu_set_sensors(int on);
 // SPDX-SnippetEnd
 pci_module_info* gPCI;
 mutex gLock;
@@ -803,6 +818,36 @@ radeon_hd_family_untested(uint16 chipsetID)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A card on which AMD's own driver, amd_gpu, is on without a setting. This driver
+	never takes it, also when the other one does not start (r5_gpu_maker.h).
+*/
+static bool
+is_for_maker(const pci_info& info)
+{
+	return info.vendor_id == 0x1002 && r5_gpu_maker_takes(info.vendor_id,
+		info.device_id, info.class_base, info.class_sub);
+}
+
+
+/*!	Whether this computer has one. The paths for programs, gpu/radeon_hd/0 and the
+	one for sensors, are then those of amd_gpu.
+*/
+static bool
+maker_has_a_card()
+{
+	pci_info info;
+	for (int32 i = 0; gPCI->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (is_for_maker(info))
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 get_next_radeon_hd(int32* _cookie, pci_info &info, uint32 &type)
 {
@@ -816,7 +861,7 @@ get_next_radeon_hd(int32* _cookie, pci_info &info, uint32 &type)
 // SPDX-License-Identifier: MIT
 		// VGA, display-other, or a processing accelerator. The zero row
 		// is the IP-discovery fallback, not a real PCI ID.
-		if (!radeon_hd_pci_class(info))
+		if (!radeon_hd_pci_class(info) || is_for_maker(info))
 			continue;
 
 		uint32 discovery = ~(uint32)0;
@@ -904,6 +949,11 @@ init_driver(void)
 	}
 
 	mutex_init(&gLock, "radeon hd ksync");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_init();
+// SPDX-SnippetEnd
 	r5_gpu_init();
 
 	// find devices
@@ -945,14 +995,19 @@ init_driver(void)
 		gDeviceInfo[found]->init_status = B_NO_INIT;
 		gDeviceInfo[found]->id = found;
 		gDeviceInfo[found]->pci = info;
-		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
 		gDeviceInfo[found]->pciID = kSupportedDevices[type].pciID;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		if (gDeviceInfo[found]->pciID == 0)
 			gDeviceInfo[found]->pciID = info->device_id;
+		gDeviceInfo[found]->shared_area = -1;
+		gDeviceInfo[found]->registers_area = -1;
+		gDeviceInfo[found]->framebuffer_area = -1;
+		gDeviceInfo[found]->rom_area = -1;
 		gDeviceInfo[found]->doorbell_area = -1;
+		gDeviceInfo[found]->kernel_window_area = -1;
+		gDeviceInfo[found]->carveout_area = -1;
 // SPDX-SnippetEnd
 		gDeviceInfo[found]->deviceName = kSupportedDevices[type].deviceName;
 		gDeviceInfo[found]->chipsetID = kSupportedDevices[type].chipsetID;
@@ -995,24 +1050,40 @@ init_driver(void)
 		int kernel = r5_gpu_switch_named(settings, "gfx9_kernel");
 		int irq = r5_gpu_switch_named(settings, "gfx9_irq");
 		int gart = r5_gpu_switch_named(settings, "gfx9_gart");
+		/* GPU sensors design (owner's choice 4): on by default, also with
+		 * "gpu false"; "gpu_sensors false" turns the node off. */
+		bool sensors = settings == NULL
+			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
+				true);
 		if (settings != NULL)
 			unload_driver_settings(settings);
-		sR5Published[0] = gDeviceNames[0];
-		sR5Published[1] = NULL;
+		int32 published = 0;
+		sR5Published[published++] = gDeviceNames[0];
 		/* No node unless the kernel, the interrupt and the GART are on.
 		 * RADV then finds nothing, as on Linux without amdgpu. */
-		if (r5_gpu_node_on(kernel, irq, gart)) {
+		const bool makerHasCard = maker_has_a_card();
+		if (!makerHasCard && r5_gpu_node_on(kernel, irq, gart)) {
 			sR5GpuName = strdup("gpu/radeon_hd/0");
-			sR5Published[1] = sR5GpuName;
-			sR5Published[2] = NULL;
+			if (sR5GpuName != NULL)
+				sR5Published[published++] = sR5GpuName;
 		}
+		sensors = sensors && !makerHasCard;
+		r5_gpu_set_sensors(sensors ? 1 : 0);
+		sR5SensorNode = sensors;
+		if (sensors)
+			sR5Published[published++] = kR5SensorName;
+		sR5Published[published] = NULL;
 	}
 // SPDX-SnippetEnd
 
 	if (found == 0) {
 		r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 		mutex_destroy(&gLock);
-		put_module(B_AGP_GART_MODULE_NAME);
 		put_module(B_PCI_MODULE_NAME);
 		ERROR("%s: no supported devices found\n", __func__);
 		return ENODEV;
@@ -1027,7 +1098,17 @@ uninit_driver(void)
 {
 	TRACE("%s\n", __func__);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_sleep_unregister();
+// SPDX-SnippetEnd
 	r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 	mutex_destroy(&gLock);
 
 	// free device related structures
@@ -1038,6 +1119,7 @@ uninit_driver(void)
 	free(sR5GpuName);
 	sR5GpuName = NULL;
 	sR5Published[0] = NULL;
+	sR5SensorNode = false;
 // SPDX-SnippetEnd
 	for (int32 index = 0; (name = gDeviceNames[index]) != NULL; index++) {
 		free(gDeviceInfo[index]);
@@ -1065,6 +1147,8 @@ find_device(const char* name)
 // SPDX-License-Identifier: MIT
 	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
 		return &gR5GpuHooks;
+	if (sR5SensorNode && !strcmp(name, kR5SensorName))
+		return &gR5GpuSensorHooks;
 // SPDX-SnippetEnd
 
 	ERROR("%s: %s wasn't found!\n", __func__, name);

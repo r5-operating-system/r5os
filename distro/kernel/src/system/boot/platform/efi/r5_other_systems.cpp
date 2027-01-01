@@ -28,6 +28,11 @@
 	  started from. A Windows on another disk is listed, but never started by
 	  itself; so a USB stick with R5 on it does not start the computer's
 	  Windows after 5 seconds.
+
+	The default and the wait come from the EFI variable R5BootMenu
+	(<drivers/r5_boot_menu.h>): Windows after 10 seconds, no longer 5, when
+	it is missing or not valid (owner, 14 Dec 2026). systemd-boot keeps the same two values
+	in LoaderEntryDefault and LoaderConfigTimeout.
 */
 
 
@@ -40,6 +45,7 @@
 #include <boot/stdio.h>
 #include <boot/platform/generic/text_console.h>
 #include <boot/platform/generic/text_menu.h>
+#include <drivers/r5_boot_menu.h>
 #include <efi/protocol/device-path.h>
 #include <efi/protocol/loaded-image.h>
 #include <efi/protocol/simple-file-system.h>
@@ -75,8 +81,8 @@ static const char16_t kWindowsLoaderPath[]
 // "Windows Boot Manager"
 static const char* const kWindowsLabel = "Windows";
 
-// row 22 and B3: "starts in 5 seconds"
-static const int32 kCountdownSeconds = 5;
+static char16_t sBootMenuName[] = u"R5BootMenu";
+static efi_guid sR5VendorGuid = R5_VENDOR_GUID_INIT;
 
 static const size_t kMaxDevicePathNodes = 64;
 static const size_t kWatchdogSeconds = 5 * 60;
@@ -87,6 +93,8 @@ static bool sSearched = false;
 static efi_handle sWindowsVolume = NULL;
 static bool sWindowsOnBootDisk = false;
 static bool sMenuOpenedByItself = false;
+static r5_boot_menu sBootMenu;
+static bool sBootMenuRead = false;
 
 
 static uint16
@@ -227,6 +235,42 @@ has_windows_loader(efi_handle handle)
 	root->Close(root);
 
 	return status == EFI_SUCCESS;
+}
+
+
+/*!	R5BootMenu, read once before ExitBootServices. Anything but a whole,
+	valid variable with the contract's attributes gives the default: Windows
+	after 10 seconds.
+*/
+static const r5_boot_menu&
+boot_menu()
+{
+	if (sBootMenuRead)
+		return sBootMenu;
+	sBootMenuRead = true;
+	r5_boot_menu_set_default(&sBootMenu);
+	if (kRuntimeServices == NULL)
+		return sBootMenu;
+
+	r5_boot_menu stored;
+	uint32_t attributes = 0;
+	size_t size = sizeof(stored);
+	efi_status status = kRuntimeServices->GetVariable(sBootMenuName,
+		&sR5VendorGuid, &attributes, &size, &stored);
+	if (status == EFI_NOT_FOUND)
+		return sBootMenu;
+	if (status != EFI_SUCCESS || attributes != R5_BOOT_MENU_ATTRIBUTES
+		|| !r5_boot_menu_valid(&stored, size)) {
+		dprintf("R5 boot menu: R5BootMenu not used (status 0x%lx, size %lu, "
+			"attributes 0x%x)\n", (unsigned long)status, (unsigned long)size,
+			(unsigned)attributes);
+		return sBootMenu;
+	}
+	sBootMenu = stored;
+	dprintf("R5 boot menu: R5BootMenu: default %s, %u seconds\n",
+		stored.default_system == R5_BOOT_MENU_DEFAULT_R5 ? "R5" : "Windows",
+		(unsigned)stored.timeout);
+	return sBootMenu;
 }
 
 
@@ -471,15 +515,24 @@ r5_add_other_systems(Menu* menu)
 	if (!sWindowsOnBootDisk)
 		return;
 
-	// B7: the system that started until now stays the default.
-	item->Select(true);
+	// B7: the system that started until now stays the default: Windows,
+	// unless R5BootMenu says R5 (owner, 14 Dec 2026). "R5 Operating System"
+	// is the menu's first item (loader/menu.cpp, user_menu()).
+	const r5_boot_menu& settings = boot_menu();
+	MenuItem* defaultItem = item;
+	if (settings.default_system == R5_BOOT_MENU_DEFAULT_R5) {
+		MenuItem* r5Item = menu->ItemAt(0);
+		if (r5Item != NULL && r5Item != item && r5Item->IsEnabled())
+			defaultItem = r5Item;
+	}
+	defaultItem->Select(true);
 
 	// B3: only when the menu opened by itself, and only once: after a
 	// failed R5 start the loader shows the menu again without a countdown.
 	if (sMenuOpenedByItself) {
 		sMenuOpenedByItself = false;
-		platform_generic_set_text_menu_countdown(item, kCountdownSeconds,
-			wait_for_key);
+		platform_generic_set_text_menu_countdown(defaultItem,
+			settings.timeout, wait_for_key);
 	}
 }
 

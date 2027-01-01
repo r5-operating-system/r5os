@@ -332,6 +332,14 @@ writan_format_point_size(float size, bool withUnit)
 }
 
 
+static BString
+decimal_separator()
+{
+	const BString decimal = BNumberFormat().GetSeparator(B_DECIMAL_SEPARATOR);
+	return decimal.IsEmpty() ? BString(".") : decimal;
+}
+
+
 BString
 writan_format_length(float points, int32 units)
 {
@@ -342,6 +350,11 @@ writan_format_length(float points, int32 units)
 	else
 		snprintf(buffer, sizeof(buffer), "%g", roundf(value * 100) / 100);
 	BString text(buffer);
+	// Not BNumberFormat::Format(): it also groups the digits, and
+	// writan_parse_length() has to read this again.
+	const BString decimal = decimal_separator();
+	if (decimal != ".")
+		text.ReplaceFirst(".", decimal);
 	text << " " << writan_unit_label(units);
 	return text;
 }
@@ -353,6 +366,7 @@ writan_parse_length(const char* text, int32 units, float* points)
 	if (text == NULL)
 		return false;
 	BString value(text);
+	value.ReplaceAll(decimal_separator(), ".");
 	value.ReplaceAll(",", ".");
 	char* end = NULL;
 	float number = strtof(value.String(), &end);

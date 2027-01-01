@@ -15,47 +15,12 @@
 
 #include <syscalls.h>
 #include <user_mutex_defs.h>
-#include <time_private.h>
-
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
-#if defined(__x86_64__)
-#include <stdint.h>
-
-extern int32 __gCPUCount;
-
-static inline void
-r5_pause(void)
-{
-	__asm__ __volatile__("pause");
-}
-
-
-static inline uint64_t
-r5_rdtsc(void)
-{
-	uint32_t lo, hi;
-	__asm__ __volatile__("rdtsc" : "=a" (lo), "=d" (hi));
-	return ((uint64_t)hi << 32) | lo;
-}
-
-
-static bool
-r5_lock_word_clear(int32* word, uint64_t budgetCycles)
-{
-	const uint64_t start = r5_rdtsc();
-	for (;;) {
-		if (atomic_get(word) == 0)
-			return true;
-		if (r5_rdtsc() - start >= budgetCycles)
-			return false;
-		r5_pause();
-	}
-}
-#endif
+#include <user_mutex_spin.h>
 // SPDX-SnippetEnd
+#include <time_private.h>
 
 
 #define MUTEX_TYPE_BITS		0x0000000f
@@ -113,31 +78,13 @@ __pthread_mutex_lock(pthread_mutex_t* mutex, uint32 flags, bigtime_t timeout)
 		}
 	}
 
-	// set the locked flag
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	int32 oldValue = atomic_test_and_set((int32*)&mutex->lock, B_USER_MUTEX_LOCKED, 0);
-	// SPDX-SnippetEnd
-	if (oldValue != 0) {
-		// someone else has the lock or is at least waiting for it
+	// set the locked flag, spinning a while if someone else has the lock
+	if (!__user_mutex_try_lock((int32*)&mutex->lock, timeout >= 0)) {
 		if (timeout < 0)
 			return EBUSY;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-#if defined(__x86_64__)
-		// Read the word only. The spin stops on the clock, then one more try.
-		// Skip spinning on a single-CPU system or when waiters are already queued.
-		if (__gCPUCount > 1 && (oldValue & B_USER_MUTEX_WAITING) == 0
-			&& r5_lock_word_clear((int32*)&mutex->lock, 2000)) {
-			oldValue = atomic_test_and_set((int32*)&mutex->lock,
-				B_USER_MUTEX_LOCKED, 0);
-		}
-		if (oldValue == 0)
-			goto locked;
-#endif
-// SPDX-SnippetEnd
 		if ((mutex->flags & MUTEX_FLAG_SHARED) != 0)
 			flags |= B_USER_MUTEX_SHARED;
 
@@ -150,14 +97,8 @@ __pthread_mutex_lock(pthread_mutex_t* mutex, uint32 flags, bigtime_t timeout)
 		if (error != B_OK)
 			return error;
 	}
+	// SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#if defined(__x86_64__)
-locked:
-#endif
-// SPDX-SnippetEnd
 	// we have locked the mutex for the first time
 	assert(mutex->owner == -1);
 	mutex->owner = thisThread;
@@ -236,8 +177,12 @@ pthread_mutex_unlock(pthread_mutex_t* mutex)
 	int32 oldValue = atomic_and((int32*)&mutex->lock,
 		~(int32)B_USER_MUTEX_LOCKED);
 	if ((oldValue & B_USER_MUTEX_WAITING) != 0) {
-		_kern_mutex_unblock((int32*)&mutex->lock,
-			(mutex->flags & MUTEX_FLAG_SHARED) ? B_USER_MUTEX_SHARED : 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		_kern_mutex_unblock((int32*)&mutex->lock, B_USER_MUTEX_UNBLOCK_RELEASED
+			| ((mutex->flags & MUTEX_FLAG_SHARED) ? B_USER_MUTEX_SHARED : 0));
+		// SPDX-SnippetEnd
 	}
 
 	if (MUTEX_TYPE(mutex) == PTHREAD_MUTEX_ERRORCHECK

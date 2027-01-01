@@ -7,14 +7,16 @@
  * fail once with ENOSYS.
  *
  * Step I3a (docs/design/INTEL-GPU-PLAN.md): this file is also the common
- * part for the Intel front end (r5_translate_i915.c). A file's vendor comes
- * from GET_INFO; on an Intel file every driver-private number goes to that
- * front end, so the AMDGPU translation below never sees one.
+ * part for the Intel front ends (r5_translate_i915.c, r5_translate_xe.c). A
+ * file's vendor comes from GET_INFO; on an Intel file every driver-private
+ * number goes to its front end, so the AMDGPU translation below never sees
+ * one.
  */
 
 #include "r5_translate.h"
 #include "r5_translate_private.h"
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "libdrm_macros.h"
 
 #include <drm.h>
@@ -25,6 +27,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -38,6 +41,7 @@
 
 #if defined(__HAIKU__)
 #include <OS.h>
+#include <driver_settings.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
@@ -51,6 +55,9 @@ static unsigned char sUnknownSeen[32];
 static __thread const char *sIoctlName;
 static __thread unsigned long sIoctlRequest;
 static __thread char sIoctlDetail[192];
+/* Step I3d: set by r5_drm_quiet() for a refusal that is the answer Linux
+ * gives on this hardware (a probe), printed only with gpu_trace. */
+static __thread int sIoctlQuiet;
 
 
 static int
@@ -75,41 +82,46 @@ r5_trace_on(void)
 	return r5_host_gpu_trace;
 }
 #else
-static int sR5Debug = -1;
-static int sR5Trace = -1;
+static pthread_once_t sLogKeysOnce = PTHREAD_ONCE_INIT;
+static int sR5Debug = 0;
+static int sR5Trace = 0;
+/* The two log keys, read with Haiku's own parser (reuse audit C2,
+   supersedes #5134): the settings of the driver whose render node is in
+   use (r5_gpu_settings_driver(), r5_gpu_node.h: intel_extreme on Intel,
+   radeon_hd on AMD and when there is no node), in the computer's
+   /boot/system/settings/kernel/drivers, as the kernel driver reads them.
+   A key without a value means true, as in the kernel's reader. */
 static void
-r5_read_log_file(FILE *file)
+r5_read_log_keys_once(void)
 {
-	char line[128];
-	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_debug", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Debug = 1;
-		if (strncmp(line, "gpu_trace", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Trace = 1;
+	char driver[64];
+	void *settings;
+	int debug = 0;
+	int trace = 0;
+	r5_gpu_settings_driver(driver, sizeof(driver));
+	settings = load_driver_settings(driver);
+	if (settings == NULL) {
+		/* The old place in /boot/home until R5 2027.1, read only when the
+		   computer has no file for this driver (review of #5547). */
+		char old[128];
+		snprintf(old, sizeof(old),
+			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		settings = load_driver_settings(old);
 	}
-	fclose(file);
+	if (settings != NULL) {
+		debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 1)
+			? 1 : 0;
+		trace = get_driver_boolean_parameter(settings, "gpu_trace", 0, 1)
+			? 1 : 0;
+		unload_driver_settings(settings);
+	}
+	sR5Debug = debug;
+	sR5Trace = trace;
 }
 static void
 r5_read_log_keys(void)
 {
-	FILE *file;
-	if (sR5Debug >= 0)
-		return;
-	sR5Debug = 0;
-	sR5Trace = 0;
-	/* The computer's driver settings first (home layout, 9 Dec 2026); the
-	   old place in /boot/home until R5 2027.1. */
-	file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file != NULL)
-		r5_read_log_file(file);
-	/* Step I3a: the same two keys in the Intel driver's settings. */
-	file = fopen("/boot/system/settings/kernel/drivers/intel_extreme", "r");
-	if (file != NULL)
-		r5_read_log_file(file);
+	pthread_once(&sLogKeysOnce, r5_read_log_keys_once);
 }
 static int
 r5_debug_on(void)
@@ -141,7 +153,7 @@ r5_ioctl_done(int ret)
 	/* A syncobj wait that timed out is an answer, not a failure: RADV
 	 * polls with timeout 0. Printed only with gpu_trace, like a success,
 	 * so a poll costs no write to stderr. */
-	if (ret < 0 && errno == ETIME && !r5_trace_on())
+	if (ret < 0 && (errno == ETIME || sIoctlQuiet) && !r5_trace_on())
 		return ret;
 	if (ret < 0) {
 		fprintf(stderr, "r5 libdrm: %s linux %#lx nr %#x%s%s errno %d\n",
@@ -218,6 +230,13 @@ r5_drm_ioctl_named(const char *name)
 }
 
 
+void
+r5_drm_quiet(void)
+{
+	sIoctlQuiet = 1;
+}
+
+
 /* Step I3a: the vendor of each file, from GET_INFO (only its first part,
  * which every kernel answers). 0 is not asked yet. A file that does not
  * answer is remembered as R5_VENDOR_NONE and goes the AMDGPU way, as every
@@ -226,8 +245,33 @@ r5_drm_ioctl_named(const char *name)
  * there (the same rule as the fence page below). */
 #define R5_VENDOR_FDS 1024
 #define R5_VENDOR_NONE 0xffffffffu
+/* K14: the kernel speaks another major version of the R5 GPU interface.
+ * Every call on that file fails with ENODEV, so Mesa does not use the
+ * device and renders in software. */
+#define R5_VENDOR_OTHER_API 0xfffffffeu
+/* A card of Intel's driver xe: it has a front end of its own. PCI has no
+ * vendor with this number. */
+#define R5_VENDOR_INTEL_XE (R5_GPU_VENDOR_INTEL | 0x10000u)
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
+
+
+/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the sequence numbers of
+ * interface 2 are scheduler numbers. A kernel of another major version
+ * reads them differently, so this library does not use it. Said once. */
+static int
+r5_api_mismatch(const r5_gpu_info *info)
+{
+	static int sSaid = 0;
+	if (info->api_major == R5_GPU_API_MAJOR)
+		return 0;
+	if (!__atomic_exchange_n(&sSaid, 1, __ATOMIC_RELAXED)) {
+		fprintf(stderr, "r5 libdrm: the GPU driver speaks interface %u, "
+			"this library %u; the GPU is not used\n",
+			(unsigned)info->api_major, (unsigned)R5_GPU_API_MAJOR);
+	}
+	return 1;
+}
 
 
 static uint32_t
@@ -242,6 +286,11 @@ r5_vendor_ask(int fd)
 		errno = saved;
 		return R5_VENDOR_NONE;
 	}
+	if (r5_api_mismatch(&info))
+		return R5_VENDOR_OTHER_API;
+	if (info.vendor == R5_GPU_VENDOR_INTEL
+		&& info.vendor_block_version >= R5_GPU_INTEL_XE_INFO_VERSION)
+		return R5_VENDOR_INTEL_XE;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -261,8 +310,17 @@ r5_fd_vendor(int fd)
 }
 
 
-/* The last sequence of each file, for the sync files below. */
+/* The last sequence of each file, for the sync files below: on ring 0, and
+ * on any other ring. The rings run next to each other, so one of the two
+ * says nothing about the other. */
 static uint64_t sFdLastSubmit[R5_VENDOR_FDS];
+static uint64_t sFdLastOther[R5_VENDOR_FDS];
+
+/* r5_device_key() of each file, asked once (review of boot i7d: every
+ * sync file export, import and wait asked GET_INFO again, which sums every
+ * buffer of the device under the kernel's GPU lock). 0 is not asked yet.
+ * DRM_IOCTL_VERSION asks again, as for the vendor above. */
+static uint64_t sFdDeviceKey[R5_VENDOR_FDS];
 
 
 static void
@@ -271,21 +329,46 @@ r5_fd_vendor_forget(int fd)
 	if (fd >= 0 && fd < R5_VENDOR_FDS) {
 		__atomic_store_n(&sFdVendor[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdLastSubmit[fd], 0, __ATOMIC_RELEASE);
+		__atomic_store_n(&sFdLastOther[fd], 0, __ATOMIC_RELEASE);
+		__atomic_store_n(&sFdDeviceKey[fd], 0, __ATOMIC_RELEASE);
 	}
+}
+
+
+static void
+r5_note_last(uint64_t *last, uint64_t sequence)
+{
+	uint64_t old = __atomic_load_n(last, __ATOMIC_RELAXED);
+	while (sequence > old
+		&& !__atomic_compare_exchange_n(last, &old, sequence, 0,
+			__ATOMIC_RELEASE, __ATOMIC_RELAXED))
+		;
 }
 
 
 void
 r5_drm_note_submit(int fd, uint64_t sequence)
 {
-	uint64_t old;
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastSubmit[fd], sequence);
+}
+
+
+/* The same for a job on a ring other than ring 0. */
+static void
+r5_note_submit_other(int fd, uint64_t sequence)
+{
+	if (fd >= 0 && fd < R5_VENDOR_FDS)
+		r5_note_last(&sFdLastOther[fd], sequence);
+}
+
+
+static uint64_t
+r5_fd_last_other(int fd)
+{
 	if (fd < 0 || fd >= R5_VENDOR_FDS)
-		return;
-	old = __atomic_load_n(&sFdLastSubmit[fd], __ATOMIC_RELAXED);
-	while (sequence > old
-		&& !__atomic_compare_exchange_n(&sFdLastSubmit[fd], &old, sequence,
-			0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-		;
+		return 0;
+	return __atomic_load_n(&sFdLastOther[fd], __ATOMIC_ACQUIRE);
 }
 
 
@@ -329,19 +412,41 @@ r5_unknown(unsigned nr, const char *name)
 }
 
 
+/* engines may be NULL. Its size stays 0 when the driver has no table of
+ * rings, or its vendor block is not the one this library knows. */
 static int
-r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+r5_info_all(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd,
+	r5_gpu_engine_table *engines)
 {
-	unsigned char bytes[sizeof(*info) + sizeof(*amd)];
+	unsigned char bytes[sizeof(*info) + sizeof(*amd) + sizeof(*engines)];
+	size_t length = sizeof(bytes);
+	if (engines == NULL)
+		length -= sizeof(*engines);
 	memset(bytes, 0, sizeof(bytes));
 	r5_gpu_info *head = (r5_gpu_info *)bytes;
 	head->size = (uint32_t)sizeof(*head);
 	head->version = 1;
-	if (r5_call(fd, R5_GPU_GET_INFO, bytes, sizeof(bytes)) != 0)
+	if (r5_call(fd, R5_GPU_GET_INFO, bytes, length) != 0)
 		return -1;
 	memcpy(info, bytes, sizeof(*info));
 	memcpy(amd, bytes + sizeof(*info), sizeof(*amd));
+	if (engines == NULL)
+		return 0;
+	memcpy(engines, bytes + sizeof(*info) + sizeof(*amd), sizeof(*engines));
+	if (info->vendor_block_size != sizeof(*amd)
+		|| engines->size != sizeof(*engines)
+		|| engines->version != R5_GPU_ENGINE_INFO_VERSION
+		|| engines->ring_count > R5_GPU_RING_MAX
+		|| engines->format_count > R5_GPU_VIDEO_FORMAT_MAX)
+		memset(engines, 0, sizeof(*engines));
 	return 0;
+}
+
+
+static int
+r5_info(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
+{
+	return r5_info_all(fd, info, amd, NULL);
 }
 
 
@@ -384,13 +489,18 @@ r5_version(void *arg, uint32_t vendor)
 	version->version_major = 3;
 	version->version_minor = 59;
 	version->version_patchlevel = 0;
-	/* Step I3a: ANV takes a file whose driver is "i915" (and "xe", which
-	 * R5 is not). 1.6.0 is what Linux's i915 answers (trace of step T). */
+	/* Step I3a: ANV takes a file whose driver is "i915" or "xe". 1.6.0 is
+	 * what Linux's i915 answers (trace of step T). */
 	if (vendor == R5_GPU_VENDOR_INTEL) {
 		name = R5_I915_DRIVER_NAME;
 		desc = R5_I915_DRIVER_DESC;
 		version->version_major = R5_I915_VERSION_MAJOR;
 		version->version_minor = R5_I915_VERSION_MINOR;
+	} else if (vendor == R5_VENDOR_INTEL_XE) {
+		name = R5_XE_DRIVER_NAME;
+		desc = R5_XE_DRIVER_DESC;
+		version->version_major = R5_XE_VERSION_MAJOR;
+		version->version_minor = R5_XE_VERSION_MINOR;
 	}
 	{
 		size_t len = version->name_len;
@@ -409,6 +519,7 @@ r5_version(void *arg, uint32_t vendor)
 
 static r5_gpu_info sStaticInfo;
 static r5_gpu_amd_info sStaticAmd;
+static r5_gpu_engine_table sStaticEngines;
 static int sStaticInfoValid = 0;
 static pthread_mutex_t sStaticInfoLock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -418,14 +529,16 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 	if (!__atomic_load_n(&sStaticInfoValid, __ATOMIC_ACQUIRE)) {
 		r5_gpu_info tmpInfo;
 		r5_gpu_amd_info tmpAmd;
+		r5_gpu_engine_table tmpEngines;
 		memset(&tmpInfo, 0, sizeof(tmpInfo));
 		memset(&tmpAmd, 0, sizeof(tmpAmd));
-		if (r5_info(fd, &tmpInfo, &tmpAmd) != 0)
+		if (r5_info_all(fd, &tmpInfo, &tmpAmd, &tmpEngines) != 0)
 			return -1;
 		pthread_mutex_lock(&sStaticInfoLock);
 		if (!sStaticInfoValid) {
 			sStaticInfo = tmpInfo;
 			sStaticAmd = tmpAmd;
+			sStaticEngines = tmpEngines;
 			__atomic_store_n(&sStaticInfoValid, 1, __ATOMIC_RELEASE);
 		}
 		pthread_mutex_unlock(&sStaticInfoLock);
@@ -436,11 +549,123 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 }
 
 
+/* Which of amdgpu's engines decodes video on this card: UVD on cards of up to
+ * Vega, VCN_DEC on VCN 1 to 3, VCN_ENC on newer ones, where one engine does
+ * both. RADV goes by the same version. The driver chose it, and its vendor
+ * block has a ring for that one only. AMDGPU_HW_IP_NUM: none. */
+static uint32_t
+r5_video_engine(const r5_gpu_amd_info *amd)
+{
+	static const uint32_t kEngines[] = {
+		AMDGPU_HW_IP_UVD, AMDGPU_HW_IP_VCN_DEC, AMDGPU_HW_IP_VCN_ENC
+	};
+	uint32_t i;
+	for (i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); i++) {
+		if (amd->hw_ip[kEngines[i]].available_rings != 0)
+			return kEngines[i];
+	}
+	return AMDGPU_HW_IP_NUM;
+}
+
+
+/* The ring that CS_SUBMIT takes for an amdgpu engine, or -1 when R5 has
+ * none for it. Graphics is always ring 0; Compute has no ring of its own
+ * (HW_IP_INFO says so). Whether the ring is usable now is the kernel's
+ * answer to the submit: a table read once can be out of date. */
+static int
+r5_ring_of(int fd, uint32_t ipType)
+{
+	r5_gpu_info info;
+	r5_gpu_amd_info amd;
+	uint32_t i;
+	if (ipType == AMDGPU_HW_IP_GFX)
+		return 0;
+	if (ipType >= AMDGPU_HW_IP_NUM || r5_info_static(fd, &info, &amd) != 0
+		|| ipType != r5_video_engine(&amd))
+		return -1;
+	for (i = 0; i < sStaticEngines.ring_count; i++) {
+		if (sStaticEngines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
+			return (int)sStaticEngines.ring[i].ring;
+	}
+	return -1;
+}
+
+
+/* The row of the ring that decodes video, when it takes jobs now. NULL: there
+ * is no such ring, or its engine is off. RADV then offers no video. */
+static const r5_gpu_ring *
+r5_video_ring(const r5_gpu_engine_table *engines)
+{
+	uint32_t i;
+	for (i = 0; i < engines->ring_count; i++) {
+		if (engines->ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC
+			&& (engines->ring[i].flags & R5_GPU_RING_USABLE) != 0)
+			return &engines->ring[i];
+	}
+	return NULL;
+}
+
+
+/* VIDEO_CAPS from the driver's table of formats. Linux has the same numbers
+ * per chip (soc15.c, codec_info_build()): the largest picture is the largest
+ * width times the largest height. */
+static void
+r5_video_caps(const r5_gpu_engine_table *engines,
+	struct drm_amdgpu_info_video_caps *caps)
+{
+	uint32_t i;
+	memset(caps, 0, sizeof(*caps));
+	if (r5_video_ring(engines) == NULL)
+		return;
+	for (i = 0; i < engines->format_count; i++) {
+		const r5_gpu_video_format *format = &engines->format[i];
+		struct drm_amdgpu_info_video_codec_info *codec;
+		if (format->engine != R5_GPU_ENGINE_VIDEO_DEC)
+			continue;
+		switch (format->codec) {
+			case R5_GPU_VIDEO_H264:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC];
+				break;
+			case R5_GPU_VIDEO_H265:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC];
+				break;
+			case R5_GPU_VIDEO_VP9:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9];
+				break;
+			case R5_GPU_VIDEO_AV1:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1];
+				break;
+			default:
+				continue;
+		}
+		codec->valid = 1;
+		codec->max_width = format->max_width;
+		codec->max_height = format->max_height;
+		codec->max_pixels_per_frame = format->max_width * format->max_height;
+		codec->max_level = format->max_level;
+	}
+}
+
+
+/* The part of the video memory that the computer sees. */
+static uint64_t
+r5_visible_vram(const r5_gpu_info *info)
+{
+	return info->visible_vram_bytes != 0
+		? info->visible_vram_bytes : info->vram_bytes;
+}
+
+
 static int
 r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
 	r5_gpu_info info;
 	r5_gpu_amd_info amd;
+	r5_gpu_engine_table engines;
 	void *out;
 	int isStatic = (query->query == AMDGPU_INFO_DEV_INFO
 		|| query->query == AMDGPU_INFO_FW_VERSION
@@ -448,8 +673,15 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		|| query->query == AMDGPU_INFO_HW_IP_INFO);
 	memset(&info, 0, sizeof(info));
 	memset(&amd, 0, sizeof(amd));
+	memset(&engines, 0, sizeof(engines));
+	/* Whether the video engine runs can change, so not from the cache. */
+	if ((query->query == AMDGPU_INFO_HW_IP_COUNT
+			|| query->query == AMDGPU_INFO_HW_IP_INFO)
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_GFX
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_COMPUTE)
+		isStatic = 0;
 	if (isStatic ? r5_info_static(fd, &info, &amd) != 0
-			: r5_info(fd, &info, &amd) != 0)
+			: r5_info_all(fd, &info, &amd, &engines) != 0)
 		return -1;
 	if (query->query == AMDGPU_INFO_SENSOR || query->query == AMDGPU_INFO_VIDEO_CAPS)
 		R5_DETAIL("query %#x type %#x",
@@ -474,36 +706,61 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t type = query->query_hw_ip.type;
 		if (type >= R5_AMDGPU_HW_IP_COUNT)
 			return r5_fail(EINVAL);
+		if (type == r5_video_engine(&amd)) {
+			/* The driver gives the version of the engine in its vendor
+			 * block, the table says whether there is a ring. */
+			const r5_gpu_ring *ring = r5_video_ring(&engines);
+			if (ring == NULL)
+				memset(&amd.hw_ip[type], 0, sizeof(amd.hw_ip[type]));
+			else {
+				amd.hw_ip[type].available_rings = 1;
+				amd.hw_ip[type].ib_start_alignment = ring->address_align;
+				amd.hw_ip[type].ib_size_alignment = ring->size_align;
+			}
+		}
 		return r5_copy_out(out, query->return_size, &amd.hw_ip[type],
 			sizeof(amd.hw_ip[type]));
 	}
 	if (query->query == AMDGPU_INFO_HW_IP_COUNT) {
 		uint32_t count = 0;
 		if (query->query_hw_ip.type == AMDGPU_HW_IP_GFX
-			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE)
+			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE
+			|| (query->query_hw_ip.type < AMDGPU_HW_IP_NUM
+				&& query->query_hw_ip.type == r5_video_engine(&amd)
+				&& r5_video_ring(&engines) != NULL))
 			count = 1;
 		return r5_copy_out(out, query->return_size, &count, sizeof(count));
 	}
 	if (query->query == AMDGPU_INFO_READ_MMR_REG) {
 		uint32_t offset = query->read_mmr_reg.dword_offset;
+		uint32_t count = query->read_mmr_reg.count;
+		uint32_t values[32];
+		uint32_t i;
 		if (offset == 0x263eu)
 			offset = 0x063eu;
-		if (offset != 0x063eu || query->read_mmr_reg.count != 1)
-			return r5_fail(EPERM);
-		r5_gpu_read_reg reg;
-		memset(&reg, 0, sizeof(reg));
-		reg.size = (uint32_t)sizeof(reg);
-		reg.version = 1;
-		reg.offset = offset;
-		if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
-			return -1;
-		return r5_copy_out(out, query->return_size, &reg.value, sizeof(reg.value));
+		/* The driver has the list of what may be read. Mesa asks for at most 32
+		 * at a time, and only on a card of before Vega for more than one. */
+		if (count == 0 || count > sizeof(values) / sizeof(values[0]))
+			return r5_fail(EINVAL);
+		for (i = 0; i < count; i++) {
+			r5_gpu_read_reg reg;
+			memset(&reg, 0, sizeof(reg));
+			reg.size = (uint32_t)sizeof(reg);
+			reg.version = 1;
+			reg.offset = offset + i;
+			reg.instance = query->read_mmr_reg.instance;
+			if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
+				return -1;
+			values[i] = reg.value;
+		}
+		return r5_copy_out(out, query->return_size, values,
+			count * (uint32_t)sizeof(values[0]));
 	}
 	if (query->query == AMDGPU_INFO_VRAM_GTT) {
 		struct drm_amdgpu_info_vram_gtt heap;
 		memset(&heap, 0, sizeof(heap));
 		heap.vram_size = info.vram_bytes;
-		heap.vram_cpu_accessible_size = info.vram_bytes;
+		heap.vram_cpu_accessible_size = r5_visible_vram(&info);
 		heap.gtt_size = info.gtt_bytes;
 		return r5_copy_out(out, query->return_size, &heap, sizeof(heap));
 	}
@@ -520,17 +777,23 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t maxibs[AMDGPU_HW_IP_NUM];
 		memset(maxibs, 0, sizeof(maxibs));
 		maxibs[AMDGPU_HW_IP_GFX] = 8;
+		uint32_t video = r5_video_engine(&amd);
+		if (video < AMDGPU_HW_IP_NUM && r5_video_ring(&engines) != NULL)
+			maxibs[video] = 8;
 		return r5_copy_out(out, query->return_size, maxibs, sizeof(maxibs));
 	}
 	if (query->query == AMDGPU_INFO_VIDEO_CAPS) {
-		/* No video block. Linux returns a zeroed codec table for a
-		 * chip without that codec, for both decode and encode. */
+		/* Linux returns zeros for a codec that the chip does not have.
+		 * R5 has no encoder, so that table is all zeros. */
 		uint32_t type = query->video_cap.type;
 		struct drm_amdgpu_info_video_caps caps;
 		if (type != AMDGPU_INFO_VIDEO_CAPS_DECODE
 			&& type != AMDGPU_INFO_VIDEO_CAPS_ENCODE)
 			return r5_fail(EINVAL);
-		memset(&caps, 0, sizeof(caps));
+		if (type == AMDGPU_INFO_VIDEO_CAPS_DECODE)
+			r5_video_caps(&engines, &caps);
+		else
+			memset(&caps, 0, sizeof(caps));
 		return r5_copy_out(out, query->return_size, &caps, sizeof(caps));
 	}
 	if (query->query == AMDGPU_INFO_MEMORY) {
@@ -543,6 +806,10 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		memory.vram.usable_heap_size = vram;
 		memory.vram.max_allocation = vram < cap ? vram : cap;
 		memory.cpu_accessible_vram = memory.vram;
+		vram = r5_visible_vram(&info);
+		memory.cpu_accessible_vram.total_heap_size = vram;
+		memory.cpu_accessible_vram.usable_heap_size = vram;
+		memory.cpu_accessible_vram.max_allocation = vram < cap ? vram : cap;
 		memory.gtt.total_heap_size = gtt;
 		memory.gtt.usable_heap_size = gtt;
 		memory.gtt.max_allocation = gtt < cap ? gtt : cap;
@@ -555,8 +822,11 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 static uint32_t
 r5_domain(uint64_t domains)
 {
-	/* GDS, GWS and OA are no memory R5 has: refused (r5_gem_create()),
-	 * not silently GTT. GFX9 RADV does not ask for them. */
+	/* GDS and GWS are no memory R5 has: refused (r5_gem_create()), not
+	 * silently GTT. RADV does not use them. It asks for OA on GFX 11, to write
+	 * down what a shader makes; only the driver with AMD's own core has it. */
+	if (domains == AMDGPU_GEM_DOMAIN_OA)
+		return R5_GPU_DOMAIN_OA;
 	if ((domains & AMDGPU_GEM_DOMAIN_VRAM) != 0)
 		return R5_GPU_DOMAIN_VRAM;
 	return R5_GPU_DOMAIN_GTT;
@@ -576,11 +846,17 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
 	memset(&bo, 0, sizeof(bo));
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
-	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS
-			| AMDGPU_GEM_DOMAIN_OA)) != 0)
+	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS)) != 0
+		|| ((gem->in.domains & AMDGPU_GEM_DOMAIN_OA) != 0
+			&& (gem->in.domains != AMDGPU_GEM_DOMAIN_OA
+				|| gem->in.bo_size > 16)))
 		return r5_fail(EINVAL);
 	bo.domain = r5_domain(gem->in.domains);
 	bo.bytes = gem->in.bo_size;
+	if (bo.domain == R5_GPU_DOMAIN_OA)
+		bo.bytes *= 4096;
+	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) != 0)
+		bo.flags |= R5_GPU_BO_CPU_ACCESS;
 	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_GTT_USWC) != 0)
 		bo.flags |= R5_GPU_BO_WC;
 	if (r5_call(fd, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != 0) {
@@ -626,9 +902,13 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
  * process a local fd stands for it, so RADV and libdrm see their usual
  * PRIME calls.
  *
- * - A local fd is a descriptor of /dev/null: a number the caller can
- *   close. The table below says what it stands for. A new fd with a
- *   number that was closed and handed out again replaces the old row.
+ * - A local fd (a stand-in) is the read end of a pipe of its own: a
+ *   number the caller can close, dup() or poll(). The table below says
+ *   what it stands for, and finds the row by the pipe's (st_dev, st_ino),
+ *   never by the fd number (#5642): a dup() finds the same row, and a
+ *   number that was closed and came back for another file finds none.
+ *   The library keeps the write end; once no read end is open anywhere,
+ *   the write end reports POLLERR and the row is freed.
  * - An import is remembered by an id of its own, not by the fd number:
  *   RADV closes the fd after a successful import. The id names the
  *   device fd that imported and the new handle; GEM_CLOSE of that
@@ -641,12 +921,17 @@ enum {
 	R5_FD_EXPORT = 1,		/* from PRIME_HANDLE_TO_FD */
 	R5_FD_IMPORT = 2,		/* from r5_drm_token_to_fd, not imported yet */
 	R5_FD_IMPORTED = 3,		/* PRIME_FD_TO_HANDLE done; bytes for libdrm */
-	R5_FD_SYNC_FILE = 4		/* DMA_BUF_IOCTL_EXPORT_SYNC_FILE (step I3a) */
+	R5_FD_SYNC_FILE = 4,	/* a sync file (steps I3a and I3d) */
+	R5_FD_SYNCOBJ = 5		/* an opaque syncobj fd (step I3d) */
 };
 
 typedef struct {
 	int			state;
-	int			fd;
+	/* The stand-in's pipe, which names the row (r5_share_fd_find()), and
+	 * the library's write end of it. */
+	dev_t		dev;
+	ino_t		ino;
+	int			writer;
 	uint8_t		token[R5_GPU_SHARE_TOKEN_BYTES];
 	int32_t		client_team;
 	uint64_t	bytes;
@@ -655,8 +940,11 @@ typedef struct {
 	 * R5_FD_IMPORTED: the device fd and handle of the import. */
 	int			device_fd;
 	uint32_t	handle;
-	/* R5_FD_SYNC_FILE: done when device_fd's jobs up to sequence are. */
+	/* R5_FD_SYNC_FILE: done when the ring of device_fd's device has
+	 * retired sequence (0: done). R5_FD_SYNCOBJ: device_fd and handle
+	 * (0 once destroyed). device_key: r5_device_key() of device_fd then. */
 	uint64_t	sequence;
+	uint64_t	device_key;
 } r5_share_fd;
 
 /* The program's side: one id per exported (device fd, handle), for
@@ -680,6 +968,10 @@ static pthread_mutex_t sShareLock = PTHREAD_MUTEX_INITIALIZER;
 static r5_share_fd sShareFds[R5_SHARE_FDS];
 static r5_share_import sShareImports[R5_SHARE_IMPORTS];
 static r5_share_export_id sShareExports[R5_SHARE_IMPORTS];
+/* GPU performance round 1, D6: set (never cleared) once this process
+ * exported or imported a buffer. Until then a GEM_CLOSE has no row to
+ * clear, needs no lock and no scan. */
+static int sShareUsed;
 static uint32_t sShareNextId = 1;
 
 
@@ -695,53 +987,165 @@ r5_share_next_id(void)
 }
 
 
+/* A new stand-in, before it has a row. */
+typedef struct {
+	int			fd;			/* the read end, for the caller */
+	int			writer;		/* the write end, kept by the library */
+	dev_t		dev;
+	ino_t		ino;
+} r5_stand_in;
+
+
+/* 1 while the row's writer number is still the write end of its pipe. A
+ * program that closed that number with plain close() may have it back for
+ * a file of its own. Called with sShareLock held. */
+static int
+r5_share_writer_ours(const r5_share_fd *row)
+{
+	struct stat st;
+	return fstat(row->writer, &st) == 0 && S_ISFIFO(st.st_mode)
+		&& st.st_dev == row->dev && st.st_ino == row->ino;
+}
+
+
+/* Frees a row and closes the library's write end, so the pipe goes with
+ * the caller's last read end. Called with sShareLock held. */
+static void
+r5_share_row_free(r5_share_fd *row)
+{
+	if (row->state != R5_FD_FREE && r5_share_writer_ours(row))
+		close(row->writer);
+	memset(row, 0, sizeof(*row));
+}
+
+
+/* Frees every row whose stand-in is closed everywhere (in this team and
+ * in any child that inherited it): with no reader left, the write end
+ * reports POLLERR (Haiku fifo.cpp Inode::Select and SelectEvents,
+ * B_SELECT_ERROR when fReaderCount is 0; Linux pipe_poll()). One poll() for
+ * the whole table. Called with sShareLock held. */
+static void
+r5_share_sweep(void)
+{
+	struct pollfd fds[R5_SHARE_FDS];
+	int rows[R5_SHARE_FDS];
+	int count = 0;
+	int i;
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_FREE)
+			continue;
+		fds[count].fd = sShareFds[i].writer;
+		fds[count].events = POLLOUT;
+		fds[count].revents = 0;
+		rows[count++] = i;
+	}
+	if (count == 0 || poll(fds, (nfds_t)count, 0) <= 0)
+		return;
+	for (i = 0; i < count; i++) {
+		if ((fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
+			r5_share_row_free(&sShareFds[rows[i]]);
+	}
+}
+
+
+/* The row of stand-in fd, by its pipe: a dup() of it finds the same row; a
+ * closed stand-in whose number came back for another file, /dev/null or a
+ * pipe of the program's own, finds none. Called with sShareLock held. */
 static r5_share_fd *
 r5_share_fd_find(int fd)
 {
+	struct stat st;
 	int i;
-	if (fd < 0)
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))
+		return NULL;
+	/* The library's own write end stands for nothing. */
+	if ((fcntl(fd, F_GETFL) & O_ACCMODE) != O_RDONLY)
 		return NULL;
 	for (i = 0; i < R5_SHARE_FDS; i++) {
-		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].fd == fd)
+		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].dev == st.st_dev
+			&& sShareFds[i].ino == st.st_ino)
 			return &sShareFds[i];
 	}
 	return NULL;
 }
 
 
-/* A row for a new local fd. A row with the same number is stale: that
- * fd was closed and the number came back. */
+/* A row for a new stand-in. Rows whose stand-ins are closed are freed
+ * first. Called with sShareLock held. */
 static r5_share_fd *
-r5_share_fd_new(int fd)
+r5_share_fd_new(const r5_stand_in *in)
 {
-	r5_share_fd *row = r5_share_fd_find(fd);
+	r5_share_fd *row = NULL;
 	int i;
-	if (row == NULL) {
-		for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
-			if (sShareFds[i].state == R5_FD_FREE)
-				row = &sShareFds[i];
-		}
-	}
-	/* Full: a row whose fd is closed is stale. */
+	r5_share_sweep();
 	for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
-		if (fcntl(sShareFds[i].fd, F_GETFD) < 0)
+		if (sShareFds[i].state == R5_FD_FREE)
+			row = &sShareFds[i];
+	}
+	/* Full: a row whose write end the program closed never reports its
+	 * last reader, so it is lost. */
+	for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
+		if (!r5_share_writer_ours(&sShareFds[i]))
 			row = &sShareFds[i];
 	}
 	if (row == NULL)
 		return NULL;
 	memset(row, 0, sizeof(*row));
-	row->fd = fd;
+	row->dev = in->dev;
+	row->ino = in->ino;
+	row->writer = in->writer;
 	return row;
 }
 
 
+/* A new stand-in: the read end of a pipe of its own for the caller, the
+ * write end for the library, always close-on-exec. On Haiku every pipe is
+ * a new rootfs node and node ids are never used again (rootfs.cpp,
+ * next_vnode_id++), so (st_dev, st_ino) names the row for its whole life.
+ * One byte in the pipe, so poll() on the stand-in says ready at once, as it
+ * did on /dev/null. Costs per live row: two fds, and one FIFO buffer of
+ * VFS_FIFO_BUFFER_CAPACITY (64 KB) in the kernel. A closed stand-in keeps
+ * its write end (one fd and the buffer) until the next sweep: a new
+ * stand-in, an export token, an import size, a GEM_CLOSE in a program that
+ * shared a buffer, or a dropped sync file. */
 static int
-r5_share_local_fd(uint32_t flags)
+r5_share_local_fd(uint32_t flags, r5_stand_in *in)
 {
-	int mode = O_RDONLY;
-	if ((flags & DRM_CLOEXEC) != 0)
-		mode |= O_CLOEXEC;
-	return open("/dev/null", mode);
+	static const char kByte = 0;
+	struct stat st;
+	int ends[2];
+	if (pipe2(ends, O_CLOEXEC) != 0) {
+		if (errno != EMFILE && errno != ENFILE)
+			return -1;
+		/* Rows whose stand-ins are closed still hold their write ends. */
+		pthread_mutex_lock(&sShareLock);
+		r5_share_sweep();
+		pthread_mutex_unlock(&sShareLock);
+		if (pipe2(ends, O_CLOEXEC) != 0)
+			return -1;
+	}
+	if (((flags & DRM_CLOEXEC) == 0 && fcntl(ends[0], F_SETFD, 0) != 0)
+		|| write(ends[1], &kByte, 1) != 1 || fstat(ends[0], &st) != 0) {
+		int err = errno;
+		close(ends[0]);
+		close(ends[1]);
+		errno = err;
+		return -1;
+	}
+	in->fd = ends[0];
+	in->writer = ends[1];
+	in->dev = st.st_dev;
+	in->ino = st.st_ino;
+	return 0;
+}
+
+
+/* A stand-in that got no row. */
+static void
+r5_share_local_close(const r5_stand_in *in)
+{
+	close(in->fd);
+	close(in->writer);
 }
 
 
@@ -778,7 +1182,7 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 {
 	r5_gpu_bo_export call;
 	r5_share_fd *row;
-	int local;
+	r5_stand_in in;
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
 	call.version = 1;
@@ -788,12 +1192,12 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 		prime->handle);
 	if (r5_call(fd, R5_GPU_BO_EXPORT, &call, sizeof(call)) != 0)
 		return -1;
-	local = r5_share_local_fd(prime->flags);
-	if (local < 0)
+	if (r5_share_local_fd(prime->flags, &in) != 0)
 		return -1;
 	pthread_mutex_lock(&sShareLock);
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
+		__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 		row->state = R5_FD_EXPORT;
 		memcpy(row->token, call.token, sizeof(row->token));
 		row->bytes = call.bytes;
@@ -803,10 +1207,10 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
 		/* The number expires in the kernel after five seconds. */
-		close(local);
+		r5_share_local_close(&in);
 		return r5_fail(ENOMEM);
 	}
-	prime->fd = local;
+	prime->fd = in.fd;
 	return 0;
 }
 
@@ -853,6 +1257,7 @@ r5_prime_import(int fd, struct drm_prime_handle *prime)
 		r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo));
 		return r5_fail(ENOMEM);
 	}
+	__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 	import->id = row->id;
 	import->device_fd = fd;
 	import->handle = call.handle;
@@ -897,6 +1302,7 @@ r5_drm_fd_to_token(int fd, uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	if (token == NULL || id == NULL)
 		return ret;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_EXPORT) {
 		for (i = 0; i < R5_SHARE_IMPORTS && export == NULL; i++) {
@@ -917,7 +1323,7 @@ r5_drm_fd_to_token(int fd, uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 			/* One use, like the number: the row is free again. */
 			memcpy(token, row->token, R5_GPU_SHARE_TOKEN_BYTES);
 			*id = export->id;
-			memset(row, 0, sizeof(*row));
+			r5_share_row_free(row);
 			ret = 0;
 		} else
 			ret = r5_neg(ENOMEM);
@@ -959,15 +1365,14 @@ r5_drm_token_to_fd(int device_fd, const uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	int32_t client_team, int *fd, uint32_t *id)
 {
 	r5_share_fd *row;
-	int local;
+	r5_stand_in in;
 	(void)device_fd;
 	if (token == NULL || fd == NULL || id == NULL)
 		return r5_neg(EINVAL);
-	local = r5_share_local_fd(DRM_CLOEXEC);
-	if (local < 0)
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
 		return r5_neg(errno);
 	pthread_mutex_lock(&sShareLock);
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
 		row->state = R5_FD_IMPORT;
 		memcpy(row->token, token, sizeof(row->token));
@@ -977,10 +1382,10 @@ r5_drm_token_to_fd(int device_fd, const uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	}
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
-		close(local);
+		r5_share_local_close(&in);
 		return r5_neg(ENOMEM);
 	}
-	*fd = local;
+	*fd = in.fd;
 	return 0;
 }
 
@@ -991,12 +1396,13 @@ r5_drm_import_bytes(int fd)
 	r5_share_fd *row;
 	int64_t bytes = -1;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_IMPORTED) {
 		/* libdrm asks once, right after PRIME_FD_TO_HANDLE. The id
 		 * lives on in the import table. */
 		bytes = (int64_t)row->bytes;
-		memset(row, 0, sizeof(*row));
+		r5_share_row_free(row);
 	}
 	pthread_mutex_unlock(&sShareLock);
 	return bytes;
@@ -1104,10 +1510,20 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
 	bo.handle = close->handle;
-	if (r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0)
-		return -1;
-	/* The id of an imported or exported handle ends with it. */
+	/* D6: no buffer of this process was ever shared. A share that starts
+	 * on another thread meanwhile makes its own row after this free, so
+	 * nothing here can wipe it. */
+	if (!__atomic_load_n(&sShareUsed, __ATOMIC_ACQUIRE))
+		return r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0 ? -1 : 0;
+	/* The id of an imported or exported handle ends with it.
+	 * Boot i7c: BO_FREE and the clear under one lock. The kernel hands the
+	 * freed number out again at once; an import on another thread that got
+	 * it between the two had its new record wiped here. */
 	pthread_mutex_lock(&sShareLock);
+	if (r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0) {
+		pthread_mutex_unlock(&sShareLock);
+		return -1;
+	}
 	import = r5_share_import_of(fd, close->handle);
 	if (import != NULL)
 		memset(import, 0, sizeof(*import));
@@ -1122,9 +1538,10 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 			if (sShareFds[i].state == R5_FD_EXPORT
 				&& sShareFds[i].device_fd == fd
 				&& sShareFds[i].handle == close->handle)
-				memset(&sShareFds[i], 0, sizeof(sShareFds[i]));
+				r5_share_row_free(&sShareFds[i]);
 		}
 	}
+	r5_share_sweep();
 	pthread_mutex_unlock(&sShareLock);
 	return 0;
 }
@@ -1154,6 +1571,16 @@ r5_ctx(int fd, union drm_amdgpu_ctx *ctx)
 		r5_gpu_amd_info amd;
 		if (ctx->in.ctx_id == 0)
 			return r5_fail(EINVAL);
+		/* GPU performance round 1, D4: a fence block that reads (not
+		 * GONE) means this file is not lost, so there is nothing to
+		 * report and no ioctl; Intel's reset stats do the same. Linux
+		 * reads only the context's own counter here. */
+		if (r5_drm_fence_gone(fd) == 0) {
+			ctx->out.state.flags = 0;
+			ctx->out.state.hangs = 0;
+			ctx->out.state.reset_status = AMDGPU_CTX_NO_RESET;
+			return 0;
+		}
 		if (r5_info(fd, &info, &amd) != 0)
 			return -1;
 		ctx->out.state.flags = 0;
@@ -1199,6 +1626,8 @@ r5_va_flags(uint32_t flags)
 		out |= R5_GPU_VA_EXEC;
 	if ((flags & AMDGPU_VM_PAGE_PRT) != 0)
 		out |= R5_GPU_VA_PRT;
+	if ((flags & AMDGPU_VM_MTYPE_MASK) == AMDGPU_VM_MTYPE_UC)
+		out |= R5_GPU_VA_UNCACHED;
 	if ((out & (R5_GPU_VA_READ | R5_GPU_VA_WRITE | R5_GPU_VA_EXEC)) == 0
 		&& (out & R5_GPU_VA_PRT) == 0)
 		out = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
@@ -1297,6 +1726,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	uint32_t ibCount = 0;
 	uint32_t waitCount = 0;
 	uint32_t signalCount = 0;
+	int ring = -1;
 	memset(ibs, 0, sizeof(ibs));
 	memset(waits, 0, sizeof(waits));
 	memset(signals, 0, sizeof(signals));
@@ -1310,8 +1740,11 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 				(struct drm_amdgpu_cs_chunk_ib *)(uintptr_t)chunk->chunk_data;
 			if (ib == NULL || ibCount >= 8 || (ib->ib_bytes & 3u) != 0)
 				return r5_fail(EINVAL);
-			if (ib->ip_type != AMDGPU_HW_IP_GFX)
+			/* Every IB of one job runs on one ring, as on Linux. */
+			int ibRing = r5_ring_of(fd, ib->ip_type);
+			if (ibRing < 0 || (ring >= 0 && ibRing != ring))
 				return r5_fail(EINVAL);
+			ring = ibRing;
 			if (ib->flags != 0)
 				return r5_fail(EINVAL);
 			ibs[ibCount].gpu_va = ib->va_start;
@@ -1367,7 +1800,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 					slot = &waits[waitCount++];
 				}
 				slot->handle = list[n].handle;
-				slot->flags = 0;
+				slot->flags = list[n].point == 0 ? R5_GPU_CS_SYNC_BINARY : 0;
 				slot->point = list[n].point;
 			}
 		} else if (chunk->chunk_id == AMDGPU_CHUNK_ID_DEPENDENCIES) {
@@ -1383,7 +1816,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 					continue;
 				memset(&fence, 0, sizeof(fence));
 				fence.size = (uint32_t)sizeof(fence);
-				fence.version = 1;
+				fence.version = R5_GPU_SEQUENCE_VERSION;
 				fence.sequence = list[n].handle;
 				fence.timeout_us = 5000000;
 				if (r5_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0)
@@ -1400,9 +1833,9 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	r5_gpu_cs call;
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
-	call.version = 1;
+	call.version = R5_GPU_SEQUENCE_VERSION;
 	call.context = cs->in.ctx_id;
-	call.ring = 0;
+	call.ring = (uint32_t)ring;
 	call.ib_count = ibCount;
 	call.wait_count = waitCount;
 	call.signal_count = signalCount;
@@ -1412,7 +1845,10 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	if (r5_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0)
 		return -1;
 	cs->out.handle = call.sequence;
-	r5_drm_note_submit(fd, call.sequence);
+	if (ring == 0)
+		r5_drm_note_submit(fd, call.sequence);
+	else
+		r5_note_submit_other(fd, call.sequence);
 	return 0;
 }
 
@@ -1431,9 +1867,9 @@ r5_timeout_us(int64_t timeout_nsec)
 		else
 			left = 0;
 	}
-	if (left < 0)
-		left = 0;
-	return (uint64_t)(left / 1000);
+	if (left <= 0)
+		return 0;
+	return (uint64_t)(left / 1000) + ((left % 1000) != 0 ? 1ull : 0ull);
 }
 
 
@@ -1454,7 +1890,17 @@ r5_timeout_us(int64_t timeout_nsec)
  * which block the fd has now. Nothing else re-asks, so a syncobj create or
  * a new context costs no extra ioctl. */
 #define R5_FENCE_FDS 256
-#define R5_FENCE_TRIES 4
+/* GPU performance round 1, D7: the kernel holds seq odd while it rewrites
+ * a block. A reader retries with a pause, as a Linux seqlock reader spins
+ * with cpu_relax(), before it falls back to the ioctl. */
+#define R5_FENCE_TRIES 32
+#if defined(__x86_64__) || defined(__i386__)
+#define R5_FENCE_RELAX() __builtin_ia32_pause()
+#elif defined(__aarch64__)
+#define R5_FENCE_RELAX() __asm__ __volatile__("yield" ::: "memory")
+#else
+#define R5_FENCE_RELAX() ((void)0)
+#endif
 
 typedef struct {
 	const volatile r5_gpu_fence_page *page;	/* NULL: no fence page */
@@ -1473,8 +1919,12 @@ static int sFenceUnsupported;
 /* The host test counts the answers that needed no ioctl. */
 unsigned long r5_host_fence_fast;
 #define R5_FENCE_FAST() (r5_host_fence_fast++)
+/* D7: snapshots that gave up because the kernel kept writing. */
+unsigned long r5_host_fence_slow;
+#define R5_FENCE_SLOW() (r5_host_fence_slow++)
 #else
 #define R5_FENCE_FAST() ((void)0)
+#define R5_FENCE_SLOW() ((void)0)
 #endif
 
 
@@ -1574,8 +2024,10 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		uint32_t flags;
 		uint32_t generation;
 		uint32_t i;
-		if ((before & 1u) != 0)
+		if ((before & 1u) != 0) {
+			R5_FENCE_RELAX();
 			continue;
+		}
 		flags = page->flags;
 		generation = page->generation;
 		if (generation != bind->generation
@@ -1600,7 +2052,9 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&page->seq, __ATOMIC_RELAXED) == before)
 			return 1;
+		R5_FENCE_RELAX();
 	}
+	R5_FENCE_SLOW();
 	return 0;
 }
 
@@ -1638,9 +2092,14 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
 }
 
 
-/* A WAIT_CS or a dependency on sequence: done when this file's own retired
- * jobs passed it. The ring retires in order, so that sequence is done for
- * every file. Not done yet: the kernel looks at the ring's fence. */
+/* A WAIT_CS or a dependency on sequence, both one of fd's own jobs: done
+ * when fd's retired jobs passed it. retired is the highest scheduler
+ * number below fd's oldest job that has not ended. Jobs on two rings can
+ * end out of order, and then retired stops before the one that still runs.
+ * So this holds only for fd's own numbers (K14). Another file's job can
+ * still be queued below it; such a number, from a syncobj or a sync file,
+ * always goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel
+ * looks as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {
@@ -1654,6 +2113,7 @@ r5_fence_sequence_done(int fd, uint64_t sequence)
 }
 
 
+/* For a front end: the same, only for fd's own numbers (see above). */
 int
 r5_drm_fence_done(int fd, uint64_t sequence)
 {
@@ -1672,6 +2132,24 @@ r5_drm_fence_gone(int fd)
 		return 0;
 	}
 	return -1;
+}
+
+
+/* The fence block answers for a file that is not lost, without an ioctl;
+ * else the kernel does, for this file only (R5_GPU_CAP_LOST). */
+drm_public int
+r5_drm_file_lost(int fd)
+{
+	r5_gpu_info info;
+	r5_gpu_amd_info amd;
+	int saved = errno;
+	int lost;
+	if (r5_drm_fence_gone(fd) == 0)
+		return 0;
+	lost = r5_info(fd, &info, &amd) == 0
+		&& (info.capabilities & R5_GPU_CAP_LOST) != 0;
+	errno = saved;
+	return lost;
 }
 
 
@@ -1796,13 +2274,14 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 	r5_gpu_fence fence;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = wait->in.handle;
 	if (r5_fence_sequence_done(fd, fence.sequence)) {
 		wait->out.status = 0;
 		return 0;
 	}
-	fence.timeout_us = r5_timeout_us((int64_t)wait->in.timeout);
+	fence.timeout_us = (int64_t)wait->in.timeout < 0
+		? UINT64_MAX : r5_timeout_us((int64_t)wait->in.timeout);
 	if (r5_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
 		if (errno == ETIMEDOUT
 #if defined(__HAIKU__)
@@ -1819,22 +2298,28 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 }
 
 
-/* The render nodes: AMD's, then Intel's (step I3a). NULL after the last.
- * Every vendor's driver publishes /dev/gpu/<driver>/<n>. */
+/* The render node folders of every GPU driver, in the order of
+ * r5_gpu_node.h: radeon_hd first, then every other driver with a node 0
+ * (intel_extreme since step I3a). Every vendor's driver publishes
+ * /dev/gpu/<driver>/<n>. NULL after the last. Found again on every call,
+ * so a node that appears later is seen; one buffer per thread and index. */
+#define R5_DEV_DIRS 8
 static const char *
 r5_dev_dir(int index)
 {
+	static __thread char sDir[R5_DEV_DIRS][96];
+	char driver[64];
 #if defined(R5_HOST_TEST)
 	const char *env = getenv(index == 0 ? "R5_GPU_DEV_DIR"
 		: "R5_GPU_DEV_DIR_INTEL");
 	if (env != NULL && env[0] != '\0')
 		return env;
 #endif
-	if (index == 0)
-		return "/dev/gpu/radeon_hd";
-	if (index == 1)
-		return "/dev/gpu/intel_extreme";
-	return NULL;
+	if (index < 0 || index >= R5_DEV_DIRS
+		|| r5_gpu_driver_at(index, driver, sizeof(driver)) != 0)
+		return NULL;
+	snprintf(sDir[index], sizeof(sDir[index]), R5_GPU_NODE_DIR "/%s", driver);
+	return sDir[index];
 }
 
 
@@ -1883,8 +2368,14 @@ r5_device_from_fd(int fd, const char *path)
 	memset(&info, 0, sizeof(info));
 	memset(&amd, 0, sizeof(amd));
 	if (r5_info(fd, &info, &amd) != 0) {
+		int err = errno != 0 ? errno : EIO;
 		fprintf(stderr, "r5 libdrm: R5_GPU_GET_INFO failed: %s\n",
-			strerror(errno));
+			strerror(err));
+		errno = err;
+		return NULL;
+	}
+	if (r5_api_mismatch(&info)) {
+		errno = ENODEV;
 		return NULL;
 	}
 	return r5_device_new(path, &info);
@@ -1988,9 +2479,12 @@ r5_drm_get_device2(int fd, uint32_t flags, drmDevicePtr *device)
 			if (node < 0)
 				continue;
 			*device = r5_device_from_fd(node, path);
-			close(node);
-			closedir(dir);
-			return *device == NULL ? r5_neg(errno) : 0;
+			{
+				int err = *device == NULL ? (errno != 0 ? errno : ENODEV) : 0;
+				close(node);
+				closedir(dir);
+				return err != 0 ? r5_neg(err) : 0;
+			}
 		}
 		closedir(dir);
 	}
@@ -2036,9 +2530,12 @@ r5_drm_get_device_from_devid(dev_t devid, uint32_t flags, drmDevicePtr *device)
 			if (node < 0)
 				continue;
 			*device = r5_device_from_fd(node, path);
-			close(node);
-			closedir(dir);
-			return *device == NULL ? r5_neg(errno) : 0;
+			{
+				int err = *device == NULL ? (errno != 0 ? errno : ENODEV) : 0;
+				close(node);
+				closedir(dir);
+				return err != 0 ? r5_neg(err) : 0;
+			}
 		}
 		closedir(dir);
 	}
@@ -2058,6 +2555,12 @@ r5_ioctl_name(unsigned nr)
 		return "DRM_IOCTL_GET_CAP";
 	if (nr == R5_IOC_NR(DRM_IOCTL_GEM_CLOSE))
 		return "DRM_IOCTL_GEM_CLOSE";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD))
+		return "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE))
+		return "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY))
+		return "DRM_IOCTL_SYNCOBJ_DESTROY";
 	if (nr == R5_IOC_NR(DRM_IOCTL_AMDGPU_INFO))
 		return "DRM_IOCTL_AMDGPU_INFO";
 	if (nr == R5_IOC_NR(DRM_IOCTL_AMDGPU_GEM_CREATE))
@@ -2074,21 +2577,38 @@ r5_ioctl_name(unsigned nr)
 }
 
 
-/* Step I3a: dma-buf sync files (DMA_BUF_IOCTL_EXPORT_SYNC_FILE and
- * IMPORT_SYNC_FILE, Linux uapi dma-buf.h: type 'b', numbers 2 and 3, one
- * u32 flags and one s32 fd). ANV refuses a device without them
- * (i915_gem_supports_dma_buf_sync_file()). Haiku has no dma-buf: the
- * dma-buf fd is the local fd of the M11 sharing path above, and a sync
- * file is another local fd that stands for "the jobs of the exporting
- * device file up to the sequence it had then". R5 has no implicit sync, so
- * an import waits for that sequence before it returns. */
+/* Sync files (step I3a, reworked in step I3d). A sync file is a local fd
+ * (as above) that stands for one ring sequence of one device: done when
+ * its job has retired; 0 is done already. The numbers are the device's
+ * scheduler numbers, not one file's, so any file of that device can wait
+ * for one (R5_GPU_FENCE_WAIT) or hang a syncobj point on it
+ * (R5_GPU_SYNCOBJ_FENCE). The files' queues do not retire in one order
+ * (K14): only the kernel knows whether another file's number is done.
+ * device_key tells devices apart, so a device fd number that was closed
+ * and reused for another device is seen.
+ *
+ * Both DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD and FD_TO_HANDLE (drm_syncobj.c of
+ * Linux 6.18) and the dma-buf calls (Linux uapi dma-buf.h: type 'b',
+ * numbers 2 and 3, one u32 flags and one s32 fd) make and take these.
+ * ANV refuses a device without the dma-buf ones
+ * (i915_gem_supports_dma_buf_sync_file()); Mesa's VkSemaphore SYNC_FD
+ * export and import, on every vendor, uses the syncobj ones
+ * (drmSyncobjExportSyncFile, drmSyncobjImportSyncFile). Haiku has no
+ * dma-buf: the dma-buf fd is the local fd of the M11 sharing path above.
+ * R5 has no implicit sync, so a dma-buf import waits for the sequence
+ * before it returns. */
 #define R5_IOC_TYPE(request) (((unsigned)(request) >> 8) & 0xffu)
 #define R5_DMA_BUF_TYPE 'b'
 #define R5_DMA_BUF_EXPORT_SYNC_FILE 2u
 #define R5_DMA_BUF_IMPORT_SYNC_FILE 3u
 #define R5_DMA_BUF_SYNC_READ 1u
 #define R5_DMA_BUF_SYNC_WRITE 2u
-/* The longest an import waits, as a submit dependency does. */
+/* The longest a CPU wait for a sync file takes, as a submit dependency
+ * (EXECBUFFER2 FENCE_IN) or a dma-buf import (5 s). Linux has no such cap:
+ * the kernel queues the batch behind the fence and does not wait in the
+ * call. Here a fence that is not done in time fails the call with ETIME;
+ * on FENCE_IN that is a failed submit, which ANV reports as a lost device
+ * (review of #5547: a limit, recorded in CHANGELOG). */
 #define R5_SYNC_FILE_WAIT_US 5000000ull
 
 typedef struct {
@@ -2098,21 +2618,150 @@ typedef struct {
 
 
 static int
-r5_sync_file_wait(int deviceFd, uint64_t sequence)
+r5_unsupported(int err)
+{
+	return err == ENOSYS
+#if defined(__HAIKU__)
+		|| err == B_UNSUPPORTED
+#endif
+		;
+}
+
+
+/* Which device fd is a file of: its vendor and device id and its PCI
+ * place, never 0. 0 when GET_INFO does not answer. One ioctl. */
+static uint64_t
+r5_device_key_ask(int fd)
+{
+	r5_gpu_info info;
+	int saved = errno;
+	if (fd < 0)
+		return 0;
+	memset(&info, 0, sizeof(info));
+	info.size = (uint32_t)sizeof(info);
+	info.version = 1;
+	if (r5_call(fd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0) {
+		errno = saved;
+		return 0;
+	}
+	errno = saved;
+	return ((uint64_t)(info.bus & 0xffu) << 56)
+		| ((uint64_t)(info.dev & 0x1fu) << 51)
+		| ((uint64_t)(info.func & 0x7u) << 48)
+		| (1ull << 47)
+		| ((uint64_t)(info.vendor & 0xffffu) << 16)
+		| (uint64_t)(info.device & 0xffffu);
+}
+
+
+/* r5_device_key_ask(), once per file (sFdDeviceKey). */
+static uint64_t
+r5_device_key(int fd)
+{
+	uint64_t key;
+	if (fd < 0 || fd >= R5_VENDOR_FDS)
+		return r5_device_key_ask(fd);
+	key = __atomic_load_n(&sFdDeviceKey[fd], __ATOMIC_ACQUIRE);
+	if (key == 0) {
+		key = r5_device_key_ask(fd);
+		__atomic_store_n(&sFdDeviceKey[fd], key, __ATOMIC_RELEASE);
+	}
+	return key;
+}
+
+
+/* A new sync file for sequence on deviceFd's device. */
+static int
+r5_sync_file_new(int deviceFd, uint64_t sequence, int32_t *out)
+{
+	r5_share_fd *row;
+	r5_stand_in in;
+	uint64_t key = 0;
+	if (sequence == 0)
+		deviceFd = -1;
+	else
+		key = r5_device_key(deviceFd);
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
+		return -1;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_new(&in);
+	if (row != NULL) {
+		row->state = R5_FD_SYNC_FILE;
+		row->device_fd = deviceFd;
+		row->sequence = sequence;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	if (row == NULL) {
+		r5_share_local_close(&in);
+		return r5_fail(ENOMEM);
+	}
+	*out = in.fd;
+	return 0;
+}
+
+
+/* What sync file syncFd stands for. EINVAL when it is none, as Linux's
+ * sync_file_get_fence(). */
+static int
+r5_sync_file_get(int32_t syncFd, int *deviceFd, uint64_t *sequence,
+	uint64_t *key)
+{
+	r5_share_fd *row;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNC_FILE) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
+	*deviceFd = row->device_fd;
+	*sequence = row->sequence;
+	*key = row->device_key;
+	pthread_mutex_unlock(&sShareLock);
+	return 0;
+}
+
+
+/* 1 when the sequence of a sync file made on deviceFd (key) means the
+ * same on fd: both are files of one device. */
+static int
+r5_sync_file_same_device(int fd, int deviceFd, uint64_t key)
+{
+	if (key == 0)
+		return fd == deviceFd;
+	return r5_device_key(fd) == key;
+}
+
+
+/* Waits on the CPU until the sync file is done. */
+static int
+r5_sync_file_wait(int deviceFd, uint64_t sequence, uint64_t key)
 {
 	r5_gpu_fence fence;
-	if (sequence == 0 || deviceFd < 0 || r5_fence_sequence_done(deviceFd, sequence))
+	if (sequence == 0 || deviceFd < 0)
 		return 0;
+	/* The exporting file was closed and the number went to another
+	 * device: as EBADF below. */
+	if (key != 0 && r5_device_key(deviceFd) != key)
+		return 0;
+	/* The number may be another file's job (a syncobj point that file
+	 * set), so no shortcut through deviceFd's own retired jobs. */
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = sequence;
 	fence.timeout_us = R5_SYNC_FILE_WAIT_US;
 	if (r5_call(deviceFd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
+		int err = errno;
 		/* The exporting file was closed: its jobs ran to the end without
 		 * it, nothing is left to wait for through that number. */
-		if (errno == EBADF)
+		if (err == EBADF)
 			return 0;
+		/* The number went to a file that is no device without a
+		 * DRM_IOCTL_VERSION (the cached key did not see it): as EBADF. */
+		if (key != 0 && r5_device_key_ask(deviceFd) != key)
+			return 0;
+		errno = err;
 		if (errno == ETIMEDOUT
 #if defined(__HAIKU__)
 			|| errno == B_TIMED_OUT
@@ -2122,6 +2771,366 @@ r5_sync_file_wait(int deviceFd, uint64_t sequence)
 		return -1;
 	}
 	return 0;
+}
+
+
+/* For the front ends (r5_translate_private.h): I915_EXEC_FENCE_OUT and
+ * I915_EXEC_FENCE_IN. */
+int
+r5_drm_sync_file_new(int fd, uint64_t sequence, int32_t *out)
+{
+	return r5_sync_file_new(fd, sequence, out);
+}
+
+
+/* I915_EXEC_FENCE_OUT, as i915_gem_do_execbuffer() takes its out fence
+ * fd before the submit (review of boot i7d): the fd and its row first, so
+ * a full table or the fd limit fails the call before the batch runs. Until
+ * r5_drm_sync_file_fill() the row is a signalled sync file; nobody knows
+ * its number yet. */
+int
+r5_drm_sync_file_reserve(int fd, int32_t *out)
+{
+	(void)r5_device_key(fd);
+	return r5_sync_file_new(-1, 0, out);
+}
+
+
+void
+r5_drm_sync_file_fill(int32_t syncFd, int fd, uint64_t sequence)
+{
+	r5_share_fd *row;
+	uint64_t key = sequence != 0 ? r5_device_key(fd) : 0;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row != NULL && row->state == R5_FD_SYNC_FILE) {
+		row->device_fd = sequence != 0 ? fd : -1;
+		row->sequence = sequence;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+}
+
+
+void
+r5_drm_sync_file_drop(int32_t syncFd)
+{
+	r5_share_fd *row;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row != NULL && row->state == R5_FD_SYNC_FILE)
+		r5_share_row_free(row);
+	r5_share_sweep();
+	pthread_mutex_unlock(&sShareLock);
+	close(syncFd);
+}
+
+
+int
+r5_drm_sync_file_check(int32_t syncFd)
+{
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	return r5_sync_file_get(syncFd, &deviceFd, &sequence, &key);
+}
+
+
+int
+r5_drm_sync_file_wait(int32_t syncFd)
+{
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	if (r5_sync_file_get(syncFd, &deviceFd, &sequence, &key) != 0)
+		return -1;
+	return r5_sync_file_wait(deviceFd, sequence, key);
+}
+
+
+/* DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE: Linux's
+ * drm_syncobj_export_sync_file(). An unknown handle is ENOENT; a point
+ * without a fence (never submitted) is EINVAL. */
+static int
+r5_sync_export_file(int fd, uint32_t handle, uint64_t point, int32_t *out)
+{
+	r5_gpu_syncobj_fence call;
+	uint64_t sequence;
+	memset(&call, 0, sizeof(call));
+	call.size = (uint32_t)sizeof(call);
+	call.version = 1;
+	call.op = R5_GPU_SYNC_FENCE_GET;
+	call.handle = handle;
+	call.point = point;
+	if (r5_call(fd, R5_GPU_SYNCOBJ_FENCE, &call, sizeof(call)) == 0)
+		sequence = call.sequence;
+	else if (r5_unsupported(errno)) {
+		/* A kernel without SYNCOBJ_FENCE: signalled now is 0, still
+		 * pending is this file's last submit, which is not earlier. */
+		uint64_t points[1];
+		points[0] = point;
+		if (r5_sync_wait(fd, &handle, point != 0 ? points : NULL, 1, 0,
+				point == 0, 0, NULL) == 0)
+			sequence = 0;
+		else if (errno == ETIME) {
+			sequence = r5_fd_last_submit(fd);
+			if (sequence == 0)
+				return r5_fail(EINVAL);
+		} else
+			return -1;
+	} else
+		return -1;
+	R5_DETAIL("export sync file handle %u point %llu sequence %llu", handle,
+		(unsigned long long)point, (unsigned long long)sequence);
+	return r5_sync_file_new(fd, sequence, out);
+}
+
+
+/* DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE: Linux's
+ * drm_syncobj_import_sync_file_fence(). A fd that is no sync file is
+ * EINVAL, an unknown handle ENOENT. Point 0 is the binary fence; another
+ * point adds that timeline point. */
+static int
+r5_sync_import_file(int fd, int32_t syncFd, uint32_t handle, uint64_t point)
+{
+	r5_gpu_syncobj_fence call;
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	if (r5_sync_file_get(syncFd, &deviceFd, &sequence, &key) != 0)
+		return -1;
+	R5_DETAIL("import sync file %d handle %u point %llu sequence %llu",
+		syncFd, handle, (unsigned long long)point,
+		(unsigned long long)sequence);
+	/* Another device: its ring sequences mean nothing here. */
+	if (sequence != 0 && !r5_sync_file_same_device(fd, deviceFd, key)) {
+		if (r5_sync_file_wait(deviceFd, sequence, key) != 0)
+			return -1;
+		sequence = 0;
+	}
+	memset(&call, 0, sizeof(call));
+	call.size = (uint32_t)sizeof(call);
+	call.version = 1;
+	call.op = R5_GPU_SYNC_FENCE_SET;
+	call.handle = handle;
+	call.point = point;
+	call.sequence = sequence;
+	if (r5_call(fd, R5_GPU_SYNCOBJ_FENCE, &call, sizeof(call)) == 0)
+		return 0;
+	if (!r5_unsupported(errno))
+		return -1;
+	/* A kernel without SYNCOBJ_FENCE: wait here, then signal. */
+	if (r5_sync_file_wait(deviceFd, sequence, key) != 0)
+		return -1;
+	return r5_sync_one(fd, R5_GPU_SYNCOBJ_SIGNAL, handle, point,
+		point == 0 ? R5_GPU_SYNCOBJ_BINARY : 0, 0);
+}
+
+
+/* Opaque syncobj fds (DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD without
+ * EXPORT_SYNC_FILE). A kernel syncobj belongs to one open file, so the fd
+ * can only come back on that file: FD_TO_HANDLE there gives the same
+ * handle again, counted here, so SYNCOBJ_DESTROY of one of the two keeps
+ * the other (Linux gives a second handle to the same object). Unlike
+ * Linux, the fd holds no reference of its own: once every handle is
+ * destroyed, FD_TO_HANDLE of it is EINVAL. On another file, or after the
+ * fd number went to another device, it is EINVAL, as a fd that is no
+ * syncobj is on Linux. */
+#define R5_SYNC_ALIASES 64
+
+typedef struct {
+	int			fd;
+	uint32_t	handle;
+	uint32_t	extra;		/* handles beyond the first; 0 is a free row */
+} r5_sync_alias;
+
+static r5_sync_alias sSyncAliases[R5_SYNC_ALIASES];
+
+
+static int
+r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
+{
+	r5_share_fd *row;
+	r5_stand_in in;
+	uint64_t key;
+	uint64_t point;
+	key = r5_device_key(fd);
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
+		return -1;
+	/* Review of boot i7d: the check and the row under sShareLock, which
+	 * r5_sync_destroy() holds across SYNCOBJ_DESTROY, so the handle is not
+	 * destroyed (and given to a new syncobj) in between. QUERY does not
+	 * wait. Linux: an unknown handle is EINVAL here. */
+	pthread_mutex_lock(&sShareLock);
+	if (r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, handle, 0, 0, 0, &point) != 0) {
+		pthread_mutex_unlock(&sShareLock);
+		r5_share_local_close(&in);
+		return r5_fail(EINVAL);
+	}
+	row = r5_share_fd_new(&in);
+	if (row != NULL) {
+		row->state = R5_FD_SYNCOBJ;
+		row->device_fd = fd;
+		row->handle = handle;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	if (row == NULL) {
+		r5_share_local_close(&in);
+		return r5_fail(ENOMEM);
+	}
+	R5_DETAIL("export syncobj handle %u", handle);
+	*out = in.fd;
+	return 0;
+}
+
+
+static int
+r5_sync_import_opaque(int fd, int32_t syncFd, uint32_t *handle)
+{
+	r5_share_fd *row;
+	r5_sync_alias *alias = NULL;
+	r5_sync_alias *freeRow = NULL;
+	uint64_t key;
+	uint64_t point;
+	uint32_t found;
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNCOBJ || row->device_fd != fd) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
+	found = row->handle;
+	key = row->device_key;
+	pthread_mutex_unlock(&sShareLock);
+	if (key != 0 && r5_device_key(fd) != key)
+		return r5_fail(EINVAL);
+	/* Review of boot i7d: the handle is checked and counted under one
+	 * hold of sShareLock, which r5_sync_destroy() holds across
+	 * SYNCOBJ_DESTROY; the row is looked up again, as a destroy in
+	 * between clears its handle. */
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNCOBJ || row->device_fd != fd
+		|| row->handle != found || found == 0
+		|| r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, found, 0, 0, 0, &point) != 0) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
+	for (i = 0; i < R5_SYNC_ALIASES && alias == NULL; i++) {
+		if (sSyncAliases[i].extra != 0 && sSyncAliases[i].fd == fd
+			&& sSyncAliases[i].handle == found)
+			alias = &sSyncAliases[i];
+		else if (sSyncAliases[i].extra == 0 && freeRow == NULL)
+			freeRow = &sSyncAliases[i];
+	}
+	if (alias == NULL && freeRow != NULL) {
+		alias = freeRow;
+		alias->fd = fd;
+		alias->handle = found;
+	}
+	if (alias != NULL)
+		alias->extra++;
+	pthread_mutex_unlock(&sShareLock);
+	if (alias == NULL)
+		return r5_fail(ENOMEM);
+	R5_DETAIL("import syncobj fd %d handle %u", syncFd, found);
+	*handle = found;
+	return 0;
+}
+
+
+/* DRM_IOCTL_SYNCOBJ_DESTROY. A handle that FD_TO_HANDLE gave a second
+ * time only drops that count. */
+static int
+r5_sync_destroy(int fd, uint32_t handle)
+{
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SYNC_ALIASES; i++) {
+		if (sSyncAliases[i].extra != 0 && sSyncAliases[i].fd == fd
+			&& sSyncAliases[i].handle == handle) {
+			sSyncAliases[i].extra--;
+			pthread_mutex_unlock(&sShareLock);
+			return 0;
+		}
+	}
+	/* Review of boot i7d: SYNCOBJ_DESTROY and the clear below under the
+	 * same hold of sShareLock (DESTROY does not wait). Let go in between,
+	 * a SYNCOBJ_CREATE and an export on another thread got the same
+	 * number, and this clear then cut that new opaque fd off; an import
+	 * in between counted a handle that was gone. */
+	if (r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, handle, 0, 0, 0) != 0) {
+		int err = errno;
+		pthread_mutex_unlock(&sShareLock);
+		errno = err;
+		return -1;
+	}
+	/* The kernel may give this handle number to a new syncobj: an opaque
+	 * fd of the old one must not bring that one back. */
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_SYNCOBJ && sShareFds[i].device_fd == fd
+			&& sShareFds[i].handle == handle)
+			sShareFds[i].handle = 0;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	return 0;
+}
+
+
+/* DRM_IOCTL_VERSION: a new device file on this number. The syncobjs of
+ * the old one are gone. */
+static void
+r5_sync_forget(int fd)
+{
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SYNC_ALIASES; i++) {
+		if (sSyncAliases[i].fd == fd)
+			sSyncAliases[i].extra = 0;
+	}
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_SYNCOBJ && sShareFds[i].device_fd == fd)
+			sShareFds[i].handle = 0;
+	}
+	pthread_mutex_unlock(&sShareLock);
+}
+
+
+static int
+r5_sync_handle_to_fd(int fd, struct drm_syncobj_handle *args)
+{
+	uint32_t valid = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE
+		| DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE;
+	uint64_t point = 0;
+	if (args->pad != 0 || (args->flags & ~valid) != 0)
+		return r5_fail(EINVAL);
+	if ((args->flags & DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE) != 0)
+		point = args->point;
+	if ((args->flags & DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE) != 0)
+		return r5_sync_export_file(fd, args->handle, point, &args->fd);
+	if (args->point != 0)
+		return r5_fail(EINVAL);
+	return r5_sync_export_opaque(fd, args->handle, &args->fd);
+}
+
+
+static int
+r5_sync_fd_to_handle(int fd, struct drm_syncobj_handle *args)
+{
+	uint32_t valid = DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE
+		| DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_TIMELINE;
+	uint64_t point = 0;
+	if (args->pad != 0 || (args->flags & ~valid) != 0)
+		return r5_fail(EINVAL);
+	if ((args->flags & DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_TIMELINE) != 0)
+		point = args->point;
+	if ((args->flags & DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE) != 0)
+		return r5_sync_import_file(fd, args->fd, args->handle, point);
+	if (args->point != 0)
+		return r5_fail(EINVAL);
+	return r5_sync_import_opaque(fd, args->fd, &args->handle);
 }
 
 
@@ -2138,7 +3147,6 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 		return r5_fail(EINVAL);
 	if (nr == R5_DMA_BUF_EXPORT_SYNC_FILE) {
 		int deviceFd = -1;
-		int local;
 		pthread_mutex_lock(&sShareLock);
 		row = r5_share_fd_find(fd);
 		if (row == NULL || (row->state != R5_FD_EXPORT
@@ -2149,46 +3157,35 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 		if (row->state != R5_FD_IMPORT)
 			deviceFd = row->device_fd;
 		pthread_mutex_unlock(&sShareLock);
-		local = r5_share_local_fd(DRM_CLOEXEC);
-		if (local < 0)
-			return -1;
-		pthread_mutex_lock(&sShareLock);
-		row = r5_share_fd_new(local);
-		if (row != NULL) {
-			row->state = R5_FD_SYNC_FILE;
-			row->device_fd = deviceFd;
-			row->sequence = deviceFd >= 0 ? r5_fd_last_submit(deviceFd) : 0;
-		}
-		pthread_mutex_unlock(&sShareLock);
-		if (row == NULL) {
-			close(local);
-			return r5_fail(ENOMEM);
-		}
 		R5_DETAIL("export sync file of fd %d", fd);
-		sync->fd = local;
-		return 0;
+		{
+			/* A sync file has one number. With jobs on two rings, the
+			 * lower one is waited for here, as an import waits. */
+			uint64_t last = 0;
+			uint64_t other = 0;
+			if (deviceFd >= 0) {
+				last = r5_fd_last_submit(deviceFd);
+				other = r5_fd_last_other(deviceFd);
+			}
+			if (last != 0 && other != 0) {
+				uint64_t lower = last < other ? last : other;
+				if (r5_sync_file_wait(deviceFd, lower, 0) != 0)
+					return -1;
+			}
+			return r5_sync_file_new(deviceFd, last > other ? last : other,
+				&sync->fd);
+		}
 	}
-	{
-		int deviceFd;
-		uint64_t sequence;
-		pthread_mutex_lock(&sShareLock);
-		row = r5_share_fd_find(fd);
-		if (row == NULL || (row->state != R5_FD_EXPORT
-				&& row->state != R5_FD_IMPORT && row->state != R5_FD_IMPORTED)) {
-			pthread_mutex_unlock(&sShareLock);
-			return r5_fail(ENOTTY);
-		}
-		row = r5_share_fd_find(sync->fd);
-		if (row == NULL || row->state != R5_FD_SYNC_FILE) {
-			pthread_mutex_unlock(&sShareLock);
-			return r5_fail(EINVAL);
-		}
-		deviceFd = row->device_fd;
-		sequence = row->sequence;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(fd);
+	if (row == NULL || (row->state != R5_FD_EXPORT
+			&& row->state != R5_FD_IMPORT && row->state != R5_FD_IMPORTED)) {
 		pthread_mutex_unlock(&sShareLock);
-		R5_DETAIL("import sync file %d into fd %d", sync->fd, fd);
-		return r5_sync_file_wait(deviceFd, sequence);
+		return r5_fail(ENOTTY);
 	}
+	pthread_mutex_unlock(&sShareLock);
+	R5_DETAIL("import sync file %d into fd %d", sync->fd, fd);
+	return r5_drm_sync_file_wait(sync->fd);
 }
 
 
@@ -2198,6 +3195,7 @@ r5_drm_ioctl(int fd, unsigned long request, void *arg, size_t size)
 	sIoctlRequest = request;
 	sIoctlName = r5_ioctl_name(R5_IOC_NR(request));
 	sIoctlDetail[0] = '\0';
+	sIoctlQuiet = 0;
 	return r5_ioctl_done(r5_drm_ioctl_body(fd, request, arg, size));
 }
 
@@ -2214,6 +3212,8 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_VERSION))
 		r5_fd_vendor_forget(fd);
+	if (r5_fd_vendor(fd) == R5_VENDOR_OTHER_API)
+		return r5_fail(ENODEV);
 	if (r5_fd_vendor(fd) == R5_GPU_VENDOR_INTEL) {
 		int ret;
 		/* The AMDGPU names of r5_ioctl_name() are wrong here; the front
@@ -2221,6 +3221,10 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 		if (nr >= DRM_COMMAND_BASE && nr < DRM_COMMAND_END)
 			sIoctlName = "DRM_IOCTL_I915";
 		ret = r5_i915_ioctl(fd, request, arg, size);
+		if (ret != R5_DRM_PASS)
+			return ret;
+	} else if (r5_fd_vendor(fd) == R5_VENDOR_INTEL_XE) {
+		int ret = r5_xe_ioctl(fd, request, arg, size);
 		if (ret != R5_DRM_PASS)
 			return ret;
 	}
@@ -2239,6 +3243,7 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		/* A new device on this fd number starts here: ask for its
 		 * fence block at the next wait. */
 		r5_fence_recheck(fd);
+		r5_sync_forget(fd);
 		return r5_version(arg, r5_fd_vendor(fd));
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_GET_CAP))
@@ -2254,7 +3259,9 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		return r5_sync_create(fd, arg);
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY)) {
 		struct drm_syncobj_destroy *destroy = arg;
-		return r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, destroy->handle, 0, 0, 0);
+		if (destroy->pad != 0)
+			return r5_fail(EINVAL);
+		return r5_sync_destroy(fd, destroy->handle);
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_RESET) || nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_SIGNAL)) {
 		struct drm_syncobj_array *list = arg;
@@ -2393,14 +3400,10 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		}
 		return 0;
 	}
-	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD)) {
-		r5_unknown(nr, "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD");
-		return r5_fail(ENOSYS);
-	}
-	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE)) {
-		r5_unknown(nr, "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE");
-		return r5_fail(ENOSYS);
-	}
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD))
+		return r5_sync_handle_to_fd(fd, arg);
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE))
+		return r5_sync_fd_to_handle(fd, arg);
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_TRANSFER)) {
 		struct drm_syncobj_transfer *transfer = arg;
 		r5_gpu_syncobj_transfer call;
@@ -2476,4 +3479,15 @@ r5_bo_cpu_unmap(int fd, int area)
 	 * team return an area id that is already gone.
 	 */
 	return 0;
+}
+
+
+/* The render node programs use, for every vendor (r5_gpu_node.h, docs/
+ * LIBR5.md "The R5 DRM library"): its path and its driver's name. 0, or
+ * ENOENT without a GPU, or EINVAL. */
+drm_public int
+r5_drm_render_node(char *path, size_t path_size, char *driver,
+	size_t driver_size)
+{
+	return r5_gpu_render_node(path, path_size, driver, driver_size);
 }

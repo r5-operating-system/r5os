@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5graphics.so: the Graphics Kit (BGraphicsKit::BGPUDevice, BVulkanView,
+# BVideoPicture and BVideoView; GraphicsKit.h, docs/LIBR5.md "Graphics Kit"). Both images
+# install it. It opens libvulkan.so itself, so it does not need Mesa to load.
+# scripts/apply-graphicskit.py copies this folder to src/libs/r5graphics.
+SubDir HAIKU_TOP src libs r5graphics ;
+
+local sources =
+	GPUDevice.cpp
+	SharedDevice.cpp
+	VideoPicture.cpp
+	VideoView.cpp
+	VulkanView.cpp
+	;
+
+# DecoderPicture.h
+UsePrivateHeaders media ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5graphics.so ] :
+	$(sources)
+	: be [ TargetLibstdc++ ]
+	;
+
+# The Vulkan headers with VK_RFIVE_view_surface, as in Doubles.
+ObjectC++Flags $(sources) :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;

@@ -33,9 +33,23 @@ public:
 								ScreenSaverController(
 									ScreenSaverFilter* filter);
 	virtual	void				MessageReceived(BMessage* msg);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only the filter ends its controller, with Quit().
+	virtual	void				DispatchMessage(BMessage* message,
+									BHandler* handler);
+	virtual	bool				QuitRequested();
+	virtual	void				Quit();
+// SPDX-SnippetEnd
 
 private:
 			ScreenSaverFilter*	fFilter;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fQuitting = false;
+// SPDX-SnippetEnd
 };
 
 

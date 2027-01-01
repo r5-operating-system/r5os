@@ -55,7 +55,7 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 - While you are typing a name to jump to (type-ahead), Space types a space, as now. Space previews only when no type-ahead is in progress.
 - A folder shows its icon, its size (from section 2) and how many items it has. A file the preview cannot show gets its icon and details: the same window, never an error.
 - A video plays with sound from the start. A click pauses it, and the bar gets a position slider. Audio is a cover (or the icon) with the same slider.
-- Writan documents, ODT, DOCX and RTF first appear as text with their styles (bold, headings, lists) in a white column. Once Writan's page layout is in a shared library (a Writan round, `docs/design/QUILL.md`, "Quill writes the Tracker preview"), the preview shows the real pages, as in `previewdoc-dark-glass.png`.
+- Writan documents, ODT, DOCX and RTF first appear as text with their styles (bold, headings, lists) in a white column. Once Writan's page layout is in a shared library (a Writan round, `docs/design/WRITAN.md`, "Quill writes the Tracker preview"), the preview shows the real pages, as in `previewdoc-dark-glass.png`.
 
 ### Built so far
 
@@ -84,7 +84,7 @@ A small program, **Quick Preview** (signature `application/x-vnd.R5-QuickPreview
 | Text files | `BTextView` with the stxt translator | none |
 | Documents as text | Writan's translators offer `B_STYLED_TEXT_FORMAT` (`distro/translators/README.R5.md`); `BTextView::SetStylable()` | none for the first version |
 | Documents as pages | Writan's layout, inside Writan | **Later**: layout in a shared library (Writan round) |
-| Pages and words line | `Document:Pages`, `Document:Words` attributes (Writan writes them, `docs/QUILL.md`) | none |
+| Pages and words line | `Document:Pages`, `Document:Words` attributes (Writan writes them, `docs/WRITAN.md`) | none |
 | Picture size line | `Media:Width`, `Media:Height` attributes (Tracker writes them, `Thumbnails.cpp`) | none |
 | Folder details | Section 2 | as section 2 |
 
@@ -163,6 +163,23 @@ Step 6, 7 Dec 2026. As designed, with these choices made while building:
 | Zip mark | The tab belongs to the window decorator, which draws only the title | The mark sits in the count line: the zip type's mini icon (`r5_mime_icon_bitmap()`) before "read-only". The tab shows the name, "Photos 2025.zip" |
 | Double-click opens the folder | The zip type's preferred app is Expander (`mime_db/application/zip`) | Tracker opens a zip as a folder before it looks at the preferred app, like a package file. Open with still lists Expander |
 
+### A disk image (.iso) opens as a disk (#4977)
+
+Owner's choices: 7 Dec 2026 (read-only, with the iso9660 and UDF drivers, as a real disk, the normal Unmount unregisters it) and 13 Dec 2026 (option A: like a USB stick of the person who opens it).
+
+- A double-click already starts `mountvolume`, the preferred program of `application/x-cd-image`. For someone who is not root it now asks the mount_server (`kMountDiskImage`, admin port), which checks that the person may read the image, registers it, compares the registered disk with the image as the person reads it, and mounts the ISO 9660 or UDF volume read-only with `uid` and `gid`. It shows on the desktop like any disk and opens in Tracker.
+- With those arguments, iso9660 and UDF (`fs/r5_fs_owner.h`) give every node to that person: read for the owner, execute only where the image marks it, nothing for the group or others, no setuid or setgid. The image's own owners and modes are not used, so an image someone made can't hand out root. Before, iso9660 and UDF checked no permissions at all.
+- Unmount (Tracker, Deskbar) works through the usual owner check, and then the mount_server unregisters the image. Mount all, a restore and the Mount menu never mount an image of a person.
+- When its owner logs out, the image is unmounted and unregistered (owner, 13 Dec 2026). During a switch it stays with its owner, like a stick.
+
+| Piece | Existing class or call | Gap |
+|---|---|---|
+| Double-click | `mountvolume` is the preferred app of `application/x-cd-image` (Haiku) | For non-root: the mount_server request instead of registering itself |
+| Register a file as a disk | `BDiskDeviceRoster::RegisterFileDevice()` (`diskimage`) | Needs uid 0 (`r5_may_change_disks()`): done by the mount_server |
+| Who asks, may they read it | Admin port (`r5_admin_send()`), `check_readable()` of the archive mounts | none |
+| Mount read-only as the person | `BPartition::Mount()` with `uid`/`gid`, as FAT for a stick | **iso9660 and UDF take `uid`/`gid`**, check permissions, drop setuid |
+| Unmount | `kUnmountVolume`, `r5_check_volume_request()`: the volume root is the sender's | Unregister after the unmount |
+
 ### 3b. Renaming many files at once
 
 - Select several files and press **F2** (or File > Rename). The name of the first one becomes editable, as for one file.
@@ -240,7 +257,7 @@ Step 6, 7 Dec 2026. As designed, with these choices made while building:
 | Delete with the file | Open: [#3214](https://github.com/r5-operating-system/r5os/issues/3214) (cache entry stays) | Prune the cache too |
 | Pictures | Translation Kit image translators | none |
 | PDF | none (PDF Writer in `distro/print` only writes) | **PDFium translator** |
-| Writan documents | Writan writes `Media:Thumbnail` on save (`docs/QUILL.md`) | none |
+| Writan documents | Writan writes `Media:Thumbnail` on save (`docs/WRITAN.md`) | none |
 | DOCX/ODT from elsewhere | ODT/DOCX translators (`distro/translators`) on miniz | Offer the embedded picture as a bitmap |
 | Video | Media Kit; no frame grabber in Haiku | **Video frame translator** |
 | Non-BFS disks | Haiku writes nothing there ([#2965](https://github.com/r5-operating-system/r5os/issues/2965)) | **The cache** |

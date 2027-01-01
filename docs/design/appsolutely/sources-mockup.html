@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Appsolutely, direction A in the R5 look (owner, 20 Dec 2026: "it must look like a Haiku/R5 app, not a clone of Windows or Mac"; "see libr5ui and libr5icons").
+     Every piece is drawn as the libr5ui class it would be: BChromeMenuBar, BCard, BAccentButton, BSegmentedControl, BChoiceCard (SetPicture), BPageHeader,
+     BCardStrip, BTextField, BToolButton, BSourceListView, BSegmentedControl over BCardLayout (app page tabs, as the Tracker page) and Haiku BCheckBox. Screenshots are real R5 screenshots from QEMU (shots/), except Writan
+     (its design picture). Ratings and numbers are example data. docs/design/APPSOLUTELY.md, "Store look". -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appsolutely - R5 look</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--ink:#1b2230;--sub:#5d6675;--line:#b9c2cf;--hair:rgba(30,50,80,.16);--glass:rgba(226,234,246,.82);--card:#fff;--sel:#0a7cff;--panel:#eef1f6;--field:#fff}
+.dark{--ink:#e7ecf4;--sub:#9aa4b5;--line:#4a5366;--hair:rgba(255,255,255,.12);--glass:rgba(38,44,58,.86);--card:#2b3140;--panel:#262b37;--field:#1e2330}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:14px 18px;font:12.5px/1.45 Manrope,"Noto Sans",sans-serif;color:var(--ink);
+background:radial-gradient(ellipse 1400px 420px at 30% 120%,#7aa0e0 0 55%,transparent 56%),radial-gradient(ellipse 1500px 460px at 85% 100%,#a6c4f2 0 50%,transparent 51%),linear-gradient(#c4d8f6,#b4cdf3)}
+body.dark{background:radial-gradient(ellipse 1400px 420px at 30% 120%,#23324f 0 55%,transparent 56%),radial-gradient(ellipse 1500px 460px at 85% 100%,#2c3d5e 0 50%,transparent 51%),linear-gradient(#1a2236,#151c2d)}
+.bar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;font-family:system-ui}
+.bar button{font:600 11px system-ui;padding:4px 10px;border-radius:12px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.7);cursor:pointer}
+.bar button.on{background:#ffd633;border-color:#b8960f}.bar .gap{width:12px}
+.tab{display:inline-flex;align-items:center;gap:10px;height:31px;width:250px;padding:0 8px 0 10px;background:linear-gradient(#ffd84a,#ffcf26);border:1px solid #c9a200;border-bottom:0;font-weight:700;font-size:13px;color:#111}
+.tab .cb{width:15px;height:15px;border:1px solid #b18f00;background:#fff3b5}
+.tab .zb{margin-left:auto;width:16px;height:16px;position:relative}.tab .zb::before,.tab .zb::after{content:"";position:absolute;border:1px solid #9a7c00;background:#fff3b5}
+.tab .zb::before{left:0;top:0;width:10px;height:10px}.tab .zb::after{right:0;bottom:0;width:10px;height:10px}
+.win{max-width:1180px;border:1px solid #8f9bb0;background:var(--glass);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 14px 40px rgba(20,40,80,.35);display:flex;flex-direction:column;height:max(600px,calc(100vh - 150px))}
+/* the bottom bar is always visible: only the page between menu bar and bottom bar scrolls (owner, 20 Dec 2026) */
+.flat .win{background:var(--panel);backdrop-filter:none;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.flat *{animation:none!important;transition:none!important}
+.menu{display:flex;gap:2px;padding:3px 6px;border-bottom:1px solid var(--hair)}.menu span{padding:2px 8px}
+main{padding:12px;flex:1;min-height:0;overflow:auto}
+main::-webkit-scrollbar{width:12px}main::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--sub) 35%,transparent);border-radius:6px;border:3px solid transparent;background-clip:padding-box}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line)}
+.banner{display:grid;grid-template-columns:1fr 1.25fr;height:250px;overflow:hidden;position:relative}
+.banner .t{padding:18px 20px;display:flex;flex-direction:column;justify-content:center}
+.kick{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--sub)}
+.banner h1{margin:2px 0 4px;font-size:24px;font-weight:800}
+.banner p{margin:0 0 14px;color:var(--sub)}
+.banner .pic{position:relative;overflow:hidden;border-left:1px solid var(--line);background:#cfdcf0}
+.banner .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;transition:opacity .45s}
+.banner .fade{opacity:0}
+.dots{position:absolute;left:20px;bottom:12px;display:flex;gap:5px}.dots i{width:6px;height:6px;border-radius:3px;background:#c3cad6;cursor:pointer;transition:width .3s}.dots i.on{width:18px;background:var(--sel)}
+.row{display:flex;gap:8px;align-items:center}
+.acc{font:700 12.5px Manrope,sans-serif;padding:6px 22px;border-radius:4px;border:1px solid #0a62c9;background:linear-gradient(#2f93ff,#0a7cff);color:#fff;cursor:pointer}
+.btn{font:600 12.5px Manrope,sans-serif;padding:6px 18px;border-radius:4px;border:1px solid #a9b1be;background:linear-gradient(#fff,#eceff3);color:#1b2230}
+.tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;background:rgba(120,135,160,.12);color:var(--sub)}
+/* labels: soft tints, coloured text (owner: much subtler) */
+.made{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;color:#8a6a00;white-space:nowrap;
+background:linear-gradient(110deg,#fff6d1,#fffbe8 30%,#fff6d1 45%,#fff6d1);background-size:300% 100%;animation:holo 6s linear infinite;box-shadow:inset 0 0 0 1px #f0dc8a}
+.made::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0b400}
+.dark .made{color:#f3d36b;background:rgba(255,214,51,.12);box-shadow:inset 0 0 0 1px rgba(255,214,51,.28);animation:none}.dark .tag{background:rgba(255,255,255,.08)}
+@keyframes holo{to{background-position:-300% 0}}
+.flat .made{background:#fff6d1}
+/* on cards and lists the label nearly fades into the background; only the install block keeps the tinted label (owner, 20 Dec 2026) */
+main .made:not(.hlabels .made){background:none;box-shadow:none;animation:none;color:var(--sub);font-weight:600;padding:0 6px 0 0}
+main .made:not(.hlabels .made)::before{background:#e8c440;opacity:.8}.dark.flat .made{background:rgba(255,214,51,.12)}
+.seg{display:inline-flex;margin:12px 0 0;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+.seg span{padding:4px 14px;border-radius:3px;font-weight:600}.seg span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
+h2{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:800;margin:16px 0 8px}
+h2 a{font-size:11.5px;color:var(--sel);text-decoration:none;font-weight:600}
+.rail{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.app{background:var(--card);border:1px solid var(--line);cursor:pointer}
+.app:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.app .pic{height:128px;overflow:hidden;border-bottom:1px solid var(--line);background:#cfdcf0}
+.app .pic img{width:100%;height:100%;object-fit:cover;object-position:top}
+.app .b{display:flex;gap:10px;padding:9px 10px 10px}
+.ic{width:32px;height:32px;flex:none;object-fit:contain}
+.app .n{font-weight:800;font-size:13px}.app .s{color:var(--sub);font-size:11.5px;margin:1px 0 5px}
+.chrome{display:flex;align-items:center;gap:4px;padding:6px 8px;border-top:1px solid var(--hair)}
+.tb{display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;font-weight:600;white-space:nowrap;position:relative}
+.tb.on{background:var(--sel);color:#fff;box-shadow:none} /* chosen button: the accent colour, like the chosen category */
+.tb img{width:20px;height:20px}
+.tb .cnt{font:800 9.5px/15px Manrope;min-width:15px;padding:0 4px;border-radius:8px;background:#e0413a;color:#fff;text-align:center}
+.sepv{width:1px;height:20px;background:var(--hair);margin:0 4px}
+.field{flex:1;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--field);color:var(--sub);margin:0 6px}
+.field.typing{color:var(--ink);border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.field .hint{margin-left:auto;font-size:11px;color:var(--sub)}
+.lens{width:11px;height:11px;border:1.6px solid currentColor;border-radius:50%;position:relative;flex:none}.lens::after{content:"";position:absolute;width:5px;height:1.6px;background:currentColor;right:-5px;bottom:-2px;transform:rotate(45deg)}
+.results{display:grid;grid-template-columns:200px 1fr;gap:0;border:1px solid var(--line);background:var(--card);min-height:520px}
+.src{border-right:1px solid var(--line);background:var(--panel);padding:8px 0}
+.src h4{margin:8px 12px 4px;font-size:10.5px;font-weight:800;letter-spacing:.06em;color:var(--sub)}
+.src label{display:flex;align-items:center;gap:7px;padding:3px 14px}
+.cbx{width:14px;height:14px;border:1px solid #8d96a5;border-radius:2px;background:linear-gradient(#fff,#e9ecf0);display:grid;place-items:center;font-size:10px;font-weight:900;color:#0a7cff}
+.rad{width:14px;height:14px;border:1px solid #8d96a5;border-radius:50%;background:#fff;display:grid;place-items:center}.rad.on::after{content:"";width:6px;height:6px;border-radius:50%;background:#0a7cff}
+.colh{display:grid;grid-template-columns:1fr 250px 90px;padding:3px 12px;border-bottom:1px solid var(--line);background:linear-gradient(var(--card),var(--panel));font-size:11px;color:var(--sub)}
+.res{display:grid;grid-template-columns:1fr 250px 90px;align-items:center;padding:8px 12px;border-bottom:1px solid #e3e7ee}
+.res.sel{background:#e6f0ff}
+.dark .res{border-color:#353c4c}.dark .res.sel{background:#22344f}
+.res .who{display:flex;gap:10px;align-items:center}.res .ic{width:40px;height:40px}
+.res .n{font-weight:800}.res .s{color:var(--sub);font-size:11.5px}
+.res .shots{display:flex;gap:6px}.res .shots img{width:118px;height:70px;object-fit:cover;object-position:top;border:1px solid var(--line)}
+mark{background:#fff0a6;color:inherit;padding:0 1px}
+.found{padding:8px 12px;color:var(--sub)}
+.ph{display:flex;align-items:center;gap:14px;padding:14px 18px}
+.ph h1{margin:0;font-size:22px;font-weight:800}.ph .d{color:var(--sub)}
+.ph .big{width:64px;height:64px;margin-left:auto}
+.noicon{display:grid;place-items:center;text-align:center;border:1px dashed var(--line);color:var(--sub);font-size:10px;line-height:1.2}
+.actrow{display:flex;align-items:center;gap:12px;margin:10px 0}
+.seg2{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}.seg2 span{padding:3px 12px;border-radius:3px;font-weight:600}.seg2 span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
+.ring{display:inline-flex;align-items:center;gap:8px;color:var(--sub)}
+.ring .r{--p:0%;position:relative;width:30px;height:30px;border-radius:50%;background:conic-gradient(#0a7cff var(--p),#d3d9e2 0);display:grid;place-items:center}
+.ring .r::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--card)}
+.ring .r::after{content:"";position:absolute;width:8px;height:8px;background:#0a7cff;border-radius:1px}
+.viewer{display:grid;grid-template-columns:1fr 180px;gap:8px}
+.viewer .big2{height:372px;background:#1a1f2b;display:grid;place-items:center;border:1px solid var(--line)}
+.viewer .big2{overflow:hidden}.viewer .big2 img{width:100%;height:100%;object-fit:cover}
+.strip{display:flex;flex-direction:column;gap:8px}.strip img{width:100%;height:87px;object-fit:cover;object-position:top;border:1px solid var(--line);opacity:.7}.strip img.on{opacity:1;outline:2px solid var(--sel);outline-offset:-2px}
+.tabs{display:flex;gap:0;margin-top:14px;padding-left:6px}
+.tabs span{padding:4px 16px;border:1px solid var(--line);border-bottom:0;border-radius:4px 4px 0 0;background:linear-gradient(#e9edf3,#d8dee7);margin-right:-1px;font-weight:600}
+.dark .tabs span{background:linear-gradient(#3a4252,#303746)}
+.tabs span.on{background:var(--card);font-weight:800;position:relative;top:1px}
+.tabbody{border:1px solid var(--line);background:var(--card);padding:14px 16px;display:grid;grid-template-columns:1.3fr 1fr;gap:20px}
+.tabbody h3{margin:0 0 6px;font-size:13px;font-weight:800}
+.rate{display:flex;gap:10px;align-items:center}.rate b{font-size:30px;line-height:1}.stars{color:#f0a020;letter-spacing:1px}
+.rev{border-top:1px solid #e3e7ee;padding:7px 0;margin-top:7px}.rev p{margin:2px 0}.rev span{font-size:11px;color:var(--sub)}
+
+/* R5 Modern (docs/design/R5-MODERN-DECORATOR.md): tab top corners 18, 32 visible plus 14 under the window; window corners 18;
+   BCard and cards corners 8 (THEMING S1); selection pills; rounder fields and buttons */
+.modern .tab{border-radius:18px 18px 0 0;height:46px;padding-bottom:14px;margin-bottom:-14px;border:0;background:linear-gradient(#ffe066,#ffd633)}
+.modern .tab .cb{border-radius:0}
+.modern .win{border-radius:18px;overflow:hidden;position:relative;border-color:rgba(255,255,255,.75)}
+.modern .card,.modern .app,.modern .results,.modern .tabbody{border-radius:8px;overflow:hidden}
+.modern .banner .pic{border-radius:0 8px 8px 0}
+.modern .app .pic{border-radius:8px 8px 0 0}
+.modern .seg,.modern .seg2{border-radius:8px}.modern .seg span,.modern .seg2 span{border-radius:6px}
+.modern .acc,.modern .btn{border-radius:7px}
+.modern .field{border-radius:7px}
+.modern .tb{border-radius:7px}
+.modern .viewer .big2{border-radius:8px;overflow:hidden}.modern .strip img{border-radius:6px}
+.modern .res .shots img{border-radius:5px}
+.modern .tabs span{border-radius:7px 7px 0 0}
+.modern .chrome{padding:8px 12px 10px}
+
+/* Categories: BActionCard grid as on Settings home (icon, title, summary, small labels); the twelve categories of Haiku's server */
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.cat{display:flex;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--line);cursor:pointer;min-height:112px}
+.cat:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:linear-gradient(var(--card),#f3f8ff)}
+.dark .cat:hover{background:var(--card)}
+.cat img{width:40px;height:40px;flex:none}
+/* chosen category: the accent colour, as the chosen card on Settings home */
+.cat.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:color-mix(in srgb,var(--sel) 9%,var(--card))}
+.cat.sel .n{color:var(--sel)}
+.cat .n{font-weight:800;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}.cat .n span{font-weight:600;color:var(--sub);font-size:11.5px}
+.cat .s{color:var(--sub);font-size:11.5px;margin:1px 0 6px}
+.cat .tg{display:flex;flex-wrap:wrap;gap:4px}
+.modern .cat{border-radius:8px}
+
+/* app page tabs at the top: BSegmentedControl over a BCardLayout, as on the Tracker page in Settings */
+.pills{display:flex;width:max-content;margin:12px auto 2px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.pills span{padding:4px 26px;border-radius:5px;color:var(--sub);cursor:pointer}
+.pills span.on{background:var(--card);color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.dark .pills span.on{background:#4a5263}
+.vers{padding:4px 16px;margin-top:10px}.vers>div{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.vers>div:last-child{border:0}
+.vers img{width:28px;height:28px}.vers p{margin:0;flex:1;display:flex;flex-direction:column}.vers b{font-weight:800}.vers p span{color:var(--sub);font-size:11.5px}
+.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.hwa{font-size:11px;font-weight:600;padding:2px 8px;border-radius:9px;color:var(--sub);background:rgba(120,135,160,.12);white-space:nowrap}
+.req{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px;white-space:nowrap}.req.ok{color:#17733a;background:#dff3e5}.req.no{color:#9a3412;background:#fde7d9}.req.any{color:var(--sub);background:var(--panel)}
+.dark .req.ok{color:#8fe0a8;background:#1e3a2a}.dark .req.no{color:#ffb38a;background:#40281c}
+.vers .btn:disabled{opacity:.5}.vnote a{color:var(--sel)}
+.vnote{color:var(--sub);font-size:11.5px}
+.revs{padding:14px 16px;margin-top:10px}.revtop{display:flex;align-items:center;gap:28px;padding-bottom:12px}
+.score{display:flex;flex-direction:column;align-items:center;min-width:120px}.score b{font-size:40px;line-height:1;font-weight:800}.score span{font-size:11px;color:var(--sub);margin-top:3px}
+.bars{flex:1;max-width:420px;display:flex;flex-direction:column;gap:4px}.bar5{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--sub)}
+.bar5 span{width:10px;text-align:right}.bar5 span::after{content:"★";color:#f0a020;margin-left:1px}.bar5 i{flex:1;height:7px;border-radius:4px;background:color-mix(in srgb,var(--sub) 18%,transparent);overflow:hidden}.bar5 i b{display:block;height:100%;background:#f0a020;border-radius:4px}.bar5 em{font-style:normal;width:28px}
+.revtop .btn{margin-left:auto}.rev span.stars{color:#f0a020}
+.vtab{padding:6px 16px 12px;margin-top:10px}.vtab table{width:100%;border-collapse:collapse}
+.vtab th{text-align:left;font-size:11px;font-weight:700;color:var(--sub);padding:8px 8px;border-bottom:1px solid var(--line)}
+.vtab td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.vtab tr:last-child td{border-bottom:0}
+.vtab .c{text-align:center}.vtab td.c{color:#17a34a;font-weight:800;font-size:14px}.vtab .r{text-align:right}.vtab td.no{color:#c2410c}
+.vtab .vsub{display:block;font-size:11px;color:var(--sub)}.vtab .rec{display:block;font-style:normal;font-size:11px;color:var(--sel);font-weight:700}
+.vtab tr.later td:not(.r){color:color-mix(in srgb,var(--sub) 70%,transparent)}.vtab tr.later td b{color:inherit}
+.vtab .vrow{cursor:pointer}.vtab .chev{display:inline-block;width:0;height:0;border:4px solid transparent;border-left:5px solid var(--sub);margin-right:8px;transition:transform .15s}
+.vtab .vrow.open .chev{transform:rotate(90deg) translate(2px,-1px)}
+.vtab .vrow.open td{border-bottom:0}.vtab .vnotes{display:none}.vtab .vnotes.open{display:table-row}
+.vtab .vnotes td{padding:0 8px 12px 25px;color:var(--ink)}.vtab .vnotes p{margin:2px 0 0;color:var(--sub)}.vtab .vnotes b{font-size:12px}
+.vtab .rec{margin-left:17px}
+.vtab .ib{height:28px;padding:0 18px}.vtab .btn:disabled{opacity:.5}
+/* Installed: a list like BColumnListView, one row per app; Apps or Everything (with libraries); the menu has the rest */
+.ihead{margin-left:auto;display:flex;align-items:center;gap:10px}.ihead .seg{margin:0}
+.itab .inm{display:flex;align-items:center;gap:10px}.itab .inm img{width:32px;height:32px}.itab .inm div{display:flex;flex-direction:column;align-items:flex-start}
+.itab td{padding:7px 8px}.itab .r{white-space:nowrap}.iupd{color:var(--sel);font-size:12px;font-weight:600;margin-right:12px;text-decoration:none}
+.more{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;margin-left:6px;border-radius:5px;color:var(--sub);font-weight:800;cursor:pointer;vertical-align:middle}
+.more:hover,.more.on{background:color-mix(in srgb,var(--sub) 14%,transparent)}
+.pmenu{display:none;position:absolute;right:0;top:30px;z-index:5;min-width:190px;text-align:left;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500;color:var(--ink)}
+.more.on .pmenu{display:block}.pmenu div{padding:5px 14px}.pmenu div:first-child{background:var(--sel);color:#fff}.pmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.modern .pmenu{border-radius:8px}
+.modern .card.itab{overflow:visible}
+.itab .r .sm{height:28px;padding:0 14px;margin-left:6px;font-size:12px}
+.itab .inm div{position:relative}.cmenu{position:absolute;left:46px;top:14px;z-index:5;min-width:160px;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500}
+.cmenu div{padding:5px 14px;background:var(--sel);color:#fff}.modern .cmenu{border-radius:8px;overflow:hidden}.modern .cmenu div{border-radius:0}
+/* Updates: the same list as Installed; each row opens to What's new; Update all at the top; apps that are now also in R5 are asked about (P3) */
+.uall{margin-left:auto;height:32px;padding:0 22px}.utab .inm .chev{margin-right:2px}.utab td:nth-child(2){color:var(--sub)}
+.utab .vnotes td{padding-left:58px}
+.tpage{display:none}.tpage.on{display:block}
+.about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
+.list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
+.list2 b{font-weight:800}.list2 span{color:var(--sub);font-size:11.5px;margin-left:8px}.list2 p{margin:3px 0 0}
+.info2{display:grid;grid-template-columns:90px 1fr;gap:6px 14px}.info3{border-left:1px solid var(--line);padding-left:20px}.info3 b{font-weight:700}.info2 span{color:var(--sub)}
+.modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
+
+/* app heading with facts (version, size...) like Apple's and Microsoft's stores; install block in three places (owner: a block at the right of the heading) */
+.apphead{align-items:center;gap:18px;padding:18px}.apphead .hl{height:112px;display:flex;flex-direction:column;justify-content:space-between}.apphead .facts{margin-top:0}.apphead h1{line-height:1.15}.apphead .appicon{width:112px;height:112px;margin:0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
+.facts{display:flex;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.facts div{display:flex;flex-direction:column;padding:0 18px;border-left:1px solid var(--line)}.facts div:first-child{padding-left:0;border:0}
+.facts div{flex-direction:row;align-items:center;gap:8px}.facts img{width:24px;height:24px}.facts p{margin:0;display:flex;flex-direction:column}
+.facts b{font-size:14px;font-weight:800}.facts span{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
+.inst{display:none;align-items:center;gap:10px}
+
+.ib{position:relative;overflow:hidden;font:700 13px Manrope,sans-serif;height:32px;padding:0 22px;border-radius:5px;border:1px solid #0a62c9;background:linear-gradient(#2f93ff,#0a7cff);color:#fff;cursor:pointer}
+.ib.busy{background:color-mix(in srgb,var(--sel) 18%,var(--card));color:var(--ink);border-color:var(--sel)}
+.ib.busy i{position:absolute;inset:0 auto 0 0;width:var(--p);background:color-mix(in srgb,var(--sel) 45%,var(--card));transition:width .12s}
+.ib.busy em{position:relative;font-style:normal}
+.ib.done{background:linear-gradient(#fff,#eceff3);color:#1b2230;border-color:#a9b1be}
+.dark .ib.done{background:#3a4252;color:#e8ecf2}
+.isrc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--field);font-weight:600;white-space:nowrap}
+.isrc::after{content:"";border:4px solid transparent;border-top-color:var(--sub);margin-top:4px}
+.ix{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--sub);display:none;place-items:center;font-size:12px}
+.ib.busy+.ix{display:grid}
+.isub{font-size:11px;color:var(--sub);text-align:center}.iother{font-size:11.5px;color:var(--sel);text-decoration:none;text-align:center}.iother:hover{text-decoration:underline}.irow{display:flex;align-items:center;gap:6px;width:100%}.irow .ib{flex:1}
+.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:250px;height:112px;box-sizing:border-box;padding:9px 14px 6px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.modern .hr{border-radius:8px}
+.apphead .hr{justify-content:space-between!important}.pick{display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:700;color:var(--sel);background:color-mix(in srgb,var(--sel) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sel) 22%,transparent);white-space:nowrap}.pick img{width:11px;height:11px}
+.hlabels{display:flex;flex-wrap:wrap;row-gap:4px;justify-content:center;gap:5px}
+.getA{flex-direction:column;gap:3px;width:100%}.getA .ib{width:100%}.getA .isrc{width:100%;justify-content:center}
+.ga .getA{display:flex}
+.modern .ib,.modern .isrc{border-radius:7px}
+.note{max-width:1180px;font-size:11.5px;color:#2b3650;margin:10px 0 0;font-family:system-ui}
+.dark .note{color:#b8c3d8}
+</style>
+</head>
+<body>
+<div class="bar">
+ <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="installed">Installed</button><button data-k="view" data-v="updates">Updates</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
+ <span class="gap"></span>
+ <button data-k="look" data-v="light" class="on">Light</button><button data-k="look" data-v="dark">Dark</button>
+ <button data-k="gpu" data-v="1" class="on">Glass (GPU)</button><button data-k="gpu" data-v="0">No GPU</button>
+ <span class="gap"></span>
+ <button data-k="deco" data-v="r5" class="on">R5</button><button data-k="deco" data-v="modern">R5 Modern</button>
+</div>
+<div class="tab"><span class="cb"></span>Appsolutely<span class="zb"></span></div>
+<div class="win">
+ <div class="menu"><span>File</span><span>View</span><span>Help</span></div>
+ <main>
+  <section class="view on" data-view="home">
+   <div class="card banner">
+    <div class="t"><span class="kick" id="hk">APP OF THE WEEK</span><h1 id="hn">Godot</h1><p id="hp">Make 2D and 3D games.</p>
+     <div class="row"><button class="acc">Get</button><span class="made" id="hm">Made for R5</span></div></div>
+    <div class="pic"><img id="hi" src="shots/godot.png" alt=""></div>
+    <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i></div>
+   </div>
+   <div class="seg"><span class="on">For you</span><span>Games</span><span>Create</span><span>Work</span><span>Internet</span><span>Develop</span></div>
+   <h2>Enhanced for R5 Operating System <a href="#">See all</a></h2>
+   <div class="rail" id="r5rail"></div>
+   <h2>Games <a href="#">See all</a></h2>
+   <div class="rail" id="gamerail"></div>
+  </section>
+
+  <section class="view" data-view="cats">
+   <div class="card ph"><div><span class="kick">ALL APPS</span><h1>Categories</h1><div class="d">Pick a category, or search for an app below.</div></div></div>
+   <div class="cats" id="catgrid"></div>
+  </section>
+
+  <section class="view" data-view="installed">
+   <div class="card ph"><div><h1>Installed</h1><div class="d">7 apps on this computer · 575 MB</div></div>
+    <div class="ihead"><div class="seg"><span class="on">Apps</span><span>Everything</span></div><span class="isrc">Sort: Name</span></div></div>
+   <div class="card vtab itab"><table>
+    <thead><tr><th>Name</th><th>Version</th><th>Size</th><th>Installed</th><th></th></tr></thead>
+    <tbody><tr><td><div class="inm"><img src="../../../distro/artwork/sendan-icon.svg" alt=""><div><b>Sendan</b></div></div></td><td>1.3</td><td>18 MB</td><td>2 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="../mail-mockup/haiku-icons/people-app.svg" alt=""><div><b>Memory</b></div></div></td><td>1.2</td><td>4 MB</td><td>16 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="../doubles-mockup/doubles-icon.png" alt=""><div><b>Doubles</b></div></div></td><td>1.0</td><td>3 MB</td><td>15 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Godot</b></div></div></td><td>4.5</td><td>142 MB</td><td>12 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Krita</b><span class="cmenu"><div>Show in Tracker</div></span></div></div></td><td>5.2.2</td><td>310 MB</td><td>3 Nov 2026</td><td class="r"><button class="ib sm">Update to 5.2.3</button><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-patience.png" alt=""><div><b>Patience</b></div></div></td><td>1.1</td><td>2 MB</td><td>14 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>VLC</b></div></div></td><td>3.0.21</td><td>96 MB</td><td>28 Oct 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr></tbody></table></div>
+  </section>
+
+  <section class="view" data-view="updates">
+   <div class="card ph"><div><h1>Updates</h1><div class="d">3 updates · 55 MB</div></div><button class="ib uall">Update all</button></div>
+   <div class="card vtab itab utab"><table>
+    <thead><tr><th>Name</th><th>Version</th><th>Download</th><th></th></tr></thead>
+    <tbody><tr class="vrow open"><td><div class="inm"><span class="chev"></span><img src="../../../distro/artwork/sendan-icon.svg" alt=""><b>Sendan</b></div></td><td>1.3 → 1.4</td><td>6 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes open"><td colspan="4"><b>What's new in 1.4</b><p>Folders can now be shared with other accounts.</p></td></tr><tr class="vrow"><td><div class="inm"><span class="chev"></span><img src="shots/icon-app.png" alt=""><b>Krita</b></div></td><td>5.2.2 → 5.2.3</td><td>48 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes"><td colspan="4"><b>What's new in 5.2.3</b><p>Bug fixes for brushes and layers.</p></td></tr><tr class="vrow"><td><div class="inm"><span class="chev"></span><img src="../mail-mockup/haiku-icons/people-app.svg" alt=""><b>Memory</b></div></td><td>1.2 → 1.2.1</td><td>1 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes"><td colspan="4"><b>What's new in 1.2.1</b><p>Cards turn faster on large boards.</p></td></tr></tbody></table></div>
+   <h2>Now also from R5</h2>
+   <div class="card vtab itab utab"><table><tbody>
+    <tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><b>VLC</b></div></td><td>3.0.21 · from HaikuPorts</td><td class="r"><button class="btn sm">Not now</button><button class="btn sm">Switch to R5</button></td></tr>
+   </tbody></table></div>
+  </section>
+
+  <section class="view" data-view="search">
+   <div class="results">
+    <div class="src">
+     <h4>SHOW</h4>
+     <label><span class="cbx"></span>Only Made for R5</label><label><span class="cbx"></span>Installed</label><label><span class="cbx">✓</span>Free</label>
+     <h4>CATEGORY</h4>
+     <label><span class="cbx">✓</span>Games</label><label><span class="cbx"></span>Create</label><label><span class="cbx"></span>Work</label><label><span class="cbx"></span>Internet</label>
+     <h4>SORT</h4>
+     <label><span class="rad on"></span>Best match</label><label><span class="rad"></span>Best rated</label><label><span class="rad"></span>Newest</label>
+    </div>
+    <div>
+     <div class="colh"><span>Name</span><span>Screenshots</span><span></span></div>
+     <div class="res sel"><div class="who"><img class="ic" src="shots/icon-patience.png" alt=""><div><div class="n">Patience</div><div class="s">A quiet <mark>card game</mark> for one</div><span class="made">Made for R5</span></div></div><div class="shots"><img src="shots/patience.png" alt=""><img src="shots/patience.png" alt="" style="object-position:center"></div><button class="acc">Get</button></div>
+     <div class="res"><div class="who"><img class="ic" src="../mail-mockup/haiku-icons/people-app.svg" alt=""><div><div class="n">Memory</div><div class="s">Find the pairs, a <mark>game</mark> against the clock</div><span class="made">Made for R5</span></div></div><div class="shots"><img src="shots/memory.png" alt=""><img src="shots/memory.png" alt="" style="object-position:bottom"></div><button class="btn">Open</button></div>
+     <div class="res"><div class="who"><img class="ic" src="shots/icon-sudoku.png" alt=""><div><div class="n">Sudoku</div><div class="s">Number puzzles, a <mark>game</mark> for every day</div></div></div><div class="shots"><img src="shots/sudoku.png" alt=""><img src="shots/sudoku.png" alt="" style="object-position:bottom"></div><button class="acc">Get</button></div>
+     <div class="found">Results for "card game": also finds what an app does, not only its name. 3 of 11.</div>
+    </div>
+   </div>
+  </section>
+
+  <section class="view" data-view="app">
+   <div class="card ph apphead">
+    <span class="big noicon appicon">Godot<br>icon</span>
+    <div class="hl"><h1>Godot</h1><div class="d">Make 2D and 3D games and export them to R5, Windows, Linux and the web.</div>
+     <div class="facts"><div><img src="shots/f-rating.png" alt=""><p><b>4.7</b><span>212 ratings</span></p></div><div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>Version</span></p></div><div><img src="shots/f-size.png" alt=""><p><b>142 MB</b><span>Size</span></p></div><div><img src="shots/f-category.png" alt=""><p><b>Develop</b><span>Category</span></p></div><div><img src="shots/f-license.png" alt=""><p><b>MIT</b><span>License</span></p></div></div>
+     </div>
+    <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span></div><div class="getA inst"></div></div>
+   </div>
+   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span></div>
+   <div class="tpage on" data-t="about">
+   <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
+    <div class="card about2"><div><h3>About</h3><p style="margin:0 0 8px">Godot makes 2D and 3D games. You build scenes from nodes, write the game logic in GDScript or C#, and try it straight from the editor.</p><p style="margin:0 0 8px">The games you export run on R5 as programs of their own, and also on Windows, Linux and the web.</p><p style="margin:0">Free and open source, made by the Godot community.</p></div>
+     <div class="info3"><h3>Information</h3><div class="info2"><span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Requires</span><b>R5 2026.1 or newer</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div></div>
+    <h2>More like this <a href="#">See all</a></h2>
+    <div class="rail" id="likerail"></div>
+   </div>
+   <div class="tpage" data-t="reviews"><div class="card revs">
+    <div class="revtop"><div class="score"><b>4.7</b><div class="stars">★★★★★</div><span>212 ratings</span></div><div class="bars"><div class="bar5"><span>5</span><i><b style="width:78%"></b></i><em>165</em></div><div class="bar5"><span>4</span><i><b style="width:14%"></b></i><em>30</em></div><div class="bar5"><span>3</span><i><b style="width:4%"></b></i><em>9</em></div><div class="bar5"><span>2</span><i><b style="width:2%"></b></i><em>4</em></div><div class="bar5"><span>1</span><i><b style="width:2%"></b></i><em>4</em></div></div><button class="btn">Write a review</button></div>
+    <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago · version 4.5</span></div>
+    <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago · version 4.4.1</span></div>
+    <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
+   <div class="tpage" data-t="versions"><div class="card vtab"><table>
+    <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th></th></tr></thead>
+    <tbody><tr class="vrow later"><td><span class="chev"></span><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="r"><button class="btn">Update R5…</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.6 beta</b><p>Try the new 3D lighting. Needs the next R5.</p></td></tr><tr class="vrow open"><td><span class="chev"></span><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td class="r"><button class="ib">Install</button></td></tr><tr class="vnotes open"><td colspan="5"><b>What's new in 4.5</b><p>Faster 3D on R5; a game starts in a window of its own.</p></td></tr><tr class="vrow"><td><span class="chev"></span><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td class="r"><button class="btn">Install</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.4.1</b><p>Fixes for the editor's file dialogs.</p></td></tr><tr class="vrow"><td><span class="chev"></span><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td class="r"><button class="btn">Install</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.5.1</b><p>Bug fixes from Godot 4.5.1.</p></td></tr></tbody></table></div></div>
+  </section>
+ </main>
+ <div class="chrome">
+  <span class="tb on"><img src="shots/hb-discover.png" alt="">Discover</span>
+  <span class="tb"><img src="shots/hb-categories.png" alt="">Categories</span>
+  <span class="sepv"></span>
+  <div class="field" id="sf"><span class="lens"></span><span id="sq">Search apps, or what you want to do</span><span class="hint">Type anywhere</span></div>
+  <span class="sepv"></span>
+  <span class="tb"><img src="shots/hb-installed.png" alt="">Installed</span>
+  <span class="tb"><img src="shots/hb-updates.png" alt="">Updates<span class="cnt">3</span></span>
+ </div>
+</div>
+<p class="note">Direction A in the R5 look (owner, 20 Dec 2026). Each piece is a libr5ui class: BChromeMenuBar and BChromeView (menu bar and bottom bar on glass), BCard (banner), BAccentButton (Get), BSegmentedControl (categories, source), BChoiceCard with a picture (app cards), BTextField (search), BToolButton, BSourceListView (filters), BPageHeader (app page, icon at the right as in Settings), BCardStrip (screenshots), BSegmentedControl over a BCardLayout for the app page's tabs, as on the Tracker page in Settings. Category icons are Haiku's own program icons (SoundRecorder, DeskCalc, Debugger, CharacterMap, FontDemo, Sudoku, Icon-O-Matic, WebPositive, StyledEdit, Mandelbrot, DriveSetup, MediaPlayer); the twelve categories and their names come from Haiku's server. Icons come from libr5icons; the four in the bottom bar are Haiku's own (Magnify's loupe, a closed box for Installed (drawn for R5 in Haiku's style), the folder of Haiku's directory type, SoftwareUpdater). R5 Modern rounds the window (18) and the cards (8), as that theme does in Settings. Facts row icons are Haiku's: HaikuDepot's star, the package type, R5's NVMe drive icon, the folder and plain text types. Screenshots: real R5 screenshots from QEMU, Writan from its design. Ratings and numbers are example data. There is no Godot icon in the tree yet, so its place is left empty.</p>
+<script>
+const card=(n,s,ic,shot,r5)=>`<div class="app"><div class="pic"><img src="${shot}" alt=""></div><div class="b"><img class="ic" src="${ic}" alt=""><div><div class="n">${n}</div><div class="s">${s}</div>${r5?'<span class="made">Made for R5</span>':''}</div></div></div>`;
+const A='../../../distro/artwork/';
+const godot=['Godot','Make 2D and 3D games','../../../distro/godot/test/e0/project/icon.svg','shots/godot.png',1],
+ sendan=['Sendan','Mail, with your folders and searches',A+'sendan-icon.svg','shots/sendan.png',1],
+ writan=['Writan','Write letters and documents',A+'writan-icon.svg','../writan-mockup/writan-light.png',1],
+ doubles=['Doubles','Slide the tiles, merge the numbers','../doubles-mockup/doubles-icon.png','shots/doubles.png',1],
+ memory=['Memory','Find the pairs','../mail-mockup/haiku-icons/people-app.svg','shots/memory.png',1],
+ patience=['Patience','A quiet card game','shots/icon-patience.png','shots/patience.png',1],
+ sudoku=['Sudoku','A number puzzle a day','shots/icon-sudoku.png','shots/sudoku.png',0];
+r5rail.innerHTML=[sendan,writan,doubles,memory].map(a=>card(...a)).join('');
+gamerail.innerHTML=[patience,sudoku,memory,doubles].map(a=>card(...a)).join('');
+likerail.innerHTML=[doubles,memory,patience,sudoku].map(a=>card(...a)).join('');
+
+const CATS=[['games','Games','Play alone or with friends',88,['Memory','Patience','Sudoku','Doubles']],
+ ['graphics','Graphics','Draw, paint and edit photos',54,['Krita','Inkscape','GIMP']],
+ ['productivity','Productivity','Write, plan and take notes',61,['Writan','LibreOffice']],
+ ['internetandnetwork','Internet and Network','Browse, mail and chat',73,['Sendan','Aomi','Falkon']],
+ ['audio','Audio','Listen, record and make music',47,['Mixxx','Audacity']],
+ ['video','Video','Watch and edit video',29,['VLC','Kdenlive']],
+ ['development','Development','Write and test programs',140,['Godot','Qt Creator']],
+ ['education','Education','Learn something new',18,['KStars','TuxMath']],
+ ['scienceandmathematics','Science and Mathematics','Calculate, measure and plot',33,['Octave','Stellarium']],
+ ['business','Business','Money, invoices and office work',12,['GnuCash','KMyMoney']],
+ ['systemandutilities','System and Utilities','Keep your computer tidy',96,['HTop','Partition tools']],
+ ['fonts','Fonts','New letters for your documents',42,['Noto','Fira']]];
+document.addEventListener('click',e=>{const c=e.target.closest('.cat');if(!c)return;document.querySelectorAll('.cat').forEach(x=>x.classList.toggle('sel',x===c));});
+document.addEventListener('click',e=>{const t=e.target.closest('#apptabs span');if(!t)return;document.querySelectorAll('#apptabs span').forEach(x=>x.classList.toggle('on',x===t));document.querySelectorAll('.tpage').forEach(x=>x.classList.toggle('on',x.dataset.t===t.dataset.t));});
+{const q=new URLSearchParams(location.search).get('tab');if(q){const t=document.querySelector(`#apptabs span[data-t="${q}"]`);t&&t.click();}}
+document.addEventListener('click',e=>{const r=e.target.closest('.vrow');if(!r||e.target.closest('button'))return;r.classList.toggle('open');r.nextElementSibling.classList.toggle('open');});
+const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
+catgrid.innerHTML=CATS.map((c,i)=>`<div class="cat${i===0?' sel':''}"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
+const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games.',1,'shots/godot.png'],
+ ['NEW','Sendan','Mail with your folders and searches, in the R5 look.',1,'shots/sendan.png'],
+ ['GAMES','Patience','A quiet card game for one, with hints when you are stuck.',1,'shots/patience.png'],
+ ['GAMES','Memory','Find the pairs, alone or against the clock.',1,'shots/memory.png']];
+let cur=0;
+function show(i){cur=i;const flat=document.body.classList.contains('flat');hi.classList.add('fade');
+ setTimeout(()=>{const x=slides[i];hk.textContent=x[0];hn.textContent=x[1];hp.textContent=x[2];hm.style.display=x[3]?'':'none';hi.src=x[4];
+  document.querySelectorAll('#dots i').forEach((d,j)=>d.classList.toggle('on',j===i));hi.classList.remove('fade');},flat?0:450);}
+document.querySelectorAll('#dots i').forEach((d,j)=>d.onclick=()=>show(j));
+const q=new URLSearchParams(location.search);
+if(!q.get('still'))setInterval(()=>show((cur+1)%slides.length),4500);
+const INST=`<span class="irow"><button class="ib">Install</button><span class="ix" title="Stop">✕</span></span><a class="iother" href="#">Install other version…</a>`;
+document.querySelectorAll('.inst').forEach(e=>{e.innerHTML=INST;});
+function install(stop){document.querySelectorAll('.ib').forEach(b=>{b.className='ib busy';b.innerHTML='<i></i><em>Installing… 0 %</em>';});
+ const setp=p=>document.querySelectorAll('.ib').forEach(b=>{b.style.setProperty('--p',p+'%');b.querySelector('em').textContent='Installing… '+p+' %';});
+ if(stop){setp(45);return;}let p=0;const t=setInterval(()=>{p+=4;setp(Math.min(p,100));if(p>=100){clearInterval(t);document.querySelectorAll('.ib').forEach(b=>{b.className='ib done';b.textContent='Open';});}},120);}
+document.addEventListener('click',e=>{const o=e.target.closest('.iother');if(o){e.preventDefault();document.querySelector('#apptabs span[data-t="versions"]').click();}});
+document.addEventListener('click',e=>{if(e.target.closest('.apphead .ib')&&!e.target.closest('.busy,.done'))install(false);});
+function set(k,v){document.querySelectorAll('.bar button[data-k='+k+']').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
+ if(k==='look')document.body.classList.toggle('dark',v==='dark');
+ if(k==='gpu')document.body.classList.toggle('flat',v==='0');
+ if(k==='deco')document.body.classList.toggle('modern',v==='modern');
+ if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',j===({cats:1,installed:2,updates:3}[v]??0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
+document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>set(b.dataset.k,b.dataset.v));
+['view','look','gpu','deco'].forEach(k=>q.get(k)&&set(k,q.get(k)));
+document.body.classList.add('ga');
+if(q.get('installing'))install(true);
+</script>
+</body>
+</html>

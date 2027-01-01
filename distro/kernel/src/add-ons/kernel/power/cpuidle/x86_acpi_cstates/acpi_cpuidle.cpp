@@ -161,79 +161,16 @@ static int32 sBusMasterDemoted;
 // SPDX-SnippetEnd
 
 
-static status_t
-acpi_eval_pdc(acpi_cpuidle_driver_info *device)
-{
-	acpi_objects arg;
-	acpi_object_type obj;
-	uint32 cap[3];
-
-	arg.count = 1;
-	arg.pointer = &obj;
-	cap[0] = 1;
-	cap[1] = 1;
-	cap[2] = ACPI_PDC_C_C1_HALT | ACPI_PDC_SMP_C1PT | ACPI_PDC_SMP_C2C3;
-	cap[2] |= ACPI_PDC_SMP_P_SW | ACPI_PDC_SMP_C_SW | ACPI_PDC_SMP_T_SW;
-	cap[2] |= ACPI_PDC_C_C1_FFH | ACPI_PDC_C_C2C3_FFH;
-	cap[2] |= ACPI_PDC_SMP_T_SW | ACPI_PDC_P_FFH | ACPI_PDC_P_HWCOORD
-		| ACPI_PDC_T_FFH;
-	obj.object_type = ACPI_TYPE_BUFFER;
-	obj.buffer.length = sizeof(cap);
-	obj.buffer.buffer = cap;
-	status_t status = device->acpi->evaluate_method(device->acpi_cookie, "_PDC",
-		&arg, NULL);
-	return status;
-}
-
-
-static status_t
-acpi_eval_osc(acpi_cpuidle_driver_info *device)
-{
-	// guid for intel platform
-	dprintf("%s@%p\n", __func__, device->acpi_cookie);
-	static uint8 uuid[] = {
-		0x16, 0xA6, 0x77, 0x40, 0x0C, 0x29, 0xBE, 0x47,
-		0x9E, 0xBD, 0xD8, 0x70, 0x58, 0x71, 0x39, 0x53
-	};
-	uint32 cap[2];
-	cap[0] = 0;
-	cap[1] = ACPI_PDC_C_C1_HALT | ACPI_PDC_SMP_C1PT | ACPI_PDC_SMP_C2C3;
-	cap[1] |= ACPI_PDC_SMP_P_SW | ACPI_PDC_SMP_C_SW | ACPI_PDC_SMP_T_SW;
-	cap[1] |= ACPI_PDC_C_C1_FFH | ACPI_PDC_C_C2C3_FFH;
-	cap[1] |= ACPI_PDC_SMP_T_SW | ACPI_PDC_P_FFH | ACPI_PDC_P_HWCOORD
-		| ACPI_PDC_T_FFH;
-
-	acpi_objects arg;
-	acpi_object_type obj[4];
-
-	arg.count = 4;
-	arg.pointer = obj;
-
-	obj[0].object_type = ACPI_TYPE_BUFFER;
-	obj[0].buffer.length = sizeof(uuid);
-	obj[0].buffer.buffer = uuid;
-	obj[1].object_type = ACPI_TYPE_INTEGER;
-	obj[1].integer.integer = ACPI_PDC_REVID;
-	obj[2].object_type = ACPI_TYPE_INTEGER;
-	obj[2].integer.integer = sizeof(cap)/sizeof(cap[0]);
-	obj[3].object_type = ACPI_TYPE_BUFFER;
-	obj[3].buffer.length = sizeof(cap);
-	obj[3].buffer.buffer = (void *)cap;
-
-	acpi_data buf;
-	buf.pointer = NULL;
-	buf.length = ACPI_ALLOCATE_LOCAL_BUFFER;
-	status_t status = device->acpi->evaluate_method(device->acpi_cookie, "_OSC",
-		&arg, &buf);
-	if (status != B_OK)
-		return status;
-	acpi_object_type *osc = (acpi_object_type *)buf.pointer;
-	if (osc->object_type != ACPI_TYPE_BUFFER)
-		return B_BAD_TYPE;
-	if (osc->buffer.length != sizeof(cap))
-		return B_BUFFER_OVERFLOW;
-	return status;
-}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The processor _OSC and _PDC are no longer evaluated here: the kernel does
+// that once for every processor before any cpufreq or cpuidle module is
+// loaded, with the full capability word (issue #5614,
+// r5_acpi_processor_handshake() in arch_cpu_init_post_modules()). Doing it
+// here came after the cpufreq module had enabled HWP, and only when this
+// module was loaded.
+// SPDX-SnippetEnd
 
 
 static inline bool
@@ -339,7 +276,8 @@ acpi_cstate_idle()
 	int32 cpu = smp_get_current_cpu();
 	acpi_cpuidle_driver_info *pi = sAcpiProcessor[cpu];
 	bigtime_t expected = sIdleTime[cpu].time;
-	while (stateIndex > 0) {
+	// (when the computer rests in S0ix, the past says nothing)
+	while (stateIndex > 0 && !cpu_wants_deepest_idle()) {
 		bigtime_t latency = pi->states[stateIndex].latency;
 		bigtime_t needed = latency * sResidencyFactor;
 		if (sLowLatency && latency > LOW_LATENCY_MAX_EXIT)
@@ -381,6 +319,31 @@ acpi_cstate_idle()
 			return;
 		}
 	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// Also while a driver blocks deep idle. Interrupts are disabled: the
+	// interrupt that cpu_block_deep_idle() sends after its increment either
+	// came before this check, which then sees the block, or breaks the
+	// state entered below.
+	if (stateIndex > 0 && cpu_deep_idle_blocked()) {
+		stateIndex = 0;
+		ci = &pi->states[0];
+		if (ci->method == ACPI_CSTATE_HALT) {
+			locker.Unlock();
+			bigtime_t start = system_time();
+			acpi_cstate_halt();
+			sIdleTime[cpu].time = (expected + system_time() - start) / 2;
+			return;
+		}
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 #ifdef ACPI_CPUIDLE_STATS
 	atomic_add(&sStateEntered[stateIndex], 1);
 #endif
@@ -577,23 +540,12 @@ acpi_cstate_quirks(acpi_cpuidle_driver_info *device)
 static status_t
 acpi_cpuidle_setup(acpi_cpuidle_driver_info *device)
 {
-	// _PDC is deprecated in the ACPI 3.0, we will try _OSC firstly
-	// and fall back to _PDC if _OSC fail
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// (Firmware that does not want to know, like the processor devices of
-	// AMD's Phoenix, has neither: like Linux, go on without.)
+	// _OSC or _PDC already ran (r5_acpi_processor_handshake(), #5614)
+	status_t status;
 	// SPDX-SnippetEnd
-	status_t status = acpi_eval_osc(device);
-	if (status != B_OK)
-		status = acpi_eval_pdc(device);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (status != B_OK)
-	// SPDX-SnippetEnd
-		dprintf("failed to eval _OSC and _PDC\n");
 
 	acpi_data buffer;
 	buffer.pointer = NULL;
@@ -748,6 +700,40 @@ acpi_cpuidle_init()
 	if (x86_check_feature(IA32_FEATURE_EXT_HYPERVISOR, FEATURE_EXT))
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// r5_max_cstate N in kernel settings: 0 declines x86_acpi_cstates as well
+	// as x86_cstates so cpu_idle() falls back to arch_cpu_idle() (HLT only);
+	// 1 to 7 cap state_count (#5614).
+	int32 maxCState = MAX_CSTATES - 1;
+	void* earlySettings = load_driver_settings("kernel");
+	if (earlySettings != NULL) {
+		const char* value = get_driver_parameter(earlySettings,
+			"r5_max_cstate", NULL, NULL);
+		if (value != NULL) {
+			char* end = NULL;
+			long wanted = strtol(value, &end, 10);
+			if (value[0] == '\0' || *end != '\0'
+				|| wanted < 0 || wanted >= MAX_CSTATES) {
+				dprintf("x86 ACPI idle: r5_max_cstate '%s' ignored "
+					"(0 to %d)\n", value, MAX_CSTATES - 1);
+			} else if (wanted == 0) {
+				dprintf("x86 ACPI idle: r5_max_cstate 0: declining "
+					"x86_acpi_cstates (HLT only)\n");
+				unload_driver_settings(earlySettings);
+				return B_ERROR;
+			} else {
+				maxCState = (int32)wanted;
+				dprintf("x86 ACPI idle: r5_max_cstate %" B_PRId32
+					": capping C-states to %" B_PRId32 "\n",
+					maxCState, maxCState);
+			}
+		}
+		unload_driver_settings(earlySettings);
+	}
+	// SPDX-SnippetEnd
+
 	device_node* root = sDeviceManager->get_root_node();
 
 	status_t status = B_OK;
@@ -828,6 +814,15 @@ acpi_cpuidle_init()
 
 	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++)
 		status = acpi_cpuidle_setup(sAcpiProcessor[i]);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++) {
+		if (sAcpiProcessor[i]->state_count > maxCState)
+			sAcpiProcessor[i]->state_count = maxCState;
+	}
+	// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		acpi_cstate_set_scheduler_mode(SCHEDULER_MODE_LOW_LATENCY);

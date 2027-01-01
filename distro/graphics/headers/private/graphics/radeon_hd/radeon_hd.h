@@ -420,6 +420,20 @@ struct radeon_free_graphics_memory {
 	uint32	buffer_base;
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define RADEON_ALLOC_VRAM_POOL			(RADEON_FREE_GRAPHICS_MEMORY + 1)
+
+struct radeon_alloc_vram_pool {
+	uint32	magic;
+	uint32	claim;
+	uint64	bytes;
+	uint64	alignment;
+	uint64	offset;
+};
+// SPDX-SnippetEnd
+
 // registers
 #define R6XX_CONFIG_APER_SIZE			0x5430	// r600>
 #define OLD_CONFIG_APER_SIZE			0x0108	// <r600

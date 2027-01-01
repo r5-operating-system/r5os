@@ -79,6 +79,7 @@ Application app_server :
 	Desktop.cpp
 	DesktopListener.cpp
 	DesktopSettings.cpp
+	DirectBuffer.cpp
 	DirectWindowInfo.cpp
 	DrawState.cpp
 	EventDispatcher.cpp
@@ -109,6 +110,7 @@ Application app_server :
 	VirtualScreen.cpp
 	Window.cpp
 	WindowList.cpp
+	WorkArea.cpp
 	Workspace.cpp
 	WorkspacesView.cpp
 

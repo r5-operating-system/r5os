@@ -42,6 +42,25 @@
 #define MTK_REG_FW_VERSION		0x80021004
 #define MTK_REG_EP_RST_OPT		0x74011890
 #define MTK_EP_RST_IN_OUT_OPT		0x00010001
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define MTK_REG_FW_FLAVOR		0x70010020
+#define MTK_FW_FLAVOR_BIT		0x00000080
+	/* On an MT7961 this bit asks for the "1a" firmware (Linux btmtk.c,
+	 * btmtk_usb_setup() and btmtk_fw_get_filename()). */
+#define MTK_FLAVORED_PART		0x7961
+
+/* Handles MediaTek firmware uses on the ACL endpoint for its own data, never
+ * for a link (Linux btmtk.c, btmtk_usb_recv_acl()). */
+#define MTK_ACL_FIRMWARE_DUMP		0xfc6f
+#define MTK_ACL_DEBUG_LOG_1		0x05ff
+#define MTK_ACL_DEBUG_LOG_2		0x05fe
+#define MTK_ACL_DEBUG_EVENT		0x2efd
+
+/* A vendor command whose Command Complete Linux drops (btmtk_recv_event()). */
+#define MTK_FILTERED_OPCODE		0xfc5d
+// SPDX-SnippetEnd
 
 #define MTK_LEGACY_PART			0x7663
 	/* An older part that loads a different way; left alone here. */
@@ -457,16 +476,52 @@ mediatek_setup(bt_usb_dev* bdev)
 	if (read_register(bdev, MTK_REG_FW_VERSION, &firmwareVersion) != B_OK)
 		return B_OK;
 
-	/* The radio names the file it wants: its part number, and a revision
-	 * that counts from one where the register counts from zero.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux reads this register for every part it loads this way, and stops
+	// when it cannot (btmtk_usb_setup()).
+	uint32 flavor = 0;
+	status_t flavorStatus = read_register(bdev, MTK_REG_FW_FLAVOR, &flavor);
+	if (flavorStatus != B_OK) {
+		ERROR("%s: an MT%04" B_PRIx32 " did not say which firmware flavor it"
+			" takes: %s\n", __func__, chipId & 0xffff, strerror(flavorStatus));
+		return flavorStatus;
+	}
+	bool flavored = (chipId & 0xffff) == MTK_FLAVORED_PART
+		&& (flavor & MTK_FW_FLAVOR_BIT) != 0;
+
+	/* The radio names the file it wants: its part number, a "1a" instead of
+	 * "1" for a flavored MT7961, and a revision that counts from one where
+	 * the register counts from zero.
 	 */
 	char name[64];
-	snprintf(name, sizeof(name), "BT_RAM_CODE_MT%04" B_PRIx32 "_1_%" B_PRIx32
-		"_hdr.bin", chipId & 0xffff, (firmwareVersion & 0xff) + 1);
+	snprintf(name, sizeof(name), "BT_RAM_CODE_MT%04" B_PRIx32 "_%s_%" B_PRIx32
+		"_hdr.bin", chipId & 0xffff, flavored ? "1a" : "1",
+		(firmwareVersion & 0xff) + 1);
+	// SPDX-SnippetEnd
 
 	uint8* image = NULL;
 	size_t imageSize = 0;
 	status_t status = load_image(name, &image, &imageSize);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux has no fallback here. R5 does, so a missing "1a" file never
+	// leaves the radio dead: the "1" image is tried, and the hardware check
+	// below still refuses one that is not for this radio.
+	if (status != B_OK && flavored) {
+		char fallback[64];
+		snprintf(fallback, sizeof(fallback), "BT_RAM_CODE_MT%04" B_PRIx32
+			"_1_%" B_PRIx32 "_hdr.bin", chipId & 0xffff,
+			(firmwareVersion & 0xff) + 1);
+		ERROR("%s: a flavored MT%04" B_PRIx32 " (flavor %#" B_PRIx32 ") asks"
+			" for %s, which is not installed (%s); trying %s\n", __func__,
+			chipId & 0xffff, flavor, name, strerror(status), fallback);
+		memcpy(name, fallback, sizeof(name));
+		status = load_image(name, &image, &imageSize);
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		ERROR("%s: an MT%04" B_PRIx32 " needs %s, which is not installed."
 			" Bluetooth will not work without it.\n", __func__,
@@ -546,28 +601,79 @@ mediatek_setup(bt_usb_dev* bdev)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	// The low-power setting MediaTek's MT79xx radios get from Linux after
-	// Bluetooth is on: vendor HCI command 0xFC7A with sleep mode 5, a
-	// duration and a host duration of 0x0640, wake-up pin 0 and time
-	// compensation 0 (the values, not code, described from the Linux
-	// driver's behaviour). Without it, every LE link to a mouse failed in
-	// its first connection events on the 5625U (0x3E), while scanning and
-	// Classic worked. Its answer comes later on the event endpoint, where
-	// nobody waits for it.
-	uint8 sleep[3 + 7] = { 0x7a, 0xfc, 7, 0x05, 0x40, 0x06, 0x40, 0x06,
-		0x00, 0x00 };
-	size_t sleepActual = 0;
-	status_t sleepStatus = usb->send_request(bdev->dev, USB_CLASS_OUT, 0x00,
-		0, 0, sizeof(sleep), sleep, &sleepActual);
-	ERROR("%s: low power setting %s\n", __func__,
-		sleepStatus == B_OK ? "sent" : strerror(sleepStatus));
+	// No low power setting (vendor command 0xFC7A, sleep mode 5) here. Linux
+	// sends it only to the older MT7663 and MT7668; for the MT7922, MT7925
+	// and MT7961 btmtk_usb_setup() is done right after the function control
+	// above. R5 sent it to the MT7922 from 16 Nov 2026, from a diagnosis that
+	// said Linux did; the LE failures it was meant for were fixed by other
+	// changes. A radio told to sleep with a host wake-up pin that nothing
+	// drives may not answer a page from a paired device.
 	// SPDX-SnippetEnd
 
-	ERROR("%s: MT%04" B_PRIx32 " ready in %" B_PRIdBIGTIME " ms\n", __func__,
-		chipId & 0xffff, (system_time() - started) / 1000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From here the receive paths filter what Linux filters for MediaTek.
+	// Set before the stack opens the endpoints, never cleared: it is the
+	// same radio for as long as it is attached.
+	bdev->driver_info |= H2_MEDIATEK_RADIO;
+
+	ERROR("%s: MT%04" B_PRIx32 " ready in %" B_PRIdBIGTIME " ms with %s"
+		" (flavor %#" B_PRIx32 ")\n", __func__, chipId & 0xffff,
+		(system_time() - started) / 1000, name, flavor);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+mediatek_diagnostic_acl(bt_usb_dev* bdev, const uint8* data, size_t length)
+{
+	if ((bdev->driver_info & H2_MEDIATEK_RADIO) == 0 || length < 2)
+		return false;
+
+	// The whole first word, flags included, as Linux compares it.
+	uint16 handle = data[0] | (data[1] << 8);
+	switch (handle) {
+		case MTK_ACL_FIRMWARE_DUMP:
+		{
+			// A dump is many packets; one line per dump is enough.
+			static bigtime_t sLastDump = 0;
+			bigtime_t now = system_time();
+			if (now - sLastDump > 5000000) {
+				ERROR("%s: the radio's firmware stopped and is sending a"
+					" memory dump; Bluetooth needs the radio switched off and"
+					" on, or a restart\n", __func__);
+			}
+			sLastDump = now;
+			return true;
+		}
+		case MTK_ACL_DEBUG_LOG_1:
+		case MTK_ACL_DEBUG_LOG_2:
+		case MTK_ACL_DEBUG_EVENT:
+			TRACE("%s: firmware log packet %#x dropped\n", __func__, handle);
+			return true;
+	}
+	return false;
+}
+
+
+bool
+mediatek_filtered_event(bt_usb_dev* bdev, const uint8* data, size_t length)
+{
+	if ((bdev->driver_info & H2_MEDIATEK_RADIO) == 0)
+		return false;
+
+	// Only a buffer that is exactly that one Command Complete: event code,
+	// length, credits and the opcode, little endian.
+	return length >= 5 && data[0] == 0x0e && (size_t)data[1] + 2 == length
+		&& (data[3] | (data[4] << 8)) == MTK_FILTERED_OPCODE;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

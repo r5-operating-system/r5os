@@ -62,7 +62,7 @@ import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
-HAIKU = "/home/nickr/r5os/haiku"
+HAIKU = os.path.expanduser("~/r5os/haiku")
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -273,7 +273,7 @@ GUEST_HOME = "/boot/home/users/user"
 
 # Recovery starts from the boot menu of an installed disk, which only UEFI
 # starts (the installer writes EFI/BOOT/BOOTX64.EFI on the target's EFI
-# partition, WorkerThread::_WriteFallbackLoader()). OVMF from WSL's ovmf
+# partition, r5_write_fallback_loader()). OVMF from WSL's ovmf
 # package, or SHOTS_OVMF (the code file; the variables file beside it).
 OVMF_CODE = os.environ.get("SHOTS_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 # The loader opens its menu on Space or Esc, read three times 100 ms apart
@@ -421,7 +421,10 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
                    % (drive, index)]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-screenshots-" + mode,
-        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096",
+        "-machine", "pc,accel=kvm",
+        # Information shows the processor's name: never the one of the
+        # computer that makes the pictures.
+        "-cpu", "host,model_id=Virtual processor", "-m", "4096",
         "-smp", "4", "-display", "none"] + drives + [
         # The screen's preferred mode (EDID) is 1920 x 1080: R5 starts in
         # it, as on a real screen. Try R5 may not change the mode itself.
@@ -448,12 +451,15 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
         boot_time = time.time()
         next_enter = 0
         next_nudge = 0
-        deadline = time.time() + (5400 if mode == "installer" else 900)
+        deadline = time.time() + (5400 if mode == "installer" else 1500)
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if TAG in l]
+                    # Only whole lines: the guest may still be writing the
+                    # last one, and half a name is a wrong name.
+                    lines = [l.strip() for l in f
+                             if TAG in l and l.endswith("\n")]
             except OSError:
                 lines = []
             # Without the root job (an image that does not start it) the

@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 int ac_drm_replay(int fd);
@@ -37,12 +38,17 @@ static int gFail;
 static int gCalls;
 static int gShort;
 static uint32_t gReadOffset;
+static uint32_t gReadInstance;
+static uint32_t gVaFlags;
+/* 1: a card of before Vega, with memory of its own */
+static int gOldCard;
 static uint32_t gBoDomain;
 static uint64_t gVa;
 static uint64_t gBoOffset;
 static uint64_t gMapBytes;
 static uint32_t gIbCount;
 static uint32_t gWaitCount;
+static uint64_t gLastFenceWaitTimeoutUs;
 static uint32_t gSignalCount;
 static uint64_t gIbVa;
 static uint32_t gIbDwords;
@@ -54,6 +60,15 @@ static int gCurrentTeam = 1;
 static int gForceKernelClone;
 static uint64_t gSequence;
 static uint32_t gCsContext;
+static uint32_t gCsRing;
+/* Whether the driver's GET_INFO ends with the table of rings, and whether
+ * that table has a video ring (R5_TEST_RINGS, test-ac-drm.sh). */
+static int gRingTable;
+static int gVideoRing;
+/* The video ring is in the table and takes no jobs now. */
+static int gVideoOff;
+/* The engine that decodes on this card. */
+static uint32_t gVideoEngine = AMDGPU_HW_IP_VCN_DEC;
 static uint32_t gSyncPeak;
 static uint32_t gBoPeak;
 static int gEnosys;
@@ -61,6 +76,8 @@ static int gDeferRetire;
 static int gJobAgeUs;
 static int gWatch;
 static int gLost;
+/* GET_INFO says lost for this file alone (#5907). */
+static int gLostFd = -1;
 /* GET_INFO also sets R5_GPU_CAP_GUILTY (this file's job hung). */
 static int gGuilty;
 static uint64_t gPageVa;
@@ -277,7 +294,6 @@ host_cover(int old_api, size_t bytes, unsigned pieces)
 int
 r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 {
-	(void)fd;
 	gCalls++;
 	if (bytes == 0) {
 		gShort++;
@@ -286,6 +302,38 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 	if (op == R5_GPU_GET_INFO) {
 		if (bytes < sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info))
 			return host_err(EINVAL);
+		if (gRingTable && bytes >= sizeof(r5_gpu_info)
+				+ sizeof(r5_gpu_amd_info) + sizeof(r5_gpu_engine_table)) {
+			r5_gpu_engine_table table;
+			memset(&table, 0, sizeof(table));
+			table.size = (uint32_t)sizeof(table);
+			table.version = R5_GPU_ENGINE_INFO_VERSION;
+			table.ring_count = gVideoRing ? 2 : 1;
+			table.ring[0].engine = R5_GPU_ENGINE_3D;
+			table.ring[0].flags = R5_GPU_RING_USABLE;
+			table.ring[1].engine = R5_GPU_ENGINE_VIDEO_DEC;
+			table.ring[1].ring = 3;
+			table.ring[1].flags = gVideoOff ? 0 : R5_GPU_RING_USABLE;
+			table.ring[1].address_align = 512;
+			table.ring[1].size_align = 64;
+			if (gVideoRing) {
+				static const r5_gpu_video_format kFormats[] = {
+					{ R5_GPU_VIDEO_H264, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT, 4096, 2304, 52 },
+					{ R5_GPU_VIDEO_VP9, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT | R5_GPU_VIDEO_10BIT, 8192, 4352, 0 },
+					/* Not a decoder, and a codec of a later driver. */
+					{ R5_GPU_VIDEO_H265, R5_GPU_ENGINE_VIDEO_ENC,
+						R5_GPU_VIDEO_8BIT, 1920, 1080, 0 },
+					{ 99, R5_GPU_ENGINE_VIDEO_DEC,
+						R5_GPU_VIDEO_8BIT, 1920, 1080, 0 }
+				};
+				table.format_count = 4;
+				memcpy(table.format, kFormats, sizeof(kFormats));
+			}
+			memcpy((unsigned char *)buf + sizeof(r5_gpu_info)
+				+ sizeof(r5_gpu_amd_info), &table, sizeof(table));
+		}
 		r5_gpu_info *info = buf;
 		r5_gpu_amd_info *amd = (r5_gpu_amd_info *)((unsigned char *)buf
 			+ sizeof(*info));
@@ -293,16 +341,17 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		memset(amd, 0, sizeof(*amd));
 		info->size = (uint32_t)sizeof(*info);
 		info->version = 1;
-		info->api_major = 1;
+		info->api_major = R5_GPU_API_MAJOR;
 		info->api_minor = 0;
 		info->vendor = 0x1002;
 		info->device = 0x15e7;
 		info->capabilities = R5_GPU_CAP_RENDER;
-		if (gLost)
+		if (gLost || (gLostFd >= 0 && fd == gLostFd))
 			info->capabilities |= R5_GPU_CAP_LOST;
 		if (gGuilty)
 			info->capabilities |= R5_GPU_CAP_GUILTY;
 		info->vram_bytes = 256ull << 20;
+		info->visible_vram_bytes = gOldCard ? 64ull << 20 : 0;
 		info->gtt_bytes = 256ull << 20;
 		info->va_offset = R5_GPU_VA_OFFSET;
 		info->va_max = R5_GPU_VA_MAX;
@@ -362,6 +411,11 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		amd->hw_ip[AMDGPU_HW_IP_GFX].available_rings = 1;
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE] = amd->hw_ip[AMDGPU_HW_IP_GFX];
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE].available_rings = 0;
+		if (gVideoRing) {
+			amd->hw_ip[gVideoEngine].hw_ip_version_major = 7;
+			amd->hw_ip[gVideoEngine].ip_discovery_version = 0x070605;
+			amd->hw_ip[gVideoEngine].available_rings = 1;
+		}
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].ver = 0xc5;
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].feature = 0x36;
 		amd->firmware[AMDGPU_INFO_FW_GFX_MEC].ver = 0x1e3;
@@ -373,6 +427,11 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			return host_err(EINVAL);
 		r5_gpu_read_reg *reg = buf;
 		gReadOffset = reg->offset;
+		gReadInstance = reg->instance;
+		if (gOldCard && reg->offset >= 0x2644u && reg->offset < 0x2664u) {
+			reg->value = reg->offset;
+			return 0;
+		}
 		if (reg->offset != 0x063eu)
 			return host_err(EPERM);
 		reg->value = 0x24000042u;
@@ -392,7 +451,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		r5_gpu_bo *bo = buf;
 		if (bo->bytes == 0 || bo->bytes > HOST_MAX_BO)
 			return host_err(EINVAL);
-		if (bo->domain != R5_GPU_DOMAIN_VRAM && bo->domain != R5_GPU_DOMAIN_GTT)
+		if (bo->domain != R5_GPU_DOMAIN_VRAM && bo->domain != R5_GPU_DOMAIN_GTT
+			&& !(gOldCard && bo->domain == R5_GPU_DOMAIN_OA))
 			return host_err(EINVAL);
 		uint64_t rounded = (bo->bytes + 4095ull) & ~4095ull;
 		if (bo->domain == R5_GPU_DOMAIN_VRAM
@@ -529,6 +589,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 				return host_err(EIO);
 		}
 		gVa = va->gpu_va;
+		gVaFlags = va->flags;
 		gBoOffset = va->bo_offset;
 		gMapBytes = va->map_bytes;
 		gPageVa = va->gpu_va;
@@ -564,6 +625,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		gWaitCount = cs->wait_count;
 		gSignalCount = cs->signal_count;
 		gCsContext = cs->context;
+		gCsRing = cs->ring;
 		if (cs->context != 1)
 			return host_err(EINVAL);
 		if (cs->ibs != 0 && cs->ib_count > 0) {
@@ -634,6 +696,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		if (bytes < sizeof(r5_gpu_fence))
 			return host_err(EINVAL);
 		r5_gpu_fence *fence = buf;
+		gLastFenceWaitTimeoutUs = fence->timeout_us;
 		if (gLost)
 			return host_err(ECANCELED);
 		if (gJob.live && fence->sequence == gJob.sequence)
@@ -1984,6 +2047,9 @@ radv_replay(int fd)
 			sizeof(maxibs)) == 0);
 		CHECK(maxibs[AMDGPU_HW_IP_GFX] == 8);
 		CHECK(maxibs[AMDGPU_HW_IP_COMPUTE] == 0);
+		for (uint32_t i = AMDGPU_HW_IP_UVD; i < AMDGPU_HW_IP_NUM; i++)
+			CHECK(maxibs[i] == (i == gVideoEngine && gVideoRing && !gVideoOff
+				? 8u : 0u));
 		CHECK(maxibs[2] == 0);
 		struct drm_amdgpu_info_video_caps caps;
 		memset(&caps, 0xa5, sizeof(caps));
@@ -1991,6 +2057,40 @@ radv_replay(int fd)
 			AMDGPU_INFO_VIDEO_CAPS_DECODE, &caps, sizeof(caps)) == 0);
 		CHECK(caps.codec_info[0].valid == 0);
 		CHECK(caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1].max_width == 0);
+		{
+			/* Step A4: the driver's formats, while its video ring takes
+			 * jobs. An encoder and an unknown codec are not in there. */
+			const struct drm_amdgpu_info_video_codec_info *avc
+				= &caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC];
+			const struct drm_amdgpu_info_video_codec_info *vp9
+				= &caps.codec_info[AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9];
+			int on = gVideoRing && !gVideoOff;
+			struct drm_amdgpu_info_hw_ip video;
+			uint32_t count = 77;
+			uint32_t valid = 0;
+			for (int i = 0; i < AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT; i++)
+				valid += caps.codec_info[i].valid;
+			CHECK(valid == (on ? 2u : 0u));
+			CHECK(avc->max_width == (on ? 4096u : 0u));
+			CHECK(avc->max_height == (on ? 2304u : 0u));
+			CHECK(avc->max_pixels_per_frame == (on ? 4096u * 2304u : 0u));
+			CHECK(avc->max_level == (on ? 52u : 0u));
+			CHECK(vp9->valid == (on ? 1u : 0u));
+			/* One engine decodes; the others are not there. */
+			for (uint32_t i = AMDGPU_HW_IP_UVD; i < AMDGPU_HW_IP_NUM; i++) {
+				count = 77;
+				CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT, i, &count,
+					sizeof(count)) == 0);
+				CHECK(count == (on && i == gVideoEngine ? 1u : 0u));
+			}
+			memset(&video, 0xa5, sizeof(video));
+			CHECK(info_query(node, AMDGPU_INFO_HW_IP_INFO,
+				gVideoEngine, &video, sizeof(video)) == 0);
+			CHECK(video.available_rings == (on ? 1u : 0u));
+			CHECK(video.ip_discovery_version == (on ? 0x070605u : 0u));
+			CHECK(video.ib_start_alignment == (on ? 512u : 0u));
+			CHECK(video.ib_size_alignment == (on ? 64u : 0u));
+		}
 		memset(&caps, 0xa5, sizeof(caps));
 		CHECK(info_query(node, AMDGPU_INFO_VIDEO_CAPS,
 			AMDGPU_INFO_VIDEO_CAPS_ENCODE, &caps, sizeof(caps)) == 0);
@@ -2005,6 +2105,71 @@ radv_replay(int fd)
 	CHECK(ip.available_rings == 0);
 	CHECK(info_query(node, AMDGPU_INFO_READ_MMR_REG, 0x263e, &mmr, sizeof(mmr)) == 0);
 	CHECK(mmr == 0x24000042u);
+
+	/* a card of before Vega, with a window to a part of its memory */
+	{
+		struct drm_amdgpu_info info;
+		uint32_t modes[33];
+		union drm_amdgpu_gem_create gem;
+		struct drm_amdgpu_gem_va va;
+		struct drm_gem_close gone;
+
+		gOldCard = 1;
+		memset(&info, 0, sizeof(info));
+		info.return_pointer = (uint64_t)(uintptr_t)modes;
+		info.return_size = 32 * 4;
+		info.query = AMDGPU_INFO_READ_MMR_REG;
+		info.read_mmr_reg.dword_offset = 0x2644;
+		info.read_mmr_reg.count = 32;
+		info.read_mmr_reg.instance = 0xffffffffu;
+		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_INFO, &info, sizeof(info))
+			== 0);
+		CHECK(modes[0] == 0x2644 && modes[31] == 0x2663);
+		CHECK(gReadInstance == 0xffffffffu);
+		info.return_size = sizeof(modes);
+		info.read_mmr_reg.count = 33;
+		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_INFO, &info, sizeof(info))
+			!= 0);
+
+		CHECK(info_query(node, AMDGPU_INFO_VRAM_GTT, 0, &heap, sizeof(heap))
+			== 0);
+		CHECK(heap.vram_size == (256ull << 20));
+		CHECK(heap.vram_cpu_accessible_size == (64ull << 20));
+		CHECK(info_query(node, AMDGPU_INFO_MEMORY, 0, &memory, sizeof(memory))
+			== 0);
+		CHECK(memory.vram.total_heap_size == (256ull << 20));
+		CHECK(memory.cpu_accessible_vram.total_heap_size == (64ull << 20));
+
+		memset(&gem, 0, sizeof(gem));
+		gem.in.bo_size = 1;
+		gem.in.domains = AMDGPU_GEM_DOMAIN_OA;
+		CHECK(drmIoctl(node, DRM_IOCTL_AMDGPU_GEM_CREATE, &gem) == 0);
+		CHECK(gBoDomain == R5_GPU_DOMAIN_OA);
+		memset(&gone, 0, sizeof(gone));
+		gone.handle = gem.out.handle;
+		CHECK(drmIoctl(node, DRM_IOCTL_GEM_CLOSE, &gone) == 0);
+
+		memset(&gem, 0, sizeof(gem));
+		gem.in.bo_size = 4096;
+		gem.in.domains = AMDGPU_GEM_DOMAIN_VRAM;
+		gem.in.domain_flags = AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED;
+		CHECK(drmIoctl(node, DRM_IOCTL_AMDGPU_GEM_CREATE, &gem) == 0);
+		CHECK((gBoFlags[gem.out.handle - 1] & R5_GPU_BO_CPU_ACCESS) != 0);
+		memset(&va, 0, sizeof(va));
+		va.handle = gem.out.handle;
+		va.operation = AMDGPU_VA_OP_MAP;
+		va.flags = AMDGPU_VM_PAGE_READABLE | AMDGPU_VM_PAGE_WRITEABLE
+			| AMDGPU_VM_MTYPE_UC;
+		va.va_address = R5_GPU_VA_OFFSET;
+		va.map_size = 4096;
+		CHECK(drmIoctl(node, DRM_IOCTL_AMDGPU_GEM_VA, &va) == 0);
+		CHECK((gVaFlags & R5_GPU_VA_UNCACHED) != 0);
+		va.operation = AMDGPU_VA_OP_UNMAP;
+		CHECK(drmIoctl(node, DRM_IOCTL_AMDGPU_GEM_VA, &va) == 0);
+		gone.handle = gem.out.handle;
+		CHECK(drmIoctl(node, DRM_IOCTL_GEM_CLOSE, &gone) == 0);
+		gOldCard = 0;
+	}
 
 	memset(&cap, 0, sizeof(cap));
 	cap.capability = DRM_CAP_SYNCOBJ;
@@ -2099,6 +2264,7 @@ radv_replay(int fd)
 	chunks[2].chunk_data = (uint64_t)(uintptr_t)&sems[1];
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 3, chunks, &sequence) == 0);
 	CHECK(gCsContext == 1);
+	CHECK(gCsRing == 0);
 	points[1] = 0;
 	timeline.count_handles = 1;
 	timeline.handles = (uint64_t)(uintptr_t)&handles[1];
@@ -2137,13 +2303,74 @@ radv_replay(int fd)
 	wait.in.ctx_id = 1;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 0);
+	memset(&wait, 0, sizeof(wait));
 	wait.in.handle = sequence + 10;
+	wait.in.timeout = 1ull;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 12345ull;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == 0);
+
+	memset(&wait, 0, sizeof(wait));
+	wait.in.handle = sequence + 10;
+	wait.in.timeout = AMDGPU_TIMEOUT_INFINITE;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 0;
+	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == UINT64_MAX);
+
+	{
+		struct timespec now;
+		CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+		uint64_t nowNs = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+		memset(&wait, 0, sizeof(wait));
+		wait.in.handle = sequence + 10;
+		wait.in.timeout = nowNs + 500000000ull;
+		wait.in.ip_type = AMDGPU_HW_IP_GFX;
+		wait.in.ctx_id = 1;
+		gLastFenceWaitTimeoutUs = 0;
+		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+		CHECK(wait.out.status == 1);
+		CHECK(gLastFenceWaitTimeoutUs >= 200000ull && gLastFenceWaitTimeoutUs <= 600000ull);
+	}
 
 	ib.ip_type = AMDGPU_HW_IP_COMPUTE;
 	chunks[0].chunk_data = (uint64_t)(uintptr_t)&ib;
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &sequence) != 0);
+
+	/* Video decoding, step A2: the driver's table says which ring a video
+	 * job goes to. Without one it is refused, as before. */
+	{
+		struct drm_amdgpu_cs_chunk_ib second = ib;
+		struct drm_amdgpu_cs_chunk mixed[2];
+		uint64_t video = 0;
+		ib.ip_type = gVideoEngine;
+		gCsRing = 77;
+		ret = amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &video);
+		CHECK((ret == 0) == (gVideoRing != 0));
+		CHECK(gCsRing == (gVideoRing ? 3u : 77u));
+		for (uint32_t i = AMDGPU_HW_IP_UVD; i <= AMDGPU_HW_IP_NUM; i++) {
+			ib.ip_type = i;
+			CHECK(i == gVideoEngine || amdgpu_cs_submit_raw2(dev, context, 0, 1,
+				chunks, &video) != 0);
+		}
+		/* One job, two rings. */
+		ib.ip_type = AMDGPU_HW_IP_GFX;
+		second.ip_type = gVideoEngine;
+		mixed[0] = chunks[0];
+		mixed[1] = chunks[0];
+		mixed[1].chunk_data = (uint64_t)(uintptr_t)&second;
+		gCsRing = 77;
+		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 2, mixed, &video) != 0);
+		CHECK(gCsRing == 77);
+		second.ip_type = AMDGPU_HW_IP_GFX;
+		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 2, mixed, &video) == 0);
+		CHECK(gCsRing == 0);
+	}
 	ib.ip_type = AMDGPU_HW_IP_GFX;
 	ib.flags = AMDGPU_IB_FLAG_PREEMPT;
 	CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &sequence) != 0);
@@ -2152,8 +2379,15 @@ radv_replay(int fd)
 		struct drm_syncobj_handle moved;
 		memset(&moved, 0, sizeof(moved));
 		moved.handle = handles[0];
+		/* Step I3d: an opaque syncobj fd, as drm_syncobj_handle_to_fd() of
+		 * Linux; an unknown handle is EINVAL there too. */
+		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) == 0);
+		CHECK(moved.fd >= 0);
+		close(moved.fd);
+		moved.handle = 900;
+		moved.fd = -1;
 		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) != 0);
-		CHECK(errno == ENOSYS);
+		CHECK(errno == EINVAL);
 		/* M11 step 3b: PRIME is translated; handle 0 is refused. */
 		struct drm_prime_handle prime;
 		memset(&prime, 0, sizeof(prime));
@@ -2297,6 +2531,14 @@ radv_replay(int fd)
 int
 main(void)
 {
+	const char *rings = getenv("R5_TEST_RINGS");
+	gRingTable = rings != NULL && atoi(rings) >= 1;
+	gVideoRing = rings != NULL && atoi(rings) >= 2;
+	gVideoOff = rings != NULL && atoi(rings) == 3;
+	if (rings != NULL && atoi(rings) == 4)
+		gVideoEngine = AMDGPU_HW_IP_UVD;
+	if (rings != NULL && atoi(rings) == 5)
+		gVideoEngine = AMDGPU_HW_IP_VCN_ENC;
 	int fd = open("/dev/null", O_RDWR);
 	uint32_t major = 0;
 	uint32_t minor = 0;
@@ -2306,6 +2548,29 @@ main(void)
 	CHECK(major == 3);
 	CHECK(dev != NULL);
 	CHECK(gReadOffset == 0x063eu);
+
+	/* #5907: a second device shares the first one's open file, as on Linux,
+	 * until a GPU reset lost that file. Then it gets a file of its own, and
+	 * the devices after it share that one. */
+	{
+		int again = open("/dev/null", O_RDWR);
+		amdgpu_device_handle second = NULL;
+		amdgpu_device_handle third = NULL;
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second == dev);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		second = NULL;
+		gLostFd = amdgpu_device_get_fd(dev);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &second) == 0);
+		CHECK(second != NULL && second != dev);
+		CHECK(amdgpu_device_get_fd(second) != gLostFd);
+		CHECK(amdgpu_device_initialize(again, &major, &minor, &third) == 0);
+		CHECK(third == second);
+		CHECK(amdgpu_device_deinitialize(third) == 0);
+		CHECK(amdgpu_device_deinitialize(second) == 0);
+		gLostFd = -1;
+		close(again);
+	}
 
 	uint32_t working = 0;
 	ret = amdgpu_query_info(dev, AMDGPU_INFO_ACCEL_WORKING, sizeof(working),

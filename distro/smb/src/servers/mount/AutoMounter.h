@@ -25,6 +25,7 @@ class NetworkShares;
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 class ArchiveMounts;
+class DiskImages;
 // SPDX-SnippetEnd
 
 
@@ -78,6 +79,10 @@ private:
 	// SPDX-License-Identifier: MIT
 			void				_WatchSessions();
 			void				_UpdateVolumeOwners();
+			bool				_SignedIn(uid_t* signedIn, int32& _count);
+			void				_ReleaseDiskImages(const uid_t* signedIn,
+									int32 count);
+			void				_RetryDiskImages();
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -104,7 +109,10 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 			ArchiveMounts*		fArchiveMounts;
+			DiskImages*			fDiskImages;
 			port_id				fAdminPort;
+			bool				fImageRetryPending;
+			bigtime_t			fImageRetryDelay;
 	// SPDX-SnippetEnd
 };
 

@@ -20,6 +20,9 @@
 # THE SOFTWARE.
 SubDir HAIKU_TOP src preferences r5icons ;
 
+# BitmapPrivate.h, for the sharp pictures of a scaled desktop
+UsePrivateHeaders interface ;
+
 # Primary arch: the target name is libr5icons.so. That is also the soname.
 # Both images install it through HaikuImageGetSystemLibs.
 SharedLibrary [ MultiArchDefaultGristFiles libr5icons.so ] :

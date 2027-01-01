@@ -27,7 +27,7 @@ import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
-HAIKU = "/home/nickr/r5os/haiku"
+HAIKU = os.path.expanduser("~/r5os/haiku")
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -84,13 +84,15 @@ class Qmp:
             {"type": "abs", "data": {"axis": "y",
                                      "value": int(y * 32767 / self.height)}}])
 
-    def click(self, x, y):
+    def click(self, x, y, hold=0.1):
+        # "click X Y [MS]": MS is how long the button stays down (100 ms
+        # if not given; the spinner check #3698 holds it 250 ms)
         self.move(x, y)
         time.sleep(0.4)
         for down in (True, False):
             self.call("input-send-event", events=[
                 {"type": "btn", "data": {"button": "left", "down": down}}])
-            time.sleep(0.1)
+            time.sleep(hold if down else 0.1)
 
     def rclick(self, x, y):
         self.move(x, y)
@@ -99,6 +101,16 @@ class Qmp:
             self.call("input-send-event", events=[
                 {"type": "btn", "data": {"button": "right", "down": down}}])
             time.sleep(0.1)
+
+    def button(self, x, y, down, which="left"):
+        # a button down or up at (x, y): a drag of any shape is a "down",
+        # "move" lines and an "up" from the guest; "down X Y right" and
+        # "up X Y right" use the secondary button (a right-drag)
+        self.move(x, y)
+        time.sleep(0.3)
+        self.call("input-send-event", events=[
+            {"type": "btn", "data": {"button": which, "down": down}}])
+        time.sleep(0.1)
 
     def drag(self, x1, y1, x2, y2):
         self.move(x1, y1)
@@ -123,6 +135,30 @@ class Qmp:
             {"type": "btn", "data": {"button": "left", "down": False}}])
         time.sleep(0.3)
         self.move(x2 + 3, y2 + 3)
+
+    def wheel(self, x, y, notches):
+        # QEMU's usb-tablet has a wheel: a press of "wheel-down" (or
+        # "wheel-up") is one notch, which Haiku's tablet driver reports as
+        # B_MOUSE_WHEEL_CHANGED
+        self.move(x, y)
+        time.sleep(0.4)
+        button = "wheel-down" if notches > 0 else "wheel-up"
+        for _ in range(abs(notches)):
+            for down in (True, False):
+                self.call("input-send-event", events=[
+                    {"type": "btn", "data": {"button": button,
+                                             "down": down}}])
+            time.sleep(0.15)
+
+    def double_click(self, x, y):
+        # "dclick X Y": two clicks well inside the click speed (0.5 s);
+        # two "click" lines are too far apart for a double-click
+        self.move(x, y)
+        time.sleep(0.4)
+        for down in (True, False, True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.08)
 
     def dump(self, path):
         self.call("screendump", filename=path)
@@ -230,6 +266,29 @@ def main():
     disks = []
     for disk in filter(None, os.environ.get("TRTEST_DISKS", "").split(":")):
         disks += ["-drive", "file=%s,format=raw,if=virtio" % disk]
+    # TRTEST_CDROM: an ISO image in an IDE CD-ROM drive, there from the
+    # start, as a disc in a drive (#5433). The guest takes it out with
+    # "trtest: eject" and puts it back with "trtest: insert", as a person
+    # does after Sign in.
+    cdrom = os.environ.get("TRTEST_CDROM")
+    if cdrom:
+        disks += ["-drive", "id=cd0,file=%s,format=raw,if=ide,index=1,"
+                  "media=cdrom,readonly=on" % cdrom]
+
+    # TRTEST_NIC2: the QEMU name of a second network card, such as e1000,
+    # with a network of its own (#6580)
+    second = os.environ.get("TRTEST_NIC2")
+    if second:
+        disks += ["-netdev", "user,id=net1",
+                  "-device", second + ",netdev=net1"]
+
+    # TRTEST_ECHO=1: 10.0.2.100 port 7 sends back what it gets, for a test
+    # that needs an open TCP connection (#6621). QEMU runs "cat" for it.
+    echo = ""
+    if os.environ.get("TRTEST_ECHO") == "1":
+        echo = ",guestfwd=tcp:10.0.2.100:7-cmd:cat"
+        disks = [disk + echo if disk == "user,id=net1" else disk
+                 for disk in disks]
 
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
@@ -238,7 +297,7 @@ def main():
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
         *disks,
         "-vga", "std", "-usb", "-device", "usb-tablet",
-        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+        "-netdev", "user,id=net0" + echo, "-device", "virtio-net-pci,netdev=net0",
         "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
         % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     result = 1
@@ -276,18 +335,41 @@ def main():
                     qmp.dump(path)
                     to_png(path)
                 elif kind == "click" and len(words) >= 3:
-                    qmp.click(float(words[1]), float(words[2]))
+                    qmp.click(float(words[1]), float(words[2]),
+                              float(words[3]) / 1000 if len(words) >= 4
+                              else 0.1)
                 elif kind == "move" and len(words) >= 3:
                     qmp.move(float(words[1]), float(words[2]))
                 elif kind == "rclick" and len(words) >= 3:
                     qmp.rclick(float(words[1]), float(words[2]))
+                elif kind in ("down", "up") and len(words) >= 3:
+                    qmp.button(float(words[1]), float(words[2]),
+                               kind == "down",
+                               "right" if words[3:4] == ["right"] else "left")
                 elif kind == "drag" and len(words) >= 5:
                     qmp.drag(*[float(w) for w in words[1:5]])
+                elif kind == "wheel" and len(words) >= 4:
+                    # "wheel X Y N": N notches at (X, Y), positive is down
+                    qmp.wheel(float(words[1]), float(words[2]),
+                              int(words[3]))
                 elif kind == "key" and len(words) >= 2:
                     qmp.key(words[1])
                 elif kind == "keys" and len(words) >= 2:
                     qmp.call("send-key", keys=[{"type": "qcode", "data": k}
                         for k in words[1:]])
+                elif kind == "hold" and len(words) >= 3:
+                    # "hold QCODE down|up": a key held while the guest
+                    # sends "move" or "click" lines (Command over a link)
+                    qmp.hold(words[1], words[2] == "down")
+                elif kind == "dclick" and len(words) >= 3:
+                    qmp.double_click(float(words[1]), float(words[2]))
+                elif kind == "eject" and cdrom:
+                    print(" ", qmp.call("eject", device="cd0", force=True))
+                elif kind == "insert" and cdrom:
+                    print(" ", qmp.call("blockdev-change-medium",
+                                        device="cd0", filename=cdrom,
+                                        format="raw",
+                                        **{"read-only-mode": "read-only"}))
                 elif kind == "done":
                     result = 0
                     deadline = 0

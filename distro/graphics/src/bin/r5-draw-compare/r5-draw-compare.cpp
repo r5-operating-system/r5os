@@ -16,8 +16,10 @@
  * and at the end
  *   draw-compare <n>/<n> ok
  * --time adds draw-time <op> gpu <n> us cpu <n> us (median of 100).
- * --scale draws Skia at <f> against Painter under a <f> transform (not a
- * pass line; "Scaling later" point 6).
+ * --scale draws Skia at <f> against Painter under a <f> transform. It is not
+ * a pass line: under a transform Painter leaves out its own rules for 100 %,
+ * so some cases are meant to differ (docs/design/SCALING.md, "The compare set
+ * at a scale"). The set without --scale is the pass line.
  */
 
 
@@ -774,5 +776,11 @@ main(int argc, char** argv)
 		delete scaled;
 	}
 	printf("draw-compare %d/%d ok\n", passed, total);
+	if (scale != 1.0f) {
+		printf("draw-compare note: with --scale this is not a pass line. "
+			"Painter under a transform leaves out its rules for whole pixels, "
+			"so a FAIL can be right (docs/design/SCALING.md, \"The compare "
+			"set at a scale\").\n");
+	}
 	return passed == total ? 0 : 1;
 }

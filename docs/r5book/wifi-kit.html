@@ -112,7 +112,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 				<tr><th>kMsgWiFiJoin</th><td><code class="inline">"name"</code>, <code class="inline">"password"</code>, <code class="inline">"remember"</code> (bool, default true), <code class="inline">"authentication"</code> (uint32).</td></tr>
 				<tr><th>kMsgWiFiLeave</th><td>Leave the current network.</td></tr>
 				<tr><th>kMsgWiFiForget</th><td><code class="inline">"name"</code>: forget a saved network and its password.</td></tr>
-				<tr><th>kMsgWiFiSetPower</th><td><code class="inline">"on"</code> (bool).</td></tr>
+				<tr><th>kMsgWiFiSetPower</th><td><code class="inline">"on"</code> (bool). An administrator only, since 31 Dec 2026: net_server does it.</td></tr>
 				<tr><th>kMsgWiFiSelectDevice</th><td><code class="inline">"device"</code>: use another adapter.</td></tr>
 				<tr><th>kMsgWiFiRefresh</th><td>Send the state again.</td></tr>
 			</table>
@@ -199,8 +199,8 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 
 		<section class="entry" id="settings">
 			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
-			<p>In Settings the panel is the Wi-Fi page under Network, with its own icon and the preferences
-			wrench. When the driver reports a standard or a rate, the joined network gets a line such as
+			<p>In Settings the panel is the Wi-Fi page under Network, with its own icon.
+			When the driver reports a standard or a rate, the joined network gets a line such as
 			<code class="inline">Wi-Fi 6 · 600 Mbit/s</code> under its name. Its tool tip adds
 			<code class="inline">Router: Wi-Fi 6</code>, and <em>Your router supports Wi-Fi 6.</em> when the link
 			uses an older standard than the router offers.</p>

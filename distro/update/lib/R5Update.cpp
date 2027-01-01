@@ -154,3 +154,67 @@ r5_update_confirm_boot_try(bool newestStarted)
 	BMessage reply;
 	return send_boot_try(request, reply);
 }
+
+
+//	#pragma mark - Software update page (13 Dec 2026)
+
+
+extern "C" status_t
+r5_update_install(void)
+{
+	BMessage request(R5_UPDATE_INSTALL);
+	BMessage reply;
+	return send_request(request, reply, 5000000);
+}
+
+
+extern "C" status_t
+r5_update_get_history(BMessage* history)
+{
+	if (history == NULL)
+		return B_BAD_VALUE;
+
+	BMessage request(R5_UPDATE_GET_HISTORY);
+	BMessage reply;
+	status_t error = send_request(request, reply, 10000000);
+	if (error != B_OK)
+		return error;
+
+	*history = reply;
+	history->what = R5_UPDATE_GET_HISTORY;
+	history->RemoveName("status");
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_update_go_back(const char* state)
+{
+	if (state == NULL || strncmp(state, "state_", 6) != 0
+		|| strchr(state, '/') != NULL) {
+		return B_BAD_VALUE;
+	}
+	BMessage request(R5_UPDATE_GO_BACK);
+	request.AddString("state", state);
+	BMessage reply;
+	return send_request(request, reply, 5000000);
+}
+
+
+extern "C" status_t
+r5_update_set_channel(bool on)
+{
+	BMessage request(R5_UPDATE_SET_CHANNEL);
+	request.AddBool("on", on);
+	BMessage reply;
+	return send_request(request, reply, 5000000);
+}
+
+
+extern "C" status_t
+r5_update_refresh_recovery(void)
+{
+	BMessage request(R5_UPDATE_REFRESH_RECOVERY);
+	BMessage reply;
+	return send_request(request, reply, 5000000);
+}

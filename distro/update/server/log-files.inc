@@ -23,6 +23,9 @@ common/var/log/syslog.1	syslog.1
 system/var/log/r5-session.log	r5-session.log
 home/r5-session.log	r5-session.log
 home/users/user/r5-session.log	r5-session.log
+# The installer's own log (InstallLog.cpp). Root writes it, also on the
+# installation medium, where the welcome screen starts the installer.
+system/var/log/r5-installer.log	r5-installer.log
 # M13 stick: app_server's stderr with gpu_debug (RADV, R5 DRM library)
 system/var/log/app_server-stderr.log	app_server-stderr.log
 home/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest.txt
@@ -37,6 +40,17 @@ system/settings/kernel/drivers/radeon_hd	radeon_hd
 system/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
 system/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
 system/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
+system/settings/kernel/drivers/radeon_hd_screen_start	radeon-screen-start
+system/settings/kernel/drivers/radeon_hd_start_try	radeon-start-try
+system/settings/kernel/drivers/intel_extreme_start_try	intel-start-try
+system/settings/kernel/drivers/radeon_hd_video_start	radeon-video-start
+system/settings/kernel/drivers/intel_extreme_screen_start	intel-screen-start
+system/settings/kernel/drivers/intel_extreme_video_start	intel-video-start
+system/settings/kernel/drivers/intel_extreme_screen_start_try	intel-screen-start-try
+system/settings/kernel/drivers/intel_extreme_screen_screen_start	intel-screen-screen-start
+system/settings/kernel/drivers/intel_extreme_screen_video_start	intel-screen-video-start
+system/var/log/intel_extreme-maker-failed	intel-maker-failed
+system/settings/packages	packages-settings
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
 # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
 system/settings/kernel/drivers/cs35l41	cs35l41-home
@@ -48,17 +62,23 @@ system/settings/kernel/drivers/iaxwifi200	iaxwifi200
 home/config/settings/deskbar/replicants	deskbar-replicants
 home/users/user/config/settings/deskbar/replicants	deskbar-replicants
 system/var/root/config/settings/deskbar/replicants	deskbar-replicants
-# The self-test's window and WSI files, also when check never ran.
+# The self-test's window and WSI files, also when check never ran. The
+# self-test writes them into the home of the person it runs as (#5352).
 home/win-teapot.txt	win-teapot.txt
 home/users/user/win-teapot.txt	win-teapot.txt
+system/var/root/win-teapot.txt	win-teapot.txt
 home/win-vkcube.txt	win-vkcube.txt
 home/users/user/win-vkcube.txt	win-vkcube.txt
+system/var/root/win-vkcube.txt	win-vkcube.txt
 home/win-glteapot.txt	win-glteapot.txt
 home/users/user/win-glteapot.txt	win-glteapot.txt
+system/var/root/win-glteapot.txt	win-glteapot.txt
 home/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
 home/users/user/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
+system/var/root/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
 home/wsi.txt	wsi.txt
 home/users/user/wsi.txt	wsi.txt
+system/var/root/wsi.txt	wsi.txt
 # The standard account of the stick card (check-user).
 home/users/test/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest-test.txt
 home/users/test/config/settings/kernel/drivers/radeon_hd	radeon_hd-test
@@ -71,4 +91,5 @@ home/users/user/r5-hardware.txt	r5-hardware.txt
 home/r5-amd64-check.txt	r5-amd64-check.txt
 home/users/user/r5-amd64-check.txt	r5-amd64-check.txt
 system/settings/kernel/drivers/kernel	kernel-settings
+system/var/log/r5-screen-test.txt	r5-screen-test.txt
 )R5"

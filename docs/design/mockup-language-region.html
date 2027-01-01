@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Language and region page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><body>
+<div class="win"><div class="tab">Settings</div><div class="frame">
+ <div class="side"><div class="list">
+  <div class="li">Home</div>
+  <div class="li cat">Personalization</div>
+  <div class="li sub">Appearance</div>
+  <div class="li sub">Desktop and Deskbar</div>
+  <div class="li sub sel">Language and region</div>
+  <div class="li sub">Theme</div>
+  <div class="li sub">Tracker</div>
+  <div class="li sub">Wallpaper</div>
+  <div class="li cat">System</div>
+  <div class="li cat">Devices</div>
+  <div class="li cat">Network</div>
+  <div class="li cat">Accounts</div>
+  <div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Personalization</div><div class="t">Language and region</div><div class="s">Choose your language and how dates and numbers look</div></div><div class="icon"></div></div>
+  <div class="content">
+   <div class="box"><span class="bt">Language</span>
+    <div class="row">Display language: <span class="menu">Nederlands &#9662;</span></div>
+    <div style="margin-top:12px">If a program has no translation, use:</div>
+    <div class="lst"><div class="sel">English (United States)</div><div>Deutsch</div></div>
+    <div><span class="btn">Add language…</span> <span class="btn">Remove</span> <span class="btn">Move up</span> <span class="btn dis">Move down</span></div>
+    <div class="cb"><i class="on"></i>Translate application and folder names</div>
+    <div class="cb"><i></i>Use month and day names from the display language</div>
+   </div>
+   <div class="box"><span class="bt">Region</span>
+    <div class="row">Formats like: <span class="menu">Nederlands (Nederland) &#9662;</span></div>
+    <div class="row">Clock: <span class="radio"><span>12 hour</span><span class="on">24 hour</span></span></div>
+    <div class="ex">
+     <span>Date</span><span>17-12-2026 · donderdag 17 december 2026</span>
+     <span>Time</span><span>16:42 · 16:42:05</span>
+     <span>Number</span><span>1.234.567,89 · -1.234,5</span>
+     <span>Currency</span><span>€ 1.234,56</span>
+    </div>
+   </div>
+  </div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div>
+</div></div>
+<div class="note">Mockup, not the real look. Turning on "Translate application and folder names" asks: Restart Deskbar and Tracker now? (Later / Restart). Defaults: English (United States), region from the display language, 24 hour clock for regions that use it. Not locked: this is per person.</div>
+</body></html>

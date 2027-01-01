@@ -85,6 +85,11 @@ All rights reserved.
 #include "BarView.h"
 #include "BarWindow.h"
 #include "DeskbarMenu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeskbarMenuPanel.h"
+// SPDX-SnippetEnd
 #include "DeskbarUtils.h"
 #include "ResourceSet.h"
 #include "StatusView.h"
@@ -199,6 +204,28 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 TBarMenuBar::~TBarMenuBar()
 {
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The pebble and the team icon, sharp for the scale the desktop has now.
+void
+TBarMenuBar::RenewIcons()
+{
+	// the same size as in the constructor
+	BBitmap* icon = r5_pebble_bitmap(R5Deskbar::Size(22));
+	if (icon != NULL)
+		fSymbolWidth = icon->Bounds().Width() + 1 + 2 * R5Deskbar::Size(3);
+	if (fDeskbarMenuItem != NULL)
+		fDeskbarMenuItem->RenewIcon(icon);
+	else
+		delete icon;
+	if (fAppListMenuItem != NULL)
+		fAppListMenuItem->RenewIcon(FetchTeamIcon());
+	Invalidate();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -359,6 +386,15 @@ TBarMenuBar::MouseDown(BPoint where)
 		&& fDeskbarMenuItem->Frame().Contains(where)
 		&& (buttons & B_TERTIARY_MOUSE_BUTTON) != 0) {
 		be_app->PostMessage(kShowDesktop);
+		return;
+	}
+	// The R5 styles: the Deskbar menu panel (docs/design/DESKBAR-MENU.md).
+	// A drag onto the pebble keeps Haiku's menu, to drop into a menu
+	// folder (owner, 18 Dec 2026).
+	if (fDeskbarMenuItem != NULL
+		&& fDeskbarMenuItem->Frame().Contains(where)
+		&& R5Deskbar::UseMenuPanel() && !fBarView->Dragging()) {
+		R5Deskbar::ToggleMenuPanel(fBarView);
 		return;
 	}
 	BMenuBar::MouseDown(where);

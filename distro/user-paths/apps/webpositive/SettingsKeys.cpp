@@ -31,19 +31,6 @@ r5_default_download_path()
 		sPath.SetToFormat("%s/", path.Path());
 	return sPath.String();
 }
-
-
-static const char*
-r5_default_start_page_url()
-{
-	static BString sURL;
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
-		sURL.SetToFormat("file://%s/WebPositive/LoaderPages/Welcome",
-			path.Path());
-	}
-	return sURL.String();
-}
 // SPDX-SnippetEnd
 
 
@@ -54,6 +41,12 @@ const char* kSettingsKeyAutoHideInterfaceInFullscreenMode
 	= "auto hide interface in full screen mode";
 const char* kSettingsKeyAutoHidePointer = "auto hide pointer";
 const char* kSettingsKeyShowHomeButton = "show home button";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+const char* kSettingsKeyRemoveFinishedDownloadsOnExit
+	= "remove finished downloads on exit";
+// SPDX-SnippetEnd
 
 const char* kSettingsKeyNewWindowPolicy = "new window policy";
 const char* kSettingsKeyNewTabPolicy = "new tab policy";
@@ -65,7 +58,7 @@ const char* kSettingsKeySearchPageURL = "search page url";
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 const char* kDefaultDownloadPath = r5_default_download_path();
-const char* kDefaultStartPageURL = r5_default_start_page_url();
+const char* kDefaultStartPageURL = "https://www.r5os.org/";
 // SPDX-SnippetEnd
 const char* kDefaultSearchPageURL = "https://noai.duckduckgo.com/?q=%s";
 

@@ -1,0 +1,412 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Be-TSKB\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "PreferencesWindow"
+msgid "Menu"
+msgstr "Menu"
+
+msgctxt "PreferencesWindow"
+msgid "Location"
+msgstr "Plaats"
+
+msgctxt "DeskbarMenu"
+msgid "Show desktop"
+msgstr "Bureaublad tonen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The graphics card cannot sleep."
+msgstr "De grafische kaart kan niet slapen."
+
+msgctxt "InstallerItems"
+msgid "DriveSetup"
+msgstr "DriveSetup"
+
+msgctxt "PreferencesWindow"
+msgid "%appname% preferences"
+msgstr "Voorkeuren van %appname%"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr "Toepassingen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Power"
+msgstr "Energie"
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr "Recente documenten"
+
+msgctxt "TimeView"
+msgid "Date and time…"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Always on top"
+msgstr "Altijd bovenop"
+
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr "Recente documenten:"
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr "Apps"
+
+msgctxt "InstallerItems"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr "Pictogramgrootte"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The processor did not go to sleep."
+msgstr "De processor ging niet slapen."
+
+msgctxt "DeskbarMenu"
+msgid "About Haiku"
+msgstr "Over R5"
+
+msgctxt "PreferencesWindow"
+msgid "Small"
+msgstr "Klein"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A network share or an archive is still busy."
+msgstr "Een netwerkmap of een archief is nog bezig."
+
+msgctxt "TimeView"
+msgid "Show calendar…"
+msgstr "Kalender tonen…"
+
+#, fuzzy
+msgctxt "DeskbarMenu"
+msgid "Power"
+msgstr "Aan/uit"
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr "Terug"
+
+msgctxt "InstallerItems"
+msgid "Shut down"
+msgstr "Afsluiten"
+
+msgctxt "WindowMenu"
+msgid "No windows"
+msgstr "Geen vensters"
+
+msgctxt "DeskbarMenu"
+msgid "Settings"
+msgstr "Instellingen"
+
+msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr "Geen resultaten"
+
+msgctxt "DeskbarMenu"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr "Vastmaken in menu"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep is off"
+msgstr "Slaapstand staat uit"
+
+msgctxt "WindowMenu"
+msgid "Quit application"
+msgstr "Programma afsluiten"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A device is being added or removed."
+msgstr "Er wordt een apparaat toegevoegd of verwijderd."
+
+msgctxt "System name"
+msgid "Deskbar"
+msgstr "Deskbar"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" did not finish writing."
+msgstr "De schijf \"%name%\" was niet op tijd klaar met schrijven."
+
+msgctxt "PreferencesWindow"
+msgid "Applications"
+msgstr "Toepassingen"
+
+msgctxt "PreferencesWindow"
+msgid "Show application expander"
+msgstr "Uitklapknop bij programma's tonen"
+
+msgctxt "DeskbarMenu"
+msgid "Search apps and settings"
+msgstr "Apps en instellingen zoeken"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "There is not enough free memory."
+msgstr "Er is niet genoeg vrij geheugen."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings."
+msgstr "De computer werd de vorige keer niet wakker. Een beheerder kan de slaapstand weer aanzetten op de pagina Energie in Instellingen."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "\"%name%\" cannot sleep."
+msgstr "\"%name%\" kan niet slapen."
+
+msgctxt "DeskbarMenu"
+msgid "Preferences"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Recent folders:"
+msgstr "Recente mappen:"
+
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr "Recente toepassingen:"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr "Spellen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A program did not stop in time."
+msgstr "Een programma stopte niet op tijd."
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr "Map Gedeeld"
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr "Enter"
+
+msgctxt "WindowMenu"
+msgid "Hide all"
+msgstr "Alles verbergen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "R5 was started from a USB disk."
+msgstr "R5 is gestart vanaf een USB-schijf."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% cannot sleep."
+msgstr "Het stuurprogramma %name% kan niet slapen."
+
+msgctxt "PreferencesWindow"
+msgid "Window"
+msgstr "Venster"
+
+msgctxt "DeskbarMenu"
+msgid "Shut down…"
+msgstr "Afsluiten…"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A device in this computer has no driver that can sleep."
+msgstr "Een apparaat in deze computer heeft geen stuurprogramma dat kan slapen."
+
+msgctxt "DeskbarMenu"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
+msgid "Desktop applets"
+msgstr "Bureaubladapplets"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer stays awake"
+msgstr "De computer blijft wakker"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-hide"
+msgstr "Automatisch verbergen"
+
+msgctxt "WindowMenu"
+msgid "Show all"
+msgstr "Alles tonen"
+
+msgctxt "PreferencesWindow"
+msgid "Edit in Tracker…"
+msgstr "In Tracker bewerken…"
+
+msgctxt "PreferencesWindow"
+msgid "Tracker always first"
+msgstr "Tracker altijd eerst"
+
+msgctxt "TimeView"
+msgid "Hide clock"
+msgstr "Klok verbergen"
+
+msgctxt "PreferencesWindow"
+msgid "Large"
+msgstr "Groot"
+
+msgctxt "DeskbarMenu"
+msgid "<Deskbar folder is empty>"
+msgstr "<Deskbar-map is leeg>"
+
+msgctxt "DeskbarMenu"
+msgid "Log out Guest and delete files…"
+msgstr "Gast afmelden en bestanden wissen…"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A virtual machine is open."
+msgstr "Er is een virtuele machine open."
+
+msgctxt "DeskbarMenu"
+msgid "Home"
+msgstr "Persoonlijke map"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-raise"
+msgstr "Automatisch naar voren"
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr "Koppelen"
+
+msgctxt "DeskbarMenu"
+msgid "Switch user…"
+msgstr "Andere gebruiker…"
+
+msgctxt "DeskbarMenu"
+msgid "Find…"
+msgstr "Zoeken…"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" could not be written."
+msgstr "Er kon niet naar de schijf \"%name%\" worden geschreven."
+
+msgctxt "PreferencesWindow"
+msgid "Defaults"
+msgstr "Standaardwaarden"
+
+msgctxt "Tray"
+msgid "Show clock"
+msgstr "Klok tonen"
+
+msgctxt "InstallerItems"
+msgid "Try R5 without installing"
+msgstr "R5 proberen zonder te installeren"
+
+msgctxt "InstallerItems"
+msgid "Terminal"
+msgstr "Terminal"
+
+msgctxt "DeskbarMenu"
+msgid "Log out"
+msgstr "Afmelden"
+
+msgctxt "WindowMenu"
+msgid "Close all"
+msgstr "Alles sluiten"
+
+msgctxt "DeskbarMenu"
+msgid "About this system"
+msgstr "Over dit systeem"
+
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr "Recent"
+
+msgctxt "DeskbarMenu"
+msgid "Show replicants handle"
+msgstr "Greep van replicanten tonen"
+
+msgctxt "PreferencesWindow"
+msgid "Hide application names"
+msgstr "Programmanamen verbergen"
+
+msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr "Losmaken uit menu"
+
+msgctxt "DeskbarMenu"
+msgid "Shut down"
+msgstr "Afsluiten"
+
+msgctxt "DeskbarMenu"
+msgid "All apps"
+msgstr "Alle apps"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The virtual memory is on the disk \"%name%\"."
+msgstr "Het virtuele geheugen staat op de schijf \"%name%\"."
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
+msgid "Demos"
+msgstr "Demo's"
+
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr "Nieuwe programma's uitklappen"
+
+msgctxt "DeskbarMenu"
+msgid "%appname% preferences…"
+msgstr "Voorkeuren van %appname%…"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% did not go to sleep."
+msgstr "Het stuurprogramma %name% ging niet slapen."
+
+msgctxt "DeskbarMenu"
+msgid "(empty)"
+msgstr "(leeg)"
+
+msgctxt "DeskbarMenu"
+msgid "Recent applications"
+msgstr "Recente toepassingen"
+
+msgctxt "DeskbarMenu"
+msgid "Recent folders"
+msgstr "Recente mappen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The IOMMU is on and cannot sleep yet."
+msgstr "De IOMMU staat aan en kan nog niet slapen."
+
+msgctxt "PreferencesWindow"
+msgid "Sort applications by name"
+msgstr "Programma's op naam sorteren"
+
+msgctxt "PreferencesWindow"
+msgid "Revert"
+msgstr "Herstellen"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
+msgid "Preferences"
+msgstr "Voorkeuren"
+
+msgctxt "DeskbarMenu"
+msgid "Lock screen"
+msgstr "Scherm vergrendelen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep"
+msgstr "Slaapstand"

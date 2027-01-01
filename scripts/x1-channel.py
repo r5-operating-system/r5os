@@ -13,6 +13,7 @@ Windows Python, standard library only. OpenSSL runs in WSL (owner's choice,
     py scripts\\x1-channel.py trust KEY # accept the logs of the X1 with KEY
     py scripts\\x1-channel.py offer ID  # offer an earlier published build
     py scripts\\x1-channel.py plant IMG # QEMU: channel + log key in a copy
+    py scripts\\x1-channel.py plant-recovery IMG # QEMU: a recovery copy
 
 Keys and the certificate stay in %USERPROFILE%\\.r5-x1\\, never in git. The
 published builds are in WSL, ~/r5os/x1-channel/<build id>/. Logs land in
@@ -40,6 +41,8 @@ import threading
 import zipfile
 from pathlib import Path
 
+import package_links
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".r5-x1"
@@ -55,6 +58,9 @@ TMP = CONFIG / "tmp"
 WSL_TREE = "~/r5os"
 # R5_X1_CHANNEL moves the published builds elsewhere in WSL (tests).
 WSL_CHANNEL = os.environ.get("R5_X1_CHANNEL", WSL_TREE + "/x1-channel")
+WSL_PACKAGE_TOOL = (WSL_TREE
+    + "/haiku/generated.x86_64/objects/linux/x86_64/release/tools/package"
+    "/package")
 WSL_PACKAGES = (WSL_TREE
     + "/haiku/generated.x86_64/objects/haiku/x86_64/packaging/packages")
 WSL_VERSION_HEADER = WSL_TREE + "/haiku/headers/private/system/r5_os_version.h"
@@ -291,6 +297,7 @@ cd "$dir"
 echo "id $id"
 echo "version $version"
 for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
+{package_links.script(WSL_PACKAGE_TOOL)}
 """
     lines = wsl(script).decode().splitlines()
     build_id = version = loader_sha = None
@@ -311,6 +318,12 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
                     " only one build of a package")
             packages.append({"name": name, "file": file,
                 "size": int(size), "sha256": digest})
+    links = package_links.read(lines)
+    for package in packages:
+        info = links.get(package["file"])
+        if not info or not info["provides"]:
+            die(f"{package['file']} does not say what it provides")
+        package.update(info)
     if not build_id or not BUILD_ID.match(build_id) or not packages:
         die("the WSL tree gave no build number or no packages")
     if not loader_sha or not re.fullmatch(r"[0-9a-f]{64}", loader_sha):
@@ -476,6 +489,38 @@ def plant(args: argparse.Namespace) -> None:
     add_trusted(public)
     say(f"planted in {image}: channel https://{host}:{settings['port']},"
         f" log key {public[:16]}... (trusted)")
+
+
+def plant_recovery(args: argparse.Namespace) -> None:
+    """QEMU only (13 Dec 2026): makes a copy of the raw image into a recovery
+    system for make_gpt_disk(recovery=...) of scripts/qemu-stability-tests.py,
+    by planting the recovery marker system/settings/r5-recovery
+    (R5RecoveryPartition.h) with bfs_shell. The update service writes a
+    recovery partition only when that marker is there."""
+    image = args.image
+    if not image.startswith("/") or "'" in image:
+        die("give the image copy as a full WSL path")
+    shared = wsl_text(f"realpath -m {WSL_SHARED_IMAGE}")
+    if wsl_text(f"realpath -m '{image}'") == shared:
+        die("never the shared r5-os.image: copy it first")
+    wsl(f"test -f '{image}' && test -x {WSL_BFS_SHELL}")
+
+    TMP.mkdir(parents=True, exist_ok=True)
+    marker = TMP / f"{os.urandom(8).hex()}.r5-recovery"
+    try:
+        marker.write_bytes(b"")
+        folder = "myfs/system/settings"
+        output = bfs_shell(image, [
+            f"rm {folder}/r5-recovery",
+            f"cp :{to_wsl(marker)} {folder}/r5-recovery",
+            f"chmod 644 {folder}/r5-recovery",
+        ])
+    finally:
+        marker.unlink(missing_ok=True)
+    listing = bfs_shell(image, [f"ls {folder}"])
+    if not re.search(r"\br5-recovery\b", listing):
+        die("bfs_shell did not plant the marker:\n" + output + listing)
+    say(f"planted the recovery marker in {image}")
 
 
 def trusted_keys() -> set[str]:
@@ -671,6 +716,11 @@ def main() -> int:
     command.add_argument("--host", help="this machine's address as the"
         " guest reaches it (default: its LAN address)")
     command.set_defaults(run=plant)
+
+    command = commands.add_parser("plant-recovery", help="make a QEMU"
+        " test's own image copy into a recovery system (the marker)")
+    command.add_argument("image", help="the image copy, a full WSL path")
+    command.set_defaults(run=plant_recovery)
 
     command = commands.add_parser("trust", help="accept an X1's logs")
     command.add_argument("key")

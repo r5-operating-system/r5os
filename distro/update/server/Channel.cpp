@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <openssl/bio.h>
@@ -219,15 +220,42 @@ valid_packages_path(const BString& path)
 }
 
 
+/*!	The build id becomes part of a file name (Install.cpp), so it is letters,
+	digits, '.', '_' and '-' only, and does not start with a dot.
+*/
+static bool
+valid_build_id(const BString& id)
+{
+	if (id.IsEmpty() || id.Length() > 128 || id.ByteAt(0) == '.')
+		return false;
+	for (int32 i = 0; i < id.Length(); i++) {
+		char c = id.ByteAt(i);
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '.' || c == '_'
+				|| c == '-')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
 // #pragma mark - channel file
 
 
 status_t
 load_channel_settings(ChannelSettings& settings, BString& error)
 {
+	return load_channel_settings(R5_UPDATE_CHANNEL_FILE, settings, error);
+}
+
+
+status_t
+load_channel_settings(const char* path, ChannelSettings& settings,
+	BString& error)
+{
 	BString text;
-	status_t status = read_trusted_file(R5_UPDATE_CHANNEL_FILE,
-		kMaxChannelFileSize, text);
+	status_t status = read_trusted_file(path, kMaxChannelFileSize, text);
 	if (status == B_ENTRY_NOT_FOUND)
 		return status;
 	if (status != B_OK) {
@@ -528,8 +556,29 @@ ChannelClient::_Run(const char* method, const char* path, BDataIO* output,
 		error.SetToFormat("%s is larger than expected.", path);
 		return B_FILE_TOO_LARGE;
 	}
+	if (code >= B_HTTP_STATUS_CLASS_CLIENT_ERROR) {
+		// SetStopOnError() ends such a request with B_INTERRUPTED, so the
+		// answer of the server comes first.
+		syslog(LOG_ERR, "update_service: %s %s: HTTP %" B_PRId32, method,
+			urlString.String(), code);
+		if (code == 404) {
+			error.SetToFormat("The update server has no %s.", path + 1);
+			return B_ENTRY_NOT_FOUND;
+		}
+		error.SetToFormat("The update server answered with an error (HTTP %"
+			B_PRId32 ").", code);
+		return B_ERROR;
+	}
 	if (status != B_OK) {
-		error.SetToFormat("%s %s: %s", method, path, strerror(status));
+		syslog(LOG_ERR, "update_service: %s %s: %s", method,
+			urlString.String(), strerror(status));
+		if (status == B_SERVER_NOT_FOUND) {
+			error = "The update server cannot be found. Is there a network "
+				"connection?";
+		} else {
+			error.SetToFormat("The connection to the update server failed: "
+				"%s.", strerror(status));
+		}
 		return status;
 	}
 	if (fPinned && !listener.Pinned()) {
@@ -540,8 +589,9 @@ ChannelClient::_Run(const char* method, const char* path, BDataIO* output,
 		return B_NOT_ALLOWED;
 	}
 	if (code != 200) {
+		// A redirection, which is not followed.
 		error.SetToFormat("%s %s: HTTP %" B_PRId32, method, path, code);
-		return code == 404 ? B_ENTRY_NOT_FOUND : B_ERROR;
+		return B_ERROR;
 	}
 	return B_OK;
 }
@@ -555,9 +605,30 @@ ChannelList::ChannelList()
 	build(0),
 	loaderChanged(false),
 	hasLoader(false),
+	hasRequirements(false),
 	packages(20)
 {
 	memset(loaderSha256, 0, sizeof(loaderSha256));
+}
+
+
+/*!	The strings of the array "name" (BJson makes a message of it with the
+	fields "0", "1", ...). false when the entry has no such array.
+*/
+static bool
+read_lines(const BMessage& entry, const char* name, BStringList& lines)
+{
+	BMessage array;
+	if (entry.FindMessage(name, &array) != B_OK)
+		return false;
+	for (int32 i = 0; ; i++) {
+		BString field;
+		field << i;
+		const char* text;
+		if (array.FindString(field.String(), &text) != B_OK)
+			return true;
+		lines.Add(text);
+	}
 }
 
 
@@ -568,6 +639,10 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 	BMallocIO listData;
 	status_t status = client.Get("/channel.json", &listData, kMaxListSize,
 		error);
+	if (status == B_ENTRY_NOT_FOUND) {
+		error = "There is nothing on this update channel yet. It has not "
+			"been published.";
+	}
 	if (status != B_OK)
 		return status;
 
@@ -619,9 +694,8 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		}
 		list.hasLoader = true;
 	}
-	if (list.build <= 0 || list.buildId.IsEmpty()
-		|| list.buildId.Length() > 128) {
-		error = "channel.json has no build or build id.";
+	if (list.build <= 0 || !valid_build_id(list.buildId)) {
+		error = "channel.json has no build or no valid build id.";
 		return B_BAD_DATA;
 	}
 
@@ -631,6 +705,7 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		return B_BAD_DATA;
 	}
 	list.packages.MakeEmpty();
+	list.hasRequirements = true;
 	for (int32 i = 0; ; i++) {
 		BString field;
 		field << i;
@@ -664,6 +739,11 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 			error.SetToFormat("channel.json: package %" B_PRId32
 				" is not valid.", i);
 			return B_BAD_DATA;
+		}
+		package->since = (int32)entry.GetDouble("since", 0);
+		if (!read_lines(entry, "provides", package->provides)
+			|| !read_lines(entry, "requires", package->requires_)) {
+			list.hasRequirements = false;
 		}
 	}
 	if (list.packages.IsEmpty()) {

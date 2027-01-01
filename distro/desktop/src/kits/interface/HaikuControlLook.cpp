@@ -3390,7 +3390,16 @@ HaikuControlLook::_DrawRoundCornerBackgroundLeftTop(BView* view, BRect& cornerRe
 	view->PushState();
 
 	// constrain clipping region to corner
-	view->ClipToRect(cornerRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// to the whole corner, as for the frame: on a scaled screen the lines are
+	// narrower than their units, and the bevel starts where the frame ends
+	BRect corner(cornerRect);
+	corner.left -= 2;
+	corner.top -= 2;
+	view->ClipToRect(corner);
+// SPDX-SnippetEnd
 
 	BRect ellipseRect(cornerRect);
 	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
@@ -3482,7 +3491,16 @@ HaikuControlLook::_DrawRoundCornerBackgroundRightTop(BView* view, BRect& cornerR
 	view->PushState();
 
 	// constrain clipping region to corner
-	view->ClipToRect(cornerRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// to the whole corner, as for the frame: on a scaled screen the lines are
+	// narrower than their units, and the bevel starts where the frame ends
+	BRect corner(cornerRect);
+	corner.right += 2;
+	corner.top -= 2;
+	view->ClipToRect(corner);
+// SPDX-SnippetEnd
 
 	BRect ellipseRect(cornerRect);
 	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
@@ -3578,7 +3596,16 @@ HaikuControlLook::_DrawRoundCornerBackgroundLeftBottom(BView* view, BRect& corne
 	view->PushState();
 
 	// constrain clipping region to corner
-	view->ClipToRect(cornerRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// to the whole corner, as for the frame: on a scaled screen the lines are
+	// narrower than their units, and the bevel starts where the frame ends
+	BRect corner(cornerRect);
+	corner.left -= 2;
+	corner.bottom += 2;
+	view->ClipToRect(corner);
+// SPDX-SnippetEnd
 
 	BRect ellipseRect(cornerRect);
 	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
@@ -3658,7 +3685,16 @@ HaikuControlLook::_DrawRoundCornerBackgroundRightBottom(BView* view,
 	view->PushState();
 
 	// constrain clipping region to corner
-	view->ClipToRect(cornerRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// to the whole corner, as for the frame: on a scaled screen the lines are
+	// narrower than their units, and the bevel starts where the frame ends
+	BRect corner(cornerRect);
+	corner.right += 2;
+	corner.bottom += 2;
+	view->ClipToRect(corner);
+// SPDX-SnippetEnd
 
 	BRect ellipseRect(cornerRect);
 	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;

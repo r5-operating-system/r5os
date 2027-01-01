@@ -9,6 +9,7 @@
 #include "DHCPv6Client.h"
 
 #include "IPv6Dad.h"
+#include "RdnssList.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -28,6 +29,7 @@
 
 #include <Message.h>
 #include <NetworkAddress.h>
+#include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <OS.h>
 #include <String.h>
@@ -158,19 +160,6 @@ valid_lease_address(const in6_addr& address)
 		&& !IN6_IS_ADDR_LOOPBACK(&address)
 		&& !IN6_IS_ADDR_MULTICAST(&address)
 		&& !IN6_IS_ADDR_LINKLOCAL(&address)
-		&& !IN6_IS_ADDR_V4MAPPED(&address)
-		&& !IN6_IS_ADDR_V4COMPAT(&address);
-}
-
-
-static bool
-valid_dns_address(const in6_addr& address)
-{
-	// Link-local DNS servers are valid: NetServer adds the interface zone
-	// before writing them to resolv.conf.
-	return !IN6_IS_ADDR_UNSPECIFIED(&address)
-		&& !IN6_IS_ADDR_LOOPBACK(&address)
-		&& !IN6_IS_ADDR_MULTICAST(&address)
 		&& !IN6_IS_ADDR_V4MAPPED(&address)
 		&& !IN6_IS_ADDR_V4COMPAT(&address);
 }
@@ -330,10 +319,15 @@ DHCPv6Client::_OpenSocket(uint32& ifIndex)
 	if (socket < 0)
 		return -1;
 
+	// every card has a client on this port, each with its own address
+	int reuse = 1;
+	setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 	int hops = 1;
 	setsockopt(socket, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &hops, sizeof(hops));
-	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &ifIndex,
-			sizeof(ifIndex)) < 0) {
+	// the number of the device, which is not that of the interface
+	uint32 deviceIndex = BNetworkDevice(Device()).Index();
+	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &deviceIndex,
+			sizeof(deviceIndex)) < 0) {
 		syslog(LOG_ERR, "dhcpv6 %s: SO_BINDTODEVICE: %s\n", Device(),
 			strerror(errno));
 		close(socket);
@@ -645,7 +639,7 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 			for (uint16 offset = 0; offset + 16 <= length; offset += 16) {
 				in6_addr dns;
 				memcpy(&dns, data + offset, 16);
-				if (!valid_dns_address(dns))
+				if (!r5_valid_dns_address(dns))
 					continue;
 				char text[INET6_ADDRSTRLEN];
 				if (inet_ntop(AF_INET6, &dns, text, sizeof(text)) != NULL) {

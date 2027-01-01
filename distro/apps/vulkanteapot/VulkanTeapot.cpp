@@ -4,8 +4,14 @@
  *
  * Draws the freeglut Newell teapot, or a cube with --cube, through Vulkan.
  * --selftest draws the same frame on two explicitly chosen devices and
- * compares those pictures. RADV is driver id 3, Lavapipe is driver id 13.
- * With only one of them, that device is rendered twice.
+ * compares those pictures: the GPU first (RADV, driver id 3, when there is
+ * one, else the first other device that is not a CPU, such as ANV, id 6),
+ * then Lavapipe (driver id 13). With only one of them, that device is
+ * rendered twice.
+ * Without a flag it turns in an ordinary window and shows in its title
+ * how many frames per second it draws and copies back; the screen shows
+ * at most one per refresh. --window draws into a Vulkan swapchain instead
+ * (VulkanWindow.cpp), --mailbox and --immediate with that present mode.
  */
 
 #include "r5_pixels.h"
@@ -31,7 +37,7 @@ typedef float GLfloat;
 
 static const int kSize = 384;
 
-int run_window(int cube, int seconds);
+int run_window(int cube, int seconds, int presentMode);
 static const int kSubDiv = 8;
 
 
@@ -434,6 +440,7 @@ struct DrawState {
 	uint32_t		indexCount;
 	uint8_t*		pixels;
 	uint8_t*		pixelsVram;
+	int				selftest;
 	VkQueryPool		queries;
 	uint32_t		queryBase;
 	uint32_t		queryCount;
@@ -485,7 +492,7 @@ draw_frame(DrawState* draw, const float matrix[16])
 	copy.imageExtent.depth = 1;
 	vkCmdCopyImageToBuffer(draw->cmd, draw->color,
 		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, draw->readback, 1, &copy);
-	if (draw->readbackVram != VK_NULL_HANDLE) {
+	if (draw->selftest && draw->readbackVram != VK_NULL_HANDLE) {
 		vkCmdCopyImageToBuffer(draw->cmd, draw->color,
 			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, draw->readbackVram, 1, &copy);
 	}
@@ -500,7 +507,8 @@ draw_frame(DrawState* draw, const float matrix[16])
 	submit.pCommandBuffers = &draw->cmd;
 	check("vkQueueSubmit", vkQueueSubmit(draw->queue, 1, &submit, VK_NULL_HANDLE));
 	VkResult waited = vkQueueWaitIdle(draw->queue);
-	printf("vkQueueWaitIdle %d\n", (int)waited);
+	if (draw->selftest)
+		printf("vkQueueWaitIdle %d\n", (int)waited);
 	check("vkQueueWaitIdle", waited);
 }
 
@@ -527,12 +535,14 @@ public:
 
 	void SetPixels(const uint8_t* pixels)
 	{
-		uint8_t* bits = (uint8_t*)fBitmap->Bits();
+		/* One 32-bit read per pixel: the buffer may be uncached for the
+		 * CPU, where every single read is slow. Red and blue swap. */
+		const uint32_t* source = (const uint32_t*)pixels;
+		uint32_t* bits = (uint32_t*)fBitmap->Bits();
 		for (int i = 0; i < kSize * kSize; i++) {
-			bits[i * 4 + 0] = pixels[i * 4 + 2];
-			bits[i * 4 + 1] = pixels[i * 4 + 1];
-			bits[i * 4 + 2] = pixels[i * 4 + 0];
-			bits[i * 4 + 3] = pixels[i * 4 + 3];
+			uint32_t value = source[i];
+			bits[i] = (value & 0xff00ff00u) | ((value >> 16) & 0xffu)
+				| ((value & 0xffu) << 16);
 		}
 	}
 
@@ -661,6 +671,7 @@ main(int argc, char** argv)
 	int cube = 0;
 	int windowMode = 0;
 	int seconds = 0;
+	int presentMode = VK_PRESENT_MODE_FIFO_KHR;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--selftest") == 0)
 			selftest = 1;
@@ -670,9 +681,16 @@ main(int argc, char** argv)
 			windowMode = 1;
 		else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc)
 			seconds = atoi(argv[++i]);
+		else if (strcmp(argv[i], "--mailbox") == 0) {
+			windowMode = 1;
+			presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+		} else if (strcmp(argv[i], "--immediate") == 0) {
+			windowMode = 1;
+			presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+		}
 	}
 	if (windowMode && !selftest)
-		return run_window(cube, seconds);
+		return run_window(cube, seconds, presentMode);
 	Mesh mesh = cube ? build_cube() : build_teapot();
 	float matrix[16];
 	mvp(matrix);
@@ -707,6 +725,10 @@ main(int argc, char** argv)
 		int driverKnown;
 	};
 	DevicePick radvPick = {};
+	/* 13 Dec 2026: the GPU of any vendor, not only RADV (X1 boot 64 ran the
+	 * compare on Lavapipe twice). RADV keeps its place on AMD. */
+	DevicePick hwPick = {};
+	int haveHw = 0;
 	DevicePick lvpPick = {};
 	DevicePick anyPick = {};
 	int haveRadv = 0;
@@ -748,24 +770,34 @@ main(int argc, char** argv)
 			radvPick = pick;
 			haveRadv = 1;
 		}
+		if (pick.properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && !haveHw) {
+			hwPick = pick;
+			haveHw = 1;
+		}
 		if (pick.driverKnown && pick.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && !haveLvp) {
 			lvpPick = pick;
 			haveLvp = 1;
 		}
 	}
 
+	if (haveRadv) {
+		hwPick = radvPick;
+		haveHw = 1;
+	}
+
 	DevicePick picks[2];
 	int pickCount = 0;
 	if (selftest) {
-		if (!haveRadv && !haveLvp)
-			die("no RADV or Lavapipe", VK_ERROR_INITIALIZATION_FAILED);
-		/* Same selection either way: RADV then Lavapipe when both exist.
-		 * One of them is used for both renders when the other is absent. */
-		picks[0] = haveRadv ? radvPick : lvpPick;
-		picks[1] = haveLvp ? lvpPick : radvPick;
+		if (!haveHw && !haveLvp)
+			die("no GPU or Lavapipe", VK_ERROR_INITIALIZATION_FAILED);
+		/* Same selection either way: the GPU then Lavapipe when both
+		 * exist. One of them is used for both renders when the other is
+		 * absent. */
+		picks[0] = haveHw ? hwPick : lvpPick;
+		picks[1] = haveLvp ? lvpPick : hwPick;
 		pickCount = 2;
 	} else {
-		picks[0] = haveRadv ? radvPick : (haveLvp ? lvpPick : anyPick);
+		picks[0] = haveHw ? hwPick : (haveLvp ? lvpPick : anyPick);
 		pickCount = 1;
 	}
 
@@ -1042,6 +1074,15 @@ main(int argc, char** argv)
 	alloc.allocationSize = requirements.size;
 	alloc.memoryTypeIndex = memory_type(gpu, requirements.memoryTypeBits,
 		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	if (!selftest) {
+		/* The window reads this buffer every frame: cached memory when
+		 * there is some. The self-test keeps the memory it always used. */
+		int cachedType = memory_type_or(gpu, requirements.memoryTypeBits,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+				| VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+		if (cachedType >= 0)
+			alloc.memoryTypeIndex = (uint32_t)cachedType;
+	}
 	VkDeviceMemory readMemory = VK_NULL_HANDLE;
 	check("vkAllocateMemory", vkAllocateMemory(device, &alloc, NULL, &readMemory));
 	vkBindBufferMemory(device, readback, readMemory, 0);
@@ -1093,6 +1134,7 @@ main(int argc, char** argv)
 	draw.readbackVram = readbackVram;
 	draw.indexCount = mesh.indexCount;
 	draw.pixelsVram = NULL;
+	draw.selftest = selftest;
 	check("vkMapMemory", vkMapMemory(device, readMemory, 0, kSize * kSize * 4, 0,
 		(void**)&draw.pixels));
 	if (readVramMemory != VK_NULL_HANDLE) {
@@ -1207,6 +1249,19 @@ main(int argc, char** argv)
 		for (int devicePass = 0; devicePass < pickCount; devicePass++) {
 			int radv = picks[devicePass].driverKnown
 				&& picks[devicePass].driverID == VK_DRIVER_ID_MESA_RADV;
+			/* Another vendor's GPU: its own line, so the AMD line keeps
+			 * its meaning. */
+			int otherGpu = !radv && picks[devicePass].properties.deviceType
+				!= VK_PHYSICAL_DEVICE_TYPE_CPU;
+			if (otherGpu && !printedGpu) {
+				if (passTimed[devicePass]) {
+					printf("gpu ms per frame %.3f\n", passMs[devicePass]);
+					printf("gpu span ms %.3f cpu span ms %.3f\n",
+						passSpanMs[devicePass], passCpuMs[devicePass]);
+				} else
+					printf("gpu ms per frame none\n");
+				printedGpu = 1;
+			}
 			int lvp = picks[devicePass].driverKnown
 				&& picks[devicePass].driverID == VK_DRIVER_ID_MESA_LLVMPIPE;
 			if (radv && !printedGpu) {

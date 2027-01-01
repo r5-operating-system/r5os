@@ -79,16 +79,31 @@ user_copy_address(const sockaddr* from, sockaddr** to)
 	}
 
 	sockaddr address;
-	if (user_memcpy(&address, from, sizeof(struct sockaddr)) < B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (check_request_buffer(from, sizeof(struct sockaddr)) != B_OK
+		|| user_memcpy(&address, from, sizeof(struct sockaddr)) < B_OK)
 		return B_BAD_ADDRESS;
+	if (address.sa_len < 2)
+		return B_BAD_VALUE;
 
-	*to = (sockaddr*)malloc(address.sa_len);
+	*to = (sockaddr*)malloc(max_c(address.sa_len, sizeof(struct sockaddr)));
+	// SPDX-SnippetEnd
 	if (*to == NULL)
 		return B_NO_MEMORY;
 
 	if (address.sa_len > sizeof(struct sockaddr)) {
-		if (user_memcpy(*to, from, address.sa_len) < B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (check_request_buffer(from, address.sa_len) != B_OK
+			|| user_memcpy(*to, from, address.sa_len) < B_OK) {
+			free(*to);
+			*to = NULL;
 			return B_BAD_ADDRESS;
+		}
+		// SPDX-SnippetEnd
 	} else
 		memcpy(*to, &address, address.sa_len);
 
@@ -102,14 +117,24 @@ user_copy_address(const sockaddr* from, sockaddr_storage* to)
 	if (from == NULL)
 		return B_BAD_ADDRESS;
 
-	if (user_memcpy(to, from, sizeof(sockaddr)) < B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (check_request_buffer(from, sizeof(sockaddr)) != B_OK
+		|| user_memcpy(to, from, sizeof(sockaddr)) < B_OK)
 		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
 
 	if (to->ss_len > sizeof(sockaddr)) {
 		if (to->ss_len > sizeof(sockaddr_storage))
 			return B_BAD_VALUE;
-		if (user_memcpy(to, from, to->ss_len) < B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (check_request_buffer(from, to->ss_len) != B_OK
+			|| user_memcpy(to, from, to->ss_len) < B_OK)
 			return B_BAD_ADDRESS;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -591,6 +616,17 @@ add_route(struct net_domain* _domain, const struct net_route* newRoute)
 
 	RecursiveLocker _(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever removes an interface or an address marks it first, and removes
+	// its routes after that, with this lock.
+	InterfaceAddress* address = (InterfaceAddress*)newRoute->interface_address;
+	if (address->IsDetached()
+		|| ((Interface*)address->interface)->IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+
+	// SPDX-SnippetEnd
 	net_route_private* route = find_route(domain, newRoute);
 	if (route != NULL)
 		return B_FILE_EXISTS;
@@ -785,7 +821,7 @@ invalidate_routes(InterfaceAddress* address)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		if (replacement != NULL
+		if (replacement != NULL && !replacement->IsDetached()
 			&& (route->flags & (RTF_GATEWAY | RTF_DEFAULT)) != 0
 			&& (route->flags & (RTF_LOCAL | RTF_HOST)) == 0) {
 			replacement->AcquireReference();
@@ -826,7 +862,13 @@ get_device_route(struct net_domain* domain, uint32 index, net_route** _route)
 	net_route_private* route
 		= &interface->DomainDatalink(domain->family)->direct_route;
 
-	atomic_add(&route->ref_count, 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route is a part of the interface: the reference to its address keeps
+	// the interface alive until put_route().
+	((InterfaceAddress*)route->interface_address)->AcquireReference();
+	// SPDX-SnippetEnd
 	*_route = route;
 
 	interface->ReleaseReference();
@@ -839,9 +881,25 @@ get_buffer_route(net_domain* _domain, net_buffer* buffer, net_route** _route)
 {
 	net_domain_private* domain = (net_domain_private*)_domain;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This locks the address table, so it must come before the domain is
+	// locked: update_interface_address() adds and removes routes with the
+	// address table locked.
+	InterfaceAddress* localDest = get_interface_address(buffer->destination);
+	// SPDX-SnippetEnd
+
 	RecursiveLocker _(domain->lock);
 
 	net_route* route = get_route_internal(domain, buffer->destination);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (route == NULL && localDest != NULL)
+		localDest->ReleaseReference();
+
+	// SPDX-SnippetEnd
 	if (route == NULL)
 		return ENETUNREACH;
 
@@ -860,7 +918,6 @@ get_buffer_route(net_domain* _domain, net_buffer* buffer, net_route** _route)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	InterfaceAddress* localDest = get_interface_address(buffer->destination);
 	if (status == B_OK && localDest != NULL && localDest->local != NULL
 		&& domain->address_module->is_empty_address(source, false)) {
 		uint16 port = domain->address_module->get_port(source);
@@ -890,6 +947,17 @@ put_route(struct net_domain* _domain, net_route* route)
 
 	RecursiveLocker locker(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	InterfaceAddress* address = (InterfaceAddress*)route->interface_address;
+	if (address != NULL && (address->flags & IFAF_DIRECT_ADDRESS) != 0) {
+		// from get_device_route()
+		address->ReleaseReference();
+		return;
+	}
+
+	// SPDX-SnippetEnd
 	put_route_internal(domain, (net_route*)route);
 }
 

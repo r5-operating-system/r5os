@@ -52,12 +52,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <Bitmap.h>
-#include <DataIO.h>
-#include <TranslationUtils.h>
 #include <math.h>
-
-#include "r5_disk_badge.h"
 // SPDX-SnippetEnd
 
 #include "Attributes.h"
@@ -65,6 +60,11 @@ All rights reserved.
 #include "FSClipboard.h"
 #include "IconCache.h"
 #include "PoseView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 
 
 int32
@@ -584,6 +584,29 @@ BPose::Draw(BRect rect, const BRect& updateRect, BPoseView* poseView, BView* dra
 
 	ModelNodeLazyOpener modelOpener(fModel);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A selected row has a band of the accent color from edge to edge, a
+	// name under an icon a plate of the same color. The dragged picture has
+	// only the plate behind the name.
+	const bool band = selected && !poseView->IsDesktopView();
+	if (band) {
+		drawView->SetLowColor(tracker_band_color(poseView->LowColor(),
+			poseView->HighColor(),
+			windowActive || poseView->IsDrawingSelectionRect()));
+		if (direct && poseView->ViewMode() == kListMode) {
+			BRect row(poseView->Bounds());
+			row.top = rect.top;
+			row.bottom = rect.top + poseView->ListElemHeight() - 1;
+			const drawing_mode mode = drawView->DrawingMode();
+			drawView->SetDrawingMode(B_OP_COPY);
+			drawView->FillRect(row & updateRect, B_SOLID_LOW);
+			drawView->SetDrawingMode(mode);
+		}
+	}
+// SPDX-SnippetEnd
+
 	if (poseView->ViewMode() == kListMode) {
 		// draw in list mode
 		BRect iconRect = _ListIconRect(poseView, rect.LeftTop());
@@ -607,9 +630,14 @@ BPose::Draw(BRect rect, const BRect& updateRect, BPoseView* poseView, BView* dra
 				if (columnRect.Intersects(updateRect)) {
 					BRect widgetRect(widget->CalcRect(rect.LeftTop(), column, poseView));
 
-					// draw all columns after the first one unselected
-					if (index > 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// the desktop and the dragged picture show only the name
+					// as selected; in a row the whole band is
+					if (index > 0 && (!band || !direct))
 						selected = false;
+// SPDX-SnippetEnd
 
 					// draw text
 					DrawTextWidget(columnRect, widgetRect, widget, poseView, drawView, selected,
@@ -646,55 +674,14 @@ void
 BPose::DrawTextWidget(BRect rect, BRect textRect, BTextWidget* widget,
 	BPoseView* poseView, BView* drawView, bool selected, uint32 clipboardMode, BPoint offset)
 {
-	bool direct = drawView == poseView;
-	bool windowActive = poseView->Window()->IsActive();
-	bool showSelectionWhenInactive = poseView->ShowSelectionWhenInactive();
-	bool isDrawingSelectionRect = poseView->IsDrawingSelectionRect();
-
-	widget->Draw(rect, textRect, poseView, drawView, selected, fClipboardMode, offset);
-
-	if (selected) {
-		// the selection rect is alpha-blended on top
-		BRect invertRect(textRect.OffsetByCopy(offset));
-		invertRect.left = ceilf(invertRect.left);
-		invertRect.top = ceilf(invertRect.top);
-		invertRect.right = floorf(invertRect.right);
-		invertRect.bottom = floorf(invertRect.bottom);
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		if (poseView->IsDesktopView()) {
-			// Selection fill already drawn; do not invert (Haiku #16471).
-		} else if (windowActive || isDrawingSelectionRect) {
+	// The plate or the band is under the text already: nothing is inverted
+	// (Haiku #16471 on the desktop, everywhere since 29 Dec 2026).
+	widget->Draw(rect, textRect, poseView, drawView, selected, clipboardMode,
+		offset);
 // SPDX-SnippetEnd
-			// invert colors to select label using "reverse video"
-			drawView->InvertRect(invertRect);
-		} else if (!windowActive && showSelectionWhenInactive) {
-			if (direct)
-				drawView->PushState();
-
-			// invert colors to select label using "reverse video"
-			drawView->InvertRect(invertRect);
-
-			drawView->SetDrawingMode(B_OP_BLEND);
-			if (clipboardMode == kMoveSelectionTo) {
-				// blend inactive cut item background with less contrast
-				if (drawView->LowColor().IsLight())
-					drawView->SetHighColor(192, 192, 192, 255);
-				else
-					drawView->SetHighColor(64, 64, 64, 255);
-			} else {
-				// blend inactive background with gray
-				drawView->SetHighColor(128, 128, 128, 255);
-			}
-			drawView->FillRect(invertRect);
-			drawView->SetDrawingMode(B_OP_OVER);
-
-			if (direct)
-				drawView->PopState();
-		}
-	}
 }
 
 
@@ -814,74 +801,12 @@ BPose::WidgetFor(BColumn* column, BPoseView* poseView, ModelNodeLazyOpener& open
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-static dev_t
-r5_boot_device()
-{
-	static dev_t device = -2;
-	if (device == -2)
-		device = dev_for_path("/boot");
-	return device;
-}
-
-
-static BBitmap*
-r5_disk_badge()
-{
-	static BBitmap* bitmap = NULL;
-	static bool tried = false;
-	if (tried)
-		return bitmap;
-	tried = true;
-	BMemoryIO stream(kR5DiskBadgePng, kR5DiskBadgePngSize);
-	bitmap = BTranslationUtils::GetBitmap(&stream);
-	return bitmap;
-}
-
-
-static void
-r5_draw_boot_badge(Model* model, BView* view, BPoint where, BSize size)
-{
-	if (model == NULL || !model->IsVolume() || model->NodeRef() == NULL)
-		return;
-	if (model->NodeRef()->device != r5_boot_device())
-		return;
-
-	BBitmap* badge = r5_disk_badge();
-	if (badge == NULL)
-		return;
-
-	// The mark is a square from (4, 36) to (26, 58) in the 64-unit icon,
-	// on the front of the drive, where the ladybug of the nightly disk sat.
-	float iconWidth = size.Width() + 1.0f;
-	float iconHeight = size.Height() + 1.0f;
-	float left = where.x + iconWidth * 4.0f / 64.0f;
-	float top = where.y + iconHeight * 36.0f / 64.0f;
-	float right = where.x + iconWidth * 26.0f / 64.0f;
-	float bottom = where.y + iconHeight * 58.0f / 64.0f;
-	BRect dest(left, top, right - 1.0f, bottom - 1.0f);
-	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->DrawBitmap(badge, badge->Bounds(), dest, B_FILTER_BITMAP_BILINEAR);
-	view->PopState();
-}
-// SPDX-SnippetEnd
-
-
 void
 BPose::DrawIcon(BPoint where, BView* view, BSize size, bool drawUnselected)
 {
 	Model* model = ResolvedModel();
 	IconCache::sIconCache->Draw(model, view, where,
 		fIsSelected && !drawUnselected ? kSelectedIcon : kNormalIcon, size, true);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	r5_draw_boot_badge(model, view, where, size);
-// SPDX-SnippetEnd
 
 	if (fPercent != -1)
 		DrawBar(where, view, size);
@@ -1015,6 +940,13 @@ BPose::CalcRect(BPoint loc, const BPoseView* poseView, bool minimalRect) const
 		if (widget != NULL)
 			rect.right = widget->CalcRect(loc, poseView->FirstColumn(), poseView).right;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the whole row: the band of a selected one goes to the edge
+	if (!minimalRect)
+		rect.right = std::max(rect.right, poseView->Bounds().right);
+// SPDX-SnippetEnd
 
 	return rect;
 }

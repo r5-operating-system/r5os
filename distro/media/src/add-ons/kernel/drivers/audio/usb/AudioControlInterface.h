@@ -8,6 +8,13 @@
 #define _AUDIO_CONTROL_INTERFACE_H_
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// before hmulti_audio.h: that includes <Debug.h>, which leaves the kernel's
+// ASSERT() as it is, but not the other way round
+#include <lock.h>
+// SPDX-SnippetEnd
 #include <USB3.h>
 #include <hmulti_audio.h>
 #include <usb/USB_audio.h>
@@ -20,6 +27,14 @@ class AudioControlInterface;
 class _AudioControl;
 typedef	VectorMap<uint32, _AudioControl*> AudioControlsMap;
 typedef	VectorMap<uint32, _AudioControl*>::Iterator AudioControlsIterator;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// How far the units of a device are followed from one to its source: no
+// topology is that deep, and one that names its units in a ring has no end.
+const uint32 kMaxUnitDepth = 32;
+// SPDX-SnippetEnd
 
 
 class AudioChannelCluster {
@@ -49,8 +64,12 @@ public:
 							__base_class_name(interface, Header) {}
 	virtual					~_AudioChannelCluster() {}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	virtual	AudioChannelCluster*
-							OutCluster() { return this; }
+							OutCluster(uint32 depth = 0) { return this; }
+	// SPDX-SnippetEnd
 };
 
 
@@ -68,8 +87,16 @@ public:
 	virtual	const char*		Name() { return ""; }
 	virtual	uint8			ClockSourceId() { return 0; }
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+							// depth: how many units have passed the
+							// question on to their source already. A
+							// device can name a unit as its own source, or
+							// units in a ring.
 	virtual AudioChannelCluster*
-							OutCluster();
+							OutCluster(uint32 depth = 0);
+	// SPDX-SnippetEnd
 
 protected:
 			status_t		fStatus;
@@ -148,8 +175,12 @@ public:
 								usb_audiocontrol_header_descriptor* Header);
 	virtual					~SelectorUnit();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	virtual	AudioChannelCluster*
-							OutCluster();
+							OutCluster(uint32 depth = 0);
+	// SPDX-SnippetEnd
 	virtual	const char*		Name() { return "Selector"; }
 
 // protected:
@@ -309,6 +340,12 @@ public:
 
 			status_t		GetMix(multi_mix_value_info* Info);
 			status_t		SetMix(multi_mix_value_info* Info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// sets what SetMix() set before, on a device that forgot it
+			void			RestoreMix();
+			// SPDX-SnippetEnd
 			status_t		ListMixControls(multi_mix_control_info* Info);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -326,10 +363,14 @@ protected:
 								channel_kind kind, uint32 connectors = 0,
 								uint8 maxChannels = 0);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			void			_HarvestRecordFeatureUnits(_AudioControl* rootControl,
-								AudioControlsMap& Map);
+								AudioControlsMap& Map, uint32 depth = 0);
 			void			_HarvestOutputFeatureUnits(_AudioControl* rootControl,
-								AudioControlsMap& Map);
+								AudioControlsMap& Map, uint32 depth = 0);
+			// SPDX-SnippetEnd
 			void			_ListMixControlsPage(int32& index,
 								multi_mix_control_info* Info,
 								AudioControlsMap& Map, const char* Name);
@@ -359,6 +400,19 @@ protected:
 
 			size_t			fInterface;
 			status_t		fStatus;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			struct mix_setting {
+				uint32		id;
+				uint16		length;
+				int16		data;
+			};
+			status_t		_SendMix(const mix_setting& setting);
+
+			// the last value of each control that was set
+			Vector<mix_setting>	fMixSettings;
+			// SPDX-SnippetEnd
 			// part of AudioControl Header description
 			uint16			fADCSpecification;
 			Vector<uint8>	fStreams;

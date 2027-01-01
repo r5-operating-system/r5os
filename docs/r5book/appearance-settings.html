@@ -142,6 +142,20 @@ status_t r5_admin_relock();</div>
 				program of the account whose desktop is shown, not from the guest or a hidden desktop. After a wrong
 				password it answers <code class="inline">B_BUSY</code> for 1, 2, 4 and more seconds, up to five minutes.
 				The grant lasts until the program quits.</p></div>
+			<div class="member"><div class="sig">void r5_admin_enable_locked(Control* control, bool usable, bool unlocked);
+void r5_admin_mark_locked(BView* view, bool locked, bool clicks = true);
+void r5_admin_press_locked(BView* view);
+bool r5_admin_is_marked_locked(BView* view);
+bool r5_admin_shows_locked(BView* view);</div>
+				<p>Tell people why a control is gray. <code class="inline">r5_admin_enable_locked()</code> enables a
+				control, or grays and marks it while the lock is closed. <code class="inline">usable</code> says whether
+				it would work with the lock open, so a control that is gray for another reason gets no mark. A click on a
+				marked control sends its window <code class="inline">kMsgAdminLockPressed</code>. BSettingsWindow and the
+				Settings program answer it with the prompt, and show &ldquo;Click the lock to make changes.&rdquo; while a marked
+				control is in view. A view that grays itself uses <code class="inline">r5_admin_mark_locked()</code>. With
+				<code class="inline">clicks</code> false it keeps its own clicks, and calls
+				<code class="inline">r5_admin_press_locked()</code> for the part that waits. After showing another tab,
+				post <code class="inline">kMsgAdminLockedParts</code> to the window.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_clock(unsigned long seconds);
 status_t r5_admin_set_timezone(int32 offset, const char* name);
 status_t r5_admin_set_clock_gmt(bool gmt);</div>
@@ -245,8 +259,8 @@ void SetSubtitle(const char* text);
 void SetIcon(const BBitmap* icon);</div>
 				<p>An empty eyebrow hides that line without leaving a gap. The title is bold, 8 points larger than the
 				bold font. The subtitle is plain, at 70 percent of the text color. Each line ends with an ellipsis when it
-				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48). Render it at exactly that size, because any other size is stretched and loses its sharp edges. If the icon gets a wrench, draw it
-				before <code class="inline">SetIcon()</code>, which keeps a copy.</p></div>
+				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48). Render it at exactly that size, because any other size is stretched and loses its sharp edges. <code class="inline">SetIcon()</code>
+				keeps a copy.</p></div>
 
 <pre class="code">BAppearanceKit::BPageHeader* heading = <span class="k">new</span> BAppearanceKit::BPageHeader(<span class="s">"heading"</span>);
 heading-&gt;SetEyebrow(<span class="s">"System"</span>);
@@ -280,7 +294,7 @@ void SetDefaultsEnabled(bool enabled);</div></div>
 			<div class="member"><div class="sig">virtual void Revert();
 virtual void Defaults();
 virtual void PageSelected(const char* id);
-virtual BBitmap* PageIcon(const char* id, float side);</div><p>The hooks. <code class="inline">PageIcon()</code> returns a new bitmap for the list and the heading; the default is the program's icon. No preferences wrench: that is only for the Settings program.</p></div>
+virtual BBitmap* PageIcon(const char* id, float side);</div><p>The hooks. <code class="inline">PageIcon()</code> returns a new bitmap for the list and the heading; the default is the program's icon.</p></div>
 		</section>
 
 		<!-- BSidebar -->

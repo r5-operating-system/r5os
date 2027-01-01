@@ -648,6 +648,28 @@ notify_port_select_events(Port* port, uint16 events)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Tells the port's selectors that it is gone and forgets them, under the
+	port's lock. To be called after the port has been marked deleted (so
+	select_port() cannot add any more) and before it is removed from the hash
+	tables (so deselect_port() can still find and lock it). A select_info lives on the
+	selecting thread's stack (wait_for_objects.cpp): one left on the list
+	when deselect_port() could not find the port any more would be notified
+	in a dead stack frame by uninit_port() (#227).
+*/
+static void
+detach_port_select_infos(Port* port)
+{
+	MutexLocker locker(port->lock);
+
+	notify_port_select_events(port, B_EVENT_INVALID);
+	port->select_infos = NULL;
+}
+// SPDX-SnippetEnd
+
+
 static BReference<Port>
 get_locked_port(port_id id) GCC_2_NRV(portRef)
 {
@@ -662,6 +684,17 @@ get_locked_port(port_id id) GCC_2_NRV(portRef)
 	if (portRef != NULL && portRef->state == Port::kActive) {
 		if (mutex_lock(&portRef->lock) != B_OK)
 			portRef.Unset();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		else if (portRef->state != Port::kActive) {
+			// Deleted since we looked, and uninit_port() may have notified
+			// the port's waiters already: who waits for it from here on is
+			// never woken.
+			mutex_unlock(&portRef->lock);
+			portRef.Unset();
+		}
+		// SPDX-SnippetEnd
 	} else
 		portRef.Unset();
 
@@ -764,7 +797,14 @@ put_port_message(port_message* message)
 }
 
 
-/*! Port must be locked. */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*! Port must be locked. It is unlocked while waiting for space; when the
+	port is gone after that, the function returns \c B_BAD_PORT_ID with the
+	port unlocked. In all other cases the port is locked on return.
+*/
+// SPDX-SnippetEnd
 static status_t
 get_port_message(int32 code, size_t bufferSize, uint32 flags, bigtime_t timeout,
 	port_message** _message, Port& port)
@@ -808,6 +848,12 @@ get_port_message(int32 code, size_t bufferSize, uint32 flags, bigtime_t timeout,
 
 			if (newPortRef.Get() != &port || is_port_closed(&port)) {
 				// the port is no longer usable
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				if (newPortRef != NULL)
+					mutex_unlock(&newPortRef->lock);
+				// SPDX-SnippetEnd
 				return B_BAD_PORT_ID;
 			}
 
@@ -883,8 +929,12 @@ uninit_port(Port* port)
 {
 	MutexLocker locker(port->lock);
 
-	notify_port_select_events(port, B_EVENT_INVALID);
-	port->select_infos = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// detach_port_select_infos() has done that already
+	ASSERT(port->select_infos == NULL);
+	// SPDX-SnippetEnd
 
 	// Release the threads that were blocking on this port.
 	// read_port() will see the B_BAD_PORT_ID return value, and act accordingly
@@ -964,6 +1014,16 @@ delete_owned_ports(Team* team)
 	}
 
 	teamPortsListLocker.Unlock();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	for (Port* port = (Port*)list_get_first_item(&deletionList);
+			port != NULL;
+			port = (Port*)list_get_next_item(&deletionList, port)) {
+		detach_port_select_infos(port);
+	}
+	// SPDX-SnippetEnd
 
 	// Remove all ports in deletionList from hashes
 	{
@@ -1245,6 +1305,12 @@ delete_port_internal(port_id id, bool checkAccess)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	detach_port_select_infos(portRef);
+	// SPDX-SnippetEnd
+
 	// Now remove port physically:
 	// (1/2) Remove from hash tables
 	{
@@ -1330,11 +1396,18 @@ deselect_port(int32 id, struct select_info* info, bool kernel)
 	if (info->selected_events == 0)
 		return B_OK;
 
-	// get the port
-	BReference<Port> portRef = get_locked_port(id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Get the port even when it has been deleted already: as long as it is in
+	// the hash table, detach_port_select_infos() may not have run yet, and
+	// the info must not stay on its list. Once it is out of the table, that
+	// has happened.
+	BReference<Port> portRef = get_port(id);
 	if (portRef == NULL)
 		return B_BAD_PORT_ID;
-	MutexLocker locker(portRef->lock, true);
+	MutexLocker locker(portRef->lock);
+	// SPDX-SnippetEnd
 
 	// find and remove the infos
 	select_info** infoLocation = &portRef->select_infos;
@@ -1852,7 +1925,13 @@ writev_port_etc(port_id id, int32 msgCode, const iovec* msgVecs,
 		&message, *portRef);
 	if (status != B_OK) {
 		if (status == B_BAD_PORT_ID) {
-			// the port had to be unlocked and is now no longer there
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// the port had to be unlocked and is now no longer there:
+			// there is nothing of ours to unlock
+			locker.Detach();
+			// SPDX-SnippetEnd
 			T(Write(id, 0, 0, 0, 0, B_BAD_PORT_ID));
 			return B_BAD_PORT_ID;
 		}

@@ -1,0 +1,38 @@
+R5 (GPU performance round 1, D5, MIT): the area r5_bo_cpu_map() returns
+belongs to the kernel and stays until the buffer is freed, and RADV's unmap
+on Haiku leaves it. A buffer keeps the address of its first map, so the next
+vkMapMemory needs no BO_MAP call and no area lookup. Needs
+haiku-bo-cpu-map.patch first.
+
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
+@@ -728,10 +728,15 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
+ #if defined(__HAIKU__)
+    (void)use_fixed_addr;
+    (void)fixed_addr;
++   if (bo->r5_map != NULL) {
++      bo->cpu_map = bo->r5_map;
++      return bo->cpu_map;
++   }
+    int area = -1;
+    if (r5_bo_cpu_map(radv_amdgpu_winsys(_ws)->fd, bo->bo_handle, &bo->cpu_map, &area))
+       return NULL;
+    bo->r5_area = area;
++   bo->r5_map = bo->cpu_map;
+    return bo->cpu_map;
+ #endif
+ 
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
+@@ -38,6 +38,9 @@ struct radv_amdgpu_winsys_bo {
+ #if defined(__HAIKU__)
+    /* Area id from r5_bo_cpu_map. munmap does not release it. */
+    int r5_area;
++   /* GPU performance round 1, D5: the kernel's area stays until the
++    * buffer is freed, so a later map returns it without BO_MAP. */
++   void *r5_map;
+ #endif
+ 
+    bool emulate_sparse_residency;

@@ -256,6 +256,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 			}
 
 			// A new interface needs to be added
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// One that was just removed may still have to let go of the device.
+			delete_removed_interfaces();
+			// SPDX-SnippetEnd
 			net_device_interface* deviceInterface
 				= get_device_interface(request.ifra_name);
 			if (deviceInterface == NULL)
@@ -292,6 +298,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				remove_interface(interface);
 
 			interface->ReleaseReference();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			delete_removed_interfaces();
+				// the device is closed when this returns
+			// SPDX-SnippetEnd
 
 			return status;
 		}
@@ -317,6 +329,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				return B_BAD_ADDRESS;
 
 			size_t size = config.ifc_len;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (check_request_buffer(config.ifc_buf, size) != B_OK)
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			status_t status
 				= list_interfaces(domain->family, config.ifc_buf, &size);
 			if (status != B_OK)
@@ -342,8 +360,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				return B_BAD_ADDRESS;
 			if (config.ifc_len <= 0)
 				return B_BAD_VALUE;
-			if (IS_USER_ADDRESS(value) && !IS_USER_ADDRESS(config.ifc_buf))
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (check_request_buffer(config.ifc_buf, config.ifc_len) != B_OK)
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 
 			return list_routes(domain, config.ifc_buf, config.ifc_len);
 		}
@@ -458,6 +480,79 @@ datalink_send_routed_data(struct net_route* route, net_buffer* buffer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The device a multicast packet goes out through, when the program chose
+	one: by the scope id of an IPv6 address, or by IP_MULTICAST_IF or
+	IPV6_MULTICAST_IF. There is no route for a multicast address, so without
+	this it always went the way of the default route.
+	\a _device is 0 when nothing was chosen.
+*/
+static status_t
+get_multicast_device(net_domain* domain, net_protocol* protocol,
+	const sockaddr* destination, uint32& _device)
+{
+	_device = 0;
+	if (destination->sa_family == AF_INET6) {
+		const sockaddr_in6* address = (const sockaddr_in6*)destination;
+		if (!IN6_IS_ADDR_MULTICAST(&address->sin6_addr))
+			return B_OK;
+		if (address->sin6_scope_id != 0) {
+			Interface* interface = get_interface(domain,
+				address->sin6_scope_id);
+			if (interface == NULL)
+				return ENXIO;
+			_device = interface->device->index;
+			interface->ReleaseReference();
+			return B_OK;
+		}
+	} else if (destination->sa_family != AF_INET || !IN_MULTICAST(
+			ntohl(((const sockaddr_in*)destination)->sin_addr.s_addr)))
+		return B_OK;
+
+	_device = protocol->socket->multicast_device;
+	return B_OK;
+}
+
+
+/*!	The direct route of a device has no local address, so a packet without a
+	source gets one from the interface. IPv4 takes the first address. IPv6
+	takes the link-local address for a link-local group; for a wider group
+	the IPv6 module chooses the source itself.
+*/
+static void
+set_multicast_source(net_domain* domain, net_buffer* buffer, net_route* route)
+{
+	if (!domain->address_module->is_empty_address(buffer->source, false))
+		return;
+	if (domain->family == AF_INET6 && !IN6_IS_ADDR_MC_LINKLOCAL(
+			&((const sockaddr_in6*)buffer->destination)->sin6_addr))
+		return;
+
+	Interface* interface = (Interface*)route->interface_address->interface;
+	for (size_t index = 0;; index++) {
+		InterfaceAddress* address = interface->AddressAt(index);
+		if (address == NULL)
+			return;
+		bool usable = address->domain == domain && address->local != NULL
+			&& !domain->address_module->is_empty_address(address->local,
+				false);
+		if (usable && domain->family == AF_INET6) {
+			usable = (address->flags & IFAF_TENTATIVE) == 0
+				&& IN6_IS_ADDR_LINKLOCAL(
+					&((const sockaddr_in6*)address->local)->sin6_addr);
+		}
+		if (usable)
+			domain->address_module->update_to(buffer->source, address->local);
+		address->ReleaseReference();
+		if (usable)
+			return;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Finds a route for the given \a buffer in the given \a domain, and calls
 	net_protocol_info::send_routed_data() on either the \a protocol (if
 	non-NULL), or the domain.
@@ -480,6 +575,27 @@ datalink_send_data(net_protocol* protocol, net_domain* domain,
 
 	net_route* route = NULL;
 	status_t status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (protocol != NULL && protocol->socket != NULL
+		&& protocol->socket->bound_to_device == 0) {
+		uint32 device;
+		status = get_multicast_device(domain, protocol, buffer->destination,
+			device);
+		if (status != B_OK)
+			return status;
+		if (device != 0) {
+			status = get_device_route(domain, device, &route);
+			if (status != B_OK)
+				return status;
+			set_multicast_source(domain, buffer, route);
+			status = module->send_routed_data(protocol, route, buffer);
+			put_route(domain, route);
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 	if (protocol != NULL && protocol->socket != NULL
 		&& protocol->socket->bound_to_device != 0) {
 		status = get_device_route(domain, protocol->socket->bound_to_device,
@@ -680,6 +796,14 @@ datalink_join_multicast(net_interface* _interface, net_domain* domain,
 {
 	Interface* interface = (Interface*)_interface;
 	domain_datalink* datalink = interface->DomainDatalink(domain->family);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The protocols let go of an interface that is removed only once, see
+	// net_interface_listener.
+	if (interface->IsRemoved() || datalink == NULL)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 
 	return datalink->first_info->join_multicast(datalink->first_protocol,
 		address);
@@ -692,6 +816,12 @@ datalink_leave_multicast(net_interface* _interface, net_domain* domain,
 {
 	Interface* interface = (Interface*)_interface;
 	domain_datalink* datalink = interface->DomainDatalink(domain->family);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (datalink == NULL)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
 
 	return datalink->first_info->leave_multicast(datalink->first_protocol,
 		address);
@@ -917,6 +1047,20 @@ interface_protocol_control(net_datalink_protocol* _protocol, int32 option,
 						->ifra_destination,
 					sizeof(sockaddr_storage));
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (status == B_OK) {
+				// the flags user space sets with SIOCAIFADDR/SIOCSALIAS
+				// (InterfaceAddress::SetTo() and Interface::Control())
+				uint32 flags = address->flags & (IFAF_AUTO_CONFIGURED
+					| IFAF_CONFIGURING | IFAF_TENTATIVE);
+				status = user_memcpy(
+					&((struct ifaliasreq*)argument)->ifra_flags, &flags,
+					sizeof(flags));
+			}
+// SPDX-SnippetEnd
 
 			address->ReleaseReference();
 

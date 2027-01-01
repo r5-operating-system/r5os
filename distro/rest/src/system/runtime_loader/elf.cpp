@@ -66,6 +66,8 @@ image_t* gProgramImage;
 static image_t** sPreloadedAddons = NULL;
 static uint32 sPreloadedAddonCount = 0;
 
+static bool gDisposingImages = false;
+
 static recursive_lock sLock = RECURSIVE_LOCK_INITIALIZER(kLockName);
 
 
@@ -320,17 +322,33 @@ relocate_dependencies(image_t *image)
 	if (count < B_OK)
 		return count;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// relocate
-	for (ssize_t i = 0; i < count; i++) {
-		status_t status = relocate_image(image, list[i]);
-		if (status < B_OK) {
-			free(list);
-			return status;
-		}
+	status_t status = B_OK;
+	ssize_t relocated = 0;
+	while (relocated < count) {
+		status = relocate_image(image, list[relocated]);
+		if (status < B_OK)
+			break;
+		relocated++;
 	}
 
+	// Only now may a thread copy the thread-local data of these images
+	// (elf_tls.cpp, Materialize()). Not one by one: an image can have an
+	// initial-exec relocation to an image before it in the list, and that one
+	// can then still move (RequireStatic(), #6615).
+	for (ssize_t i = 0; i < relocated; i++) {
+		if (list[i]->dso_tls_id != unsigned(-1))
+			TLSBlockTemplates::Get().SetRelocated(list[i]->dso_tls_id);
+	}
+	if (relocated > 0)
+		materialize_initial_exec_tls();
+
 	free(list);
-	return B_OK;
+	return status;
+// SPDX-SnippetEnd
 }
 
 
@@ -849,6 +867,14 @@ unload_library(void* handle, image_id imageID, bool addOn)
 		put_image(image);
 	}
 
+	if (gDisposingImages) {
+		// We've been called recursively, likely through term functions
+		// or atexit hooks. Don't dispose any images here, but let the
+		// previous recursion take care of that.
+		return B_OK;
+	}
+	gDisposingImages = true;
+
 	while ((image = get_disposable_images().head) != NULL) {
 		dequeue_disposable_image(image);
 
@@ -885,6 +911,8 @@ unload_library(void* handle, image_id imageID, bool addOn)
 
 		delete_image(image);
 	}
+
+	gDisposingImages = false;
 
 	return B_OK;
 }

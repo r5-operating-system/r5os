@@ -52,6 +52,22 @@
 using std::stack;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+// Playing, copying and deleting a picture recurse into its nested pictures, on
+// the 256 kB stack of a window or application thread.
+static const int32 kMaxNestingDepth = 64;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The most pictures that one copy may take along. A picture can hold the same
+// one twice, so each level could double the number.
+static const int32 kMaxNestedCopies = 4096;
+// SPDX-SnippetEnd
+
+
 class ShapePainter : public BShapeIterator {
 public:
 	ShapePainter(Canvas* canvas, BGradient* gradient);
@@ -852,6 +868,18 @@ CanvasCallbacks::DrawPicture(const BPoint& where, int32 token)
 void
 CanvasCallbacks::SetClippingRects(size_t numRects, const clipping_rect rects[])
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without a region there are no rects either; an empty region has a
+	// pointer to none, and then nothing may be drawn (#5950).
+	if (numRects == 0 && rects != NULL) {
+		BRegion nothing;
+		fCanvas->SetUserClipping(&nothing);
+		fCanvas->UpdateCurrentDrawingRegion();
+		return;
+	}
+// SPDX-SnippetEnd
 	if (numRects == 0)
 		fCanvas->SetUserClipping(NULL);
 	else {
@@ -882,8 +910,12 @@ CanvasCallbacks::ClipToPicture(int32 pictureToken, const BPoint& where,
 	BReference<AlphaMask> mask(new(std::nothrow) PictureAlphaMask(fCanvas->GetAlphaMask(),
 		picture, *fCanvas->CurrentState(), where, clipToInverse), true);
 	fCanvas->SetAlphaMask(mask);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-		fCanvas->Bounds());
+		fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 	fCanvas->ResyncDrawState();
 }
 
@@ -904,6 +936,12 @@ CanvasCallbacks::PopState()
 	fCanvas->PenToScreenTransform().Apply(&p);
 	fCanvas->GetDrawingEngine()->SetDrawState(fCanvas->CurrentState(),
 		(int32)p.x, (int32)p.y);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The clipping of the state that ends here does not count any more (#5950).
+	fCanvas->UpdateCurrentDrawingRegion();
+// SPDX-SnippetEnd
 }
 
 
@@ -1199,8 +1237,12 @@ CanvasCallbacks::ClipToRect(const BRect& rect, bool inverse)
 {
 	bool needDrawStateUpdate = fCanvas->ClipToRect(rect, inverse);
 	if (needDrawStateUpdate) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-			fCanvas->Bounds());
+			fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 		fCanvas->ResyncDrawState();
 	}
 	fCanvas->UpdateCurrentDrawingRegion();
@@ -1225,8 +1267,12 @@ CanvasCallbacks::ClipToShape(int32 opCount, const uint32 opList[],
 	shapeData.ptSize = ptCount * sizeof(BPoint);
 
 	fCanvas->ClipToShape(&shapeData, inverse);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fCanvas->CurrentState()->GetAlphaMask()->SetCanvasGeometry(BPoint(0, 0),
-		fCanvas->Bounds());
+		fCanvas->Bounds(), fCanvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 	fCanvas->ResyncDrawState();
 
 	free(shapeData.opList);
@@ -1242,6 +1288,11 @@ ServerPicture::ServerPicture()
 	fFile(NULL),
 	fOwner(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fNestingDepth = 0;
+// SPDX-SnippetEnd
 	fToken = gTokenSpace.NewToken(kPictureToken, this);
 	fData.SetTo(new(std::nothrow) BMallocIO());
 
@@ -1249,12 +1300,23 @@ ServerPicture::ServerPicture()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!	Copies the data only, see NestCopies() for the nested pictures.
+*/
+// SPDX-SnippetEnd
 ServerPicture::ServerPicture(const ServerPicture& picture)
 	:
 	fFile(NULL),
 	fData(NULL),
 	fOwner(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fNestingDepth = 0;
+// SPDX-SnippetEnd
 	fToken = gTokenSpace.NewToken(kPictureToken, this);
 
 	BMallocIO* mallocIO = new(std::nothrow) BMallocIO();
@@ -1280,6 +1342,11 @@ ServerPicture::ServerPicture(const char* fileName, int32 offset)
 	fData(NULL),
 	fOwner(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fNestingDepth = 0;
+// SPDX-SnippetEnd
 	fToken = gTokenSpace.NewToken(kPictureToken, this);
 
 	fFile.SetTo(new(std::nothrow) BFile(fileName, B_READ_WRITE));
@@ -1453,7 +1520,13 @@ ServerPicture::Play(Canvas* target)
 		return;
 	}
 // SPDX-SnippetEnd
-	CanvasCallbacks callbacks(target, *fPictures.Get());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a picture without nested ones has no list
+	PictureList none;
+	CanvasCallbacks callbacks(target, fPictures.IsSet() ? *fPictures.Get() : none);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -1510,9 +1583,28 @@ ServerPicture::AppendPicture(ServerPicture* picture)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!	Acquires a reference to the nested picture.
+	Returns its index, or -1 if it can't be nested.
+*/
+// SPDX-SnippetEnd
 int32
 ServerPicture::NestPicture(ServerPicture* picture)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	if (picture == NULL || picture == this)
+		return -1;
+
+	if (picture->fNestingDepth >= kMaxNestingDepth) {
+		syslog(LOG_ERR, "ServerPicture: too many levels of nested pictures\n");
+		return -1;
+	}
+// SPDX-SnippetEnd
+
 	if (!fPictures.IsSet())
 		fPictures.SetTo(new(std::nothrow) PictureList);
 
@@ -1524,8 +1616,80 @@ ServerPicture::NestPicture(ServerPicture* picture)
 		return -1;
 
 	picture->AcquireReference();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fNestingDepth = std::max(fNestingDepth, picture->fNestingDepth + 1);
+// SPDX-SnippetEnd
 	return index;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!	Nests a copy of the picture that belongs to \a owner until this picture is
+	deleted. Returns its index, or -1 on failure.
+*/
+int32
+ServerPicture::NestCopy(const ServerPicture* original, ServerApp* owner)
+{
+	BReference<ServerPicture> copy(owner->CreatePicture(original), true);
+	int32 index = NestPicture(copy);
+	if (index < 0 && copy != NULL)
+		copy->SetOwner(NULL);
+
+	return index;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether there are at most \a left pictures below this one, on all levels.
+	It stops at the first one too many. */
+bool
+ServerPicture::_CountNested(int32& left) const
+{
+	if (!fPictures.IsSet())
+		return true;
+
+	for (int32 i = 0; i < fPictures->CountItems(); i++) {
+		if (--left < 0 || !fPictures->ItemAt(i)->_CountNested(left))
+			return false;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!	Nests copies of all pictures nested in \a other. They are not shared,
+	because a picture disowns its nested ones when it is deleted.
+	Stops at the first failure, as the picture data refers to them by index.
+*/
+bool
+ServerPicture::NestCopies(const ServerPicture& other, ServerApp* owner)
+{
+	if (!other.fPictures.IsSet())
+		return true;
+
+	int32 left = kMaxNestedCopies;
+	if (!other._CountNested(left)) {
+		syslog(LOG_ERR, "ServerPicture: too many nested pictures to copy\n");
+		return false;
+	}
+
+	for (int32 i = 0; i < other.fPictures->CountItems(); i++) {
+		if (NestCopy(other.fPictures->ItemAt(i), owner) < 0)
+			return false;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 off_t
@@ -1542,8 +1706,13 @@ ServerPicture::DataLength() const
 status_t
 ServerPicture::ImportData(BPrivate::LinkReceiver& link)
 {
-	int32 size = 0;
-	link.Read<int32>(&size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	int32 size;
+	if (link.Read<int32>(&size) != B_OK || size <= 0)
+		return B_BAD_DATA;
+// SPDX-SnippetEnd
 
 	off_t oldPosition = fData->Position();
 	fData->Seek(0, SEEK_SET);

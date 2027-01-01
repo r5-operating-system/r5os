@@ -947,6 +947,22 @@ DMAResource::_Recycle(DMABuffer* buffer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	How many DMA buffers and bounce buffers are not in use: for the I/O
+	scheduler's report when it cannot start anything.
+*/
+void
+DMAResource::GetFreeBufferCounts(uint32& buffers, uint32& bounceBuffers)
+{
+	MutexLocker _(fLock);
+	buffers = fDMABuffers.Count();
+	bounceBuffers = fBounceBuffers.Count();
+}
+// SPDX-SnippetEnd
+
+
 bool
 DMAResource::_NeedsBoundsBuffers() const
 {

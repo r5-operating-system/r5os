@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><head><meta charset="utf-8"><title>Mockup - Settings, Touch screen</title><link rel="stylesheet" href="touch.css"><style>
+.set{width:1030px;height:584px;padding:12px;display:flex;gap:14px}
+.side{width:200px;display:flex;flex-direction:column;gap:10px;flex:none}.list{flex:1;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 6px}
+.c{display:flex;align-items:center;gap:9px;height:34px;padding:0 8px;font-size:13px;font-weight:600}.c img{width:22px;height:22px}.c span{margin-left:auto;color:var(--dim);font-size:11px}
+.p{height:27px;line-height:27px;margin:0 4px 0 32px;padding:0 8px;border-radius:5px}.p.s{background:var(--sel);color:#fff;font-weight:700}
+.search{height:34px;line-height:32px;padding:0 12px;box-sizing:border-box;background:var(--field);border:1px solid var(--line);border-radius:6px;color:var(--dim)}
+.main{flex:1;display:flex;flex-direction:column;gap:14px}
+.head{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;display:flex;align-items:center}
+.head div div:nth-child(2){font-size:22px;font-weight:800}.head small{font-size:12px;color:var(--dim)}
+.ic{margin-left:auto;width:48px;height:48px;position:relative}.ic img{position:absolute;inset:0;width:48px;height:48px}
+.cols{display:flex;gap:14px;flex:1}.col{flex:1;display:flex;flex-direction:column;gap:18px}
+.box{border:1px solid var(--line);border-radius:8px;padding:16px 14px 8px;position:relative}.box>b{position:absolute;top:-9px;left:10px;background:var(--win);padding:0 5px;font-size:12.5px}
+.f{display:flex;align-items:center;min-height:32px;gap:8px}.f>span:first-child{width:128px;text-align:right}
+.m{display:flex;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:6px;height:26px;line-height:25px;padding:0 9px;flex:1}
+.ck{display:flex;align-items:center;gap:8px;min-height:30px}.ck i{width:14px;height:14px;border-radius:4px;border:1px solid var(--line);background:var(--field);display:inline-block;text-align:center;line-height:13px;font-style:normal;font-size:11px;color:#fff}.ck i.on{background:var(--sel);border-color:var(--sel)}
+.sl{height:4px;border-radius:2px;background:var(--track);flex:1;position:relative}.sl i{position:absolute;left:45%;top:-6px;width:16px;height:16px;border-radius:50%;background:var(--sel)}.sl u{position:absolute;left:0;top:0;width:45%;height:4px;background:var(--sel);border-radius:2px}
+.dim{color:var(--dim)}
+.try{border:1px dashed var(--dim);border-radius:8px;height:92px;display:flex;align-items:center;justify-content:center;color:var(--dim);position:relative}
+</style></head><body><h1>Settings, Devices, Touch screen</h1>
+<p class="note">Listed only when a touch screen is present. The page is not locked: these settings belong to the person. Settings is a normal window here, without glass, so it looks the same with and without a GPU. The window is 1030 by 610 at font size 12, and the page needs no scroll bar.</p><div id="o"></div><script>
+const page=(t)=>`<div class="desk ${t}" style="width:1110px;height:690px;margin-bottom:22px"><div class="w" style="left:40px;top:36px"><div class="tab"><i></i><span class="t">Settings</span><i></i></div><div class="body set"><div class="side"><div class="list">
+<div class="c"><img src="../settings-mockup/icons/r5-symbol.svg">Home</div>
+<div class="c"><img src="../settings-mockup/icons/appearance.svg">Personalization<span>4</span></div><div class="c"><img src="../settings-mockup/icons/screen.svg">System<span>9</span></div>
+<div class="c"><img src="../settings-mockup/icons/devices.svg">Devices</div>${['Bluetooth','Game controllers','Keyboard','Mouse','Printers','Touch screen','Touchpad'].map(x=>`<div class="p ${x=='Touch screen'?'s':''}">${x}</div>`).join('')}
+<div class="c"><img src="../settings-mockup/icons/network.svg">Network<span>3</span></div><div class="c"><img src="../settings-mockup/icons/people.svg">Accounts<span>2</span></div><div class="c"><img src="../settings-mockup/icons/r5-symbol.svg">About R5<span>4</span></div></div><div class="search">Search</div></div>
+<div class="main"><div class="head"><div><small>Devices</small><div>Touch screen</div><small>Fingers, pen and on-screen keyboard</small></div><div class="ic"><img src="../settings-mockup/icons/screen.svg"><img src="../settings-mockup/icons/prefs-wrench.svg"></div></div>
+<div class="cols"><div class="col">
+<div class="box"><b>Fingers</b><div class="ck"><i class="on">✓</i>Use the touch screen</div><div class="f"><span>Screen:</span><div class="m">Built-in screen<em>▾</em></div></div><div class="f"><span>Press and hold:</span><small class="dim">Short</small><div class="sl"><u></u><i></i></div><small class="dim">Long</small></div><div class="ck"><i class="on">✓</i>Show a circle where you touch</div></div>
+<div class="box"><b>Pen</b><div class="ck"><i class="on">✓</i>Ignore fingers while the pen is near</div><div class="f"><span>Button on the pen:</span><div class="m">Right-click<em>▾</em></div></div></div>
+<div class="box" style="flex:1"><b>Try it</b><div class="try">Tap, press and hold, scroll or pinch here<div class="finger" style="width:34px;height:34px;left:12px;top:28px"></div></div></div></div>
+<div class="col"><div class="box"><b>Folded or without a keyboard</b><div class="f"><span>Larger controls:</span><div class="m">When folded<em>▾</em></div></div><div class="ck"><i class="on">✓</i>Turn off the keyboard and touchpad when folded</div></div>
+<div class="box"><b>Turning the screen</b><div class="ck"><i class="on">✓</i>Turn the picture with the computer</div><div class="ck"><i></i>Also when it is not folded</div><small class="dim" style="display:block;margin:2px 0 8px">Turn a screen by hand on the Display page.</small></div>
+<div class="box" style="flex:1"><b>On-screen keyboard</b><div class="f"><span>Show it:</span><div class="m">When you touch a text field<em>▾</em></div></div><div class="f"><span>Size:</span><div class="m">Normal<em>▾</em></div></div><div class="ck"><i class="on">✓</i>Show a keyboard button in the Deskbar</div></div></div></div>
+<div style="display:flex;gap:6px"><span class="btn off">Lock</span><span style="flex:1"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div></div></div></div></div>`;
+document.getElementById('o').innerHTML=`<p class="cap">R5, light</p>${page('l')}<p class="cap">R5, dark</p>${page('d')}`;</script></body></html>

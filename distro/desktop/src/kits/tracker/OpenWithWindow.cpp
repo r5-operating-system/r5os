@@ -132,7 +132,11 @@ OpenWithContainerWindow::OpenWithContainerWindow(BMessage* entriesToOpen,
 
 	// Add pose view
 	fPoseView = NewPoseView(NULL, kListMode);
-	fBorderedView->GroupLayout()->AddView(fPoseView);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBorderedView->AddPoseView(fPoseView);
+// SPDX-SnippetEnd
 
 	fPoseView->SetFlags(fPoseView->Flags() | B_NAVIGABLE);
 	fPoseView->SetPoseEditing(false);
@@ -438,7 +442,6 @@ OpenWithContainerWindow::InitLayout()
 	// Reset insets
 	fRootLayout->SetInsets(B_USE_ITEM_INSETS);
 	fPoseContainer->GridLayout()->SetInsets(0);
-	fVScrollBarContainer->GroupLayout()->SetInsets(-1, 0, 0, 0);
 
 	fRootLayout->AddView(fButtonContainer);
 	fButtonContainer->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
@@ -598,23 +601,24 @@ OpenWithPoseView::ContainerWindow() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The list of applications is a file list like every other pose view: the
+// document colors, not the tool tip colors it had (Haiku #18452).
 void
 OpenWithPoseView::AdoptSystemColors()
 {
-	SetViewUIColor(B_TOOL_TIP_BACKGROUND_COLOR);
-	SetLowUIColor(B_TOOL_TIP_BACKGROUND_COLOR);
-	SetHighUIColor(B_TOOL_TIP_TEXT_COLOR);
+	BPoseView::AdoptSystemColors();
 }
 
 
 bool
 OpenWithPoseView::HasSystemColors() const
 {
-	float tint = B_NO_TINT;
-	return ViewUIColor(&tint) == B_TOOL_TIP_BACKGROUND_COLOR && tint == B_NO_TINT
-		&& LowUIColor(&tint) == B_TOOL_TIP_BACKGROUND_COLOR && tint == B_NO_TINT
-		&& HighUIColor(&tint) == B_TOOL_TIP_TEXT_COLOR && tint == B_NO_TINT;
+	return BPoseView::HasSystemColors();
 }
+// SPDX-SnippetEnd
 
 
 bool
@@ -1626,7 +1630,7 @@ SearchForSignatureEntryList::Relation(const BMessage* entriesToOpen,
 		// appear to have a mime type
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 
@@ -1667,7 +1671,7 @@ SearchForSignatureEntryList::RelationDescription(const BMessage* entriesToOpen,
 		}
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 

@@ -58,6 +58,8 @@ struct PrinterInfo {
 			BString				newCertificate;
 
 			bool				IsPdf() const;
+			// Its driver's output goes to a file ("Print To File").
+			bool				IsToFile() const;
 			BString				StatusText() const;
 			// 0 fine, 1 attention (ink), 2 stopped (paper, jam, offline),
 			// 3 unknown
@@ -95,6 +97,11 @@ public:
 
 			status_t			Revert();
 			status_t			ApplyDefaults();
+
+			// For the page that replaces this one: the chosen printer and what
+			// Revert puts back.
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
 
 			// From the job folder of the chosen printer.
 			void				JobsChanged();
@@ -144,7 +151,7 @@ private:
 			BGroupView*			fCertificateRow;
 			BButton*			fTrust;
 			JobListView*		fJobs;
-			BGroupView*			fJobsHolder;
+			BScrollView*		fJobsScroll;
 			PageSpoolFolder*	fSpool;
 			BButton*			fTestPage;
 			BButton*			fRename;

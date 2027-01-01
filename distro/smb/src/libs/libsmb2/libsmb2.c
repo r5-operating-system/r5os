@@ -193,6 +193,12 @@ smb2_close_context(struct smb2_context *smb2)
                 smb2->session_key = NULL;
         }
         smb2->session_key_size = 0;
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        smb2->verify_sign = 0;
+        /* SPDX-SnippetEnd */
 }
 
 static int
@@ -678,6 +684,12 @@ session_setup_cb(struct smb2_context *smb2, int status,
         struct smb2_tree_connect_request req;
         struct smb2_pdu *pdu;
         int ret;
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        int guest, must_verify;
+        /* SPDX-SnippetEnd */
 
         if (status == SMB2_STATUS_MORE_PROCESSING_REQUIRED &&
             rep->security_buffer) {
@@ -700,6 +712,32 @@ session_setup_cb(struct smb2_context *smb2, int status,
                 free_c_data(smb2, c_data);
                 return;
         }
+
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        /* Someone who gave a password did not ask for a session as a guest. It
+         * would have no key either, so nothing in it could be verified.
+         */
+        guest = (rep->session_flags & (SMB2_SESSION_FLAG_IS_GUEST |
+                                       SMB2_SESSION_FLAG_IS_NULL)) != 0;
+        if (guest && smb2->password != NULL && smb2->password[0] != '\0') {
+                smb2_close_context(smb2);
+                smb2_set_nterror(smb2, SMB2_STATUS_LOGON_FAILURE,
+                                 "The server did not accept this name and "
+                                 "password, and offered a guest session");
+                c_data->cb(smb2, -EACCES, NULL, c_data->cb_data);
+                free_c_data(smb2, c_data);
+                return;
+        }
+
+        /* MS-SMB2 3.2.5.3.1: with 3.1.1 this answer is always signed. That it
+         * is not for a guest is what servers do.
+         */
+        must_verify = !guest && (smb2->sign ||
+                (smb2->seal && smb2->dialect == SMB2_VERSION_0311));
+        /* SPDX-SnippetEnd */
 
         if (rep->session_flags & SMB2_SESSION_FLAG_IS_ENCRYPT_DATA) {
                 smb2->seal = 1;
@@ -746,17 +784,36 @@ session_setup_cb(struct smb2_context *smb2, int status,
                 if (smb2->session_key == NULL || memcmp(smb2->session_key, zero_key, SMB2_KEY_SIZE) == 0) {
                         have_valid_session_key = 0;
                 }
-                if (smb2->sign && have_valid_session_key == 0) {
+                /* SPDX-SnippetBegin
+                 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                 * SPDX-License-Identifier: MIT
+                 */
+                if ((smb2->sign || must_verify) && have_valid_session_key == 0) {
                         smb2_close_context(smb2);
-                        smb2_set_error(smb2, "Signing required by server. Session "
+                        smb2_set_error(smb2, "Signing required. Session "
                                        "Key is not available %s",
                                        smb2_get_error(smb2));
                         c_data->cb(smb2, -EACCES, NULL, c_data->cb_data);
                         free_c_data(smb2, c_data);
                         return;
                 }
+                /* SPDX-SnippetEnd */
 
                 smb2_create_signing_key(smb2);
+
+                /* SPDX-SnippetBegin
+                 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                 * SPDX-License-Identifier: MIT
+                 */
+                if (must_verify && !(smb2->hdr.flags & SMB2_FLAGS_SIGNED)) {
+                        smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                         "The answer to the session setup is "
+                                         "not signed");
+                        c_data->cb(smb2, -EINVAL, NULL, c_data->cb_data);
+                        free_c_data(smb2, c_data);
+                        return;
+                }
+                /* SPDX-SnippetEnd */
 
                 if (smb2->hdr.flags & SMB2_FLAGS_SIGNED) {
                         uint8_t signature[16] _U_;
@@ -770,14 +827,28 @@ session_setup_cb(struct smb2_context *smb2, int status,
                                 return;
                         }
                         if (memcmp(&signature[0], &smb2->in.iov[1].buf[48], 16)) {
-                                smb2_set_error(smb2, "Wrong signature in received "
-                                               "PDU");
+                                /* SPDX-SnippetBegin
+                                 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                                 * SPDX-License-Identifier: MIT
+                                 */
+                                smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                                 "Wrong signature in received "
+                                                 "PDU");
+                                /* SPDX-SnippetEnd */
                                 c_data->cb(smb2, -EINVAL, NULL, c_data->cb_data);
                                 free_c_data(smb2, c_data);
                                 return;
                         }
                 }
         }
+
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        /* From here on, see smb2_read_data(). */
+        smb2->verify_sign = must_verify && smb2->sign;
+        /* SPDX-SnippetEnd */
 
         memset(&req, 0, sizeof(struct smb2_tree_connect_request));
         req.flags       = 0;
@@ -899,10 +970,31 @@ negotiate_cb(struct smb2_context *smb2, int status,
                 }
         }
 
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        if (smb2->seal && smb2->dialect < SMB2_VERSION_0300) {
+                smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                 "Encryption requested but server "
+                                 "does not support SMB 3.");
+                smb2_close_context(smb2);
+                c_data->cb(smb2, -EINVAL, NULL, c_data->cb_data);
+                free_c_data(smb2, c_data);
+                return;
+        }
+        /* SPDX-SnippetEnd */
+
         if (smb2->sign &&
             !(rep->security_mode & SMB2_NEGOTIATE_SIGNING_ENABLED)) {
-                smb2_set_error(smb2, "Signing requested but server "
-                               "does not support signing.");
+                /* SPDX-SnippetBegin
+                 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                 * SPDX-License-Identifier: MIT
+                 */
+                smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                 "Signing requested but server "
+                                 "does not support signing.");
+                /* SPDX-SnippetEnd */
                 smb2_close_context(smb2);
                 c_data->cb(smb2, -ENOMEM, NULL, c_data->cb_data);
                 free_c_data(smb2, c_data);

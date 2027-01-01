@@ -25,11 +25,14 @@
 #include "SummaryListView.h"
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
+#include "Themes.h"
 
 #include <Bitmap.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -67,19 +70,10 @@ baseline(const BFont& font, float top, float bottom)
 }
 
 
-static BBitmap*
-copy_bitmap(const BBitmap* bitmap)
+static void
+half_alpha(uint8* pixel, void*)
 {
-	if (bitmap == NULL || !bitmap->IsValid())
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(bitmap->Bounds(), 0,
-		bitmap->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), bitmap->Bits(), bitmap->BitsLength());
-	return copy;
+	pixel[3] = pixel[3] / 2;
 }
 
 
@@ -87,14 +81,9 @@ copy_bitmap(const BBitmap* bitmap)
 static BBitmap*
 faded_copy(const BBitmap* bitmap)
 {
-	BBitmap* copy = copy_bitmap(bitmap);
-	if (copy == NULL || copy->ColorSpace() != B_RGBA32)
-		return copy;
-	uint8* bits = static_cast<uint8*>(copy->Bits());
-	int32 length = copy->BitsLength();
-	for (int32 index = 3; index < length; index += 4)
-		bits[index] = bits[index] / 2;
-	return copy;
+	if (bitmap != NULL && bitmap->ColorSpace() != B_RGBA32)
+		return r5_bitmap_copy(bitmap);
+	return r5_bitmap_copy_changed(bitmap, half_alpha, NULL);
 }
 
 
@@ -147,7 +136,7 @@ BSummaryListItem::BSummaryListItem(const char* title, const char* summary,
 	fTitle(title),
 	fSummary(summary),
 	fDetail(detail),
-	fIcon(copy_bitmap(icon)),
+	fIcon(r5_bitmap_copy(icon)),
 	fFaded(NULL),
 	fMarkCount(0),
 	fCount(-1),
@@ -183,7 +172,9 @@ BSummaryListItem::Update(BView* owner, const BFont* font)
 	float line = line_height(be_plain_font->Size());
 	// Padding 5 above and below two lines, or 2 round one; then the
 	// 1 pixel line under the row.
-	if (list != NULL && list->RowLayout() == B_SUMMARY_COMPACT)
+	if (list != NULL && list->RowLayout() == B_SUMMARY_ONE_LINE)
+		SetHeight(std::max(roundf(30 * u), line + 1));
+	else if (list != NULL && list->RowLayout() == B_SUMMARY_COMPACT)
 		SetHeight(roundf(2 * u) * 2 + line + 1);
 	else
 		SetHeight(roundf(5 * u) * 2 + line * 2 + 1);
@@ -195,6 +186,10 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 {
 	(void)complete;
 	BSummaryListView* list = dynamic_cast<BSummaryListView*>(owner);
+	if (list != NULL && list->RowLayout() == B_SUMMARY_ONE_LINE) {
+		_DrawOneLine(owner, frame);
+		return;
+	}
 	bool compact = list != NULL && list->RowLayout() == B_SUMMARY_COMPACT;
 	int32 index = list != NULL ? list->IndexOf(this) : -1;
 	bool hot = list != NULL && index >= 0 && index == list->fHoverRow;
@@ -348,6 +343,59 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 
 
 void
+BSummaryListItem::_DrawOneLine(BView* owner, BRect frame)
+{
+	const bool selected = IsSelected();
+	const colors palette = list_colors();
+	const float u = unit();
+
+	owner->PushState();
+	owner->SetDrawingMode(B_OP_COPY);
+	const rgb_color fill = selected ? palette.accent : palette.background;
+	owner->SetHighColor(fill);
+	owner->FillRect(frame);
+	owner->SetLowColor(fill);
+	owner->SetDrawingMode(B_OP_OVER);
+
+	rgb_color text = selected ? make_color(255, 255, 255) : palette.text;
+	rgb_color quiet = selected ? mix_color(palette.accent, text, 217)
+		: palette.quiet;
+	if (!IsEnabled()) {
+		text = mix_color(fill, text, 110);
+		quiet = text;
+	}
+
+	const float side = roundf(16 * u);
+	float left = frame.left + roundf(12 * u);
+	const float right = frame.right - roundf(12 * u);
+	const BBitmap* icon = fDimmed ? fFaded : fIcon;
+	draw_icon(owner, icon, BPoint(left,
+		roundf((frame.top + frame.bottom - side) / 2)));
+	left += side + roundf(9 * u);
+
+	const BFont font(be_plain_font);
+	owner->SetFont(&font);
+	const float y = baseline(font, frame.top, frame.bottom);
+	float titleRight = right;
+	if (fDetail.Length() > 0) {
+		// The title is what people look for, so it keeps the larger part.
+		BString detail(fDetail);
+		font.TruncateString(&detail, B_TRUNCATE_END, (right - left) / 2);
+		const float detailLeft = right - font.StringWidth(detail.String()) + 1;
+		owner->SetHighColor(quiet);
+		owner->DrawString(detail.String(), BPoint(detailLeft, y));
+		titleRight = detailLeft - roundf(8 * u);
+	}
+	BString title(fTitle);
+	font.TruncateString(&title, B_TRUNCATE_END,
+		std::max(0.0f, titleRight - left));
+	owner->SetHighColor(text);
+	owner->DrawString(title.String(), BPoint(left, y));
+	owner->PopState();
+}
+
+
+void
 BSummaryListItem::SetTitle(const char* title)
 {
 	fTitle = title;
@@ -397,7 +445,7 @@ BSummaryListItem::SetIcon(const BBitmap* icon)
 {
 	delete fIcon;
 	delete fFaded;
-	fIcon = copy_bitmap(icon);
+	fIcon = r5_bitmap_copy(icon);
 	fFaded = faded_copy(icon);
 	_Changed();
 }
@@ -471,7 +519,7 @@ BSummaryListItem::SetMarks(const BBitmap* const* marks, int32 count)
 	fMarkCount = 0;
 	for (int32 index = 0; marks != NULL && index < count && index < 4;
 			index++) {
-		BBitmap* copy = copy_bitmap(marks[index]);
+		BBitmap* copy = r5_bitmap_copy(marks[index]);
 		if (copy != NULL)
 			fMarks[fMarkCount++] = copy;
 	}
@@ -546,30 +594,14 @@ BSummaryListItem::_DrawMatches(BView* owner, const BFont& font,
 	BString* match = _MatchText();
 	if (match == NULL || match->Length() == 0)
 		return;
-	// A yellow marker on an ordinary row, a light plate on the selected
-	// one, mixed into the row's own colour so it follows dark mode.
-	rgb_color row = owner->LowColor();
-	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
-		: mix_color(row, make_color(255, 203, 0), 140);
-	owner->SetHighColor(plate);
-	font_height height;
-	font.GetHeight(&height);
-	float plateTop = std::max(top, start.y - ceilf(height.ascent) - 1);
-	float plateBottom = std::min(bottom, start.y + ceilf(height.descent));
-	int32 from = 0;
-	int32 found;
-	while ((found = drawn.IFindFirst(*match, from)) >= 0) {
-		BString before;
-		drawn.CopyInto(before, 0, found);
-		BString part;
-		drawn.CopyInto(part, found, match->Length());
-		float left = start.x + font.StringWidth(before.String());
-		float right = left + font.StringWidth(part.String());
-		owner->FillRoundRect(BRect(left - 1, plateTop, right, plateBottom),
-			2, 2);
-		from = found + match->Length();
-	}
-	// The text goes over the plates.
+	// the shared marks (R5UI.h): a plate in the theme's tab colour mixed
+	// into the row's own colour, a light one on the selected row
+	// the plates stay inside their line of the row, as before
+	owner->PushState();
+	owner->ClipToRect(BRect(owner->Bounds().left, top, owner->Bounds().right, bottom));
+	r5_draw_text_matches(owner, font, drawn.String(), start, match->String(),
+		owner->LowColor(), selected);
+	owner->PopState();
 	owner->SetDrawingMode(B_OP_OVER);
 }
 
@@ -662,8 +694,8 @@ BSummaryListView::AddHoverAction(BMessage* message, const BBitmap* icon,
 		return -1;
 	}
 	action->message = message;
-	action->icon = copy_bitmap(icon);
-	action->alternateIcon = copy_bitmap(alternateIcon);
+	action->icon = r5_bitmap_copy(icon);
+	action->alternateIcon = r5_bitmap_copy(alternateIcon);
 	action->toolTip = toolTip;
 	action->alternateTip = alternateTip;
 	action->enabled = true;
@@ -899,7 +931,7 @@ BSummaryListView::_DrawActions(BSummaryListItem* item, BRect frame)
 			rgb_color face = ui_color(B_CONTROL_BACKGROUND_COLOR);
 			rgb_color edge = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 				B_DARKEN_2_TINT);
-			float radius = r5ui_modern_controls() ? roundf(6 * u) : 0;
+			float radius = theme_corner_radius(B_THEME_CORNER_CONTROL);
 			SetHighColor(face);
 			FillRoundRect(button, radius, radius);
 			SetHighColor(edge);
@@ -1047,11 +1079,55 @@ BSummaryTitleView::_TitleFrame(int32 column) const
 
 
 void
+BSummaryTitleView::SetPlain(bool plain)
+{
+	if (IsPlain() == plain)
+		return;
+	_reserved[0] = plain ? 1 : 0;
+	SetViewUIColor(plain ? B_DOCUMENT_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR);
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+bool
+BSummaryTitleView::IsPlain() const
+{
+	return _reserved[0] != 0;
+}
+
+
+void
 BSummaryTitleView::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	float u = unit();
 	BRect bounds = Bounds();
+	if (IsPlain()) {
+		// SetPlain(): the card's face, gray bold titles, a line under them
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
+		SetHighColor(face);
+		FillRect(bounds);
+		SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
+		StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
+		BFont font(be_bold_font);
+		font.SetSize(be_plain_font->Size() * 11 / 12);
+		SetFont(&font);
+		SetLowColor(face);
+		SetDrawingMode(B_OP_OVER);
+		SetHighColor(mix_color(face, ink, 150));
+		for (int32 index = 0; index < fTitles.CountItems(); index++) {
+			BRect frame = _TitleFrame(index);
+			BString label(fTitles.ItemAt(index)->label);
+			float left = frame.left + roundf(8 * u) + (index == 0 ? fLeftInset : 0);
+			font.TruncateString(&label, B_TRUNCATE_END,
+				std::max(0.0f, frame.right - left));
+			DrawString(label.String(), BPoint(left,
+				baseline(font, frame.top, frame.bottom - 1)));
+		}
+		return;
+	}
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
 	rgb_color quiet = mix_color(panel, text, 150);
@@ -1100,6 +1176,8 @@ BSummaryTitleView::MessageReceived(BMessage* message)
 void
 BSummaryTitleView::MouseDown(BPoint where)
 {
+	if (IsPlain() && Message() == NULL)
+		return;
 	for (int32 index = 0; index < fTitles.CountItems(); index++) {
 		if (!_TitleFrame(index).Contains(where))
 			continue;
@@ -1138,7 +1216,10 @@ BSummaryTitleView::MaxSize()
 BSize
 BSummaryTitleView::PreferredSize()
 {
-	// The mockup's 18 at 12 points, with the line under it.
+	// The mockup's 18 at 12 points, with the line under it; the plain look
+	// is the store's 30.
+	if (IsPlain())
+		return BSize(roundf(200 * unit()), roundf(30 * unit()));
 	return BSize(roundf(200 * unit()), roundf(18 * unit()) - 1);
 }
 

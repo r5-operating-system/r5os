@@ -17,7 +17,11 @@
 #include "dc_stream.h"
 #include "dc_plane.h"
 #include "dc_state.h"
+#include "dc_dmub_srv.h"
 #include "dal_asic_id.h"
+#include "mod_info_packet.h"
+#include "dcn20/dcn20_hubbub.h"
+#include "dmub/dmub_srv.h"
 
 #include <stdio.h>
 
@@ -369,6 +373,14 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->v_total = m->vTotal;
 	t->pix_clk_100hz = m->pixelClockKHz * 10;
 	t->vic = m->hdmiVic;
+	/* The four 4K formats that HDMI 1.4 has a code of its own for. Display
+	 * Core then leaves the video code out of the AVI infoframe. */
+	switch (m->hdmiVic) {
+		case 95: t->hdmi_vic = 1; break;
+		case 94: t->hdmi_vic = 2; break;
+		case 93: t->hdmi_vic = 3; break;
+		case 98: t->hdmi_vic = 4; break;
+	}
 	t->timing_3d_format = TIMING_3D_FORMAT_NONE;
 	switch (m->bitsPerColour) {
 		case 6: t->display_color_depth = COLOR_DEPTH_666; break;
@@ -385,6 +397,24 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->flags.VSYNC_POSITIVE_POLARITY
 		= (m->flags & R5_DISPLAY_MODE_VSYNC_POSITIVE) != 0;
 	t->flags.INTERLACE = (m->flags & R5_DISPLAY_MODE_INTERLACED) != 0;
+}
+
+
+/*
+ * Black is 0 and white 255 (full range), or 16 and 235 (limited). HDMI goes by
+ * CTA-861: a monitor takes RGB in a video format of a television as limited,
+ * except code 1 (640x480), and in any other mode as full. When its EDID says
+ * that the range can be chosen (qs_bit), full range keeps every step of the
+ * colours, and Display Core names it in the AVI infoframe. DVI has no
+ * infoframe, and DisplayPort and the panel are not television.
+ */
+static enum dc_color_space
+output_color_space(const struct dc_stream_state* stream)
+{
+	if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A && stream->timing.vic > 1
+		&& stream->qs_bit == 0)
+		return COLOR_SPACE_SRGB_LIMITED;
+	return COLOR_SPACE_SRGB;
 }
 
 
@@ -443,7 +473,17 @@ r5_amd_commit(void *engine, const struct r5_display_output *outputs,
 		if (stream == NULL)
 			return -ENOMEM;
 		fill_timing(&stream->timing, &o->mode);
-		stream->output_color_space = COLOR_SPACE_SRGB;
+		stream->output_color_space = output_color_space(stream);
+		if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+			/* The vendor infoframe for hdmi_vic, as amdgpu_dm. */
+			mod_build_hf_vsif_infopacket(stream, &stream->vsp_infopacket,
+				false, false);
+		}
+		r5_amd_log(amd, R5_DISPLAY_LOG_INFO,
+			"amd: connector %u video code %u, %s range%s", o->connector,
+			stream->timing.vic,
+			stream->output_color_space == COLOR_SPACE_SRGB ? "full" : "limited",
+			stream->qs_bit != 0 ? " (the monitor lets R5 choose)" : "");
 		stream->src.width = o->mode.hActive;
 		stream->src.height = o->mode.vActive;
 		stream->dst = stream->src;
@@ -545,6 +585,137 @@ r5_amd_flip(void *engine, uint32_t connector,
 }
 
 
+/*
+ * Where the connector's stream is being scanned out: Display Core's own
+ * dc_stream_get_scanoutpos() (OTG_V_BLANK_START_END and the OTG position),
+ * as amdgpu_dm_crtc_get_scanoutpos() reads it on Linux. Register reads
+ * only; the accelerant uses it to wait for the retrace.
+ */
+static int
+r5_amd_scanout_position(void *engine, uint32_t connector,
+	struct r5_display_scanout *where)
+{
+	struct r5_amd *amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
+		return -1;
+	struct dc_stream_state *stream = amd->stream[connector];
+	uint32_t vBlankStart = 0;
+	uint32_t vBlankEnd = 0;
+	uint32_t h = 0;
+	uint32_t v = 0;
+	if (!dc_stream_get_scanoutpos(stream, &vBlankStart, &vBlankEnd, &h, &v))
+		return -1;
+	where->vPosition = v;
+	where->hPosition = h;
+	where->vBlankStart = vBlankStart;
+	where->vBlankEnd = vBlankEnd;
+	where->vTotal = stream->timing.v_total;
+	where->hTotal = stream->timing.h_total;
+	where->pixelClockKHz = stream->timing.pix_clk_100hz / 10;
+	return 0;
+}
+
+
+/*
+ * The pointer of one connector, as amdgpu_dm_plane_get_cursor_position()
+ * and amdgpu_dm_plane_handle_cursor_update() hand it to Display Core
+ * (Linux 7.2.11). Display Core writes the cursor registers of the pipe
+ * itself (HUBP CURSOR_SURFACE_ADDRESS, CURSOR_SIZE, CURSOR_CONTROL,
+ * CURSOR_POSITION, CURSOR_HOT_SPOT, the DPP cursor control, inside
+ * cursor_lock). Like Linux, every update while the pointer shows sets the
+ * image and the place; an update that hides it sets only the place.
+ */
+static int
+r5_amd_cursor(void* engine, uint32_t connector,
+	const struct r5_display_cursor_state* cursor)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
+		return -1;
+	struct dc_stream_state* stream = amd->stream[connector];
+	int max = (int)amd->dc->caps.max_cursor_size;
+
+	/* amdgpu_dm_plane_get_cursor_position(): off when the image is wholly
+	 * left of or above the screen; a part left of or above it moves the
+	 * hot spot (at most max - 1) and the place to 0 */
+	struct dc_cursor_position position;
+	memset(&position, 0, sizeof(position));
+	int x = cursor->x;
+	int y = cursor->y;
+	if (cursor->visible && cursor->gpuAddress != 0 && x > -max && y > -max) {
+		uint32_t xOrigin = 0;
+		uint32_t yOrigin = 0;
+		if (x < 0) {
+			xOrigin = (uint32_t)min(-x, max - 1);
+			x = 0;
+		}
+		if (y < 0) {
+			yOrigin = (uint32_t)min(-y, max - 1);
+			y = 0;
+		}
+		position.enable = true;
+		position.x = (uint32_t)x;
+		position.y = (uint32_t)y;
+		position.x_hotspot = xOrigin;
+		position.y_hotspot = yOrigin;
+		/* below DCE IP 4.0.1; DCN 2.1 is DCE IP 2.1.0 */
+		position.translate_by_source = true;
+	}
+	if (!position.enable) {
+		return dc_stream_program_cursor_position(stream, &position)
+			? 0 : -1;
+	}
+
+	/* dm_check_cursor_fb(): at most max_cursor_size, linear, the pitch in
+	 * pixels equal to the width and 64, 128 or 256 */
+	uint32_t pitch = cursor->bytesPerRow / 4;
+	if (cursor->width > (uint32_t)max || cursor->height > (uint32_t)max
+		|| cursor->bytesPerRow % 4 != 0 || cursor->width != pitch
+		|| (pitch != 64 && pitch != 128 && pitch != 256)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: cursor %ux%u pitch %u refused (at most %d, pitch 64,"
+			" 128 or 256 and equal to the width)", cursor->width,
+			cursor->height, pitch, max);
+		return -1;
+	}
+
+	struct dc_cursor_attributes attributes;
+	memset(&attributes, 0, sizeof(attributes));
+	attributes.address.high_part = (uint32_t)(cursor->gpuAddress >> 32);
+	attributes.address.low_part = (uint32_t)cursor->gpuAddress;
+	attributes.width = cursor->width;
+	attributes.height = cursor->height;
+	attributes.color_format = CURSOR_MODE_COLOR_PRE_MULTIPLIED_ALPHA;
+	attributes.rotation_angle = 0;
+	attributes.attribute_flags.value = 0;
+	/* No ENABLE_CURSOR_DEGAMMA: Linux sets it only when
+	 * caps.color.dpp.gamma_corr, which is 0 on DCN 2.1 */
+	attributes.pitch = pitch;
+
+	if (!dc_stream_program_cursor_attributes(stream, &attributes)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: link %u: DC failed to set cursor attributes", connector);
+		return -1;
+	}
+	if (!dc_stream_program_cursor_position(stream, &position)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: link %u: DC failed to set cursor position", connector);
+		return -1;
+	}
+	return 0;
+}
+
+
+static uint32_t
+r5_amd_cursor_max(void* engine)
+{
+	struct r5_amd* amd = engine;
+	return amd->dc != NULL ? amd->dc->caps.max_cursor_size : 0;
+}
+
+
 static void
 r5_amd_close(void *engine)
 {
@@ -567,6 +738,93 @@ r5_amd_close(void *engine)
 }
 
 
+/*
+ * Whether the last flip of the connector waits for its blank. Linux learns
+ * it from the flip interrupt (amdgpu_dm.c, dm_pflip_high_irq); without one
+ * this asks Display Core with dc_plane_get_status() (dc_surface.c, Linux
+ * v7.2.11): dcn10_update_pending_status() -> hubp2_is_flip_pending() on
+ * DCN 2.1, which reads DCSURF_FLIP_CONTROL
+ * SURFACE_FLIP_PENDING and compares DCSURF_SURFACE_EARLIEST_INUSE with the
+ * address asked for. Register reads only.
+ */
+static int
+r5_amd_flip_pending(void* engine, uint32_t connector)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->plane[connector] == NULL)
+		return -1;
+	union dc_plane_status_update_flags flags = {0};
+	flags.bits.address = 1;
+	const struct dc_plane_status* status
+		= dc_plane_get_status(amd->plane[connector], flags);
+	if (status == NULL)
+		return -1;
+	return status->is_flip_pending ? 1 : 0;
+}
+
+
+/*
+ * Off and on around a sleep, with the calls Display Core has for it: no
+ * streams, then dc_set_power_state(D3); and back dc_set_power_state(D0),
+ * which programs the hub, the clocks, the power domains and the backlight
+ * again, then dc_resume() for the connectors. docs/DISPLAY-CORE.md, "Around a
+ * sleep", compares the registers with a recording of the same sleep in Linux.
+ */
+static int
+r5_amd_power(void* engine, bool on)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	struct dc* dc = amd->dc;
+
+	if (!on) {
+		int status = r5_amd_commit(engine, NULL, 0);
+		if (status != 0)
+			return status;
+		dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D3);
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D3);
+		amd->asleep = true;
+		return 0;
+	}
+	if (!amd->asleep)
+		return 0;
+
+	if (amd->dmub != NULL) {
+		/* It keeps its memory in S0ix, and then goes on by itself. */
+		bool running = false;
+		if (dmub_srv_is_hw_init(amd->dmub, &running) != DMUB_STATUS_OK
+			|| !running) {
+			r5_amd_log(amd, R5_DISPLAY_LOG_WARN,
+				"dmub: not running after the sleep, started again");
+			int status = r5_amd_dmub_start(amd);
+			if (status != 0)
+				return status;
+		}
+		dc_dmub_srv_set_power_state(dc->ctx->dmub_srv,
+			DC_ACPI_CM_POWER_STATE_D0);
+	}
+	dc_set_power_state(dc, DC_ACPI_CM_POWER_STATE_D0);
+	dc_resume(dc);
+
+	/* Display Core reads no answer of a chip that is gone as an error. The
+	 * hub's frame buffer base was written just now: is it there? */
+	const struct dcn20_hubbub* hub = TO_DCN20_HUBBUB(dc->res_pool->hubbub);
+	uint32_t base = amd->host.read32(amd->host.cookie,
+		hub->regs->DCN_VM_FB_LOCATION_BASE * 4);
+	uint32_t wanted = (uint32_t)(amd->device.fbStart >> 24);
+	if (base != wanted) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: the display hub does not answer after the sleep (0x%x, not"
+			" 0x%x)", base, wanted);
+		return -EIO;
+	}
+	amd->asleep = false;
+	return 0;
+}
+
+
 static const char *
 r5_amd_engine_name(void *engine)
 {
@@ -586,4 +844,9 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.close = r5_amd_close,
 	.engine_name = r5_amd_engine_name,
 	.hpd = r5_amd_hpd,
+	.scanout_position = r5_amd_scanout_position,
+	.flip_pending = r5_amd_flip_pending,
+	.cursor = r5_amd_cursor,
+	.cursor_max = r5_amd_cursor_max,
+	.power = r5_amd_power,
 };

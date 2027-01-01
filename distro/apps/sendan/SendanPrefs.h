@@ -74,8 +74,8 @@ struct SendanPrefs {
 	bool		spellCheck;
 	uint32		encoding;			// a B_*_CONVERSION of <mail_encoding.h>
 	bool		attachAttributes;
-	// Sendan has made itself the program for mail files and mailto: links
-	// up to this version (decision 11); a later choice is kept.
+	// Sendan has made itself the program for mail files, drafts and
+	// mailto: links up to this version (decision 11); a later choice is kept.
 	int32		typesVersion;
 };
 

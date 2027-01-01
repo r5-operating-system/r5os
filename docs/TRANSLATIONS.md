@@ -14,20 +14,37 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/r5wifi` | `libr5wifi.so`, the Wi-Fi Kit | `x-vnd.R5OS-libr5wifi` |
 | `servers/bluetooth_deskbar` | the Bluetooth item in the Deskbar | `x-vnd.R5OS-bluetooth-deskbar` |
 | `preferences/settings/Settings` | the Settings window: the list, Home, search and the bottom row | `x-vnd.R5OS-Settings` |
-| `preferences/settings/settings_<page>` | one Settings page add-on each (19), for example `settings_display` | `x-vnd.R5OS-settings_<page>` |
+| `preferences/settings/settings_<page>` | one Settings page add-on each (27), for example `settings_display` | `x-vnd.R5OS-settings_<page>` |
 | `preferences/r5ui` | `libr5ui.so`: the admin lock, the password field, the account cards, the accent names | `x-vnd.R5OS-libr5ui` |
-| `preferences/r5game` | `libr5game.so`, the Game Kit views | `x-vnd.R5OS-libr5game` |
+| `preferences/r5game` | `libr5game.so`, the Game Kit views and the high score list | `x-vnd.R5OS-libr5game` |
 | `libs/r5online` | `libr5online.so`: the page the browser shows after signing in | `x-vnd.R5OS-libr5online` |
+| `libs/r5networksettings` | `libr5networksettings.so`: the parts shared by the network settings add-ons (service on/off, the address fields) | `x-vnd.R5OS-libr5networksettings` |
 | `apps/login/Login` | Sign in and the lock screen | `x-vnd.Haiku-Login` |
 | `preferences/bluetooth` | the Bluetooth program | `x-vnd.Haiku-BluetoothPrefs` |
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
-| `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
+| `apps/doubles` | Doubles, the sliding number game | `x-vnd.R5-Doubles` |
+| `apps/patience` | Patience, the card game | `x-vnd.R5-Patience` |
+| `apps/memory` | Memory, find the pairs | `x-vnd.R5-Memory` |
+| `apps/sudoku` | Sudoku (Haiku's program, R5's window and code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-Sudoku` |
+| `servers/airplay/airplay_deskbar` | the "Play on" item in the Deskbar (a TV and AirPlay) | `x-vnd.R5OS-airplay-tray` |
+| `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
+| `apps/mediaplayer` | MediaPlayer (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-MediaPlayer` |
+| `apps/showimage` | ShowImage (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-ShowImage` |
+| `libs/r5media` | `libr5media.so`: the window "Play on" | `x-vnd.R5OS-libr5media` |
+| `servers/cast` | `cast_server`, which plays a file on a TV | `x-vnd.R5OS-cast` |
+| `apps/aomi` | Aomi, the browser | `x-vnd.R5-Aomi` |
+| `apps/writan` | Writan, the word processor | `x-vnd.R5-Writan` |
+| `preferences/media` | Media | `x-vnd.Haiku-Media` |
+| `servers/notification` | the notifications | `x-vnd.Haiku-notification_server` |
+| `kits/tracker` | Tracker and its preferences, the mount menu, the network shares (`libtracker.so`; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-libtracker` |
 
 A shared library or an add-on needs a signature in its own file (an `.rdef` with `resource app_signature`), because the Locale Kit finds an image's catalog by that signature. Haiku's libraries do the same (`libbe_version.rdef`). `libr5bt.so` and `libr5wifi.so` had none until 25 Nov 2026, so their translations were not loaded.
 
-A program whose signature is Haiku's (Login, Bluetooth, Wi-Fi) but whose code is R5's has its catalog here too. Before its folder was added, the texts that Haiku's translators made in the same context were taken over from `haiku/data/catalogs`.
+A program whose signature is Haiku's (Login, Bluetooth, Wi-Fi) but whose code is R5's has its catalog here too.
+
+One Dutch word for "Mount" (owner, 13 Dec 2026): "Koppelen", "Ontkoppelen" for "Unmount", in every catalog. Before its folder was added, the texts that Haiku's translators made in the same context were taken over from `haiku/data/catalogs`.
 
 - **`en.catkeys`** is the English source, a Haiku catalog file. The build extracts it from the `B_TRANSLATE` calls. Do not edit it by hand.
 - **`template.pot`** holds the same texts as a gettext template. `catalogs.py export` writes it from `en.catkeys`. Do not edit it by hand.
@@ -89,6 +106,8 @@ When the English of a text changes, `export` keeps the translation of the most s
 - every `fuzzy` text, so a translation marked "Needs editing" is not shipped. That text stays English too.
 
 A language with nothing translated gets no catalog at all.
+
+Programs without a folder in `distro/catalogs` keep Haiku's own catalogs, in all of Haiku's languages. Where such a program names this system, `catalogs.py apply` writes R5 there too, from three short tables in the script: English texts that R5 changed (`R5_NAME_TEXTS`), translations that say Haiku where the English says "the system" (`R5_NAME_TRANSLATIONS`), and new R5 texts in Dutch, German and French (`R5_NEW_TEXTS`). The build stops when a text in a table is no longer in Haiku's catalog.
 
 ## Weblate
 

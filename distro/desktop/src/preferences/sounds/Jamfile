@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Sounds is a launcher that opens the Sound page of Settings on its System
+# sounds tab (issue #5679, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile
+# replaces Haiku's; Sounds.rdef there (signature and icon) is kept. The page
+# builds Sounds' SoundFilePanel unchanged and a copy of its event list
+# (distro/settings/SoundEventList.cpp); the window sources stay in the tree
+# and are not built.
+
+SubDir HAIKU_TOP src preferences sounds ;
+
+Application Sounds :
+	SoundsLauncher.cpp
+	: be [ TargetLibstdc++ ] localestub
+	: Sounds.rdef
+	;
+
+DoCatalogs Sounds :
+	x-vnd.Haiku-Sounds
+	:
+	SoundsLauncher.cpp
+	;

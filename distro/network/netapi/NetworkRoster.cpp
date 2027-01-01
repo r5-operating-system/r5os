@@ -206,7 +206,6 @@ BNetworkRoster::GetNextPersistentNetwork(uint32* cookie,
 	memset(network.name, 0, sizeof(network.name));
 	strlcpy(network.name, networkName.String(), sizeof(network.name));
 
-	BNetworkAddress address;
 	if (networkMessage.FindFlat("address", &network.address) != B_OK)
 		network.address.Unset();
 

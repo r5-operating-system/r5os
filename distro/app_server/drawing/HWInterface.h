@@ -38,6 +38,12 @@ class EventStream;
 class Overlay;
 class RenderingBuffer;
 class ServerBitmap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_display_hdr_info;
+	// <r5_display_outputs.h>
+// SPDX-SnippetEnd
 
 
 class HWInterfaceListener {
@@ -183,6 +189,22 @@ public:
 									{ return index >= 0
 										&& index < fR5OutputCount
 										? fR5Outputs[index].iface : NULL; }
+	// GPU performance round 1, A3: where a further screen and this
+	// interface's own screen are on the desktop; read locked
+			bool				R5OutputOrigin(int32 index, int32* left,
+									int32* top) const
+									{
+										if (index < 0 || index >= fR5OutputCount)
+											return false;
+										*left = fR5Outputs[index].left;
+										*top = fR5Outputs[index].top;
+										return true;
+									}
+			void				R5MainOrigin(int32* left, int32* top) const
+									{
+										*left = fR5MainLeft;
+										*top = fR5MainTop;
+									}
 	// Round 10: a further screen whose monitor is unplugged is not part of
 	// the desktop (VirtualScreen leaves it out); the main screen always is.
 	virtual	bool				R5IsConnected() const { return true; }
@@ -194,6 +216,21 @@ public:
 	// further screens it drives (r5_display_outputs.h); NULL elsewhere.
 	virtual	void*				R5AccelerantHook(uint32 feature) const
 									{ return NULL; }
+	// #5609: the accelerant output this further screen drives (its index
+	// for the R5 output hooks), -1 for a screen without one.
+	virtual	int32				R5HeadIndex() const { return -1; }
+	// Whether this screen is part of the computer: 1, 0, or -1 when the
+	// graphics driver does not say what it is connected to. For the finger
+	// on a built-in touch screen (docs/design/TOUCH.md, 2).
+	virtual	int32				R5BuiltIn() const { return -1; }
+	// What the screen says about HDR. An error: it says nothing, or the
+	// graphics driver cannot read it.
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const
+									{ return B_NOT_SUPPORTED; }
+	// The screen in HDR (HDRScreen.h), with ordinary white at that many
+	// cd/m2. All windows locked. The desktop's port hears when it ends.
+	virtual	status_t			R5StartHDR(float white, port_id desktop)
+									{ return B_NOT_SUPPORTED; }
 // SPDX-SnippetEnd
 
 protected:
@@ -239,6 +276,11 @@ protected:
 									int32 originX, int32 originY, uint8* src,
 									uint32 srcBPR, int32 x, int32 y,
 									int32 right, int32 bottom) const;
+			// This part of the desktop changed on the screens: the ones in HDR
+			// convert it.
+			void				_R5TellHDR(int32 x, int32 y, int32 right,
+									int32 bottom) const;
+			void				_R5TellHDR(const BRegion& region) const;
 // SPDX-SnippetEnd
 
 			IntRect				_CursorFrame() const;

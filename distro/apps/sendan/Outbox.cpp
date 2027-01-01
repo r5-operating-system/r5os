@@ -67,6 +67,25 @@
 static const char* kLineEnd = "\r\n";
 
 
+bool
+sendan_can_send(BMailAccountSettings* account)
+{
+	return account != NULL && account->HasOutbound()
+		&& account->IsOutboundEnabled();
+}
+
+
+BMailAccountSettings*
+sendan_outbound_account(BMailAccounts& accounts, int32 id)
+{
+	BMailAccountSettings* account = accounts.AccountByID(id);
+	if (sendan_can_send(account))
+		return account;
+	account = accounts.AccountByID(BMailSettings().DefaultOutboundAccount());
+	return sendan_can_send(account) ? account : NULL;
+}
+
+
 status_t
 sendan_outbox_directory(const BMailAccountSettings* account,
 	BDirectory* directory)
@@ -305,13 +324,10 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 	node.ReadAttr(B_MAIL_ATTR_ACCOUNT_ID, B_INT32_TYPE, 0, &accountID,
 		sizeof(accountID));
 	BMailAccounts accounts;
-	BMailAccountSettings* account = accounts.AccountByID(accountID);
-	if (account == NULL || !account->HasOutbound()) {
-		account = accounts.AccountByID(
-			BMailSettings().DefaultOutboundAccount());
-		if (account == NULL || !account->HasOutbound())
-			return B_ERROR;
-	}
+	BMailAccountSettings* account
+		= sendan_outbound_account(accounts, accountID);
+	if (account == NULL)
+		return B_ERROR;
 	BString address = bare_address(header_value(account->ReturnAddress()));
 	if (address.IsEmpty())
 		return B_ERROR;
@@ -466,8 +482,11 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 
 
 void
-sendan_get_attachments(BEmailMessage& mail, BObjectList<BMailAttachment>& list)
+sendan_get_attachments(BEmailMessage& mail,
+	BObjectList<BMailAttachment>& list, BTextMailComponent** html)
 {
+	if (html != NULL)
+		*html = NULL;
 	// Every part that is not the text, also inside a multipart part (Haiku
 	// Mail's TTextView::Reader::ParseMail() walks the same tree). The parts
 	// are not decoded here, and a hostile message cannot make the walk
@@ -486,7 +505,16 @@ sendan_get_attachments(BEmailMessage& mail, BObjectList<BMailAttachment>& list)
 			if (++parts > kMaxParts)
 				return;
 			BMailComponent* component = container->GetComponent(index, false);
-			if (component == NULL || component == body)
+			if (component == NULL)
+				continue;
+			BTextMailComponent* text
+				= dynamic_cast<BTextMailComponent*>(component);
+			BMimeType type;
+			if (html != NULL && *html == NULL && text != NULL
+				&& text->MIMEType(&type) == B_OK && type == "text/html") {
+				*html = text;
+			}
+			if (component == body)
 				continue;
 			BMailContainer* inner = dynamic_cast<BMailContainer*>(component);
 			if (inner != NULL) {

@@ -19,7 +19,9 @@
 #include <FindDirectory.h>
 #include <NodeMonitor.h>
 #include <Path.h>
+#include <Query.h>
 #include <Volume.h>
+#include <VolumeRoster.h>
 // SPDX-SnippetEnd
 
 #include "IMAPConnectionWorker.h"
@@ -54,6 +56,11 @@ IMAPProtocol::IMAPProtocol(const BMailAccountSettings& settings)
 	}
 
 	mutex_init(&fWorkerLock, "imap worker lock");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	mutex_init(&fFoldersLock, "imap folders lock");
+// SPDX-SnippetEnd
 
 	PostMessage(B_READY_TO_RUN);
 }
@@ -148,8 +155,14 @@ IMAPProtocol::CheckSubscribedFolders(IMAP::Protocol& protocol, bool idle)
 	for (int32 i = 0; i < newFolders.CountStrings(); i++) {
 		const BString& mailbox = newFolders.StringAt(i);
 		IMAPFolder* folder = _CreateFolder(mailbox, separator);
-		if (folder != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (folder != NULL) {
+			MutexLocker foldersLocker(fFoldersLock);
 			fFolders.insert(std::make_pair(mailbox, folder));
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Distribute the mailboxes evenly to the workers
@@ -184,19 +197,36 @@ IMAPProtocol::WorkerQuit(IMAPConnectionWorker* worker)
 }
 
 
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BMailFilterAction
 IMAPProtocol::MessageStored(IMAPFolder& folder, entry_ref& ref,
 	BFile& stream, uint32 fetchFlags, BMessage& attributes)
 {
 	if ((fetchFlags & (IMAP::kFetchHeader | IMAP::kFetchBody))
-			== (IMAP::kFetchHeader | IMAP::kFetchBody)) {
-		ProcessMessageFetched(ref, stream, attributes);
-	} else if ((fetchFlags & IMAP::kFetchHeader) != 0) {
-		ProcessHeaderFetched(ref, stream, attributes);
-	} else if ((fetchFlags & IMAP::kFetchBody) != 0) {
+			== (IMAP::kFetchHeader | IMAP::kFetchBody))
+		return ProcessMessageFetched(ref, stream, attributes);
+	if ((fetchFlags & IMAP::kFetchHeader) != 0)
+		return ProcessHeaderFetched(ref, stream, attributes);
+	if ((fetchFlags & IMAP::kFetchBody) != 0)
 		NotifyBodyFetched(ref, stream, attributes);
-	}
+	return B_NO_MAIL_ACTION;
 }
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+IMAPFolder*
+IMAPProtocol::FolderNamed(const BString& mailbox)
+{
+	MutexLocker locker(fFoldersLock);
+	FolderMap::const_iterator found = fFolders.find(mailbox);
+	return found != fFolders.end() ? found->second : NULL;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -484,15 +514,24 @@ IMAPProtocol::_FolderFor(ino_t directory)
 	folder of the account: the message moves there on the server. Moved
 	to the Trash or removed: it goes to the server's Trash, when the
 	account deletes on the server ("delete remote when local"). Moved
-	out of the account anywhere else: the server keeps it.
+	out of the account anywhere else, also to another disk: the server
+	keeps it.
+
+	The files on the disk may be further than these messages, which come in
+	one after the other. So a file is only the one that is meant when its
+	name and its node are.
 */
 void
 IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 {
 	int32 opcode;
 	dev_t device;
+	ino_t node;
+	const char* name;
 	if (message->FindInt32("opcode", &opcode) != B_OK
-		|| message->FindInt32("device", &device) != B_OK)
+		|| message->FindInt32("device", &device) != B_OK
+		|| message->FindInt64("node", &node) != B_OK
+		|| message->FindString("name", &name) != B_OK)
 		return;
 
 	MutexLocker locker(fWorkerLock);
@@ -505,15 +544,18 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		if (folder == NULL || folder->Ref().device != device)
 			return;
 
+		entry_ref ref(device, directory, name);
+		uint32 uid;
+		if (folder->FindRemoved(ref, node, uid) != B_OK)
+			return;
+
 		// The folder remembers whether each UID still goes to the server's
 		// Trash, so a move that is lost at quit is sent at the next start.
-		bool trash = fSettings.DeleteRemoteWhenLocal();
-		IMAP::MessageUIDList uids;
-		folder->DetachMissingMessages(uids, trash);
-		for (size_t i = 0; trash && i < uids.size(); i++) {
-			if (_EnqueueMove(*folder, uids[i], NULL, NULL) != B_OK)
-				folder->MoveFailed(uids[i]);
-		}
+		bool trash = fSettings.DeleteRemoteWhenLocal()
+			&& !_MayBeOnOtherDisk(*folder, uid, name);
+		if (folder->DetachMessage(ref, node, uid, trash) == B_OK && trash
+			&& _EnqueueMove(*folder, uid, NULL, NULL) != B_OK)
+			folder->MoveFailed(uid);
 		return;
 	}
 
@@ -522,15 +564,25 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 
 	ino_t from;
 	ino_t to;
-	const char* name;
 	if (message->FindInt64("from directory", &from) != B_OK
-		|| message->FindInt64("to directory", &to) != B_OK
-		|| message->FindString("name", &name) != B_OK)
+		|| message->FindInt64("to directory", &to) != B_OK)
 		return;
 
 	IMAPFolder* source = _FolderFor(from);
-	if (source == NULL || source->Ref().device != device)
+	if (source == NULL || source->Ref().device != device) {
+		// Into a folder from outside the account: a message that was here
+		// before, restored from the Trash, goes back on the server too
+		// (#5192). The next check does it when there is no worker now.
+		entry_ref ref(device, to, name);
+		IMAPFolder* folder = _FolderFor(to);
+		if (folder == NULL || folder->Ref().device != device
+			|| !IMAPFolder::IsOwn(ref) || !folder->AddRestored(ref))
+			return;
+		WorkerMap::const_iterator worker = fWorkerMap.find(folder);
+		if (worker != fWorkerMap.end())
+			worker->second->EnqueueRestoreMessages(*folder);
 		return;
+	}
 
 	// Tracker may give the file a new name in the Trash.
 	const char* fromName;
@@ -541,22 +593,26 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 	if (from == to) {
 		// Renamed in its folder: the folder follows the new name, or a
 		// later removal would take the old name for a removed message.
-		source->MessageRenamed(oldRef, entry_ref(device, to, name));
+		source->MessageRenamed(oldRef, entry_ref(device, to, name), node);
 		return;
 	}
-
-	// Never act on a file of another person, wherever it went.
-	if (!IMAPFolder::IsOwn(entry_ref(device, to, name)))
-		return;
 
 	uint32 uid;
 	IMAPFolder* target = _FolderFor(to);
 	bool toTrash = target == NULL && _IsTrash(device, to);
+
+	// Never act on a file of another person, wherever it went. One that is
+	// gone from the Trash by now was one of this folder's messages.
+	entry_ref newRef(device, to, name);
+	if (!IMAPFolder::IsOwn(newRef)
+		&& (!toTrash || BEntry(&newRef).Exists()))
+		return;
+
 	if (target == NULL && !toTrash) {
 		// Out of the account: a copy to keep. The server keeps the
 		// message, and this folder no longer acts on it, also after a
 		// restart.
-		source->DetachMessage(oldRef, uid, false);
+		source->DetachMessage(oldRef, node, uid, false);
 		return;
 	}
 
@@ -564,8 +620,8 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		// The move is kept on disk until the server did it (code review
 		// L6, Dec 2026).
 		entry_ref movedRef(device, to, name);
-		if (source->DetachMessageForMove(oldRef, uid, target->MailboxName(),
-				movedRef) != B_OK)
+		if (source->DetachMessageForMove(oldRef, node, uid,
+				target->MailboxName(), movedRef) != B_OK)
 			return;
 		if (_EnqueueMove(*source, uid, &movedRef, target) != B_OK)
 			source->RestoreMessage(uid, movedRef);
@@ -573,7 +629,7 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 	}
 
 	bool trash = toTrash && fSettings.DeleteRemoteWhenLocal();
-	if (source->DetachMessage(oldRef, uid, trash) != B_OK)
+	if (source->DetachMessage(oldRef, node, uid, trash) != B_OK)
 		return;
 
 	if (!trash)
@@ -598,6 +654,44 @@ IMAPProtocol::_IsTrash(dev_t device, ino_t directory) const
 		return false;
 
 	return trash.device == device && trash.node == directory;
+}
+
+
+/*!	A move to another disk is a copy, and then the removal of the file here.
+	The copy has the name and the attributes of the file. A disk without
+	attributes, FAT for example, keeps none: such a copy is not found.
+	Where it cannot be looked for, the server keeps the message.
+*/
+bool
+IMAPProtocol::_MayBeOnOtherDisk(IMAPFolder& folder, uint32 uid,
+	const char* name) const
+{
+	// '?' is any character: the ones that mean something in a query cannot
+	// be escaped in a pattern.
+	BString pattern(name);
+	pattern.ReplaceSet("*?[]\\\"'%", '?');
+	BString predicate;
+	predicate << "name==\"" << pattern << "\"";
+
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.Device() == folder.Ref().device || !volume.KnowsQuery())
+			continue;
+		BQuery query;
+		entry_ref ref;
+		if (query.SetVolume(&volume) != B_OK
+			|| query.SetPredicate(predicate.String()) != B_OK
+			|| query.Fetch() != B_OK) {
+			// It could not be looked for there.
+			return true;
+		}
+		while (query.GetNextRef(&ref) == B_OK) {
+			if (strcmp(ref.name, name) == 0 && folder.IsMessage(ref, uid))
+				return true;
+		}
+	}
+	return false;
 }
 
 

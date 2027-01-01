@@ -36,14 +36,35 @@ class EventStream {
 		// bounds through UpdateScreenBounds().
 		virtual void R5UpdateScreens(const BMessage& update);
 // SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Tells input_server's touch filter what is under the finger of
+		// this touch (r5_touch_target, R5TouchEvents.h).
+		virtual void R5TouchTarget(int32 serial, int32 target);
+		// SPDX-SnippetEnd
 
 		virtual bool GetNextEvent(BMessage** _event) = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			// _event is NULL when there was none within the timeout
+		void SetEventTimeout(bigtime_t timeout) { fEventTimeout = timeout; }
+// SPDX-SnippetEnd
 		virtual status_t GetNextCursorPosition(BPoint& where,
 				bigtime_t timeout = B_INFINITE_TIMEOUT);
 
 		virtual status_t InsertEvent(BMessage* event) = 0;
 
 		virtual BMessage* PeekLatestMouseMoved() = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+
+	protected:
+		// only used by the event loop
+		bigtime_t fEventTimeout;
+// SPDX-SnippetEnd
 };
 
 
@@ -67,6 +88,11 @@ class InputServerStream : public EventStream {
 // SPDX-License-Identifier: MIT
 		virtual void R5UpdateScreens(const BMessage& update);
 // SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		virtual void R5TouchTarget(int32 serial, int32 target);
+		// SPDX-SnippetEnd
 
 		virtual bool GetNextEvent(BMessage** _event);
 		virtual status_t GetNextCursorPosition(BPoint& where,
