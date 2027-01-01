@@ -6,7 +6,8 @@
  * cache, which holds the directories, the FAT and the bitmap. A cluster that
  * was a directory can still have changed blocks there, and the cache would
  * write those over the file later. So the blocks are discarded before file
- * data is written to them.
+ * data is written to them. That waits for every block that is being written,
+ * so it is only done where the cache had something (CachedClusters.h).
  *
  * scripts/exfat-host builds this file against stand-ins to test it.
  */
@@ -81,7 +82,8 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 			// They get a copy, and the position is moved here.
 			uint32 ioIndex = vecIndex;
 			size_t ioOffset = vecOff;
-			if (write) {
+			if (write && volume->Cached().Contains(physical / bsize,
+					aligned / bsize)) {
 				block_cache_discard(volume->BlockCache(), physical / bsize,
 					aligned / bsize);
 			}
@@ -115,7 +117,7 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 		MutexLocker bounceLocker(volume->BounceLock());
 		uint8* bounce = volume->BounceBuffer();
 		off_t sector = physical - (off_t)skip;
-		if (write)
+		if (write && volume->Cached().Contains(sector / bsize, 1))
 			block_cache_discard(volume->BlockCache(), sector / bsize, 1);
 		uint8* dest = (uint8*)vecs[vecIndex].iov_base + vecOff;
 		if (write && piece != bsize) {

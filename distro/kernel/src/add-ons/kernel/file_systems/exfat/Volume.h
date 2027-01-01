@@ -14,6 +14,11 @@
 #define VOLUME_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CachedClusters.h"
+// SPDX-SnippetEnd
 #include "exfat.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -194,6 +199,7 @@ public:
 			// one block, for the parts of a file that are not whole blocks
 			mutex&				BounceLock() { return fBounceLock; }
 			uint8*				BounceBuffer() { return fBounceBuffer; }
+			CachedClusters&		Cached() { return fCachedClusters; }
 			// Data of a file could not be written and is gone.
 			void				SetDataLost() { atomic_set(&fDataLost, 1); }
 			// SPDX-SnippetEnd
@@ -257,6 +263,7 @@ private:
 			gid_t				fOwnerGID;
 			mutex				fBounceLock;
 			uint8*				fBounceBuffer;
+			CachedClusters		fCachedClusters;
 			int32				fDataLost;
 			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin

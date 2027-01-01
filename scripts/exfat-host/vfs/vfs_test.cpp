@@ -152,6 +152,14 @@ disk_io(off_t at, void* buffer, size_t length, bool write)
 }
 
 
+// the block cache
+struct Block {
+	std::vector<uint8>	data;
+	bool				dirty = false;
+};
+static std::map<off_t, Block> sBlocks;
+
+
 static status_t
 vec_io(const file_io_vec* fileVec, const iovec* vecs, size_t count,
 	uint32 index, size_t offset, size_t* _bytes, bool write)
@@ -161,6 +169,11 @@ vec_io(const file_io_vec* fileVec, const iovec* vecs, size_t count,
 	size_t left = std::min(*_bytes, (size_t)fileVec->length);
 	if (at % sBlockSize != 0 || left % sBlockSize != 0)
 		test_panic("I/O that is not whole sectors");
+	// The cache would write such a block over the data later.
+	for (size_t sector = 0; write && sector < left / sBlockSize; sector++) {
+		if (sBlocks.count(at / sBlockSize + sector) != 0)
+			test_panic("file data written below a cached block");
+	}
 	size_t done = 0;
 	while (left > 0 && index < count) {
 		size_t piece = std::min(vecs[index].iov_len - offset, left);
@@ -241,11 +254,7 @@ DeviceOpener::GetSize(off_t* _size)
 //	#pragma mark - the block cache
 
 
-struct Block {
-	std::vector<uint8>	data;
-	bool				dirty = false;
-};
-static std::map<off_t, Block> sBlocks;
+static int sDiscards = 0;
 static int sBlockWrites = INT_MAX;
 	// so many blocks can still be changed, the next ones fail
 static bool sOnlyNewBlocksFail = false;
@@ -335,6 +344,7 @@ block_cache_put(void*, off_t)
 void
 block_cache_discard(void*, off_t block, size_t count)
 {
+	sDiscards++;
 	for (size_t i = 0; i < count; i++)
 		sBlocks.erase(block + i);
 }
@@ -4727,6 +4737,65 @@ test_fsync_order()
 }
 
 
+// File data goes past the block cache. What a removed folder left there may not
+// be written over it, and a write elsewhere does not ask the cache anything.
+static void
+test_reuse_folder()
+{
+	std::string text;
+	while (text.size() < 1024 * 1024)
+		text += std::to_string(text.size()) + ' ';
+	std::vector<size_t> sizes;
+	{
+		Folder root;
+		const int kFolders = 40;
+		for (int i = 0; i < kFolders; i++) {
+			const std::string name = "d" + std::to_string(i);
+			check(root.MakeFolder(name.c_str()) == B_OK, "make a folder");
+			Folder folder(root, name.c_str());
+			check(folder.MakeFile("inside") == B_OK, "make a file in it");
+		}
+		sDiscards = 0;
+		check(root.MakeFile("before", text) == B_OK,
+			"write next to the folders");
+		check(sync_disk() == B_OK, "sync");
+		check(sDiscards == 0, "no discard where no folder was");
+
+		for (int i = 0; i < kFolders; i++) {
+			const std::string name = "d" + std::to_string(i);
+			{
+				Folder folder(root, name.c_str());
+				check(folder.Unlink("inside") == B_OK, "remove the file");
+			}
+			check(root.RemoveFolder(name.c_str()) == B_OK,
+				"remove the folder");
+		}
+		// until the disk is full: the clusters of the folders are used again
+		for (size_t size = text.size(); size >= 4096; size /= 2) {
+			for (;;) {
+				const std::string name = "b" + std::to_string(sizes.size());
+				if (root.MakeFile(name, text.substr(0, size)) != B_OK) {
+					root.Unlink(name.c_str());
+					break;
+				}
+				sizes.push_back(size);
+			}
+		}
+		check(sizes.size() > 10, "fill the disk");
+		check(sync_disk() == B_OK, "sync");
+		check(sDiscards >= 1, "the cache was told about the folders");
+	}
+	cut_power(std::vector<uint8>(sDisk), {});
+	Folder root;
+	check(root.ReadFile("before") == text, "the first file");
+	for (size_t i = 0; i < sizes.size(); i++) {
+		check(root.ReadFile("b" + std::to_string(i))
+				== text.substr(0, sizes[i]),
+			"a file where the folders were");
+	}
+}
+
+
 // The kernel calls fsync() for every file and folder that it forgets.
 static void
 test_fsync_read_only()
@@ -4847,6 +4916,7 @@ static const struct {
 	{ "root-chain", test_root_chain },
 	{ "names", test_names },
 	{ "no-memory", test_no_memory },
+	{ "reuse-folder", test_reuse_folder },
 	{ "fsync-order", test_fsync_order },
 	{ "fsync-read-only", test_fsync_read_only },
 };
