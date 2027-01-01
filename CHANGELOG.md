@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel: the table of write-combined pages gets smaller again (#6392)
+
+- **Problem:** the kernel keeps a table of RAM pages that are write-combined or uncached. It grew with the largest number of such pages and stayed that size: at least 12 MiB after 1 GiB at once.
+- **What changed:** when less than one slot in eight is needed, the next request for such pages makes the table smaller, with four to eight slots for each page. It grows again at the same point as before, so it does not go back and forth. It never goes below 96 KiB. If there is no memory for the smaller table, the old one stays.
+- **Limit:** it only happens at the next request. When nothing asks for such pages any more, the table stays as it is.
+- **Tests:** the code of the table ran on a PC with 1 GiB of pages, without memory for a new table, and with 20,000 random steps: every page was found with the right count. The self-test in the kernel (`r5_wc_direct_map_test`) prints the size of the table after 64 MiB and after the next small request.
+
 ## 2027-01-01 - Printing: brightness, contrast and saturation for Epson printers (#5105)
 
 - **What changed:** the print window of the Epson Inkjet driver has three sliders, from -50 to 50, with 0 in the middle (`EpsonInkjetCap.cpp`). The printer does the work: R5 passes the three numbers on with the job (`EscprJob.c`).
