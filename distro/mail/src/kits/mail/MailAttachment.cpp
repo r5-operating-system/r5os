@@ -171,8 +171,26 @@ BSimpleMailAttachment::FileName(char *text)
 	if (!fileName)
 		return B_NAME_NOT_FOUND;
 
-	strncpy(text, fileName, B_FILE_NAME_LENGTH);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The sender chose this name. Use only what comes after the last folder,
+	// so that a file cannot end up somewhere else, and only what fits.
+	const char *slash = strrchr(fileName, '/');
+	BString leaf(slash != NULL ? slash + 1 : fileName);
+	if (leaf.Length() >= B_FILE_NAME_LENGTH) {
+		int32 length = B_FILE_NAME_LENGTH - 1;
+		// not in the middle of a character
+		while (length > 0 && (leaf[length] & 0xc0) == 0x80)
+			length--;
+		leaf.Truncate(length);
+	}
+	if (leaf.IsEmpty() || leaf == "." || leaf == "..")
+		return B_NAME_NOT_FOUND;
+
+	strlcpy(text, leaf.String(), B_FILE_NAME_LENGTH);
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
