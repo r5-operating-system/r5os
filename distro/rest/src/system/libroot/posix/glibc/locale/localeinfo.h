@@ -8,6 +8,11 @@
 
 #include <stdlib.h>
 #include <locale.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
 #include <wchar.h>
 
 
@@ -135,7 +140,12 @@ _nl_current_word(int value)
 	if (str == NULL)
 		return out;
 
-	mbrtowc(&out, str, 1, &temp);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A separator can have more than one byte, such as a no-break space.
+	mbrtowc(&out, str, strlen(str), &temp);
+	// SPDX-SnippetEnd
 	return out;
 }
 
