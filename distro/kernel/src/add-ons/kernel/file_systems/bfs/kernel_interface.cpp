@@ -958,6 +958,14 @@ bfs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* file,
 	status = get_vnode(volume->FSVolume(), *_vnodeID, (void**)&inode);
 	if (status != B_OK) {
 		REPORT_ERROR(status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The entry is there, but the disk gives an error: that is not the same
+		// as no such file (#6696).
+		if (status == B_IO_ERROR)
+			return status;
+		// SPDX-SnippetEnd
 		return B_ENTRY_NOT_FOUND;
 	}
 
