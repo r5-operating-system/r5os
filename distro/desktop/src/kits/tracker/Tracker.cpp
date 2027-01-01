@@ -1971,10 +1971,9 @@ TTracker::CloseWindowAndChildren(const node_ref* node)
 			wind_entry.SetTo(&windowRef);
 			const bool inside = windowNode == *node
 				|| dir.Contains(&wind_entry);
+
 			// SPDX-SnippetEnd
-
 			if (inside) {
-
 				// ToDo:
 				// get rid of the Remove here, BContainerWindow::Quit does it
 				fWindowList.RemoveItemAt(index);
