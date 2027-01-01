@@ -1775,6 +1775,8 @@ DisplayView::AttachedToWindow()
 	fRows->SetTarget(this);
 	fApply->SetTarget(this);
 	fMainCheck->SetTarget(this);
+	fHDRCheck->SetTarget(this);
+	fWhite->SetTarget(this);
 	fScopeMenu->SetTargetForItems(this);
 	fScreens->SetTarget(this);
 	_ApplySizes();

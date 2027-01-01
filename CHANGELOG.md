@@ -59,6 +59,13 @@ RenkuOS found two faults in how net_server reads the saved settings (#6580). Nei
 - **Not tested:** the part of that script with a TCP connection that stays open over the removal. It could not open one, because R5's bash has no `/dev/tcp`; it uses `nc` now and has not run again. The test on a PC has one thread, so it does not show what happens when two programs do this at the same moment. The changes to link sockets, the order in which ARP publishes a record, the line in the syslog and the request with our own address were only read and compiled.
 - **Limits:** the loop interface and tunnels still keep their packet handler until nobody uses the old interface, so a tunnel with an open connection can't be added again until that is closed. That and other older faults nearby are in #6622.
 
+## 2027-01-01 - Settings, Display: the HDR check box works
+
+- **Problem:** on the first real screen with HDR, a click on "On" did nothing: no change of the picture, no question and no error.
+- **Cause:** `DisplayView::AttachedToWindow()` did not name the page as the target of the check box and the brightness slider. A control without a target sends its message to the window, and the Settings window does not know these messages. The log of that start has no line about HDR at all, so app_server was never asked.
+- **What changed:** both controls have the page as their target, like the others on it. The other pages of Settings were searched for the same mistake; there is none.
+- **Limits:** QEMU has no screen with HDR, so the row with the check box is never there. HDR itself has still not been seen on a real screen.
+
 ## 2026-12-31 - HDR, step H3: the desktop on a screen in HDR (off)
 
 - **What changed:** app_server can show the ordinary desktop on a screen in HDR. A new last step, apart from the compositor, turns what changed in the picture into BT.2020 with the PQ curve in 10 bits (`HDRScreen.cpp`, `hdr.comp`). The accelerant shows that picture, the pointer gets the same colours, and the kernel debugger can write on it. The design is `docs/design/HDR.md`.
