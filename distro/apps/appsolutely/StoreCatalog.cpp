@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <memory>
 #include <set>
 
 #include "BitmapHolder.h"
@@ -369,8 +370,10 @@ const StoreApp*
 StoreCatalog::Find(const BString& name) const
 {
 	std::map<BString, StoreApp>::const_iterator file = fFiles.find(name);
-	if (file != fFiles.end())
-		return &file->second;
+	if (file != fFiles.end()) {
+		const StoreApp& app = file->second;
+		return std::addressof(app);
+	}
 
 	std::map<BString, size_t>::const_iterator it = fIndex.find(name);
 	if (it == fIndex.end())
