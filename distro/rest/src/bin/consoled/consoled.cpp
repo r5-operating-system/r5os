@@ -332,7 +332,11 @@ start_console(struct console* con)
 					if (tcgetattr(con->tty_slave_fd, &termios) == 0) {
 						termios.c_iflag = ICRNL;
 						termios.c_oflag = OPOST | ONLCR;
-						termios.c_lflag = ISIG | ICANON | ECHO | ECHOE | ECHONL;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						termios.c_lflag = ISIG | ICANON | ECHO | ECHOE;
+						// SPDX-SnippetEnd
 
 						tcsetattr(con->tty_slave_fd, TCSANOW, &termios);
 					}
