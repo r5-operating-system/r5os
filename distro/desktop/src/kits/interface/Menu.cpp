@@ -3090,22 +3090,20 @@ BMenu::_ComputeColumnLayout(int32 index, bool bestFit, bool moveItems,
 	}
 
 	// Compute the extra space needed for shortcuts and submenus
-	if (command) {
-		frame.right
-			+= BPrivate::MenuPrivate::MenuItemCommand()->Bounds().Width() + 1;
-	}
-	if (control) {
-		frame.right
-			+= BPrivate::MenuPrivate::MenuItemControl()->Bounds().Width() + 1;
-	}
-	if (option) {
-		frame.right
-			+= BPrivate::MenuPrivate::MenuItemOption()->Bounds().Width() + 1;
-	}
-	if (shift) {
-		frame.right
-			+= BPrivate::MenuPrivate::MenuItemShift()->Bounds().Width() + 1;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	float symbolsWidth = 0;
+	if (command)
+		symbolsWidth += BPrivate::MenuPrivate::MenuItemCommand()->Bounds().Width() + 1;
+	if (control)
+		symbolsWidth += BPrivate::MenuPrivate::MenuItemControl()->Bounds().Width() + 1;
+	if (option)
+		symbolsWidth += BPrivate::MenuPrivate::MenuItemOption()->Bounds().Width() + 1;
+	if (shift)
+		symbolsWidth += BPrivate::MenuPrivate::MenuItemShift()->Bounds().Width() + 1;
+	frame.right += ceilf(symbolsWidth * BPrivate::MenuPrivate::R5SymbolScale(font));
+	// SPDX-SnippetEnd
 	if (submenu) {
 		frame.right += ItemAt(0)->Frame().Height() / 2;
 		fHasSubmenus = true;

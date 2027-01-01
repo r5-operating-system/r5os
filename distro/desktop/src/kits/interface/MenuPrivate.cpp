@@ -360,6 +360,18 @@ MenuPrivate::MenuItemMenu()
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* static */
+float
+MenuPrivate::R5SymbolScale(const BFont& font)
+{
+	return std::max(1.0f, font.Size() / 12);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 // #pragma mark - the R5 menu style
