@@ -30,6 +30,11 @@
 #define B_SAFEMODE_DISABLE_PAT				"disable_pat"
 #define B_SAFEMODE_DISABLE_SMEP_SMAP		"disable_smep_smap"
 #define B_SAFEMODE_DISABLE_SMP				"disable_smp"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define B_SAFEMODE_DISABLE_UMIP				"disable_umip"
+// SPDX-SnippetEnd
 #define B_SAFEMODE_DISABLE_X2APIC			"disable_x2apic"
 
 

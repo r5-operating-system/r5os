@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Safe mode: old programs that stop because of UMIP can run (#6581)
+
+- **Problem:** since 30 December a program that uses `SGDT`, `SIDT`, `SLDT`, `SMSW` or `STR` stops with an error, on processors with UMIP. There was no way to turn that off for an old program.
+- **What changed:** the safe mode menu has "Disable UMIP" on those processors, for UEFI and BIOS. In the `kernel` settings file it is `disable_umip true`.
+- **Left in the issue:** the microcode versions of early 2018 on which the branch predictor barrier must stay off.
+
 ## 2027-01-01 - Find: "2 minutes ago" works, and a date that can't be read no longer finds everything (#6658)
 
 - **Problem:** a search such as `last_modified>=%2 minutes ago%` found every file on the disk. R5 did not know "ago", got -1 for the date, and every file is newer than -1. A `%` without a second one made the program that searches hang.
