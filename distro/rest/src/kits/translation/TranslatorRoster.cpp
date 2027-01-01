@@ -346,7 +346,6 @@ BTranslatorRoster::Private::AddDefaultPaths()
 		start = 3;
 	else if (__get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS, false))
 		start = 2;
-	// SPDX-SnippetEnd
 
 	for (uint32 i = start; i < sizeof(paths) / sizeof(paths[0]); i++) {
 		BPath path;
@@ -357,6 +356,7 @@ BTranslatorRoster::Private::AddDefaultPaths()
 			AddPath(path.Path());
 		}
 	}
+	// SPDX-SnippetEnd
 }
 
 
