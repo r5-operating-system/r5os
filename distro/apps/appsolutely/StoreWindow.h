@@ -128,6 +128,7 @@ private:
 			void				_ShowPage(page which);
 			void				_ShowCategory(const BString& code);
 			void				_ShowApp(const BString& packageName);
+			void				_OpenFiles(const BMessage& refs);
 			void				_GoBack();
 			void				_UpdateBackButton();
 			void				_RebuildAll();
