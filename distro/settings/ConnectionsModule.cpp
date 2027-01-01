@@ -1470,13 +1470,16 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, u * 12)
 		.Add(listBox)
-		.AddGroup(B_VERTICAL, u * 12)
-			.Add(fDeviceBox)
-			.AddGroup(B_HORIZONTAL, u * 12)
-				.Add(box4, 1)
-				.Add(box6, 1)
+		// the glue in a group of its own, or there is another 12 below DNS
+		.AddGroup(B_VERTICAL, 0)
+			.AddGroup(B_VERTICAL, u * 12)
+				.Add(fDeviceBox)
+				.AddGroup(B_HORIZONTAL, u * 12)
+					.Add(box4, 1)
+					.Add(box6, 1)
+					.End()
+				.Add(boxDns)
 				.End()
-			.Add(boxDns)
 			.AddGlue()
 			.End();
 }
