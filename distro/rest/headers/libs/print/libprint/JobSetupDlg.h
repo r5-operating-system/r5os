@@ -8,6 +8,11 @@
 
 #include <View.h>
 #include <map>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <math.h>
+// SPDX-SnippetEnd
 
 #include "DialogWindow.h"
 
@@ -96,6 +101,22 @@ Range<T, R>::UpdateLabel()
 	label << " (" << Value() << ")";
 	fSlider->SetLabel(label.String());
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The nearest whole number. Cut off, a value could go down by one each time
+	the window opens.
+*/
+template<>
+inline int32
+Range<int32, IntRangeCap>::Value()
+{
+	return fRange->Lower() + (int32)rintf(
+		(fRange->Upper() - fRange->Lower()) * fSlider->Position());
+}
+// SPDX-SnippetEnd
 
 
 typedef Range<int32, IntRangeCap> IntRange;

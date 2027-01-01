@@ -279,6 +279,16 @@ static const struct {
 };
 
 
+/* The library refuses a job with a value outside this range. */
+static EPS_INT8
+adjustment(int value)
+{
+	if (value < -50)
+		return -50;
+	return value > 50 ? 50 : (EPS_INT8)value;
+}
+
+
 int32_t
 escpr_r5_job_start(const escpr_r5_job* job, uint32_t* width, uint32_t* height)
 {
@@ -315,9 +325,9 @@ escpr_r5_job_start(const escpr_r5_job* job, uint32_t* width, uint32_t* height)
 	attr.inputResolution = EPS_IR_360X360;
 	attr.duplex = EPS_DUPLEX_NONE;
 	attr.paperSource = EPS_MPID_AUTO;
-	attr.brightness = 0;
-	attr.contrast = 0;
-	attr.saturation = 0;
+	attr.brightness = adjustment(job->brightness);
+	attr.contrast = adjustment(job->contrast);
+	attr.saturation = adjustment(job->saturation);
 	attr.quietmode = 0;
 	attr.apfAutoCorrect = EPS_APF_ACT_STANDARD;
 	attr.sharpness = 0;
