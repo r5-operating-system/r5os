@@ -294,6 +294,21 @@ jobs:
           mapfile -t targets < "$RUNNER_TEMP/targets.txt"
           scripts/ci/compile.sh . "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/jam.log" "${targets[@]}"
 
+      # Only on lines that the pull request adds or changes: Haiku's own
+      # 2200 warnings stay (#5551). ccache repeats the warnings of a file
+      # that it does not compile again.
+      - name: Look for new compiler warnings
+        if: steps.compile.outcome == 'success' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            > "$RUNNER_TEMP/files.json"
+          python3 scripts/ci/new-warnings.py --test
+          python3 scripts/ci/new-warnings.py . "$RUNNER_TEMP/plan.json" \
+            "$RUNNER_TEMP/jam.log" "$RUNNER_TEMP/files.json"
+
       # The image's package solver needs every requirement of a package R5
       # pins by hash; this finds a missing one without building the image.
       - name: Check what the pinned packages require
