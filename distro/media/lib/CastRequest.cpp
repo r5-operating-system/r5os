@@ -105,6 +105,7 @@ public:
 private:
 	static	status_t			_Search(void* window);
 			void				_Found(const BMessage& message);
+			void				_Describe(DeviceRow* row);
 			void				_ShowRow(DeviceRow* row);
 			void				_SetIcons();
 			void				_Select(DeviceRow* row);
@@ -347,6 +348,9 @@ PlayOnWindow::_Found(const BMessage& message)
 		}
 		if (row != NULL) {
 			row->SetDevice(device);
+			_Describe(row);
+			_SetIcons();
+			fList->Invalidate();
 			continue;
 		}
 		row = new DeviceRow(device);
@@ -368,18 +372,26 @@ PlayOnWindow::_Found(const BMessage& message)
 }
 
 
+//! The second line of the row of a device, and whether it can be chosen.
+void
+PlayOnWindow::_Describe(DeviceRow* row)
+{
+	if (row->IsComputer())
+		return;
+	const bool display = row->Device().HasDisplay();
+	row->SetDetail(display ? row->Device().Model()
+		: B_TRANSLATE("Sound only"));
+	row->SetEnabled(display || fType.StartsWith("audio/"));
+}
+
+
 /*!	Adds the row, after the rows that are there. The roster is sorted, and what
 	comes later goes under it, so no row moves under the mouse.
 */
 void
 PlayOnWindow::_ShowRow(DeviceRow* row)
 {
-	if (!row->IsComputer()) {
-		const bool display = row->Device().HasDisplay();
-		row->SetDetail(display ? row->Device().Model()
-			: B_TRANSLATE("Sound only"));
-		row->SetEnabled(display || fType.StartsWith("audio/"));
-	}
+	_Describe(row);
 	fList->AddItem(row);
 	_SetIcons();
 }
