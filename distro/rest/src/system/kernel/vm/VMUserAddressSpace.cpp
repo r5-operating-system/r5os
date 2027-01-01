@@ -598,7 +598,15 @@ VMUserAddressSpace::_InsertAreaSlot(addr_t start, addr_t size, addr_t end,
 	addr_t originalStart = 0;
 	if (fRandomizingEnabled && addressSpec == B_RANDOMIZED_BASE_ADDRESS) {
 		originalStart = start;
-		start = _RandomizeAddress(start, end - size + 1, alignment, true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A program can ask for an address where the area does not fit: the sum
+		// of address and size can wrap around, or the alignment moves the start
+		// too far. Then another place is looked for below (#3853).
+		if (start <= end - size + 1)
+			start = _RandomizeAddress(start, end - size + 1, alignment, true);
+		// SPDX-SnippetEnd
 	} else if (useHint
 			&& start <= fNextInsertHint && fNextInsertHint <= (end - size + 1)) {
 		originalStart = start;
