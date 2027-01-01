@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - MediaPlayer - a song no longer starts the film with its name (#3936)
+
+**Problem.** MediaPlayer puts a sound file and a film together when they have the same name, for films that come as two files. It did that for every pair, so opening `song.wav` next to `song.avi` also showed the film.
+
+**What changed.** Two files with the same name only belong together when one has only sound and the other only picture. In every other case MediaPlayer plays the one you opened.
+
+**Limits.** To know this, MediaPlayer opens both files. That only happens when there are two with the same name.
+
+**Tested.** In QEMU: a song next to a film with sound played only the song. A song next to a film without sound was still put together with it.
+
 ## 2027-01-01 - Kernel - a child that ends no longer interrupts other work (#3900)
 
 **Problem.** When a program started another one and that ended, a `read()`, `poll()` or `sleep()` in the first program could stop with "interrupted", although it did not ask for the signal. POSIX says that an ignored signal does not do that, and SIGCHLD is ignored by default.
