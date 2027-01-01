@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Writing to the raw disk of a disk image no longer cuts off its file
+
+- **Problem:** after `dd of=/dev/disk/virtual/files/N/raw` the file behind that disk was only as large as what `dd` had written. Seen in QEMU on BFS and exFAT: 2.5 GB before, 256 MB after. The rest of the disk was gone.
+- **Cause:** `FileDevice::Open()` opened the file with the flags of the program that opened the disk, so `O_TRUNC` emptied it. `O_APPEND` went through too, and would have written at the end.
+- **What changed:** both flags are left out there. `FileDevice.cpp` is copied from Haiku for it.
+- **Limits:** a file that was cut off does not come back.
+- **Tested:** the file compiles with R5's compiler. The repair has not run in R5 yet.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
