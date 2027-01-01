@@ -36,8 +36,8 @@ resource file_types message {
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // Appsolutely's own icon (owner's pick, 20 Dec 2026): a package box with
-// HaikuDepot's green check, docs/design/appsolutely/icons/
-// appsolutely-app-icon.hvif, written by appsol_sketches.py there.
+// HaikuDepot's green check, icons/hvif/appsolutely.hvif, written by
+// docs/design/icon-perspective/appsol_sketches.py.
 resource vector_icon {
 	$"6E6369660A01000000680300000003D6A06203A6723E020006020000003B7684"
 	$"BB76840000004A00004944BD00F0CC96FFCE9E62020006020000003A7AA5BA7A"
@@ -111,7 +111,7 @@ resource(560, "native") #'VICN' array {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // The Installed button of the bottom bar (docs/design/APPSOLUTELY.md, L11):
 // a closed package box drawn for R5 in Haiku's style,
-// docs/design/appsolutely/icons/appsolutely-installed.hvif.
+// icons/hvif/appsolutely-installed.hvif.
 resource(600, "installed tab") #'VICN' array {
 	$"6E6369660801000000680300000003D6A06203A6723E020006020000003BC065"
 	$"BBC0650000004A0000491FCD00F0CC96FFCE9E62020006020000003AA7E6BAA7"
