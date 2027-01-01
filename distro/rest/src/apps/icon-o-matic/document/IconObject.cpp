@@ -105,8 +105,18 @@ IconObject::SetToPropertyObject(const PropertyObject* object)
 	AutoNotificationSuspender _(this);
 
 	BString name;
-	if (object->GetValue(PROPERTY_NAME, name))
-		SetName(name.String());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (object->GetValue(PROPERTY_NAME, name)) {
+		if (BString(name).Trim().IsEmpty()) {
+			// Without a name there is nothing to see in the list: the old one
+			// stays, and comes back in the field.
+			Notify();
+		} else
+			SetName(name.String());
+	}
+	// SPDX-SnippetEnd
 
 	return HasPendingNotifications();
 }
