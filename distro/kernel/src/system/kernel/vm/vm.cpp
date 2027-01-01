@@ -1364,6 +1364,15 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 			}
 
 			secondCache->ReleaseRefLocked();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The second cache goes away with its lock, and lets go of its
+			// source. When this cache is the only one left there, the source
+			// merges into it and waits for its lock, so give that back first.
+			cacheChainLocker.Unlock();
+			secondCacheLocker.Unlock();
+			// SPDX-SnippetEnd
 			addressSpace->ResizeArea(area, oldSize, allocationFlags);
 			free_etc(areaNewProtections, allocationFlags);
 			free_etc(secondAreaNewProtections, allocationFlags);
