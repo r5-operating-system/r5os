@@ -653,6 +653,11 @@ case MSG_TRANSFORMER_SELECTED: {
 			fCanvasView, perspectiveTransformer);
 		fState->AddManipulator(transformBox);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	break;
+	// SPDX-SnippetEnd
 }
 		case MSG_RENAME_OBJECT:
 			fPropertyListView->FocusNameProperty();
