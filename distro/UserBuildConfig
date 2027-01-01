@@ -53,7 +53,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;
 
-		AddOptionalHaikuImagePackages Welcome WebPositive Development Git ;
+		# Not Development: it only put an old GCC, binutils and the
+		# autotools in _packages_ on the medium, where nobody could install
+		# them (owner, 1 Jan 2027, #6609). HaikuPorts has newer ones.
+		AddOptionalHaikuImagePackages Welcome WebPositive DevelopmentMin Git ;
 		AddHaikuImageSystemPackages
 			openssh
 			openssl3
