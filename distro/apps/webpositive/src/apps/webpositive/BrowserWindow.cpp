@@ -1773,7 +1773,17 @@ BrowserWindow::TitleChanged(const BString& title, BWebView* view)
 	if (tabIndex < 0)
 		return;
 
-	fTabManager->SetTabLabel(tabIndex, title);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A page without a title has its address on the tab (#6417)
+	BString label(title);
+	if (label.Length() == 0)
+		label = view->MainFrameURL();
+	if (label.Length() == 0)
+		label = B_TRANSLATE("New tab");
+	fTabManager->SetTabLabel(tabIndex, label);
+	// SPDX-SnippetEnd
 
 	if (view != CurrentWebView())
 		return;

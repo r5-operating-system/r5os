@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - WebPositive: the address bar shows its text again (#6417)
+
+- **Cause:** `URLInputGroup::DrawAfterChildren()` asks the control look for the border of the field, after the icon, the address and the Go button are there. Haiku's look leaves the inside alone. R5 Modern fills it, so all three disappeared under the fill. Only the two pixels of the border are left to the look now.
+- **Tabs:** a page without a title gave its tab an empty label. The tab shows the address of the page then.
+- **Downloads:** a second download of the same address no longer takes the place of the first while that one still runs.
+- **Seen in QEMU** on build b182: the text in the bar could be typed and the caret moved along, but nothing showed.
+
 ## 2027-01-01 - Ethernet cards get their own PHY driver (#6501)
 
 - **Problem:** the PHY is the chip that handles the cable. When more than one FreeBSD driver fits it, R5 chose the one that fits worst, so a chip with a driver of its own got the generic one (`ukphy`).
