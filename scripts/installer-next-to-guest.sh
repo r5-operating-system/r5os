@@ -25,6 +25,8 @@
 #                     else. Attach one empty disk of 8 GiB instead of the three:
 #                     truncate -s 8G shrink.img; TRTEST_DISKS=shrink.img. The
 #                     guest formats it and restarts itself twice.
+#   next-to-package   adds a package with a file system while a partition is
+#                     held, and nothing else. The same empty disk of 8 GiB.
 # Use a fresh copy of the image for each boot (the planted files stay).
 
 out=/boot/home/users/user/trtest-out
@@ -199,7 +201,8 @@ fi
 
 # The real shrink (install_ntfs_shrink()), on a file that is registered as a
 # disk. installer-check refuses every other disk.
-if [ -e /boot/home/users/user/next-to-shrink ]; then
+if [ -e /boot/home/users/user/next-to-shrink ] \
+	|| [ -e /boot/home/users/user/next-to-package ]; then
 	home=/boot/home/users/user
 	state=$home/next-to-shrink-state
 	log=$out/shrink.txt
@@ -329,6 +332,80 @@ if [ -e /boot/home/users/user/next-to-shrink ]; then
 	printf '\125\252' | dd of=$img bs=1 seek=510 conv=notrunc 2>> "$log"
 	register
 	note "shrink: $part in $img on $disk"
+
+	# A package with a file system lets the kernel look at all disks again
+	# (RescanDiskSystems()). The file system is R5's btrfs with another module
+	# name of the same length, so it is a new one.
+	if [ -e "$home/next-to-package" ]; then
+		new=file_systems/btrf2
+		src=/tmp/next-to-package
+		mkdir -p "$src/add-ons/kernel/file_systems" /tmp/next-to-ntfs
+		LC_ALL=C sed 's,file_systems/btrfs,file_systems/btrf2,g' \
+			/boot/system/add-ons/kernel/file_systems/btrfs \
+			> "$src/add-ons/kernel/$new"
+		chmod 755 "$src/add-ons/kernel/$new"
+		cat > "$src/.PackageInfo" << 'EOF'
+name			r5_file_system_test
+version			1-1
+architecture	any
+summary			"File system test"
+description		"A file system for installer-next-to-guest.sh."
+packager		"R5 Operating System Contributors"
+vendor			"R5 Operating System"
+licenses		{ "MIT" }
+copyrights		{ "2026 R5 Operating System Contributors" }
+provides		{ r5_file_system_test = 1-1 }
+EOF
+		package create -q -C "$src" /tmp/r5_file_system_test-1-1-any.hpkg \
+			>> "$log" 2>&1 || stop "package create"
+		mkfs -q -t ntfs "$part" Shrink >> "$log" 2>&1 || stop "mkfs ntfs"
+		automounted
+		"$check" --disk-systems > "$out/systems-before.txt" 2>&1
+		grep -q "$new" "$out/systems-before.txt" \
+			&& stop "$new is there already"
+
+		"$check" --write "$part" 120 "$out/package-write.txt" >> "$log" 2>&1 &
+		writer=$!
+		sleep 2
+		/bin/pkgman install -y /tmp/r5_file_system_test-1-1-any.hpkg \
+			>> "$log" 2>&1
+		note "package: pkgman exit $?"
+		n=0
+		while [ $n -lt 30 ]; do
+			"$check" --disk-systems > "$out/systems-after.txt" 2>&1
+			grep -q "$new" "$out/systems-after.txt" && break
+			n=$((n + 1))
+			sleep 1
+		done
+		expect "package: the kernel knows the file system" "$new" \
+			"$out/systems-after.txt"
+		# It is in the list before the kernel has looked at the disks.
+		sleep 5
+		mount -ro -t ntfs "$part" /tmp/next-to-ntfs > "$out/package-held.txt" 2>&1
+		code=$?
+		[ "$code" = 0 ] && unmount /tmp/next-to-ntfs >> "$log" 2>&1
+		if [ -e "$out/package-write.txt" ]; then
+			note "FAIL package: the hold had ended before the mount was tried"
+			fails=$((fails + 1))
+		elif [ "$code" != 0 ]; then
+			note "PASS package: still held after the package was added"
+		else
+			note "FAIL package: mounted while it is held"
+			fails=$((fails + 1))
+		fi
+		wait "$writer"
+		"$check" --hold "$part" > "$out/hold.txt" 2>&1
+		expect "package: mount, hold and table as before" "hold: all passed" \
+			"$out/hold.txt"
+		automounted
+		if mkfs -q -t ntfs "$part" Shrink >> "$log" 2>&1; then
+			note "PASS package: the partition can be formatted again"
+		else
+			note "FAIL package: the partition cannot be formatted"
+			fails=$((fails + 1))
+		fi
+		finish
+	fi
 
 	"$check" --shrink "$disk" 400 > "$out/shrink-real.txt" 2>&1
 	expect "shrink: a real disk is refused" "shrink: refused" \

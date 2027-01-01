@@ -21,10 +21,14 @@
 	to, without writing, and then writes "ended" to the file: a shutdown must
 	wait for that.
 
+	--disk-systems lists the file systems and partition tables that the kernel
+	knows, to see that it has found a new one.
+
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 	installer-check --hold <partition device path>
 	installer-check --shrink <partition device path> <MiB> [die | fail]
 	installer-check --write <partition device path> <seconds> <file>
+	installer-check --disk-systems
 */
 
 
@@ -40,6 +44,7 @@
 
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
+#include <DiskSystem.h>
 #include <FindDirectory.h>
 #include <fs_volume.h>
 #include <OS.h>
@@ -579,9 +584,25 @@ test_write(const char* device, int seconds, const char* file)
 }
 
 
+static int
+list_disk_systems()
+{
+	BDiskDeviceRoster roster;
+	BDiskSystem system;
+	int found = 0;
+	while (roster.GetNextDiskSystem(&system) == B_OK) {
+		printf("disk system: %s (%s)\n", system.Name(), system.PrettyName());
+		found++;
+	}
+	return found > 0 ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
+	if (argc == 2 && strcmp(argv[1], "--disk-systems") == 0)
+		return list_disk_systems();
 	if (argc == 3 && strcmp(argv[1], "--hold") == 0)
 		return test_hold(argv[2]);
 	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--shrink") == 0) {
@@ -608,8 +629,9 @@ main(int argc, char** argv)
 			fprintf(stderr, "usage: %s [--no-mount] [--resize-dry-run] "
 				"[<device path>]\n       %s --hold <partition>\n"
 				"       %s --shrink <partition> <MiB> [die | fail]\n"
-				"       %s --write <partition> <seconds> <file>\n", argv[0],
-				argv[0], argv[0], argv[0]);
+				"       %s --write <partition> <seconds> <file>\n"
+				"       %s --disk-systems\n", argv[0], argv[0], argv[0],
+				argv[0], argv[0]);
 			return 2;
 		}
 	}
