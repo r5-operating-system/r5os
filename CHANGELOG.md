@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Connections fits with Apply, and a service that gave up is not announced (#5921)
+
+- **Connections:** with IPv4 or IPv6 on Manual, the Apply button made the page taller than the window. A scroll bar came and the search domain was cut off. The rows of both boxes now stand as close together as in the card above, and the page fits.
+- **Discovery:** SSH with a mistake in `sshd_config` is off in Settings, but the computer still announced it. net_server now announces SSH and FTP only while they run. It asks itself, and hears it when a service stops (`kMsgServicesChanged`).
+
 ## 2027-01-01 - HDR comes back after a workspace switch, and the second screen's mode is seen (#6625)
 
 - **Workspaces:** `Desktop::_SetCurrentWorkspaceConfiguration()` looks again at which screens are to be in HDR, also when a mode did not go in. Trying it had ended HDR.
