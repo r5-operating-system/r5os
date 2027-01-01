@@ -128,6 +128,17 @@ private:
 		BFile						fKeyStoreFile;
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// what is left of an "Allow once" (#6429)
+		uint32						fOnceFlags;
+		team_id						fOnceTeam;
+		bigtime_t					fOnceUntil;
+		BString						fOnceKeyring;
+		BString						fOnceChecksum;
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		port_id						fAdminPort;
