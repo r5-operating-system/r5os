@@ -460,6 +460,7 @@ AMD_MAKER = {
         + "".join(f"{name} {renders}\n" for name in AMD_DESKTOP)).encode()
     for mode, renders in (("amd", "false"), ("amd-flips", "true"))}
 AMD_MAKER["amd-default"] = b"gpu_debug true\n"
+AMD_MAKER["amd-hdr"] = b"gpu_debug true\ngpu_hdr_desktop true\n"
 # What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
 # every P6 switch on, with gpu_debug.
 P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
@@ -912,15 +913,17 @@ def check_amd_maker(commit: str) -> None:
     plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
     block = plant.split("\namd | amd-flips)", 1)[1].split("\n\t;;", 1)[0]
     lines = block.split("draws=false", 1)[1].split("tr -d", 1)[0]
-    default = plant.split("\namd-default)", 1)[1].split("\n\t;;", 1)[0]
+    default = plant.split("\namd-default | amd-hdr)", 1)[1].split("\n\t;;", 1)[0]
+    settings = "\n".join(line for line in default.splitlines()
+        if "$STAGE/radeon_hd" in line)
     lines_of = {"amd": "draws=false" + lines, "amd-flips": "draws=false" + lines,
-        "amd-default": next(line for line in default.splitlines() if "printf" in line)}
+        "amd-default": settings, "amd-hdr": settings}
     for mode, script in lines_of.items():
         got = wsl(f"d=$(mktemp -d); STAGE=$d; set -- {mode}\n{script}\n"
             "cat $d/radeon_hd; rm -r $d")
         if got.replace("\r\n", "\n") != AMD_MAKER[mode].decode():
             die(f"plant-m10-stick.sh {mode} plants {got!r}")
-    print("amd, amd-flips and amd-default settings ok")
+    print("amd, amd-flips, amd-default and amd-hdr settings ok")
 
 
 def maker_is_default(commit: str, vendor: int, device: int) -> bool:
@@ -1475,7 +1478,7 @@ def check_image(commit: str, iso: str) -> None:
     check_maker_driver(out, "intel_gpu_screen")
     check_maker_driver(out, "amd_gpu")
     check_one_copy(out)
-    if planted == "amd-default":
+    if planted in ("amd-default", "amd-hdr"):
         check_amd_default(commit, out, iso_wsl)
     check_m11_image(out)
 
