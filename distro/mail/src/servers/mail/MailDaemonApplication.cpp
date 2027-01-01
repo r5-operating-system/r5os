@@ -29,6 +29,11 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <fs_index.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fs_query.h>
+// SPDX-SnippetEnd
 #include <IconUtils.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
