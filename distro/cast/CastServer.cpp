@@ -66,6 +66,9 @@ static const bigtime_t kPulse = 1000000;
 // not start again for it.
 static const bigtime_t kWaitForMore = 10000000;
 static const int32 kMaxWatchers = 16;
+// A paused film and a photo have no end. After this long the computer may
+// sleep.
+static const bigtime_t kStillLimit = 30 * 60 * 1000000LL;
 
 static const uint32 kMsgQuitWhenIdle = 'csQi';
 
@@ -148,6 +151,8 @@ private:
 			BObjectList<BMessenger, true> fWatchers;
 			int32				fLastID;
 			bigtime_t			fIdleSince;
+			bigtime_t			fStillSince;
+				// -1 while something plays
 			std::string			fPicture;
 			BPowerKit::BPowerHold* fHold;
 };
@@ -165,6 +170,7 @@ CastServer::CastServer()
 	// Not from 0: a window may still know a number of the server before this one.
 	fLastID((int32)(system_time() / 1000000)),
 	fIdleSince(system_time()),
+	fStillSince(-1),
 	fHold(NULL)
 {
 }
@@ -454,15 +460,22 @@ CastServer::_LookAtSession()
 
 	BMessage message;
 	fSession->GetStatus(&message);
-	const bool active = BCastStatus(message).IsActive() && !fSession->IsGone();
+	const BCastStatus status(message);
+	const bool active = status.IsActive() && !fSession->IsGone();
 	const bool gone = fSession->IsGone();
 	if (active)
 		fIdleSince = -1;
 	else if (!gone && fIdleSince < 0)
 		fIdleSince = system_time();
+	if (!active || (status.State() != B_CAST_PAUSED && !status.IsPicture()))
+		fStillSince = -1;
+	else if (fStillSince < 0)
+		fStillSince = system_time();
+	const bool still = fStillSince >= 0
+		&& system_time() - fStillSince > kStillLimit;
 	// The rest asks another server, and only this thread uses fHold.
 	locker.Unlock();
-	if (active) {
+	if (active && !still) {
 		if (fHold == NULL) {
 			// The screen may go off, but the TV needs this computer.
 			fHold = new(std::nothrow) BPowerKit::BPowerHold(B_HOLD_SYSTEM_AWAKE,
@@ -470,6 +483,8 @@ CastServer::_LookAtSession()
 		}
 		return;
 	}
+	// No hold, and a picture or a paused film stays on the TV as long as the
+	// computer is on.
 	delete fHold;
 	fHold = NULL;
 	if (gone) {

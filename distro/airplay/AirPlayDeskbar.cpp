@@ -10,6 +10,7 @@
 #include <R5Icons.h>
 #include <R5UI.h>
 #include "AirPlayMessages.h"
+#include "DurationToString.h"
 
 #include <Application.h>
 #include <Archivable.h>
@@ -171,10 +172,9 @@ private:
 		title.TruncateChars(kMaxLabelLength);
 		if (!status.IsPicture() && status.Position() > 0) {
 			char time[64];
-			const int32 seconds = (int32)(status.Position() / 1000000);
-			snprintf(time, sizeof(time), ", %" B_PRId32 ":%02" B_PRId32 ":%02"
-				B_PRId32, seconds / 3600, seconds / 60 % 60, seconds % 60);
-			title << time;
+			duration_to_string((int32)(status.Position() / 1000000), time,
+				sizeof(time));
+			title << ", " << time;
 		}
 		BMenuItem* item = new BMenuItem(title, NULL);
 		item->SetEnabled(false);
