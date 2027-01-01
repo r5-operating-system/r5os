@@ -82,8 +82,12 @@ BitmapBlock::_Check(uint32 start, uint32 length, bool marked)
 		if (startBit + length < 32) {
 			uint32 bits = B_LENDIAN_TO_HOST_INT32(data[startIndex]);
 
-			uint32 mask = (1 << (startBit + length)) - 1;
-			mask &= ~((1 << startBit) - 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32 mask = (1U << (startBit + length)) - 1;
+			mask &= ~((1U << startBit) - 1);
+			// SPDX-SnippetEnd
 		       
 			return (bits & mask) == (marked ? mask : 0);
 		} else
@@ -94,7 +98,11 @@ BitmapBlock::_Check(uint32 start, uint32 length, bool marked)
 	uint32 index = startIndex;
 	
 	if (startBit != 0) {
-		uint32 mask = ~((1 << startBit) - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 mask = ~((1U << startBit) - 1);
+		// SPDX-SnippetEnd
 		uint32 bits = B_LENDIAN_TO_HOST_INT32(data[index]);
 
 		if ((bits & mask) != (marked ? mask : 0)) {
@@ -116,7 +124,11 @@ BitmapBlock::_Check(uint32 start, uint32 length, bool marked)
 	}
 
 	if (remainingBits != 0) {
-		uint32 mask = (1 << remainingBits) - 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 mask = (1U << remainingBits) - 1;
+		// SPDX-SnippetEnd
 
 		uint32 bits = B_LENDIAN_TO_HOST_INT32(data[index]);
 		if ((bits & mask) != (marked ? mask : 0)) {
@@ -154,8 +166,12 @@ BitmapBlock::_Update(uint32 start, uint32 length, bool mark, bool force)
 			uint32 bits = B_LENDIAN_TO_HOST_INT32(fData[startIndex]);
 			TRACE("BitmapBlock::_Update(): bits: %" B_PRIx32 "\n", bits);
 
-			uint32 mask = (1 << (startBit + length)) - 1;
-			mask &= ~((1 << startBit) - 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32 mask = (1U << (startBit + length)) - 1;
+			mask &= ~((1U << startBit) - 1);
+			// SPDX-SnippetEnd
 		       
 			TRACE("BitmapBlock::_Update(): mask: %" B_PRIx32 "\n", mask);
 
@@ -184,7 +200,11 @@ BitmapBlock::_Update(uint32 start, uint32 length, bool mark, bool force)
 	uint32 index = startIndex;
 	
 	if (startBit != 0) {
-		uint32 mask = ~((1 << startBit) - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 mask = ~((1U << startBit) - 1);
+		// SPDX-SnippetEnd
 		uint32 bits = B_LENDIAN_TO_HOST_INT32(fData[index]);
 
 		TRACE("BitmapBlock::_Update(): mask: %" B_PRIx32 ", bits: %" B_PRIx32
@@ -217,7 +237,11 @@ BitmapBlock::_Update(uint32 start, uint32 length, bool mark, bool force)
 	TRACE("BitmapBlock::_Update(): Finished iterations\n");
 
 	if (remainingBits != 0) {
-		uint32 mask = (1 << remainingBits) - 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 mask = (1U << remainingBits) - 1;
+		// SPDX-SnippetEnd
 		uint32 bits = B_LENDIAN_TO_HOST_INT32(fData[index]);
 
 		TRACE("BitmapBlock::_Update(): mask: %" B_PRIx32 ", bits: %" B_PRIx32
@@ -259,7 +283,11 @@ BitmapBlock::_FindNext(uint32& pos, bool marked)
 	uint32 bit = pos & 0x1F;
 	uint32 maxBit = 32;
 
-	uint32 mask = ~((1 << bit) - 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 mask = ~((1U << bit) - 1);
+	// SPDX-SnippetEnd
 	uint32 bits = B_LENDIAN_TO_HOST_INT32(data[index]);
 
 	TRACE("BitmapBlock::_FindNext(): index: %" B_PRIu32 ", bit: %" B_PRIu32
@@ -287,7 +315,11 @@ BitmapBlock::_FindNext(uint32& pos, bool marked)
 			return;
 		}
 		bits = B_LENDIAN_TO_HOST_INT32(data[fMaxIndex]);
-		mask &= (1 << maxBit) - 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mask &= (1U << maxBit) - 1;
+		// SPDX-SnippetEnd
 		if ((bits & mask) == (marked ? 0 : mask)) {
 			TRACE("BitmapBlock::_FindNext(): reached end of block, "
 				"num bits: %" B_PRIu32 "\n", fNumBits);
@@ -328,7 +360,11 @@ BitmapBlock::FindPreviousMarked(uint32& pos)
 	uint32 index = pos >> 5;
 	int32 bit = pos & 0x1F;
 
-	uint32 mask = (1 << bit) - 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 mask = (1U << bit) - 1;
+	// SPDX-SnippetEnd
 	uint32 bits = B_LENDIAN_TO_HOST_INT32(data[index]);
 	bits = bits & mask;
 

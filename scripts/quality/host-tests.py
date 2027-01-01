@@ -484,14 +484,13 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path,
-        undefined: str = "ubsan.supp") -> dict:
+def sanitizer_env(build: pathlib.Path) -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
     env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
         "print_suppressions=0"
-    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / undefined}:" \
+    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
         "print_stacktrace=1:halt_on_error=1"
     return env
 
@@ -2759,7 +2758,7 @@ def run_ext2(build: pathlib.Path, cc: str, cxx: str, workers: int,
     if binary is None:
         return
     count, problems = ext2_volume.run(binary, build / "ext2" / "run",
-        sanitizer_env(build, undefined="ubsan-ext2.supp"), workers)
+        sanitizer_env(build), workers)
     for problem in problems:
         result.fail(f"ext2: {problem}", "the volume, the log and e2fsck.txt "
             "are in ext2/run in the build folder")
