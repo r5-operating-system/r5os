@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - PoorMan - answers browsers that send more than 600 bytes (#3578)
+
+**Problem.** PoorMan, the small web server, read a request once, with room for 600 bytes. Browsers send more than that, with cookies and a long name for themselves, and then got no page. Also, a person who is not the system cannot use port 80, so PoorMan did not start for them.
+
+**What changed.**
+
+- PoorMan reads on until the request is complete, up to 64 KiB.
+- It uses port 8080 when it may not use port 80, and shows the address with that number.
+
+**Limits.** A request that is larger is refused.
+
+**Tested.** In QEMU, signed in as a normal person: PoorMan starts on port 8080, and `wget` gets the page with a short request, with a header of 3,000 bytes and with one of 30,000 bytes.
+
 ## 2027-01-02 - Mail - a reply can use the account the message came to (#3526)
 
 **Problem.** Mail has the setting "Account from mail" for replies. It never worked: Mail read the name of the account as if it was a number, and then took the default account.
