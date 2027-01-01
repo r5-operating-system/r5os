@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - DVD: attributes on a disc are seen under the write layer too (#6280)
+
+- **Problem:** a disc can carry attributes in a `_HAIKU` folder next to the files. `attribute_overlay` finds it through ".." of the file. With `write_overlay` in between, as when R5 starts from a DVD, a file did not know its folder. The syslog had `lookup of ".." failed` for each file, and the attributes were not seen.
+- **What changed:** the lookup that finds a file tells it which folder it is in. A rename still sets the folder itself.
+- R5's own discs have no such folders, so nothing was missing there.
+
 ## 2027-01-01 - WebPositive: the address bar shows its text again (#6417)
 
 - **Cause:** `URLInputGroup::DrawAfterChildren()` asks the control look for the border of the field, after the icon, the address and the Go button are there. Haiku's look leaves the inside alone. R5 Modern fills it, so all three disappeared under the fill. Only the two pixels of the border are left to the look now.
