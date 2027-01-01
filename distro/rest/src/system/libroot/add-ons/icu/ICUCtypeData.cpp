@@ -35,6 +35,17 @@ namespace BPrivate {
 namespace Libroot {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The last bytes of mbstate_t::data hold the first bytes of a character that
+// is not complete yet. A converter needs far less than what is left.
+static const size_t kMaxPendingBytes = 8;
+static const size_t kPendingBytesOffset
+	= sizeof(((mbstate_t*)NULL)->data) - kMaxPendingBytes;
+// SPDX-SnippetEnd
+
+
 ICUCtypeData::ICUCtypeData(pthread_key_t tlsKey)
 	:
 	inherited(tlsKey),
@@ -261,12 +272,25 @@ ICUCtypeData::MultibyteToWchar(wchar_t* wcOut, const char* mb, size_t mbLen,
 		// conversion failed because of illegal character sequence
 		TRACE(("MultibyteToWchar(): illegal character sequence\n"));
 		ucnv_resetToUnicode(converter);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mbState->count = 0;
+		// SPDX-SnippetEnd
 		result = B_BAD_DATA;
 	} else if (targetLengthUsed == 0) {
 		TRACE(("MultibyteToWchar(): incomplete character (len=%lu)\n", mbLen));
 		for (size_t i = 0; i < mbLen; ++i)
 			TRACE(("\tbyte %lu: %x\n", i, mb[i]));
-		mbState->count = sourceLengthUsed;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Keep these bytes, for when the state is copied.
+		for (size_t i = 0; i < sourceLengthUsed
+				&& mbState->count < kMaxPendingBytes; i++) {
+			mbState->data[kPendingBytesOffset + mbState->count++] = mb[i];
+		}
+		// SPDX-SnippetEnd
 		result = B_BAD_INDEX;
 	} else {
 		UChar32 unicodeChar = 0xBADBEEF;
@@ -545,6 +569,19 @@ ICUCtypeData::_GetConverterForMbState(mbstate_t* mbState,
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A copied state can hold the first bytes of a character (#3739).
+	char pending[kMaxPendingBytes];
+	size_t pendingCount = 0;
+	if (mbState->converter != NULL
+		&& strcmp(mbState->charset, charset) == 0) {
+		pendingCount = std::min((size_t)mbState->count, kMaxPendingBytes);
+		memcpy(pending, mbState->data + kPendingBytesOffset, pendingCount);
+	}
+	// SPDX-SnippetEnd
+
 	// charset no longer matches the converter, we need to dump it and
 	// create a new one
 	_DropConverterFromMbState(mbState);
@@ -561,7 +598,11 @@ ICUCtypeData::_GetConverterForMbState(mbstate_t* mbState,
 
 	// ... and clone it into the mbstate
 	UErrorCode icuStatus = U_ZERO_ERROR;
-	int32_t bufferSize = sizeof(mbState->data);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32_t bufferSize = kPendingBytesOffset;
+	// SPDX-SnippetEnd
 	UConverter* clone
 		= ucnv_safeClone(icuConverter, mbState->data, &bufferSize, &icuStatus);
 
@@ -579,6 +620,20 @@ ICUCtypeData::_GetConverterForMbState(mbstate_t* mbState,
 	strlcpy(mbState->charset, charset, sizeof(mbState->charset));
 	// SPDX-SnippetEnd
 	mbState->converter = clone;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (pendingCount > 0) {
+		const char* source = pending;
+		UChar buffer[2];
+		UChar* target = buffer;
+		ucnv_toUnicode(clone, &target, buffer + 2, &source,
+			pending + pendingCount, NULL, FALSE, &icuStatus);
+		memcpy(mbState->data + kPendingBytesOffset, pending, pendingCount);
+		mbState->count = pendingCount;
+	}
+	// SPDX-SnippetEnd
 
 	converterOut = clone;
 
