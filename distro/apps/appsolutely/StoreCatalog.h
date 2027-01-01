@@ -66,6 +66,9 @@ struct StoreApp {
 				// empty when that is not known
 			BString				installedSourceId;
 				// its identifier, the same as the depot's
+			BString				filePath;
+				// a package file the person opened (StoreCatalog::AddFile()),
+				// not a package of a source
 };
 
 
@@ -91,6 +94,11 @@ public:
 	const	std::vector<StoreApp>&
 								Apps() const;
 	const	StoreApp*			Find(const BString& name) const;
+
+			// A package file the person opened (#5933). Its name here is the
+			// path, which Find() takes; no package has a "/" in its name. It
+			// is in none of the lists.
+			status_t			AddFile(const BString& path);
 
 			int32				CountUpdates() const;
 			int32				CountAlsoFromR5() const;
@@ -175,8 +183,13 @@ public:
 			void				ForgetMissingPictures();
 
 private:
+			void				_UpdateFiles();
+
+private:
 			std::vector<StoreApp>
 								fApps;
+			std::map<BString, StoreApp>
+								fFiles;
 			std::map<BString, size_t>
 								fIndex;
 			int32				fUpdates;

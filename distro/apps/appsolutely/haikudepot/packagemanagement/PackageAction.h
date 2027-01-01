@@ -16,6 +16,11 @@
 // SPDX-SnippetEnd
 
 #include "DeskbarLink.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "PackageInfo.h"
+// SPDX-SnippetEnd
 #include "ScreenshotCoordinate.h"
 
 
@@ -80,11 +85,16 @@ public:
 			// Packages that may go away for it without a question.
 			void				SetApprovedRemovals(const BStringList& names);
 	const	BStringList&		ApprovedRemovals() const;
+			// A package file the person opened, which is installed itself;
+			// not kept in an archived action.
+			void				SetPackageFile(const PackageInfoRef& package);
+	const	PackageInfoRef&		PackageFile() const;
 	virtual	status_t			Archive(BMessage* into, bool deep = true) const;
 
 private:
 			BString				fDepotName;
 			BStringList			fApprovedRemovals;
+			PackageInfoRef		fPackageFile;
 // SPDX-SnippetEnd
 };
 

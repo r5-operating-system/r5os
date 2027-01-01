@@ -92,6 +92,13 @@ InstallPackageProcess::SetApprovedRemovals(const BStringList& names)
 	for (int32 i = 0; i < names.CountStrings(); i++)
 		fApprovedRemovals.insert(names.StringAt(i));
 }
+
+
+void
+InstallPackageProcess::SetPackageFile(const PackageInfoRef& package)
+{
+	fPackageFile = package;
+}
 // SPDX-SnippetEnd
 
 
@@ -146,7 +153,9 @@ InstallPackageProcess::RunInternal()
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	PackageInfoRef package;
-	if (fDepotName.IsEmpty())
+	if (fPackageFile.IsSet())
+		package = fPackageFile;
+	else if (fDepotName.IsEmpty())
 		package = FindPackageByName(fPackageName);
 	else
 		package = fModel->PackageForNameAndDepot(fPackageName, fDepotName);
@@ -181,6 +190,11 @@ InstallPackageProcess::RunInternal()
 			fPackageName.String(), PackageUtils::StateToString(state));
 		return B_BAD_VALUE;
 	}
+
+	// When it goes wrong, the packages of this name get the state back they
+	// have now: another version of a package file can be installed.
+	if (fPackageFile.IsSet())
+		state = PackageUtils::State(FindPackageByName(fPackageName));
 // SPDX-SnippetEnd
 
 	SetPackageState(fPackageName, PENDING);

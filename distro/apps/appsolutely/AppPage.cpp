@@ -17,6 +17,7 @@
 #include <LayoutUtils.h>
 #include <Resources.h>
 #include <Messenger.h>
+#include <Path.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
@@ -956,7 +957,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	float u = unit();
 
 	// BitmapHolder takes the icon over
-	BBitmap* icon = StoreCatalog::Icon(*fModel, app.name, roundf(112 * u));
+	BBitmap* icon = StoreCatalog::Icon(*fModel, app.package->Name(), roundf(112 * u));
 	if (icon != NULL)
 		fIconView->SetBitmap(BitmapHolderRef(new BitmapHolder(icon), true));
 	else
@@ -1147,6 +1148,11 @@ AppPage::UpdateInstallState()
 	} else {
 		label = B_TRANSLATE("Install");
 		message = new BMessage(MSG_STORE_INSTALL);
+		if (!app->filePath.IsEmpty() && app->installedVersion.InitCheck() == B_OK) {
+			// another version than the one of this file
+			note = B_TRANSLATE("Version %version% is installed.");
+			note.ReplaceAll("%version%", StoreCatalog::VersionText(app->installedVersion));
+		}
 		if (!app->canInstall) {
 			enabled = false;
 			note = B_TRANSLATE("This source cannot install apps yet.");
@@ -1175,8 +1181,11 @@ AppPage::UpdateInstallState()
 	fInstallNote->SetText(note.String());
 	// an empty note takes no line, so the button stays in the middle
 	set_view_shown(fInstallNote, !note.IsEmpty());
-	bool manyVersions = StoreCatalog::Versions(*fModel, fPackageName).size() > 1;
-	set_view_shown(fOtherVersions, manyVersions);
+	// a package file is not one of the versions of the sources
+	size_t own = app->filePath.IsEmpty() ? 1 : 0;
+	bool otherVersions
+		= StoreCatalog::Versions(*fModel, app->package->Name()).size() > own;
+	set_view_shown(fOtherVersions, otherVersions);
 }
 
 
@@ -1338,6 +1347,8 @@ AppPage::_FillAbout(const StoreApp& app)
 		{ B_TRANSLATE("Version"), StoreCatalog::VersionText(app.package) },
 		// of an installed app where it came from, else where it would
 		{ B_TRANSLATE("Source"), app.installedDepot.IsEmpty() ? app.depot : app.installedDepot },
+		{ B_TRANSLATE("File"), app.filePath.IsEmpty() ? BString() : BString(
+			BPath(app.filePath.String()).Leaf()) },
 		{ B_TRANSLATE("Size"), StoreCatalog::SizeText(PackageUtils::Size(app.package)) },
 		{ B_TRANSLATE("Developer"), PackageUtils::PublisherName(app.package) },
 		{ B_TRANSLATE("Website"), BString() },
@@ -1345,9 +1356,9 @@ AppPage::_FillAbout(const StoreApp& app)
 	};
 	PackageCoreInfoRef core = app.package->CoreInfo();
 	if (core.IsSet() && core->Publisher().IsSet())
-		rows[4].value = core->Publisher()->Website();
+		rows[5].value = core->Publisher()->Website();
 	if (core.IsSet())
-		rows[5].value = core->License();
+		rows[6].value = core->License();
 
 	int32 row = 0;
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
@@ -1691,7 +1702,9 @@ AppPage::_FillVersions(const StoreApp& app)
 	// the store's pick first and marked, What's new when it opens.
 	fVersionsList->MakeEmptyAndDelete();
 
-	std::vector<PackageInfoRef> versions = StoreCatalog::Versions(*fModel, app.name);
+	const BString& name = app.package->Name();
+		// not the app's name here when it is a package file
+	std::vector<PackageInfoRef> versions = StoreCatalog::Versions(*fModel, name);
 	PackageVersionRef r5Version;
 	for (size_t i = 0; i < versions.size(); i++) {
 		if (StoreCatalog::IsR5Depot(*fModel, PackageUtils::DepotName(versions[i]))) {
@@ -1706,7 +1719,7 @@ AppPage::_FillVersions(const StoreApp& app)
 		BString version = StoreCatalog::VersionText(package);
 		bool isR5 = StoreCatalog::IsR5Depot(*fModel, depot);
 
-		AppRowItem* item = new AppRowItem(app.name.String(), version.String(), "");
+		AppRowItem* item = new AppRowItem(name.String(), version.String(), "");
 		item->SetDepot(depot.String());
 		item->AddColumn(depot.String(), kVersionSource);
 

@@ -40,6 +40,9 @@ public:
 			// Packages that may go away without a question: the person
 			// has agreed to it. Before the process starts.
 			void				SetApprovedRemovals(const BStringList& names);
+			// Installs this package file (its local info has the path)
+			// instead of a package of a source. Before the process starts.
+			void				SetPackageFile(const PackageInfoRef& package);
 // SPDX-SnippetEnd
 	virtual						~InstallPackageProcess();
 
@@ -62,6 +65,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			BString				fDepotName;
 			std::set<BString>	fApprovedRemovals;
+			PackageInfoRef		fPackageFile;
 // SPDX-SnippetEnd
 	static	status_t			_DeriveSimplePackageName(const BString& canonicalForm,
 									BString& simplePackageName);

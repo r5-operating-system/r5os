@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Appsolutely opens package files (#5933)
+
+- **What changed:** a double-click on a package file (`.hpkg`) opens it in Appsolutely, no longer in HaikuDepot. The file has the page every app has: name, version, size, license, description, and a button to install it. Information says which file it is. When another version of the app is on the computer, the page says which. When the store has the app too, its versions are under Versions.
+- **How it works:** `StoreCatalog::AddFile()` reads the file and keeps it next to the apps of the sources, under its path. It is in none of the lists. `InstallPackageAction::SetPackageFile()` hands it to the engine, which already knew how to install a file (HaikuDepot did that). The file type `application/x-vnd.haiku-package` names Appsolutely as its program.
+- **Limits:** the page does not say beforehand which other packages come with a file. You still get a question when something has to be removed. HaikuDepot is still in the image; it can leave now (#4576, step 5).
+
 ## 2027-01-01 - ext2, ext3, ext4: three spots of undefined behaviour are gone (#5839)
 
 - **Bit masks:** `BitmapBlock.cpp` made its masks with a signed `1`, which overflows at bit 31. They are unsigned now.
