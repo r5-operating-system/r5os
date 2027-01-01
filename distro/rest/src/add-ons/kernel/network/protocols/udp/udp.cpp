@@ -1424,6 +1424,8 @@ UdpEndpoint::DeliverData(net_buffer *_buffer)
 	// in _DemuxBroadcast(), only what is meant for this socket goes in (#3682).
 	if (LocalAddress().Port()
 			!= Domain()->address_module->get_port(buffer->destination)
+		|| (socket->bound_to_device != 0
+			&& buffer->index != socket->bound_to_device)
 		|| (!PeerAddress().IsEmpty(true)
 			&& !PeerAddress().EqualTo(buffer->source, true))) {
 		gBufferModule->free(buffer);
