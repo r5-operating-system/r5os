@@ -15,7 +15,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2027-01-01 - Appsolutely: signing in and writing reviews, off until there is a server
 
-**Problem.** Appsolutely showed reviews but nobody could write one for an app from R5's own source. That source is a set of files on GitHub Pages, which cannot take a review.
+**Problem.** Appsolutely showed reviews but nobody could write one for an app from R5's own source. That source is a set of files on a server, which cannot take a review.
 
 **What changed.** The store can talk to R5's review server (repository `appsolutely-reviews`). A person signs in with a code by e-mail, chooses a name and agrees to the terms. After that there is "Write a review" on the Reviews tab, with Edit and Remove for the own review and Report for the others. File, Account… signs out, saves the person's data and deletes the account. Reviews of HaikuPorts' apps still come from Haiku's server and cannot be written here.
 
@@ -26,7 +26,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Deleting the account needs a sign-in of less than ten minutes ago; the window says so. Closing the store closes a review that was not posted. The new texts are English only.
 
-**Tested.** The nine changed source files pass the cross compiler (`-fsyntax-only`). The requests the store makes were sent with curl to the review server on Windows: signing in, the name, the terms, writing, changing, removing, the person's data and signing out, and a review with an emoji comes back unchanged. **Not tested:** no image was built, so no window has been seen in R5, and the store's own network code, the key store and reporting another person's review have not run.
+**Tested.** A whole image, and the store in it with no address set: no Account in the File menu, no Write a review, and the Reviews tab as before. An independent review of the code found nothing that matters while it is off; the points for later are in #6701. The requests the store makes were sent with curl to the review server on Windows: signing in, the name, the terms, writing, changing, removing, the person's data and signing out, and a review with an emoji comes back unchanged. **Not tested:** the new windows have not been seen in R5, and the store's own network code, the key store and reporting another person's review have not run.
 
 ## 2027-01-01 - Disks: USB sticks open without a question, and Windows and Linux disks say why R5 asks (#4667)
 
