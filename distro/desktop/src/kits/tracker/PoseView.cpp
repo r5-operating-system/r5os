@@ -11205,11 +11205,12 @@ BPoseView::SwitchDir(const entry_ref* newDirRef, AttributeStreamNode* node)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	Model* oldModel = fModel;
 	{
 		BAutolock modelLocker(fModelLock);
-		delete fModel;
 		fModel = model;
 	}
+	delete oldModel;
 	// SPDX-SnippetEnd
 
 	StopWatching();

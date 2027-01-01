@@ -802,7 +802,10 @@ TTracker::MessageReceived(BMessage* message)
 				if (window == NULL || window == closing
 					|| window->TargetModel() == NULL)
 					continue;
-				shown = window->TargetModel()->NodeRef()->device == device;
+				node_ref windowNode;
+				entry_ref windowRef;
+				window->PoseView()->GetTarget(&windowNode, &windowRef);
+				shown = windowNode.device == device;
 			}
 			if (!shown)
 				ReleaseArchiveVolume(device);
