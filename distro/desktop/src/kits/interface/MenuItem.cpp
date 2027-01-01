@@ -994,38 +994,37 @@ BMenuItem::_DrawShortcutSymbol(bool submenus)
 		fSuper->DrawString(string, where + BPoint(0, ascent));
 	}
 
-	where.y += (fBounds.Height() - 11) / 2 - 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const float scale = MenuPrivate::R5SymbolScale(font);
+	where.y += (fBounds.Height() - 11 * scale) / 2 - 1;
 	where.x -= 4;
 
 	// TODO: It would be nice to draw these taking into account the text (low)
 	// color.
-	if ((fModifiers & B_COMMAND_KEY) != 0) {
-		const BBitmap* command = MenuPrivate::MenuItemCommand();
-		const BRect &rect = command->Bounds();
-		where.x -= rect.Width() + 1;
-		fSuper->DrawBitmap(command, where);
-	}
+	const struct {
+		uint32			modifier;
+		const BBitmap*	symbol;
+	} kSymbols[] = {
+		{ B_COMMAND_KEY, MenuPrivate::MenuItemCommand() },
+		{ B_CONTROL_KEY, MenuPrivate::MenuItemControl() },
+		{ B_OPTION_KEY, MenuPrivate::MenuItemOption() },
+		{ B_SHIFT_KEY, MenuPrivate::MenuItemShift() }
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kSymbols); i++) {
+		if ((fModifiers & kSymbols[i].modifier) == 0)
+			continue;
 
-	if ((fModifiers & B_CONTROL_KEY) != 0) {
-		const BBitmap* control = MenuPrivate::MenuItemControl();
-		const BRect &rect = control->Bounds();
+		const BRect bounds = kSymbols[i].symbol->Bounds();
+		BRect rect(0, 0, ceilf(bounds.Width() * scale),
+			ceilf(bounds.Height() * scale));
 		where.x -= rect.Width() + 1;
-		fSuper->DrawBitmap(control, where);
+		fSuper->DrawBitmap(kSymbols[i].symbol, bounds,
+			rect.OffsetToCopy(where),
+			scale > 1 ? B_FILTER_BITMAP_BILINEAR : 0);
 	}
-
-	if ((fModifiers & B_OPTION_KEY) != 0) {
-		const BBitmap* option = MenuPrivate::MenuItemOption();
-		const BRect &rect = option->Bounds();
-		where.x -= rect.Width() + 1;
-		fSuper->DrawBitmap(option, where);
-	}
-
-	if ((fModifiers & B_SHIFT_KEY) != 0) {
-		const BBitmap* shift = MenuPrivate::MenuItemShift();
-		const BRect &rect = shift->Bounds();
-		where.x -= rect.Width() + 1;
-		fSuper->DrawBitmap(shift, where);
-	}
+	// SPDX-SnippetEnd
 }
 
 
