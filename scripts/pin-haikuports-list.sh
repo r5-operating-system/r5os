@@ -186,8 +186,8 @@ if "\twavepebble3d-1.0.0-2\n" not in text:
 # stands in that part of the list. R5's is for x86_64, so the line moves.
 text = re.sub(r"\tintel_wifi_firmwares-[0-9]+_[^\n]*\n", "", text)
 for pkg, ver in (
-    ("libsdl3", "3.4.22-1"),
-    ("libsdl3_devel", "3.4.22-1"),
+    ("libsdl3", "3.4.22-2"),
+    ("libsdl3_devel", "3.4.22-2"),
     ("libsdl2", "2.32.74-1"),
     ("libsdl2_devel", "2.32.74-1"),
     # R5 libarchive (distro/libarchive, #4972): the Archive Kit's formats.

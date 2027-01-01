@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Games: the screen stays on while you play (#5543)
+
+- **Problem:** the code that keeps the screen on for SDL 3 programs was written on 15 December (#5537), but the package in the image was still the one from before it.
+- **What changed:** R5 uses `libsdl3` and `libsdl3_devel` 3.4.22-2, which have that code. SDL 2 programs get it too: `libsdl2` on R5 is sdl2-compat, which runs on SDL 3, so SDL 2 needs no change of its own.
+- **How you can see it:** `powerhold --list` in Terminal names the program while it runs.
+- **Tested:** in QEMU a small SDL 3 program is in that list while it runs, is gone after `SDL_EnableScreenSaver()`, and is gone after it quits. An SDL 2 game was not tried.
+
 ## 2027-01-01 - ext4: a disk that Linux left in the middle of something is read correctly (#5980, part)
 
 - **Problem:** when Linux stops without unmounting, the last changes are only in the log of the volume, and the next system that mounts it puts them in their place. R5 did that wrong. With the format that `mke2fs` has used for years (64-bit block numbers, checksums of version 3) it read the block numbers from the wrong place. In the host test the mount failed for five kinds of ext4 volume, and for one without checksums it read past the end of a buffer.
