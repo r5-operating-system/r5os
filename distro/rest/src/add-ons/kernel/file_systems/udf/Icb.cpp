@@ -439,7 +439,7 @@ Icb::Read(off_t pos, void *buffer, size_t *length, uint32 *block)
 	the disk, so they are checked against the block here.
 */
 status_t
-Icb::ReadEmbedded(off_t pos, void *buffer, size_t *length)
+Icb::ReadEmbedded(off_t pos, void* buffer, size_t* length)
 {
 	size_t descriptorSize = _Tag().id() == TAGID_EXTENDED_FILE_ENTRY
 		? sizeof(extended_file_icb_entry) : sizeof(file_icb_entry);

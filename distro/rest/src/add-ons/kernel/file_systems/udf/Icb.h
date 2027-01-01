@@ -117,8 +117,8 @@ public:
 	// place of the allocation descriptors.
 	bool						IsEmbedded() { return _IcbTag().descriptor_flags()
 									== ICB_DESCRIPTOR_TYPE_EMBEDDED; }
-	status_t					ReadEmbedded(off_t pos, void *buffer,
-									size_t *length);
+	status_t					ReadEmbedded(off_t pos, void* buffer,
+									size_t* length);
 	// SPDX-SnippetEnd
 
 	void *						FileCache() { return fFileCache; }
