@@ -388,7 +388,6 @@ int32 PoorManServer::_Worker(void* data)
 		hc->read_idx += retval;
 		gotRequest = httpd_got_request(hc);
 	} while (gotRequest == GR_NO_REQUEST);
-	// SPDX-SnippetEnd
 
 	switch (gotRequest) {
 		case GR_GOT_REQUEST:
@@ -402,6 +401,7 @@ int32 PoorManServer::_Worker(void* data)
 			goto cleanup;
 			break;
 	}
+	// SPDX-SnippetEnd
 	
 	if (httpd_parse_request(hc) < 0) {
 		httpd_write_response(hc);
