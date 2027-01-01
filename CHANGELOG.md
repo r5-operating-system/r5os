@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Drawing: a picture that is drawn smaller keeps its alpha (#6433)
+
+- **Problem:** `DrawBitmap()` with `B_OP_COPY` and `B_FILTER_BITMAP_BILINEAR` into a `B_RGBA32` bitmap left the alpha at what it was, mostly 0. The picture was there, but nobody saw it when the bitmap was drawn on the screen. Without the filter, and at the same size, the alpha was copied.
+- **Cause:** the scaler for `B_OP_COPY` in `DrawBitmapBilinear.h` wrote blue, green and red, and never the fourth byte. Haiku has the same code.
+- **What changed:** all its versions (SSE2, the plain one and the one for 1.5, 2, 2.5 and 3 times) scale the alpha too. It is rounded, so that opaque stays 255. The colours are computed as before.
+- This is the path without a GPU. The hand-written MMX code for 32-bit x86 isn't changed.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.

@@ -27,6 +27,20 @@ extern "C" {
 extern uint32 gSIMDFlags;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	An alpha value from \a sum, the values times their weights in both
+	directions. Those add up to 255 * 255.
+*/
+static inline uint8
+r5_bilinear_alpha(uint32 sum)
+{
+	return (sum + 32512) / 65025;
+}
+// SPDX-SnippetEnd
+
+
 #if defined(__x86_64__)
 struct r5_filter_info {
 	uint16	index;
@@ -72,6 +86,17 @@ r5_bilinear_xloop_sse2(const uint8* src, uint8* dst, const r5_filter_info* weigh
 			bottomSum = _mm_madd_epi16(
 				_mm_unpacklo_epi16(bottomLeft, bottomRight), scale);
 		}
+
+		// The alpha is the fourth: a bitmap with an alpha channel keeps it
+		// (#6433). The weights add up to 255, so the colours come out one or
+		// two lower; what is opaque has to stay opaque.
+		const uint32 alphaTop
+			= (uint32)_mm_cvtsi128_si32(_mm_srli_si128(sum, 12));
+		const uint32 alphaBottom
+			= (uint32)_mm_cvtsi128_si32(_mm_srli_si128(bottomSum, 12));
+		dst[3] = sourceHeight > 1
+			? r5_bilinear_alpha(alphaTop * wTop + alphaBottom * wBottom)
+			: r5_bilinear_alpha(alphaTop * 255);
 
 		uint32 channel[3];
 		for (int i = 0; i < 3; i++) {
@@ -185,6 +210,14 @@ struct ColorTypeRgb {
 	Interpolate(uint32* t, const uint8* s, uint32 sourceBytesPerRow,
 		uint16 wLeft, uint16 wTop, uint16 wRight, uint16 wBottom)
 	{
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const uint8* bottom = s + sourceBytesPerRow;
+		t[3] = r5_bilinear_alpha((s[3] * wLeft + s[7] * wRight) * wTop
+			+ (bottom[3] * wLeft + bottom[7] * wRight) * wBottom);
+		// SPDX-SnippetEnd
+
 		// left and right of top row
 		t[0] = (s[0] * wLeft + s[4] * wRight) * wTop;
 		t[1] = (s[1] * wLeft + s[5] * wRight) * wTop;
@@ -208,6 +241,11 @@ struct ColorTypeRgb {
 		t[0] = (s[0] * wTop + sBottom[0] * wBottom) >> 8;
 		t[1] = (s[1] * wTop + sBottom[1] * wBottom) >> 8;
 		t[2] = (s[2] * wTop + sBottom[2] * wBottom) >> 8;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		t[3] = r5_bilinear_alpha((s[3] * wTop + sBottom[3] * wBottom) * 255);
+		// SPDX-SnippetEnd
 	}
 
 	static void
@@ -217,6 +255,11 @@ struct ColorTypeRgb {
 		t[0] = (s[0] * wLeft + s[4] * wRight) >> 8;
 		t[1] = (s[1] * wLeft + s[5] * wRight) >> 8;
 		t[2] = (s[2] * wLeft + s[6] * wRight) >> 8;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		t[3] = r5_bilinear_alpha((s[3] * wLeft + s[7] * wRight) * 255);
+		// SPDX-SnippetEnd
 	}
 };
 
@@ -275,6 +318,11 @@ struct DrawModeCopy {
 		d[0] = t[0];
 		d[1] = t[1];
 		d[2] = t[2];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		d[3] = t[3];
+		// SPDX-SnippetEnd
 		d += 4;
 	}
 };
@@ -437,6 +485,12 @@ struct BilinearLowFilterRatio :
 						d[0] = (s[0] * wLeft + s[4] * wRight) >> 8;
 						d[1] = (s[1] * wLeft + s[5] * wRight) >> 8;
 						d[2] = (s[2] * wLeft + s[6] * wRight) >> 8;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						d[3] = r5_bilinear_alpha(
+							(s[3] * wLeft + s[7] * wRight) * 255);
+						// SPDX-SnippetEnd
 					}
 					d += 4;
 				}
@@ -453,6 +507,12 @@ struct BilinearLowFilterRatio :
 							>> 8;
 						d[2] = (s[2] * wTop + sBottom[2] * wBottom)
 							>> 8;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						d[3] = r5_bilinear_alpha(
+							(s[3] * wTop + sBottom[3] * wBottom) * 255);
+						// SPDX-SnippetEnd
 					} else {
 						// calculate the weighted sum of all four
 						// interpolated pixels
@@ -465,6 +525,16 @@ struct BilinearLowFilterRatio :
 							* wTop;
 						uint32 t2 = (s[2] * wLeft + s[6] * wRight)
 							* wTop;
+
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						const uint8* bottom = s + fSourceBytesPerRow;
+						d[3] = r5_bilinear_alpha(
+							(s[3] * wLeft + s[7] * wRight) * wTop
+							+ (bottom[3] * wLeft + bottom[7] * wRight)
+								* wBottom);
+						// SPDX-SnippetEnd
 
 						// left and right of bottom row
 						s += fSourceBytesPerRow;
@@ -530,6 +600,12 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 				d[0] = (s[0] * wTop + sBottom[0] * wBottom) >> 8;
 				d[1] = (s[1] * wTop + sBottom[1] * wBottom) >> 8;
 				d[2] = (s[2] * wTop + sBottom[2] * wBottom) >> 8;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				d[3] = r5_bilinear_alpha(
+					(s[3] * wTop + sBottom[3] * wBottom) * 255);
+				// SPDX-SnippetEnd
 			}
 
 			fDestination += fDestinationBytesPerRow;
@@ -549,6 +625,12 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 				d[0] = (s[0] * wLeft + s[4] * wRight) >> 8;
 				d[1] = (s[1] * wLeft + s[5] * wRight) >> 8;
 				d[2] = (s[2] * wLeft + s[6] * wRight) >> 8;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				d[3] = r5_bilinear_alpha(
+					(s[3] * wLeft + s[7] * wRight) * 255);
+				// SPDX-SnippetEnd
 				d += 4;
 			}
 		}
