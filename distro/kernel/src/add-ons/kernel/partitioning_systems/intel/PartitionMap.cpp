@@ -557,7 +557,14 @@ PrimaryPartition::GetPartitionDescriptor(partition_descriptor* descriptor) const
 		memset(descriptor, 0, sizeof(partition_descriptor));
 	} else {
 		descriptor->start = Offset() / BlockSize();
-		descriptor->size = Size() / BlockSize();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The protective partition of a GUID partition map covers the whole
+		// disk. UEFI wants the largest number when that does not fit.
+		const off_t blocks = Size() / BlockSize();
+		descriptor->size = blocks > (off_t)UINT32_MAX ? UINT32_MAX : blocks;
+		// SPDX-SnippetEnd
 		descriptor->type = Type();
 		descriptor->active = Active() ? 0x80 : 0x00;
 		descriptor->begin.SetUnused();

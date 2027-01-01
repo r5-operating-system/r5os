@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Disks over 2 TiB get a right protective partition table (#5875)
+
+- **Problem:** a GUID partition map starts with a small old partition table that covers the whole disk, so that old programs leave the disk alone. Its size has 32 bits. On a disk over 2 TiB only the low 32 bits were written, so on a disk of 3 TiB it covered about 1 TiB.
+- **What changed:** the size is `0xFFFFFFFF` when it does not fit, as UEFI asks.
+- When the first sector can't be written, making the partition map stops there and says so. The result of that write was ignored, while the sector also holds the code that starts R5 on a BIOS computer.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
