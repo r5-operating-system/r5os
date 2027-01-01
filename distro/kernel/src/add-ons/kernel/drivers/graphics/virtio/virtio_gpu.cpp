@@ -703,6 +703,13 @@ virtio_gpu_open(void* _info, const char* path, int openMode, void** _cookie)
 
 error:
 	for (int i = 0; i < VIRTIO_GPU_MAX_SCANOUTS; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only the screens that are on have one
+		if (info->displayInfo[i] == NULL)
+			continue;
+		// SPDX-SnippetEnd
 		delete_area(info->displayInfo[i]->framebufferArea);
 		info->displayInfo[i]->framebufferArea = -1;
 	}
@@ -748,6 +755,13 @@ virtio_gpu_free(void* cookie)
 	frame_buffer_update(0, 0, 0, 0, 0);
 	// SPDX-SnippetEnd
 	for (int i = 0; i < VIRTIO_GPU_MAX_SCANOUTS; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only the screens that are on have one
+		if (info->displayInfo[i] == NULL)
+			continue;
+		// SPDX-SnippetEnd
 		delete_area(info->displayInfo[i]->framebufferArea);
 		info->displayInfo[i]->framebufferArea = -1;
 	}
