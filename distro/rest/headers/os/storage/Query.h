@@ -89,7 +89,11 @@ private:
 								bool deleteOnError);
 			status_t		_SetPredicate(const char* expression);
 			status_t		_EvaluateStack();
-			void			_ParseDates(BString& parsedPredicate);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_ParseDates(BString& parsedPredicate);
+			// SPDX-SnippetEnd
 
 	// FBC
 	virtual	void			_QwertyQuery1();

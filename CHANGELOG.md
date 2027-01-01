@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Find: "2 minutes ago" works, and a date that can't be read no longer finds everything (#6658)
+
+- **Problem:** a search such as `last_modified>=%2 minutes ago%` found every file on the disk. R5 did not know "ago", got -1 for the date, and every file is newer than -1. A `%` without a second one made the program that searches hang.
+- **What changed:** `parsedate()` knows "ago" after an amount ("2 minutes ago", "1 hour 30 minutes ago"); "1 day ago" is "-1 day", so it starts at midnight.
+- `BQuery::Fetch()` returns `B_BAD_VALUE` for a date it can't read. A single `%` is an ordinary character, and so is a character after a backslash.
+- The date was passed on with the closing `%` behind it. With that, `%2026-12-31%` could not be read either.
+
 ## 2027-01-01 - fatfixname starts (#5949)
 
 - **Problem:** the tool that repairs wrongly encoded file names on a FAT disk needed `libkernelland_emu.so`. That is a library for Haiku's kernel tests and it is not in the image, so the tool did not start.

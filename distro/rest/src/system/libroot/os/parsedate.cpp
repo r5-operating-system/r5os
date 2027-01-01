@@ -468,6 +468,11 @@ struct parsed_element {
 	void Adopt(const known_identifier& identifier);
 	void AdoptUnit(const known_identifier& identifier);
 	bool IsNextLastThis();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool IsAmount();
+	// SPDX-SnippetEnd
 };
 
 
@@ -512,6 +517,19 @@ parsed_element::IsNextLastThis()
 		&& (modifier == MODIFY_NEXT || modifier == MODIFY_LAST
 			|| modifier == MODIFY_THIS);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether this is an amount of time without a sign, like "2 minutes". */
+inline bool
+parsed_element::IsAmount()
+{
+	return type == TYPE_UNIT && value_type == VALUE_NUMERICAL
+		&& (flags & FLAG_RELATIVE) != 0 && modifier == MODIFY_NONE;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -620,6 +638,23 @@ preparseDate(const char* dateString, parsed_element* elements)
 
 			// compare with known strings
 			// ToDo: should understand other languages as well...
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (length == 3 && strncasecmp(string, "ago", length) == 0) {
+				// "2 minutes ago" is "-2 minutes"; this counts for all amounts
+				// before it, as in "1 hour 30 minutes ago"
+				if (index == 0)
+					return B_ERROR;
+				for (int32 i = 0; i < index; i++) {
+					if (!elements[i].IsAmount())
+						return B_ERROR;
+					elements[i].modifier = MODIFY_MINUS;
+				}
+				continue;
+			}
+			// SPDX-SnippetEnd
 
 			const known_identifier* identifier = kIdentifiers;
 			for (; identifier->string; identifier++) {
@@ -921,7 +956,12 @@ parsedate_etc(const char* dateString, time_t now, int* _flags)
 {
 	// preparse date string so that it can be easily compared to our formats
 
-	parsed_element elements[MAX_ELEMENTS];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// one more for the element that marks the end
+	parsed_element elements[MAX_ELEMENTS + 1];
+	// SPDX-SnippetEnd
 
 	if (preparseDate(dateString, elements) < B_OK) {
 		*_flags = PARSEDATE_INVALID_DATE;
