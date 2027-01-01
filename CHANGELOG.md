@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Build: a pull request with a new compiler warning is pointed out (#5551, step 1)
+
+- **What is new:** GitHub's compile check now fails when a line that a pull request adds or changes gives a compiler warning, and marks that line (`scripts/ci/new-warnings.py`). The about 2200 warnings of Haiku's own code stay as they are.
+- **A copied Haiku file:** a line that Haiku's own file has too does not count. So a file can still be copied to `distro/` first.
+- **Limits:** a warning that the change causes on a line it does not touch is not found, and GitHub gives no lines for a file with a very large change. The compile check is not a required check.
+- **Tested:** the script's own test (`--test`), which the check also runs each time, and the script on real build logs.
+
 ## 2027-01-01 - Printing: brightness, contrast and saturation for Epson printers (#5105)
 
 - **What changed:** the print window of the Epson Inkjet driver has three sliders, from -50 to 50, with 0 in the middle (`EpsonInkjetCap.cpp`). The printer does the work: R5 passes the three numbers on with the job (`EscprJob.c`).
