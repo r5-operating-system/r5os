@@ -76,7 +76,7 @@ sum_bytes(const uint8* base, uint32 size)
 }
 
 
-/* The PCI ids live in the radeon_hd device table in driver.cpp.
+/* The PCI ids live in the radeon_hd device table, radeon_hd_devices.h.
  * 15e7, 1636, 1638 and 164c (Lucienne) are RADEON_RENOIR there. */
 static bool
 known_gc93(radeon_info* info)

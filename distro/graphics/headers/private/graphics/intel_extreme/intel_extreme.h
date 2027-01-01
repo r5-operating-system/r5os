@@ -262,6 +262,25 @@ struct DeviceType {
 		// Generation 0 means something is wrong :-)
 		return 0;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// What a program shows. NULL for Broadwell and from Skylake on: the list of PCI
+	// devices has a name for each of those.
+	const char* CardName() const
+	{
+		if (InFamily(INTEL_FAMILY_8xx))
+			return "Intel Extreme";
+		if (InFamily(INTEL_FAMILY_9xx))
+			return "Intel GMA";
+		if (InFamily(INTEL_FAMILY_SOC0) && !InGroup(INTEL_GROUP_BDW))
+			return "Intel Atom";
+		if (InFamily(INTEL_FAMILY_SER5))
+			return "Intel HD/Iris";
+		return NULL;
+	}
+// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
@@ -518,6 +537,11 @@ struct intel_shared_info {
 	bool			internal_crt_support;
 	uint32			device_config_count;
 	child_device_config device_configs[10];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint16			pci_device_id;
+// SPDX-SnippetEnd
 };
 
 enum pipe_index {

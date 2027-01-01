@@ -25,10 +25,11 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADD_ONS = "distro/graphics/src/add-ons/kernel/"
+HEADERS = "distro/graphics/headers/private/graphics/"
 HEADER = "distro/graphics/headers/private/r5gpu/r5_gpu_cards.h"
-SCREEN = ADD_ONS + "drivers/graphics/intel_extreme/driver.cpp"
+SCREEN = HEADERS + "intel_extreme/intel_extreme_devices.h"
 GART = ADD_ONS + "busses/agp_gart/intel_gart.cpp"
-RADEON = ADD_ONS + "drivers/graphics/radeon_hd/driver.cpp"
+RADEON = HEADERS + "radeon_hd/radeon_hd_devices.h"
 AMD = "drivers/gpu/drm/amd/amdgpu/"
 I915 = "drivers/gpu/drm/i915/i915_pci.c"
 NUMBERS = "include/drm/intel/pciids.h"
