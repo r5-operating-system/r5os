@@ -6,6 +6,11 @@
 
 #include <new>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#include <frame_buffer_console.h>
+// SPDX-SnippetEnd
 #include <graphic_driver.h>
 
 #include <lock.h>
@@ -736,6 +741,12 @@ virtio_gpu_free(void* cookie)
 	wait_for_thread(info->updateThread, &result);
 	info->updateThread = -1;
 	virtio_gpu_drain_queues(info);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	// the kernel console may still write to the picture app_server gave it
+	frame_buffer_update(0, 0, 0, 0, 0);
+	// SPDX-SnippetEnd
 	for (int i = 0; i < VIRTIO_GPU_MAX_SCANOUTS; i++) {
 		delete_area(info->displayInfo[i]->framebufferArea);
 		info->displayInfo[i]->framebufferArea = -1;

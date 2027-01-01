@@ -667,8 +667,16 @@ console_open(const char *name, uint32 flags, void **cookie)
 	*cookie = &sConsole;
 
 	status_t status = get_module(sConsole.module_name, (module_info **)&sConsole.module);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK)
 		sConsole.module->clear(0x0f);
+	else {
+		// nobody has it open now, so it can be tried again
+		atomic_and(&sOpenMask, ~1);
+	}
+	// SPDX-SnippetEnd
 
 	return status;
 }

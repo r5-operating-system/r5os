@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - The text console no longer writes to a picture that is gone (#6502)
+
+- **Problem:** app_server gives the kernel's text console the address of its picture. After a crash of app_server the graphics driver removed that picture and did not tell the console. `consoled` then wrote to the old address. That ends in the kernel debugger, which writes to the same address, so the computer hangs without a line in the syslog.
+- **What changed:** `radeon_hd`, `intel_extreme` and `virtio_gpu` tell the console before the picture goes. The console gets the firmware's picture back, if there is one. The console takes its lock while it writes, so the picture cannot be replaced halfway. The kernel debugger does not wait for that lock. The console also checks its size again, as the next picture can be smaller.
+- **Also:** a console that could not be opened once, as there was no picture, can be opened again later.
+- **Ported from** RenkuOS #2503 (DruSatori). In `intel_extreme` the console is told earlier than there, before the memory of the picture is freed.
+- **Limits:** the hang was not made to happen in R5.
+
 ## 2027-01-01 - Test sticks: HDR on a computer with AMD graphics
 
 - **Problem:** there was no stick that asks whether HDR for the desktop works on a real screen.
