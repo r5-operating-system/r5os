@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - The medium no longer carries an old compiler (#6609)
+
+- **Problem:** the installation medium had a folder `_packages_` with GCC 13.3, binutils, the autotools and development files, more than 100 MB. R5's installer does not copy it and `pkgman` does not look there, so nobody could use them.
+- **What changed:** `distro/UserBuildConfig` asks for `DevelopmentMin` in place of `Development`. `haiku_devel`, `makefile_engine`, `make` and `mkdepend` stay part of R5.
+- **For programmers:** `pkgman install gcc` gets GCC 15.3 from HaikuPorts, as before.
+
 ## 2027-01-01 - HaikuDepot is not in R5 any more (#4576)
 
 - **Why:** Appsolutely does the same work, and since #6675 it also opens a package file. HaikuDepot never worked well on R5 (#5249) and had no menu item since Alpha 1. The owner chose to take it out.
