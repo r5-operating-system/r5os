@@ -198,6 +198,20 @@ InstallPackageAction::ApprovedRemovals() const
 {
 	return fApprovedRemovals;
 }
+
+
+void
+InstallPackageAction::SetPackageFile(const PackageInfoRef& package)
+{
+	fPackageFile = package;
+}
+
+
+const PackageInfoRef&
+InstallPackageAction::PackageFile() const
+{
+	return fPackageFile;
+}
 // SPDX-SnippetEnd
 
 
