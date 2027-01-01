@@ -209,10 +209,16 @@ ShareItem::DrawItem(BView* owner, BRect frame, bool complete)
 		BPoint(frame.left + spacing, top + fBaseline));
 
 	owner->SetFont(&font);
-	if (fFailed)
-		owner->SetHighColor(ui_color(B_FAILURE_COLOR));
-	else
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fFailed)
 		owner->SetHighColor(mix_color(text, background, 96));
+	else {
+		// red is hard to read on the color of a selected row
+		owner->SetHighColor(IsSelected() ? text : ui_color(B_FAILURE_COLOR));
+	}
+	// SPDX-SnippetEnd
 	owner->DrawString(fState.String(),
 		BPoint(frame.right - spacing - stateWidth, top + fBaseline));
 
