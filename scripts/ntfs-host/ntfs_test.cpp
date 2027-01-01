@@ -1594,6 +1594,35 @@ test_reserved()
 	CHECK(remove_entry(dir, "file") == B_OK);
 	evict_all();
 
+	// the same for a file that has a hole already
+	make_file(dir, "file", "data");
+	file = open_file(dir, "file");
+	sKeepUnsaved = true;
+	offset = 20 * 1024 * 1024;
+	CHECK(sVolume.ops->read_fs_info(&sVolume, &before) == B_OK);
+	do {
+		size = chunk.size();
+		status = file.vnode->ops->write(&sVolume, file.vnode, file.cookie, offset,
+			chunk.data(), &size);
+		if (status == B_OK)
+			offset += size;
+	} while (status == B_OK && offset < 1024 * 1024 * 1024);
+	CHECK(status == -ENOSPC);
+	CHECK(offset - 20 * 1024 * 1024 <= before.free_blocks * before.block_size);
+	sKeepUnsaved = false;
+	CHECK(file.vnode->ops->fsync(&sVolume, file.vnode, false) == B_OK);
+	size = sizeof(text);
+	CHECK(file.vnode->ops->read(&sVolume, file.vnode, file.cookie, offset - 16,
+		text, &size) == B_OK && size == 16 && text[15] == 'x');
+	size = sizeof(text);
+	CHECK(file.vnode->ops->read(&sVolume, file.vnode, file.cookie,
+		10 * 1024 * 1024, text, &size) == B_OK && size == 16 && text[0] == 0);
+	close_file(file);
+	evict_all();
+	CHECK(remove_entry(dir, "file") == B_OK);
+	evict_all();
+	CHECK(sVolume.ops->read_fs_info(&sVolume, &before) == B_OK);
+
 	// a hole stays a hole, and is empty
 	make_file(dir, "file", "data");
 	file = open_file(dir, "file");

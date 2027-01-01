@@ -1676,9 +1676,8 @@ fs_read(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 static status_t
 extend_for_write(ntfs_attr* na, off_t pos, off_t end)
 {
-	// A compressed or sparse file gets its clusters when it is written.
-	if ((na->data_flags & (ATTR_COMPRESSION_MASK | ATTR_IS_SPARSE
-			| ATTR_IS_ENCRYPTED)) != 0) {
+	// A compressed file gets its clusters when it is written.
+	if ((na->data_flags & (ATTR_COMPRESSION_MASK | ATTR_IS_ENCRYPTED)) != 0) {
 		return ntfs_attr_truncate(na, end) == 0 ? B_OK : ntfs_error(-1);
 	}
 
