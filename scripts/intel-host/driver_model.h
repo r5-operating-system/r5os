@@ -475,6 +475,14 @@ put_module(const char*)
 }
 
 
+/* The kernel's console, which this test does not have. */
+extern "C" status_t
+frame_buffer_update(addr_t, int32, int32, int32, int32)
+{
+	return B_OK;
+}
+
+
 /* ---- areas, semaphores, the interrupt vector ---- */
 
 static std::map<area_id, void*> gAreas;
