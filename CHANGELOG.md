@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - AirPlay: the name is on the network only while a device can connect (#6534)
+
+- **Problem:** the computer showed its AirPlay name while nobody was signed in or the screen was locked. A phone that chose it got no connection.
+- **What changed:** `airplay_server` has a port named "r5 airplay listens" as long as its network port is open. `net_server` looks for it every second. Without that port it takes AirPlay's names back (the same records with no time left, RFC 6762 section 10.1) and no longer answers questions about them. The port goes by itself when the server stops or the person logs out.
+- **Not changed:** the `.local` name of the computer, SSH and FTP stay on the network, as they work without anybody signed in.
+- **Limits:** it can take a second before the name comes or goes.
+- **Tested:** both files compile. Not tried with a phone.
+
 ## 2027-01-01 - Test sticks: HDR on a computer with AMD graphics
 
 - **Problem:** there was no stick that asks whether HDR for the desktop works on a real screen.
