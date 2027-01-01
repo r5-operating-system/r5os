@@ -39,7 +39,20 @@ enum {
 	MSG_STORE_SEARCH_OPEN		= 'SSop',
 		// Return in the search field: open the chosen (or first) result
 	MSG_STORE_SOURCES			= 'SSou',
-	MSG_STORE_REFRESH			= 'SRef'
+	MSG_STORE_REFRESH			= 'SRef',
+
+	// Reviews on R5's review server, only while there is one.
+	MSG_STORE_WRITE_REVIEW		= 'SRwr',
+		// a new one or the person's own again
+	MSG_STORE_REMOVE_REVIEW		= 'SRrm',
+	MSG_STORE_REPORT_REVIEW		= 'SRrp',
+		// "code" the review's, "nickname" who wrote it
+	MSG_STORE_REVIEW_CHANGED	= 'SRch',
+	MSG_STORE_ACCOUNT			= 'SAcc',
+	MSG_STORE_SIGN_IN			= 'SAsi',
+	MSG_STORE_SIGNED_IN			= 'SAin',
+	MSG_STORE_SIGNED_OUT		= 'SAou',
+	MSG_STORE_SHOW_TERMS		= 'SAte'
 };
 
 
