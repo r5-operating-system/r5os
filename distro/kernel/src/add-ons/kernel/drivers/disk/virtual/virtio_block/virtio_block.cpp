@@ -321,9 +321,10 @@ virtio_block_flush(virtio_block_driver_info* info)
 		return B_IO_ERROR;
 	}
 
-	if (*ack == VIRTIO_BLK_S_OK)
+	const uint8 answer = *ack;
+	if (answer == VIRTIO_BLK_S_OK)
 		return B_OK;
-	return *ack == VIRTIO_BLK_S_UNSUPP ? B_NOT_SUPPORTED : B_IO_ERROR;
+	return answer == VIRTIO_BLK_S_UNSUPP ? B_NOT_SUPPORTED : B_IO_ERROR;
 }
 // SPDX-SnippetEnd
 
