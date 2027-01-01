@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Virtual machines: a virtio 1 device hears what R5 accepted (#5936)
+
+- **Problem:** the driver wrote its choice of features to `device_feature`, which can only be read. The place for it is `driver_feature`. So a virtio 1 device never heard which features R5 uses. Haiku has the same code.
+- **What changed:** the choice goes to the right place. A ring that is smaller than the device proposed is now told to the device as well.
+- It is about devices with a PCI ID of 0x1040 or higher. The older kind, which QEMU uses for a disk and a network card, did not have this.
+
 ## 2027-01-01 - The changelog of December had entries two and three times (#6556)
 
 - **Problem:** merges of long-lived branches put blocks of old entries back in `CHANGELOG.md`, and the weekly script then moved them to the archive again. Week 50 had 987 entries, of which 338 are different ones.
