@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Tracker: Find says when files can be missing (#6257)
+
+- **Problem:** when a disk gives an error halfway a search, the list was just shorter. Programs can see that since #6285, but Tracker's Find window did not show it.
+- **What changed:** a note above the list says "The search stopped early. Some files may be missing." (owner's choice). `QueryEntryListCollection` remembers that a volume gave an error and still searches the other volumes. The note goes when the search is done again and reaches its end.
+- **Limits:** a volume that refuses the search at the start is still left out without a note.
+
 ## 2027-01-01 - Key store: one question for reading and saving (#6429)
 
 - **Problem:** signing in to an online account for the first time gave two questions, one after the other: may the program get keys, and may it add one.
