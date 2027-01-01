@@ -618,9 +618,13 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 			bilinear_scale_xloop_mmxsse(src, fDestination, fWeightsX, xIndexL,
 				xIndexMax, wTop, fSourceBytesPerRow);
 #elif defined(__x86_64__)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			r5_bilinear_xloop_sse2(src, fDestination,
 				(const r5_filter_info*)fWeightsX, xIndexL, xIndexMax, wTop,
 				fSourceBytesPerRow, fSource->height(), fOpaque);
+			// SPDX-SnippetEnd
 #endif
 			// increase pointer by processed pixels
 			d += (xIndexMax - xIndexL + 1) * 4;
@@ -685,10 +689,17 @@ struct BilinearSimd : DrawBitmapBilinearOptimized<BilinearSimd> {
 
 template<class ColorType, class DrawMode>
 struct DrawBitmapBilinear {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the fourth byte of the bitmap is not alpha (B_RGB32)
+	bool	fOpaque = false;
+	// SPDX-SnippetEnd
+
 	void
 	Draw(const Painter* painter, PainterAggInterface& aggInterface,
 		agg::rendering_buffer& bitmap, BPoint offset,
-		double scaleX, double scaleY, BRect destinationRect, bool opaque = false)
+		double scaleX, double scaleY, BRect destinationRect)
 	{
 		//bigtime_t now = system_time();
 		uint32 dstWidth = destinationRect.IntegerWidth() + 1;
@@ -821,7 +832,7 @@ struct DrawBitmapBilinear {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				bilinearPainter.fOpaque = fOpaque ? 255 : 0;
 				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect, &bitmap,
 					filterData);
@@ -834,7 +845,7 @@ struct DrawBitmapBilinear {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				bilinearPainter.fOpaque = fOpaque ? 255 : 0;
 				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect,
 					&bitmap, filterData);
@@ -848,7 +859,7 @@ struct DrawBitmapBilinear {
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				bilinearPainter.fOpaque = opaque ? 255 : 0;
+				bilinearPainter.fOpaque = fOpaque ? 255 : 0;
 				// SPDX-SnippetEnd
 				bilinearPainter.Draw(aggInterface, destinationRect, &bitmap,
 					filterData);

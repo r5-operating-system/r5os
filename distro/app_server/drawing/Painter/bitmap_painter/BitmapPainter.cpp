@@ -146,10 +146,10 @@ Painter::BitmapPainter::Draw(const BRect& sourceRect,
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
 				// the fourth byte of B_RGB32 is not alpha (#6433)
-				drawBilinear.Draw(fPainter, fPainter->fInternal,
-					fBitmap, fOffset, fScaleX, fScaleY, fDestinationRect,
-					fColorSpace == B_RGB32);
+				drawBilinear.fOpaque = fColorSpace == B_RGB32;
 				// SPDX-SnippetEnd
+				drawBilinear.Draw(fPainter, fPainter->fInternal,
+					fBitmap, fOffset, fScaleX, fScaleY, fDestinationRect);
 			} else {
 				DrawBitmapNearestNeighborCopy::Draw(fPainter, fPainter->fInternal,
 					fBitmap, fOffset, fScaleX, fScaleY, fDestinationRect);
