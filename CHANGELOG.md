@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Appsolutely: the owner's design choices are in the repository (#5732)
+
+- **Problem:** the store was built from the design in #5732, and its code names choices such as L17 and P3 and a mockup. That pull request was never merged, so neither was in `main`.
+- **What changed:** `docs/design/APPSOLUTELY.md` has the choices, and `docs/design/appsolutely/` has the mockup with its pictures. Two comments in `HaikuDepot.rdef` point to where the icons are now. The pictures of the finished pages, the directions that were not chosen and the research stay in #5732.
+
 ## 2027-01-01 - Godot: a project file has its own icon (#5592)
 
 - **What changed:** `project.godot` shows Haiku's empty sheet with Godot's logo on it in Tracker (owner's choice), in place of the sheet without a picture. `scripts/generate-godot-icon.py` writes it into `distro/godot/x-godot-project.rdef`, from the same board as the program icon.
