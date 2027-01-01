@@ -53,6 +53,12 @@ struct GlobalFontManager::font_directory {
 	uid_t		user;
 	gid_t		group;
 	bool		scanned;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool		hasHiddenStyles;
+		// a font in here has the names of one that is installed elsewhere
+	// SPDX-SnippetEnd
 	BObjectList<FontStyle> styles;
 
 	FontStyle* FindStyle(const node_ref& nodeRef) const;
@@ -481,6 +487,22 @@ GlobalFontManager::_RemoveStyle(font_directory& directory, FontStyle* style)
 	directory.styles.RemoveItem(style);
 
 	_RemoveFont(style->Family()->ID(), style->ID());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file with the same family and style may have been hidden by this one.
+	// The next scan adds it; a font that is there already is left alone.
+	for (int32 i = fDirectories.CountItems(); i-- > 0;) {
+		font_directory* other = fDirectories.ItemAt(i);
+		if (!other->hasHiddenStyles)
+			continue;
+
+		other->hasHiddenStyles = false;
+		other->scanned = false;
+		fScanned = false;
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -757,6 +779,18 @@ GlobalFontManager::_AddFont(font_directory& directory, BEntry& entry)
 			if (error != 0)
 				return B_ERROR;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Another file can already have a style with these names. This one
+			// stays hidden, until _RemoveStyle() looks for it (#3847).
+			FontFamily* family = _FindFamily(face->family_name);
+			if (family != NULL && family->HasStyle(face->style_name)
+				&& family->GetStyle(face->style_name)->NodeRef() != nodeRef) {
+				directory.hasHiddenStyles = true;
+			}
+			// SPDX-SnippetEnd
+
 			uint16 familyID, styleID;
 			status = FontManager::_AddFont(face, nodeRef, path.Path(), familyID, styleID);
 			if (status == B_NAME_IN_USE) {
@@ -797,7 +831,12 @@ GlobalFontManager::_RemoveDirectory(font_directory* directory)
 
 	fDirectories.RemoveItem(directory, false);
 
-	// TODO: remove styles from this directory!
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (FontStyle* style = directory->styles.LastItem())
+		_RemoveStyle(*directory, style);
+	// SPDX-SnippetEnd
 
 	watch_node(&directory->directory, B_STOP_WATCHING, this);
 	delete directory;
@@ -850,6 +889,11 @@ GlobalFontManager::_AddPath(BEntry& entry, font_directory** _newDirectory)
 	directory->user = stat.st_uid;
 	directory->group = stat.st_gid;
 	directory->scanned = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	directory->hasHiddenStyles = false;
+	// SPDX-SnippetEnd
 
 	status = watch_node(&nodeRef, B_WATCH_DIRECTORY, this);
 	if (status != B_OK) {
