@@ -26,8 +26,6 @@ NOT_INSTALLED = {
         "only for scripts/exfat-write-test.sh",
     "src/bin/Jamfile":
         "installed, and other apply scripts add their programs to it",
-    "src/kits/package/hpkg/PackageFileHeapAccessorBase.cpp":
-        "never built, has to be measured first (#6212)",
 }
 
 
