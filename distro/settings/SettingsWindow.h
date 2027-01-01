@@ -80,6 +80,7 @@ private:
 			void				_ReloadIcons();
 			void				_ApplySizes();
 			void				_FitOnScreen();
+			void				_FollowText();
 
 			SettingsManager*	fManager;
 			SettingsStorage*	fStorage;
@@ -110,6 +111,11 @@ private:
 			BGroupLayout*		fListLayout;
 			BGroupLayout*		fPageLayout;
 			BGroupLayout*		fButtonsLayout;
+			// How much larger than 12 points the text is, and the width of
+			// the list for that.
+			float				fGrowth;
+			float				fListWidth;
+			BView*				fListFrame;
 			// The size the window has where there is room for it, and the
 			// one _FitOnScreen() gave it.
 			BSize				fWantedSize;
