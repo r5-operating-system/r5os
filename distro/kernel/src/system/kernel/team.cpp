@@ -2728,8 +2728,10 @@ wait_for_child(pid_t child, uint32 flags, siginfo_t& _info,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// a child that is dead and waited for has no second entry to look for
-		if ((child > 0 && foundEntry.state == JOB_CONTROL_STATE_DEAD)
+		// A child that is dead and waited for has no second entry to look for,
+		// unless WNOWAIT left the first one.
+		if ((child > 0 && foundEntry.state == JOB_CONTROL_STATE_DEAD
+				&& (flags & WNOWAIT) == 0)
 			|| get_job_control_entry(team, child, flags) == NULL) {
 			team->RemovePendingSignals(SIGNAL_TO_MASK(SIGCHLD));
 		}
