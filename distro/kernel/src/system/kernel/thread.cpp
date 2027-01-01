@@ -2363,12 +2363,12 @@ thread_exit(void)
 				// those whose parent is gone: a few are enough.
 				const uint32 maxDeadChildren = parent == kernelTeam
 					? MAX_DEAD_ORPHANS : MAX_DEAD_CHILDREN;
-				// SPDX-SnippetEnd
 				if (parent->dead_children.count > maxDeadChildren) {
 					death = parent->dead_children.entries.RemoveHead();
 					parent->dead_children.count--;
 				} else
 					death = NULL;
+				// SPDX-SnippetEnd
 			}
 
 			threadCreationLocker.Unlock();
