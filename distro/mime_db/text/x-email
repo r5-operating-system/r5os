@@ -13,11 +13,14 @@ resource(3, "META:EXTENS") message(234) {
 	"type" = "text/x-email"
 };
 
-// what a message starts with when it comes from a mail server, or is saved by
-// another mail program
+// A message starts with one of these fields and has a second one further down.
+// A page that WebPositive saves starts with "From: " too, but has no "To: ".
 resource(7, "META:SNIFF_RULE") #'CSTR' array {
-	"0.45 ( -i \"Return-Path: \" | \"Delivered-To: \" | \"Received: from \" | "
-	"\"Received: by \" | \"X-Mozilla-Status: \" )"
+	"0.45 [0]( -i \"Return-Path: \" | \"Delivered-To: \" | \"Received: \" | "
+	"\"From: \" | \"To: \" | \"Subject: \" | \"Date: \" | \"Message-ID: \" | "
+	"\"MIME-Version: \" | \"X-\" ) "
+	"[1:2048]( -i \"\\nTo: \" | \"\\nFrom: \" | \"\\nReceived: \" | "
+	"\"\\nDelivered-To: \" )"
 };
 // SPDX-SnippetEnd
 
