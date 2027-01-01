@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel - the system cannot be unmounted, not even by force (#3696)
+
+**Problem.** `unmount -f /boot/system` took the running system away. After that not even `ls` worked, and R5 could not shut down the normal way.
+
+**What changed.** The kernel answers "busy" for the system, the disk R5 started from and the root, also with force.
+
+**Limits.** A start disk that is pulled out is still handled as before.
+
+**Tested.** In QEMU, as root: `unmount -f /boot/system` and `unmount -f /boot` answer "Device/File/Resource busy", and the computer shuts down as usual. Without this change the system was gone and `ls` no longer worked.
+
 ## 2027-01-01 - pkgman - no question on screen with -y (#3751)
 
 **Problem.** `pkgman install -y` answers every question with yes, but still showed "Continue? [yes/no]" with the answer after it. In a script's log that looks as if somebody typed it.
