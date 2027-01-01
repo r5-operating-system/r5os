@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Terminal - a typed newline shows when a program asks for it (#3971)
+
+**Problem.** A program in Terminal that sets its own mode did not see a typed Enter on screen. R5's terminal driver left the newline out unless a special setting (`ECHONL`) was on, and Terminal turned that on for everybody. By POSIX it is the other way around: with `ECHO` every character shows, and `ECHONL` is for showing only the newline.
+
+**What changed.**
+
+- The driver follows POSIX for `ECHO` and `ECHONL`.
+- Terminal and the text console no longer turn on `ECHONL`. Otherwise the newline would show twice where a program turns `ECHO` off, such as a question for a password.
+
+**Limits.** The text console was only compiled, not tried.
+
+**Tested.** In QEMU, a test program read back what the driver writes for each setting: with echo, without, only the newline, and raw mode. All passed. Terminal itself works as before. An independent review of the code found nothing that has to change.
+
 ## 2027-01-01 - Discs - small files and folders on UDF discs open (#3897)
 
 **Problem.** On a UDF disc, a very small file or folder can be kept inside its own description instead of in a block of its own. R5 could not read those: such files gave an error and such folders looked empty.
