@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - HDR comes back after a workspace switch, and the second screen's mode is seen (#6625)
+
+- **Workspaces:** `Desktop::_SetCurrentWorkspaceConfiguration()` looks again at which screens are to be in HDR, also when a mode did not go in. Trying it had ended HDR.
+- **Second screen:** the loop over the changed screens shifted the bits and also the test for them (an old Haiku fault). A new mode on the second screen with another workspace was never seen: the windows and the picture stayed as they were for the old mode.
+- **Brightness:** a step of the slider takes the window lock for reading only, and no longer reads the settings of the graphics driver (`HDRScreen::GetLight()`). Only the last step, which is saved, still takes it for writing.
+
 ## 2027-01-01 - Spelling: the personal word list survives a full disk (#6518)
 
 - **Problem:** the list was emptied and then written again. When the disk was full, or the computer stopped in between, the words were gone.
