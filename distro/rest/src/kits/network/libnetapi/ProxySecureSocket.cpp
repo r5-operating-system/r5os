@@ -45,12 +45,12 @@ BProxySecureSocket::~BProxySecureSocket()
 }
 
 
-status_t
-BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
-{
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t
+BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
+{
 	return ConnectToHost(peer.HostName(), peer.Port(), timeout);
 }
 
@@ -59,7 +59,6 @@ status_t
 BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
 	bigtime_t timeout)
 {
-// SPDX-SnippetEnd
 	status_t status = InitCheck();
 	if (status != B_OK)
 		return status;
@@ -69,9 +68,6 @@ BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
 		return status;
 
 	BString connectRequest;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// an IPv6 address needs its brackets before a port, and only there
 	BString host(hostName);
 	if (host.StartsWith("[") && host.EndsWith("]"))
@@ -79,10 +75,6 @@ BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
 	const bool isIPv6 = host.FindFirst(':') >= 0;
 	connectRequest.SetToFormat("CONNECT %s%s%s:%d HTTP/1.0\r\n\r\n",
 		isIPv6 ? "[" : "", host.String(), isIPv6 ? "]" : "", port);
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS f3b0660967.
 	for (size_t offset = 0; offset < static_cast<size_t>(connectRequest.Length());) {
 		ssize_t written = BSocket::Write(connectRequest.String() + offset,
@@ -145,15 +137,11 @@ BProxySecureSocket::ConnectToHost(const char* hostName, uint16 port,
 
 	int httpStatus = (cursor[1] - '0') * 100 + (cursor[2] - '0') * 10
 		+ cursor[3] - '0';
-	// SPDX-SnippetEnd
 	if (httpStatus < 200 || httpStatus > 299)
 		return B_BAD_VALUE;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	return _SetupConnect(host.String());
-	// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
