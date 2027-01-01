@@ -13,6 +13,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - The ext2 tests run on GitHub too (#6535)
+
+- `quality-checks.yml` has a second job, "ext2 tests". The first one skips them, because its checkout has no `haiku/.../file_systems/ext2`, and it has too little time left for them.
+
 ## 2027-01-01 - Online accounts: a new account works at once after signing in (#6429)
 
 - **Problem:** the account was put in the list first and its token stored after that. A program such as Postan saw the account, asked for the token, did not find it and said "You have to sign in again."

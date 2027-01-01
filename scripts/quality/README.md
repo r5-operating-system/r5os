@@ -86,8 +86,8 @@ and UBSan and runs it:
   and `debugfs` reads the files back. The free blocks hold a pattern before the
   test starts, and none of it may be behind the end of a file in its last block.
   Skipped without `e2fsprogs`, or without
-  `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
-  workflow does not check that folder out yet, so there it is skipped.
+  `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. On GitHub
+  they run in a job of their own, next to the other tests.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
