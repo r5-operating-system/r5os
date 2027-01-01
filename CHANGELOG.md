@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - exFAT: writing to a file in many pieces waits less (#5504)
+
+- **Problem:** the data of a file goes past the block cache. That cache can still have changed blocks of a folder that was there before, so the driver told it to drop those before every write. Telling it waits for every block that is being written at that moment, and a file in many pieces needs one such call for each piece.
+- **What changed:** the volume remembers which clusters were in the block cache since it was mounted (`CachedClusters.h`). Every place that asks that cache for a block goes through it. The data path only calls `block_cache_discard()` for a cluster that is in there. A bit never goes back, and on a large volume some clusters share one (128 KiB of memory at most). Both only cost a call that was not needed.
+- **Another way that was looked at:** to drop the blocks when a folder gives its clusters back, as the issue proposed. Then every place that frees clusters has to do it right, also after an error. This way nothing else has to change.
+- **Tests:** `scripts/exfat-host/vfs` has a new test, `reuse-folder`. It fills the disk over the place of 40 removed folders and reads everything back. The disk of these tests now stops the run when file data goes below a block that is still in the cache. `driver_test` checks that a new volume needs no such call.
+
 ## 2027-01-01 - exFAT: the host test ends clean with a newer fsck (#6456)
 
 - **Problem:** `scripts/exfat-write-test.sh` stopped with exfatprogs 1.3.2. Two of its tests leave a folder that they damaged on purpose, and the newer `fsck.exfat` reports that. The large test also made too few files for a disk with 1 MiB clusters, so its folder never grew twice.

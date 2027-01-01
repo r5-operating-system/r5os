@@ -78,6 +78,17 @@ ssize_t utf16le_to_utf8(const uint16* source, size_t units, char* target,
 	size_t targetLength);
 
 inline void dprintf(const char*, ...) {}
+inline int32 atomic_get(int32* value) { return *value; }
+
+
+inline int32 atomic_or(int32* value, int32 bits)
+{
+	int32 old = *value;
+	*value |= bits;
+	return old;
+}
+
+
 inline int32 atomic_add(int32* value, int32 add)
 {
 	int32 old = *value;

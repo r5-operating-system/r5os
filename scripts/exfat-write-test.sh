@@ -21,7 +21,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cp -r "$STUBS/." "$WORK/"
 cp "$SRC/DirectoryIterator.cpp" "$SRC/DirectoryIterator.h" \
-	"$SRC/CachedBlock.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
+	"$SRC/CachedBlock.h" "$SRC/CachedClusters.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
 "$CXX" -std=c++17 -Wall -Werror -DEXFAT_HOST_TEST -I"$SRC" \
 	-c -o "$WORK/update.o" "$SRC/exfat_update.cpp"
 "$CXX" -std=c++17 -Wall -Werror -I"$WORK" -o "$WORK/driver_test" \

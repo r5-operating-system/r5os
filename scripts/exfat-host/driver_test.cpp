@@ -19,6 +19,7 @@
 static uint8 sDisk[256 * 512];
 static std::map<off_t, std::vector<uint8> > sDirty;
 static int sFailures = 0;
+static int sDiscards = 0;
 
 
 static void
@@ -52,6 +53,7 @@ block_cache_put(void*, off_t)
 void
 block_cache_discard(void*, off_t block, size_t count)
 {
+	sDiscards++;
 	for (size_t i = 0; i < count; i++)
 		sDirty.erase(block + i);
 }
@@ -472,8 +474,10 @@ test_transfer()
 		// Each sector still has the old contents of a removed directory
 		// waiting in the block cache.
 		memset(sDisk, 0, sizeof(sDisk));
-		for (uint64 i = 0; i < 12; i++)
+		for (uint64 i = 0; i < 12; i++) {
 			sDirty[file.sectors[i]] = std::vector<uint8>(512, 0x85);
+			volume.Cached().Add(file.sectors[i]);
+		}
 		back = data;
 		bytes = back.size();
 		status = exfat_device_transfer(&volume, &file, 0, vecs.data(),
@@ -485,12 +489,23 @@ test_transfer()
 				&data[i * 512], 512) == 0;
 		}
 		check(same, "cached directory blocks do not overwrite file data");
+
+		// Nothing of a new volume was ever in the block cache.
+		Volume fresh;
+		sDiscards = 0;
+		bytes = back.size();
+		status = exfat_device_transfer(&fresh, &file, 0, vecs.data(),
+			vecs.size(), &bytes, true);
+		check(status == B_OK && bytes == data.size() && sDiscards == 0,
+			"no discard where no directory was");
 	}
 
 	// A write that starts and ends inside a sector.
 	memset(sDisk, 0, sizeof(sDisk));
 	sDirty[file.sectors[0]] = std::vector<uint8>(512, 0x85);
 	sDirty[file.sectors[1]] = std::vector<uint8>(512, 0x85);
+	volume.Cached().Add(file.sectors[0]);
+	volume.Cached().Add(file.sectors[1]);
 	iovec vec = { data.data(), 600 };
 	size_t bytes = 600;
 	status_t status = exfat_device_transfer(&volume, &file, 100, &vec, 1,
