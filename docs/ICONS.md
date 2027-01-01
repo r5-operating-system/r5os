@@ -389,7 +389,7 @@ Five programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/des
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. `scripts/generate-info-icons.py` writes both; `--check` fails when one differs. The mount_server's NVMe board on Haiku's drive lasted until 23 Dec 2026 and is now only part of Disks; see "The servers and daemons".
 
-Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
+Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`. A `project.godot` file is Haiku's empty sheet with that board on it (owner, 1 Jan 2027); the same script writes it into `distro/godot/x-godot-project.rdef`.
 
 ## Installer, CodyCam, Network, RemoteDesktop, DriveSetup, Disks and NetworkStatus
 
