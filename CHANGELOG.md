@@ -13,6 +13,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - The text console no longer writes to a picture that is gone (#6502)
+
+- **Problem:** app_server gives the kernel's text console the address of its picture. After a crash of app_server the graphics driver removed that picture and did not tell the console. `consoled` then wrote to the old address. That ends in the kernel debugger, which writes to the same address, so the computer hangs without a line in the syslog.
+- **What changed:** `radeon_hd`, `intel_extreme` and `virtio_gpu` tell the console before the picture goes. The console gets the firmware's picture back, if there is one. The console takes its lock while it writes, so the picture cannot be replaced halfway. The kernel debugger does not wait for that lock. The console also checks its size again, as the next picture can be smaller.
+- **Also:** a console that could not be opened once, as there was no picture, can be opened again later.
+- **Ported from** RenkuOS #2503 (DruSatori). In `intel_extreme` the console is told earlier than there, before the memory of the picture is freed.
+- **And:** `virtio_gpu` removed the pictures of all 16 screens it can have, also of those that are off. With one screen that crashed the kernel at the moment app_server was gone. Haiku has the same code.
+- **Limits:** the hang was not made to happen in R5.
+
 ## 2027-01-01 - Network shares: no folder stays behind, and a failed share is readable when selected (#6541)
 
 - **A folder that stayed behind:** after R5 stopped, the folder of a share in `/boot/system/var/r5-shares` was still there while the share was not mounted. A file that somebody put in it landed on this computer and not on the server. `mount_server` removes such folders when it starts. One that has something in it stays, and the syslog names it.

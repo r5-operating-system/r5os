@@ -24,7 +24,23 @@
 #include <vesa_info.h>
 #include <edid.h>
 #include <safemode.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+
+// Keeps the picture from being replaced (and unmapped) while the console
+// writes to it. The kernel debugger and the debug output on the screen write
+// with interrupts disabled and must not wait.
+#define CONSOLE_LOCKER() \
+	MutexLocker locker(sConsole.lock, false, are_interrupts_enabled())
+// SPDX-SnippetEnd
 #else
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#define CONSOLE_LOCKER()
+// SPDX-SnippetEnd
 #define mutex_lock(...)
 #define mutex_unlock(...)
 #undef arch_cpu_enable_user_access
@@ -243,8 +259,12 @@ render_glyph(int32 column, int32 row, uint8 glyph, uint8 attr)
 static void
 draw_cursor(int32 x, int32 y)
 {
-	if (x < 0 || y < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	if (x < 0 || y < 0 || x >= sConsole.columns || y >= sConsole.rows)
 		return;
+	// SPDX-SnippetEnd
 
 	x *= sConsole.font->glyphWidth * sConsole.bytes_per_pixel;
 	y *= sConsole.font->glyphHeight;
@@ -297,6 +317,12 @@ console_get_size(int32* _width, int32* _height)
 static void
 console_move_cursor(int32 x, int32 y)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CONSOLE_LOCKER();
+	// SPDX-SnippetEnd
+
 	if (!frame_buffer_console_available())
 		return;
 
@@ -311,6 +337,12 @@ console_move_cursor(int32 x, int32 y)
 static void
 console_put_glyph(int32 x, int32 y, uint8 glyph, uint8 attr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CONSOLE_LOCKER();
+	// SPDX-SnippetEnd
+
 	if (x >= sConsole.columns || y >= sConsole.rows
 		|| !frame_buffer_console_available())
 		return;
@@ -323,6 +355,12 @@ static void
 console_fill_glyph(int32 x, int32 y, int32 width, int32 height, uint8 glyph,
 	uint8 attr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CONSOLE_LOCKER();
+	// SPDX-SnippetEnd
+
 	if (x >= sConsole.columns || y >= sConsole.rows
 		|| !frame_buffer_console_available())
 		return;
@@ -347,8 +385,24 @@ static void
 console_blit(int32 srcx, int32 srcy, int32 width, int32 height, int32 destx,
 	int32 desty)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CONSOLE_LOCKER();
+	// SPDX-SnippetEnd
+
 	if (!frame_buffer_console_available())
 		return;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	// The caller may know the size of an earlier, larger picture.
+	width = min_c(width, sConsole.columns - max_c(srcx, destx));
+	height = min_c(height, sConsole.rows - max_c(srcy, desty));
+	if (width <= 0 || height <= 0)
+		return;
+	// SPDX-SnippetEnd
 
 	height *= sConsole.font->glyphHeight;
 	srcy *= sConsole.font->glyphHeight;
@@ -379,6 +433,12 @@ console_blit(int32 srcx, int32 srcy, int32 width, int32 height, int32 destx,
 static void
 console_clear(uint8 attr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CONSOLE_LOCKER();
+	// SPDX-SnippetEnd
+
 	if (!frame_buffer_console_available())
 		return;
 

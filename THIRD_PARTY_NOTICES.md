@@ -114,6 +114,12 @@ Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontC
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
 
+### Text console fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/debug/frame_buffer_console.cpp`, `distro/kernel/src/add-ons/kernel/drivers/common/console.cpp`, `distro/kernel/src/add-ons/kernel/drivers/graphics/virtio/virtio_gpu.cpp`, and `radeon_hd.cpp` and `intel_extreme.cpp` in `distro/graphics/src/add-ons/kernel/drivers/graphics`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `cbd4374608` (#2503), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### Picture and text request fixes from RenkuOS
 
 Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
