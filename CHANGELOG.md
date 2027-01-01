@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Fonts - a font comes back when its double is removed (#3847)
+
+**Problem.** When two font files have the same family and style, app_server uses the first and leaves out the other. After the first was removed, the font was gone until the next start, although the second file was still there.
+
+**What changed.**
+
+- `GlobalFontManager` remembers for each folder whether a font in it was left out. When a font is removed, those folders are looked through again, and the other file takes its place.
+- A font folder that is removed now takes its fonts with it. That was a TODO in Haiku's code.
+
+**Limits.** The other file appears at the next time a program asks for the font list, not at the moment of the removal.
+
+**Tested.** In QEMU, with a small program that counts the styles of a family: two files with the same names gave 1, without the first file it stayed 1, and without both it was 0.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
