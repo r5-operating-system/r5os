@@ -16,9 +16,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2027-01-01 - NFS4: old data no longer comes back after a file was made shorter (#5938)
 
 - **Problem:** the pages of a file go to the server through a queue. A file could become shorter while such a write waited, and then longer again with a hole. The old data then still went to the server, and came back where zeros should be.
-- **What changed:** every queued write remembers the smallest size that the file had since it was queued (`QueuedWrite::fLimit`), and stops there. Nothing waits for it.
+- **What changed:** every queued write remembers the smallest size that the file had since it was queued (`QueuedWrite::fLimit`), and stops there. `WriteStat()` also waits until the pages that it took out of the cache are done, before the file can grow again (`file_cache_wait_for_removed_pages()`, as in BFS, ext2, FAT and exFAT).
 - **Also:** `JobIO()` never freed its arguments, so every read and write of pages on an NFS4 share left a small piece of kernel memory behind. Haiku has the same fault.
-- **Limit:** a write that was chosen just before the file became shorter, but that is not in the queue yet, is not covered. The same goes for a file that another computer makes shorter.
+- **From the review:** when the server refused to make a file shorter, the end of one page could be lost, because its write had already been cut off at the new size. And the node of a deleted file could be gone before the last job for it was counted off. Both are repaired.
+- **Limit:** a file that another computer makes shorter is not covered.
 - **Tested:** compiled with R5's compiler. The run in R5 follows with the next build.
 
 ## 2027-01-01 - NFS4 and the live system: two programs can append to one file (#6094)

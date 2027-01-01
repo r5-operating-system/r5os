@@ -9,12 +9,11 @@
 
 #include "WorkQueue.h"
 
-#include <AutoDeleter.h>
-
 #include <io_requests.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <AutoDeleter.h>
 #include <vfs.h>
 
 #include "VnodeToInode.h"
@@ -169,14 +168,14 @@ WorkQueue::EnqueueJob(JobType type, void* args)
 
 	entry->fType = type;
 	entry->fArguments = args;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (type == IORequest) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		IORequestArgs* request = reinterpret_cast<IORequestArgs*>(args);
 		request->fInode->BeginAIOOp(request->Write());
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	MutexLocker locker(fQueueLock);
 	// SPDX-SnippetBegin
@@ -383,8 +382,12 @@ WorkQueue::JobIO(IORequestArgs* args)
 		args->fInode->CacheWriteFailed();
 	// SPDX-SnippetEnd
 	if (buffer == NULL) {
-		notify_io_request(args->fRequest, B_NO_MEMORY);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		args->fInode->EndAIOOp(write);
+		notify_io_request(args->fRequest, B_NO_MEMORY);
+		// SPDX-SnippetEnd
 		return;
 	}
 
@@ -394,12 +397,13 @@ WorkQueue::JobIO(IORequestArgs* args)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// The file can be shorter by now, also shorter than where this begins:
-		// then there is nothing to write, and the length must not wrap.
-		const uint64 fileSize = args->fInode->WritableSize();
+		// then there is nothing to write, and the length must not wrap. While
+		// the server is asked for a shorter file, WriteDirect() decides.
+		const uint64 fileSize = args->fInode->WritableSize(false);
 		if (offset >= fileSize) {
 			free(buffer);
-			notify_io_request(args->fRequest, B_BAD_VALUE);
 			args->fInode->EndAIOOp(write);
+			notify_io_request(args->fRequest, B_BAD_VALUE);
 			return;
 		}
 		if (length > fileSize - offset)
@@ -460,10 +464,11 @@ WorkQueue::JobIO(IORequestArgs* args)
 	// SPDX-License-Identifier: MIT
 	if (isWrite && result != B_OK)
 		args->fInode->CacheWriteFailed();
-	// SPDX-SnippetEnd
 
-	notify_io_request(args->fRequest, result);
+	// The node of a deleted file can go away as soon as the request is done.
 	args->fInode->EndAIOOp(write);
+	notify_io_request(args->fRequest, result);
+	// SPDX-SnippetEnd
 }
 
 

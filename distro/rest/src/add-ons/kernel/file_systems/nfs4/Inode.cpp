@@ -13,6 +13,11 @@
 #include <string.h>
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <file_cache.h>
+// SPDX-SnippetEnd
 #include <fs_cache.h>
 #include <NodeMonitor.h>
 
@@ -904,8 +909,12 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 	delegationLocker.Unlock();
 
 	// This can wait for pages that are being written, and that takes the locks.
-	if (setFileSize && result == B_OK)
+	// The file must not grow before the old pages are gone: they would be
+	// written again.
+	if (setFileSize && result == B_OK) {
 		file_cache_set_size(fFileCache, st->st_size);
+		file_cache_wait_for_removed_pages(fFileCache);
+	}
 	appendLocker.Unlock();
 	// SPDX-SnippetEnd
 
@@ -1432,21 +1441,17 @@ Inode::SyncAndCommit(bool force, OpenStateCookie* cookie)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	\a write is NULL for a read. */
-// SPDX-SnippetEnd
 void
 Inode::BeginAIOOp(QueuedWrite* write)
 {
 	MutexLocker _(fAIOLock);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (write != NULL)
 		fQueuedWrites.Add(write);
-	// SPDX-SnippetEnd
 	fAIOCount++;
 	if (fAIOCount == 1)
 		acquire_sem(fAIOWait);
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1499,15 +1504,17 @@ Inode::StartWrite(QueuedWrite* write)
 
 
 /*!	Data of the cache behind this is not written to the server. Only for the write
-	that runs now.
+	that runs now. Without \a withPending a size that the server has not agreed to
+	yet does not count.
 */
 uint64
-Inode::WritableSize()
+Inode::WritableSize(bool withPending)
 {
 	MutexLocker _(fAIOLock);
 	const uint64 limit
 		= fRunningWrite != NULL ? fRunningWrite->fLimit : UINT64_MAX;
-	return min_c(limit, min_c(fMaxFileSize, fWriteLimit));
+	const uint64 size = min_c(limit, fMaxFileSize);
+	return withPending ? min_c(size, fWriteLimit) : size;
 }
 
 

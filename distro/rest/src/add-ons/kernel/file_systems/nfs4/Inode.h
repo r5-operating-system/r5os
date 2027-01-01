@@ -96,7 +96,7 @@ public:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-					uint64		WritableSize();
+					uint64		WritableSize(bool withPending = true);
 	// SPDX-SnippetEnd
 
 	inline			uint64		Change();
