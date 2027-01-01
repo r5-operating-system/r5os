@@ -107,10 +107,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = _GetIndirectBlock(cached,
 			B_LENDIAN_TO_HOST_INT32(fStream->indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -131,10 +131,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = _GetIndirectBlock(cached,
 			B_LENDIAN_TO_HOST_INT32(fStream->double_indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -144,7 +144,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			// a sparse indirect block
 			block = 0;
 		} else {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+			// SPDX-SnippetEnd
 			if (indirectBlocks == NULL)
 				return B_IO_ERROR;
 
@@ -168,10 +172,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = _GetIndirectBlock(cached,
 			B_LENDIAN_TO_HOST_INT32(fStream->triple_indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -181,7 +185,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			// a sparse indirect block
 			block = 0;
 		} else {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+			// SPDX-SnippetEnd
 			if (indirectBlocks == NULL)
 				return B_IO_ERROR;
 
@@ -191,7 +199,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 				// a sparse indirect block
 				block = 0;
 			} else {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+				// SPDX-SnippetEnd
 				if (indirectBlocks == NULL)
 					return B_IO_ERROR;
 
