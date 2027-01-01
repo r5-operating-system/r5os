@@ -2,10 +2,9 @@
  * Copyright 2010-2011, Axel Dörfler, axeld@pinc-software.de.
  * Copyright 2015-2017, Adrien Destugues, pulkomandy@pulkomandy.tk.
  * Distributed under the terms of the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #ifndef _HOST_PORT_H
 #define _HOST_PORT_H
 
@@ -15,7 +14,6 @@
 
 
 #include <String.h>
-// SPDX-SnippetEnd
 
 
 static inline bool
@@ -59,7 +57,7 @@ split_host_and_port(BString& host, BString& port)
 	}
 	return hasPort;
 }
+// SPDX-SnippetEnd
 
 
 #endif	// _HOST_PORT_H
-// SPDX-SnippetEnd
