@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Appsolutely: no Open button for a package without a program (#6382)
+
+- **Problem:** every installed package had Open, also a library. A press gave "This package has no program to start."
+- **What changed:** such a package shows a grey "Installed" in its place: in the search results, in a category, on its own page, in the list of versions and on the banner.
+- The store sees it from the links in Deskbar's menu and the package each link belongs to (`SYS:PACKAGE`), so no package file is read for it. Open starts the same links.
+
 ## 2027-01-01 - The text console no longer writes to a picture that is gone (#6502)
 
 - **Problem:** app_server gives the kernel's text console the address of its picture. After a crash of app_server the graphics driver removed that picture and did not tell the console. `consoled` then wrote to the old address. That ends in the kernel debugger, which writes to the same address, so the computer hangs without a line in the syslog.

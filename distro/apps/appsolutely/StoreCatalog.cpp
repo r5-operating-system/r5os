@@ -14,6 +14,7 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Font.h>
+#include <Node.h>
 #include <Path.h>
 #include <StringFormat.h>
 #include <StringForSize.h>
@@ -26,6 +27,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <set>
 
 #include "BitmapHolder.h"
 #include "DepotInfo.h"
@@ -54,6 +56,7 @@ StoreApp::StoreApp()
 	canInstall(false),
 	desktop(false),
 	installed(false),
+	canOpen(false),
 	installedSize(0),
 	installedTime(0),
 	alsoFromR5(false)
@@ -109,6 +112,37 @@ installed_packages(std::map<BString, InstalledPackage>& installed)
 }
 
 
+/*!	The names of the packages with a program in Deskbar's menu, the same links
+	OpenPackageProcess looks for. The package file system says of each link
+	which package it is from, so no package file has to be read.
+*/
+static void
+packages_to_open(const BPath& folder, std::set<BString>& names)
+{
+	BDirectory directory(folder.Path());
+	BEntry entry;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		BPath path;
+		if (entry.GetPath(&path) != B_OK)
+			continue;
+		if (entry.IsDirectory()) {
+			packages_to_open(path, names);
+			continue;
+		}
+		BNode node(&entry);
+		BString package;
+		if (!entry.IsSymLink()
+			|| node.ReadAttrString("SYS:PACKAGE", &package) != B_OK)
+			continue;
+		// "name-version"; a name has no "-"
+		const int32 end = package.FindFirst('-');
+		if (end > 0)
+			package.Truncate(end);
+		names.insert(package);
+	}
+}
+
+
 static bool
 app_before(const StoreApp& a, const StoreApp& b)
 {
@@ -142,6 +176,12 @@ StoreCatalog::Rebuild(Model& model)
 
 	std::map<BString, InstalledPackage> installed;
 	installed_packages(installed);
+	std::set<BString> toOpen;
+	BPath menu;
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &menu) == B_OK
+		&& menu.Append("deskbar/menu") == B_OK) {
+		packages_to_open(menu, toOpen);
+	}
 
 	// Packages() gives the store's pick of every name: the package of the
 	// source with the best priority, R5's first (P1, S3).
@@ -174,6 +214,7 @@ StoreCatalog::Rebuild(Model& model)
 
 		if (found != installed.end()) {
 			app.installed = true;
+			app.canOpen = toOpen.find(app.name) != toOpen.end();
 			app.installedVersion = found->second.version;
 			app.installedSize = found->second.size;
 			app.installedTime = found->second.time;

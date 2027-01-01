@@ -492,7 +492,7 @@ DiscoverPage::Rebuild()
 			}
 		}
 		fBanner->AddApp(app->name.String(), kicker.String(), app->title.String(),
-			app->summary.String(), app->madeForR5, app->installed, app->canInstall);
+			app->summary.String(), app->madeForR5, app->installed, app->canOpen, app->canInstall);
 		const BBitmap* picture
 			= fCatalog->Picture(StoreCatalog::Screenshot(app->package, 0));
 		if (picture != NULL)
@@ -1090,9 +1090,13 @@ CategoryPage::_FillList()
 
 		// Open with "Installed" under it, or Install (.act); gray, as on the
 		// app page, when the app's source cannot install
-		if (app.installed) {
+		// a package without a program has nothing to open
+		if (app.canOpen) {
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
 			item->SetActionNote(B_TRANSLATE("Installed"));
+		} else if (app.installed) {
+			item->AddAction(B_TRANSLATE("Installed"), MSG_STORE_OPEN);
+			item->SetActionsEnabled(false);
 		} else {
 			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, true);
 			item->SetActionsEnabled(app.canInstall);
@@ -1357,9 +1361,12 @@ SearchPage::_FillList()
 		AppRowItem* item = app_row(app);
 		item->SetMatch(fQuery.String());
 		// Get installs, Open opens what is here (.acc, .btn)
-		if (app.installed)
+		if (app.canOpen)
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
-		else {
+		else if (app.installed) {
+			item->AddAction(B_TRANSLATE("Installed"), MSG_STORE_OPEN);
+			item->SetActionsEnabled(false);
+		} else {
 			item->AddAction(B_TRANSLATE("Get"), MSG_STORE_INSTALL, true);
 			item->SetActionsEnabled(app.canInstall);
 		}
