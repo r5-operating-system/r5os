@@ -134,6 +134,7 @@ private:
 			void		_ReadAccount();
 			void		_SetDefaultRoom();
 			void		_ChooseFile();
+			void		_FileChanged();
 			void		_SaveLog();
 			void		_Restart();
 			void		_Log(const std::string& line);

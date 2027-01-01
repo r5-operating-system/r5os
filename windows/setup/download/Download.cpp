@@ -279,6 +279,31 @@ read_varint(const uint8_t*& data, const uint8_t* end, uint64_t& value)
 }
 
 
+// The size of the unpacked image, from the index of its .xz.
+static bool
+index_image_bytes(const std::string& index, int64_t& imageBytes)
+{
+	imageBytes = 0;
+	if (index.empty() || index[0] != 0)
+		return false;
+	const uint8_t* data = (const uint8_t*)index.data() + 1;
+	const uint8_t* end = (const uint8_t*)index.data() + index.size();
+	uint64_t records;
+	if (!read_varint(data, end, records))
+		return false;
+	for (uint64_t i = 0; i < records; i++) {
+		uint64_t unpadded;
+		uint64_t unpacked;
+		if (!read_varint(data, end, unpadded)
+			|| !read_varint(data, end, unpacked)) {
+			return false;
+		}
+		imageBytes += (int64_t)unpacked;
+	}
+	return imageBytes > 0;
+}
+
+
 static std::string
 file_url(const std::string& tag, const char* name)
 {
@@ -386,27 +411,10 @@ r5_release_latest(ReleaseInfo& info, std::string& error)
 	if (!http.Get(url, range, true, status, error))
 		return 1;
 	if (status != 206 || !http.ReadAll(index, (size_t)indexSize)
-		|| (int64_t)index.size() != indexSize || index[0] != 0) {
+		|| (int64_t)index.size() != indexSize
+		|| !index_image_bytes(index, info.imageBytes)) {
 		error = "The release's image has an index R5 Setup can't read";
 		return 1;
-	}
-	const uint8_t* data = (const uint8_t*)index.data() + 1;
-	const uint8_t* end = (const uint8_t*)index.data() + index.size();
-	uint64_t records;
-	if (!read_varint(data, end, records)) {
-		error = "The release's image has an index R5 Setup can't read";
-		return 1;
-	}
-	info.imageBytes = 0;
-	for (uint64_t i = 0; i < records; i++) {
-		uint64_t unpadded;
-		uint64_t unpacked;
-		if (!read_varint(data, end, unpadded)
-			|| !read_varint(data, end, unpacked)) {
-			error = "The release's image has an index R5 Setup can't read";
-			return 1;
-		}
-		info.imageBytes += (int64_t)unpacked;
 	}
 	return 0;
 }
@@ -953,6 +961,62 @@ check_image(HANDLE file, const std::string& path,
 	if (status != 0)
 		DeleteFileW(wide(part).c_str());
 	return status;
+}
+
+
+// \a size bytes at \a offset of \a file.
+static bool
+read_at(HANDLE file, int64_t offset, size_t size, std::string& data)
+{
+	LARGE_INTEGER where;
+	where.QuadPart = offset;
+	data.resize(size);
+	DWORD read = 0;
+	return size > 0 && SetFilePointerEx(file, where, NULL, FILE_BEGIN)
+		&& ReadFile(file, &data[0], (DWORD)size, &read, NULL) && read == size;
+}
+
+
+int
+r5_file_image_bytes(const std::string& path, int64_t& imageBytes,
+	std::string& error)
+{
+	imageBytes = 0;
+	int64_t size = file_size(path);
+	if (size < 0) {
+		error = windows_error(("Can't read " + path).c_str(), GetLastError());
+		return 1;
+	}
+	if (ends_with(path, ".iso")) {
+		imageBytes = size;
+		return 0;
+	}
+	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE) {
+		error = windows_error(("Can't read " + path).c_str(), GetLastError());
+		return 1;
+	}
+	// As in r5_release_latest(): the footer, then the index before it.
+	bool good = false;
+	std::string footer;
+	if (size >= 32 && read_at(file, size - 12, 12, footer)
+		&& footer[10] == 'Y' && footer[11] == 'Z') {
+		uint32_t backward;
+		memcpy(&backward, footer.data() + 4, 4);
+		int64_t indexSize = ((int64_t)backward + 1) * 4;
+		int64_t indexStart = size - 12 - indexSize;
+		std::string index;
+		good = indexStart >= 12 && indexSize <= (1 << 20)
+			&& read_at(file, indexStart, (size_t)indexSize, index)
+			&& index_image_bytes(index, imageBytes);
+	}
+	CloseHandle(file);
+	if (!good) {
+		error = path + " is not a complete .xz file";
+		return 1;
+	}
+	return 0;
 }
 
 

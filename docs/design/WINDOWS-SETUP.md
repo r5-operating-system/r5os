@@ -86,7 +86,7 @@ R5 Setup never resizes NTFS itself. Windows shrinks `C:` with the same code Disk
 | Check | `SHA256SUMS.sig` is checked with the R5 release key (Ed25519, `distro/release/r5-release-key.pem`, built into the program) using Monocypher, which R5 already ships (`distro/security/monocypher`). Then the SHA-256 of the `.xz` and, after unpacking, of the image (Windows CNG, `BCryptHash`). A file that fails is deleted and never written to a disk |
 | Resume | WinHTTP with HTTP `Range` requests into `%ProgramData%\R5 Setup\download\`; a stopped download (sleep, lost Wi-Fi, a restart for the Secure Boot step) continues where it stopped. The partial file is checked only when complete |
 | Unpack | XZ Embedded (0BSD, the small decoder of the xz project) unpacks the `.xz` while it is read, into the image file next to it |
-| Offline (S12) | "I already have the file": picks an `.iso` or `.iso.xz`. R5 Setup still wants `SHA256SUMS` and `SHA256SUMS.sig` next to it and checks them the same way; without them it says so and does not continue |
+| Offline (S12) | "I already have the file", on the overview and on the check screen when GitHub can't be reached; "Download R5 instead" goes back. Picks an `.iso` or `.iso.xz`. R5 Setup still wants `SHA256SUMS` and `SHA256SUMS.sig` next to it and checks them the same way; without them it says so and does not continue |
 | When | Downloading happens after the checks and before anything on the disk changes, so a failed download changes nothing |
 
 ## 5. Writing R5 from Windows (S1)

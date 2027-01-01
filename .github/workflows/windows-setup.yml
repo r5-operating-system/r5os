@@ -184,6 +184,11 @@ jobs:
           # The same answer as the image's size in the .xz's index.
           size=$(stat -c %s release/r5-os-anyboot-x86_64.iso)
           grep -q "^R5_IMAGE_BYTES=$size$" release-info.txt
+          # A file of one's own says the same, without GitHub.
+          for file in r5-os-anyboot-x86_64.iso.xz r5-os-anyboot-x86_64.iso; do
+            ./build/R5Setup.exe --tool download size "release/$file" \
+              | grep -q "^R5_IMAGE_BYTES=$size"
+          done
           # And as sha256sum, on its own.
           cd release && grep "r5-os-anyboot-x86_64.iso" SHA256SUMS | sha256sum -c -
           # Started again, nothing is downloaded twice.
