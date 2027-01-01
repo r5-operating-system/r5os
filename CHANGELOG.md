@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Godot: a project file has its own icon (#5592)
+
+- **What changed:** `project.godot` shows Haiku's empty sheet with Godot's logo on it in Tracker (owner's choice), in place of the sheet without a picture. `scripts/generate-godot-icon.py` writes it into `distro/godot/x-godot-project.rdef`, from the same board as the program icon.
+- **The package:** the type is part of the package `godot`, so it needs revision 3 (`distro/godot/pack-godot.sh`). That package is not online yet.
+
 ## 2027-01-01 - What's new: build 10137
 
 - **What changed:** What's new has a section for build 10137: one question for reading and saving passwords (#6429), and the note in Find (#6257). `distro/BUILD` is 10137.
