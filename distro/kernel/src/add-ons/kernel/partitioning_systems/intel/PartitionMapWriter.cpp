@@ -10,6 +10,11 @@
 
 #include <errno.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 #include <string.h>
 #include <unistd.h>
 
@@ -128,6 +133,25 @@ PartitionMapWriter::WriteMBR(const PartitionMap* map, bool writeBootCode)
 
 		partition->GetPartitionDescriptor(descriptor);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With the boot code the disk gets a new map. Its first block can be larger
+	// than the table, and an old GUID partition map header can be at byte 512.
+	// One write, so that the block is never half old and half new.
+	if (writeBootCode && fBlockSize > (int32)sizeof(partitionTable)) {
+		void* block = calloc(1, fBlockSize);
+		if (block == NULL)
+			return B_NO_MEMORY;
+		MemoryDeleter blockDeleter(block);
+		memcpy(block, &partitionTable, sizeof(partitionTable));
+		const ssize_t written = write_pos(fDeviceFD, 0, block, fBlockSize);
+		if (written < 0)
+			return errno;
+		return written == fBlockSize ? B_OK : B_IO_ERROR;
+	}
+	// SPDX-SnippetEnd
 
 	error = _WriteBlock(0, partitionTable);
 	return error;
