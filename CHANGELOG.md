@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Icon-O-Matic - an object keeps its name when you clear it (#3198)
+
+**Problem.** A shape, path or style with an empty name is an empty line in the list, hard to see and hard to choose.
+
+**What changed.** When you leave the name empty, the old name comes back.
+
+**Tested.** In QEMU: clear the name in the properties and press Return, and the old name is there again.
+
 ## 2027-01-02 - Icon-O-Matic - Delete removes the chosen transformer (#3199)
 
 **Problem.** Choose a transformer, press Delete, and its name was gone instead of the transformer. The program went to the name field each time you chose one.
