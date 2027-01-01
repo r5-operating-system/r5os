@@ -32,6 +32,7 @@ protected:
 private:
 	static	int32_t	_Write(void* cookie, const uint8_t* data, uint32_t length);
 			const char*	_Setting(const char* key, const char* fallback) const;
+			int			_Setting(const char* key) const;
 			bool	_WriteLine(const uint8* rgb, int sourceWidth);
 			bool	_WriteWhiteLines(int count);
 

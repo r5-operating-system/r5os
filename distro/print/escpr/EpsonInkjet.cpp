@@ -60,6 +60,14 @@ EpsonInkjetDriver::_Setting(const char* key, const char* fallback) const
 }
 
 
+int
+EpsonInkjetDriver::_Setting(const char* key) const
+{
+	const DriverSpecificSettings& settings = GetJobData()->Settings();
+	return settings.HasInt(key) ? settings.GetInt(key) : 0;
+}
+
+
 bool
 EpsonInkjetDriver::StartDocument()
 {
@@ -69,6 +77,9 @@ EpsonInkjetDriver::StartDocument()
 	job.mediaType = _Setting(EpsonInkjetCap::kMediaTypeKey, "PLAIN");
 	job.quality = _Setting(EpsonInkjetCap::kQualityKey, "STANDARD");
 	job.grayscale = GetJobData()->GetColor() == JobData::kMonochrome;
+	job.brightness = _Setting(EpsonInkjetCap::kBrightnessKey);
+	job.contrast = _Setting(EpsonInkjetCap::kContrastKey);
+	job.saturation = _Setting(EpsonInkjetCap::kSaturationKey);
 	job.writer = _Write;
 	job.cookie = this;
 
