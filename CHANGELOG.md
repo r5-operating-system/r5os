@@ -18,6 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** `radeon_hd`, `intel_extreme` and `virtio_gpu` tell the console before the picture goes. The console gets the firmware's picture back, if there is one. The console takes its lock while it writes, so the picture cannot be replaced halfway. The kernel debugger does not wait for that lock. The console also checks its size again, as the next picture can be smaller.
 - **Also:** a console that could not be opened once, as there was no picture, can be opened again later.
 - **Ported from** RenkuOS #2503 (DruSatori). In `intel_extreme` the console is told earlier than there, before the memory of the picture is freed.
+- **And:** `virtio_gpu` removed the pictures of all 16 screens it can have, also of those that are off. With one screen that crashed the kernel at the moment app_server was gone. Haiku has the same code.
 - **Limits:** the hang was not made to happen in R5.
 
 ## 2027-01-01 - Test sticks: HDR on a computer with AMD graphics
