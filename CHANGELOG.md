@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Find: "2 minutes ago" works, and a date that can't be read no longer finds everything (#6658)
+
+- **Problem:** a search such as `last_modified>=%2 minutes ago%` found every file on the disk. R5 did not know "ago", got -1 for the date, and every file is newer than -1. A `%` without a second one made the program that searches hang.
+- **What changed:** `parsedate()` knows "ago" after an amount ("2 minutes ago", "1 hour 30 minutes ago"); "1 day ago" is "-1 day", so it starts at midnight.
+- `BQuery::Fetch()` returns `B_BAD_VALUE` for a date it can't read. A single `%` is an ordinary character, and so is a character after a backslash.
+- The date was passed on with the closing `%` behind it. With that, `%2026-12-31%` could not be read either.
+
 ## 2027-01-01 - Drawing: a picture that is drawn smaller keeps its alpha (#6433)
 
 - **Problem:** `DrawBitmap()` with `B_OP_COPY` and `B_FILTER_BITMAP_BILINEAR` into a `B_RGBA32` bitmap left the alpha at what it was, mostly 0. The picture was there, but nobody saw it when the bitmap was drawn on the screen. Without the filter, and at the same size, the alpha was copied.

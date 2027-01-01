@@ -317,7 +317,13 @@ BQuery::Fetch()
 		return B_NO_INIT;
 
 	BString parsedPredicate;
-	_ParseDates(parsedPredicate);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _ParseDates(parsedPredicate);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	fQueryFd = _kern_open_query(fDevice,
 		parsedPredicate.String(), parsedPredicate.Length(),
@@ -537,38 +543,64 @@ BQuery::_EvaluateStack()
 
 	\param parsedPredicate The predicate string to fill out.
 */
-void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
 BQuery::_ParseDates(BString& parsedPredicate)
+// SPDX-SnippetEnd
 {
 	const char* start = fPredicate;
 	const char* pos = start;
 	bool quotes = false;
 
 	while (pos[0]) {
-		if (pos[0] == '\\') {
-			pos++;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (pos[0] == '\\' && pos[1] != '\0') {
+			// the character after it has no special meaning
+			pos += 2;
 			continue;
 		}
+		// SPDX-SnippetEnd
 		if (pos[0] == '"')
 			quotes = !quotes;
 		else if (!quotes && pos[0] == '%') {
 			const char* end = strchr(pos + 1, '%');
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (end == NULL)
-				continue;
+				break;
+			// SPDX-SnippetEnd
 
 			parsedPredicate.Append(start, pos - start);
 			start = end + 1;
 
 			// We have a date string
-			BString date(pos + 1, start - 1 - pos);
-			parsedPredicate << parsedate(date.String(), time(NULL));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BString date(pos + 1, end - pos - 1);
+			time_t parsed = parsedate(date.String(), time(NULL));
+			if (parsed == (time_t)-1)
+				return B_BAD_VALUE;
+			parsedPredicate << parsed;
+			// SPDX-SnippetEnd
 
 			pos = end;
 		}
 		pos++;
 	}
 
-	parsedPredicate.Append(start, pos - start);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "pos" is not at the end when a '%' has no second one
+	parsedPredicate.Append(start);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
