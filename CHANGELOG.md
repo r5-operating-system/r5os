@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - MIDI 2.0: a program can read a MIDI 1.0 device as packets (#4520)
+
+- **What is new:** `midi2_input_init()` and `midi2_input_add()` in `libmidi2.so` (`<Midi2Input.h>`) turn MIDI 1.0 bytes into Universal MIDI Packets. A MIDI 2.0 program calls them from its own `Data()`, and then reads every device in the same way. It chooses between packets with the MIDI 1.0 values (type 0x2) and with scaled values (type 0x4).
+- **What stays:** `Data()` gets the same bytes as before, so nothing changes for programs that do not call it. `B_MIDI_READ_UMP` still gives `B_UNSUPPORTED` on a USB MIDI 1.0 endpoint.
+- **One translation:** the scaling, and the rules for banks and controllers, are the ones that the USB driver already uses for a MIDI 2.0 device.
+- **Tested:** `scripts/test-midi2-input.cpp` with AddressSanitizer and UBSan: 14 messages, and 20,000 rounds of random bytes that give the same packets in one piece and byte by byte. `midi2test` has a check for it. No MIDI device was used.
+
 ## 2027-01-01 - exFAT: writing to a file in many pieces waits less (#5504)
 
 - **Problem:** the data of a file goes past the block cache. That cache can still have changed blocks of a folder that was there before, so the driver told it to drop those before every write. Telling it waits for every block that is being written at that moment, and a file in many pieces needs one such call for each piece.

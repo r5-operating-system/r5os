@@ -143,6 +143,10 @@ HOST_TESTS = [
         "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
     ("scripts/test-mdns-rules.cpp", ["distro/zeroconf"]),
+    ("scripts/test-midi2-input.cpp", [
+        "scripts/midi2-host",
+        "distro/media/headers/os/midi2",
+        "distro/media/src/kits/midi2"]),
     ("scripts/test-rdnss-list.cpp", ["distro/network"]),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
