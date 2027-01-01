@@ -20,6 +20,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** new cases in the ext2 tests rename, delete and make files with accents in a large folder, on a disk of each kind, and let `e2fsck` check the index. The test for the disk made on ARM fails with the old code.
 - **Limits:** a name that R5 put in the wrong place before stays there until `e2fsck -fD` has made the index again.
 
+## 2027-01-01 - Connections fits with Apply, and a service that gave up is not announced (#5921)
+
+- **Connections:** with IPv4 or IPv6 on Manual, the Apply button made the page taller than the window. A scroll bar came and the search domain was cut off. The rows of both boxes now stand as close together as in the card above, and the page fits.
+- **Discovery:** SSH with a mistake in `sshd_config` is off in Settings, but the computer still announced it. net_server now announces SSH and FTP only while they run. It asks itself, and hears it when a service stops (`kMsgServicesChanged`).
+
+## 2027-01-01 - HDR comes back after a workspace switch, and the second screen's mode is seen (#6625)
+
+- **Workspaces:** `Desktop::_SetCurrentWorkspaceConfiguration()` looks again at which screens are to be in HDR, also when a mode did not go in. Trying it had ended HDR.
+- **Second screen:** the loop over the changed screens shifted the bits and also the test for them (an old Haiku fault). A new mode on the second screen with another workspace was never seen: the windows and the picture stayed as they were for the old mode.
+- **Brightness:** a step of the slider takes the window lock for reading only, and no longer reads the settings of the graphics driver (`HDRScreen::GetLight()`). Only the last step, which is saved, still takes it for writing.
+
 ## 2027-01-01 - ext2, ext3, ext4: a damaged file can no longer overwrite the file system's own tables (#5980)
 
 - **Problem:** a damaged file can say that one of its blocks is a block where the file system keeps its own things: a bitmap, the table with all files, the journal, or a copy of the superblock. R5 only checked that the block was on the disk. Writing to such a file then spoiled the table, and making the file shorter marked the table's block as free, so a later file could be put on top of it.
@@ -34,6 +45,90 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** `ext2_ioctl()` had a test for the block allocator (call 56742) in the normal driver. It took all free blocks, filled them with zeros and never gave them back. It also counted the start of the block group twice, so it cleared blocks that are in use. Every program that could open a file on the disk could call it.
 - **What changed:** the call is gone. Nothing in R5 used it. BFS has the same test, but only in a debug build.
 - Two more points of #5856 turned out to be solved already: a new file has its change time, and `ext2_write_stat()` returns the error when it can't fill the new part of a file.
+
+## 2027-01-01 - ext2, ext3, ext4: three spots of undefined behaviour are gone (#5839)
+
+- **Bit masks:** `BitmapBlock.cpp` made its masks with a signed `1`, which overflows at bit 31. They are unsigned now.
+- **Block numbers of a file:** the copy of the inode in memory (`Inode::fNode`) is a packed structure, and could stand at any address. `DataStream` has 32-bit pointers into it, so it is aligned now.
+- **Array of zero elements:** this one in `ExtentStream.cpp` was already gone since the repair of the extents.
+- None of the three was seen to give a wrong result. The host test of ext2 no longer hides them: `scripts/quality/ubsan-ext2.supp` is removed.
+
+## 2027-01-01: Network - changing an address can't freeze the network any more (#6622, parts 1 and 5)
+
+- **Two locks in both orders.** `update_interface_address()` adds and removes routes while it holds the lock of the address table, so it takes the lock of the domain second. `get_buffer_route()`, which runs for every packet that is sent, took the same two the other way around. An address that changed while a packet was sent could stop both threads for good, and with them the network. `get_buffer_route()` now looks up the address before it locks the domain.
+- **A network card that did not come up.** When `Interface::_SetUp()` failed after the device itself was up, it turned the device off but left the count of `up_device_interface()` as it was. The next try then took the device for up and did not start it. When a protocol had already turned the device off, it was turned off twice. Now the count is put back, and the device goes down once.
+- Found by reading the code; neither was seen to happen. Points 2, 3, 4 and 6 of the issue are still open.
+
+## 2027-01-01 - Pe and other programs from HaikuPorts start again (#5242)
+
+- **Problem:** the text editor Pe did not start on R5: `Permission denied`. Its program and library have the mode 0711 in the package, which is what Jam gives a program it installs. So other accounts may run it, but not read it. The runtime loader works with the rights of the account, and has to read a program to start it. Haiku does not notice, because everyone is root there.
+- **What changed:** packagefs lets everyone who may run a file from a package read it as well (`Package.cpp`). The package itself can be read by everyone, so this gives nothing away. Programs that run with the rights of their owner or group (setuid, setgid) keep their mode. This goes for every package with such files, not only for Pe.
+- **Pe is part of the image again.** It was left out on 10 December because it did not work.
+
+## 2027-01-01 - Intel: HWP also works on firmware that has nothing to be told (#5637)
+
+- **Problem:** before the kernel turns on HWP (the processor picks its own speed), it tells the firmware so with `_OSC` or `_PDC`. When that does not work, HWP stays off, because some ThinkPads hang otherwise (#5614). Firmware without either method, such as coreboot, got the same answer as firmware that refused, so HWP stayed off for nothing.
+- **What changed:** the handshake now has its own result for this, `R5_ACPI_PROCESSOR_NO_METHODS`, and `intel_pstates` uses HWP then. Linux does the same. One processor with a method is enough for the old, careful way.
+
+## 2027-01-01 - Disks: a disk image on a share that does not answer no longer holds up the disks (#6210)
+
+- **Problem:** to find the disk of an image file, the disk device manager looked up the file's path while it held its lock. On a network share that does not answer, everything that asks for the disks had to wait, such as DriveSetup and the Disks window.
+- **What changed:** the manager takes a reference to the disk, lets its lock go and looks up the path after that. This is so when an image is found, removed or registered a second time.
+- `_RemoveDevice()` changed the list of disks without the manager's lock. It takes it now, after the lock of the disk, as `KPartition::RemoveChild()` does.
+- **Left:** registering an image for the first time still opens its file with the lock held. `FindFileDevice()` already works with the node alone.
+
+## 2027-01-01 - Kernel: memory stays reserved when a program frees a piece in the middle of an area (#5920)
+
+- **Problem:** R5 reserves memory for what a program may write to. When a program had changed the access rights of part of an area and then freed a piece in the middle, the last part became an area of its own, and its reservation was computed before it had its access rights. Only the pages that were present counted, so memory the program could write to was not reserved any more. Haiku has the same code.
+- **What changed:** the second area gets its access rights before that step.
+- **Also:** a lock was taken twice when there was no memory left to move pages in the swap space to the second area. The lower locks are released first now.
+- **Left in the issue:** the panic when the pages cannot be moved back either. The other point of the issue, pages and bytes that were mixed up, was repaired before.
+
+## 2027-01-01 - DVD: attributes on a disc are seen under the write layer too (#6280)
+
+- **Problem:** a disc can carry attributes in a `_HAIKU` folder next to the files. `attribute_overlay` finds it through ".." of the file. With `write_overlay` in between, as when R5 starts from a DVD, a file did not know its folder. The syslog had `lookup of ".." failed` for each file, and the attributes were not seen.
+- **What changed:** the lookup that finds a file tells it which folder it is in. A rename still sets the folder itself.
+- R5's own discs have no such folders, so nothing was missing there.
+
+## 2027-01-01 - WebPositive: the address bar shows its text again (#6417)
+
+- **Cause:** `URLInputGroup::DrawAfterChildren()` asks the control look for the border of the field, after the icon, the address and the Go button are there. Haiku's look leaves the inside alone. R5 Modern fills it, so all three disappeared under the fill. Only the two pixels of the border are left to the look now.
+- **Tabs:** a page without a title gave its tab an empty label. The tab shows the address of the page then.
+- **Downloads:** a second download of the same address no longer takes the place of the first while that one still runs.
+- **Seen in QEMU** on build b182: the text in the bar could be typed and the caret moved along, but nothing showed.
+
+## 2027-01-01 - Safe mode: old programs that stop because of UMIP can run (#6581)
+
+- **Problem:** since 30 December a program that uses `SGDT`, `SIDT`, `SLDT`, `SMSW` or `STR` stops with an error, on processors with UMIP. There was no way to turn that off for an old program.
+- **What changed:** the safe mode menu has "Disable UMIP" on those processors, for UEFI and BIOS. In the `kernel` settings file it is `disable_umip true`.
+- **Left in the issue:** the microcode versions of early 2018 on which the branch predictor barrier must stay off.
+
+## 2027-01-01 - Find: "2 minutes ago" works, and a date that can't be read no longer finds everything (#6658)
+
+- **Problem:** a search such as `last_modified>=%2 minutes ago%` found every file on the disk. R5 did not know "ago", got -1 for the date, and every file is newer than -1. A `%` without a second one made the program that searches hang.
+- **What changed:** `parsedate()` knows "ago" after an amount ("2 minutes ago", "1 hour 30 minutes ago"); "1 day ago" is "-1 day", so it starts at midnight.
+- `BQuery::Fetch()` returns `B_BAD_VALUE` for a date it can't read. A single `%` is an ordinary character, and so is a character after a backslash.
+- The date was passed on with the closing `%` behind it. With that, `%2026-12-31%` could not be read either.
+
+## 2027-01-01 - Drawing: a picture that is drawn smaller keeps its alpha (#6433)
+
+- **Problem:** `DrawBitmap()` with `B_OP_COPY` and `B_FILTER_BITMAP_BILINEAR` into a `B_RGBA32` bitmap left the alpha at what it was, mostly 0. The picture was there, but nobody saw it when the bitmap was drawn on the screen. Without the filter, and at the same size, the alpha was copied.
+- **Cause:** the scaler for `B_OP_COPY` in `DrawBitmapBilinear.h` wrote blue, green and red, and never the fourth byte. Haiku has the same code.
+- **What changed:** all its versions (SSE2, the plain one and the one for 1.5, 2, 2.5 and 3 times) scale the alpha too. It is rounded, so that opaque stays 255. The colours are computed as before.
+- A `B_RGB32` bitmap has no alpha, so its copy is opaque there. The classic Skia shader does the same as Painter for this copy.
+- The hand-written MMX code for 32-bit x86 isn't changed.
+
+## 2027-01-01 - Films from a web address: going to another place, and the end (#6431)
+
+- **Problem:** seeking in a film from an http address did nothing. A read at the end of the film waited ten seconds and then failed, also when everything had arrived, as `HTTPMediaIO` never said that the download was over. The decoder takes that for an error, not for the end.
+- **What changed:** a read at the end gives the end at once. After the download a read gets what is there.
+- **Also, in `BAdapterIO::Seek()`:** a place counted from the end was computed the wrong way round, and counted from the end of what had arrived. A place counted from the start was not checked. Going to a place that has not arrived yet does not wait any more; reading there does.
+- **Limits:** R5 loads the whole film into memory from start to end. It does not ask the server for another part, so going far ahead while the film still loads waits ten seconds at most and then stops.
+- Haiku has the same code.
+
+## 2027-01-01 - The ext2 tests run on GitHub too (#6535)
+
+- `quality-checks.yml` has a second job, "ext2 tests". The first one skips them, because its checkout has no `haiku/.../file_systems/ext2`, and it has too little time left for them.
 
 ## 2027-01-01 - Online accounts: a new account works at once after signing in (#6429)
 
