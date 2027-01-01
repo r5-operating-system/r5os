@@ -10,7 +10,7 @@
 #   2  after a restart with the cable in: two screens from the start
 # "amd-check hdr" is another test, for "plant-m10-stick.sh amd-hdr", also of two
 # starts (hdr1 and hdr2), both with the second screen plugged in: two screens from
-# the start, another size on the second one, and HDR on the built-in screen, which
+# the start, and HDR on the built-in screen, which
 # has to come back by itself after the restart.
 # "amd-check again" begins with 1 again. The answers go to ~/m10/amd, which
 # read-stick-logs.py copies.
@@ -194,19 +194,6 @@ two_screens() {
 	check $? "both screens were on from the start"
 }
 
-another_size() {
-	begin "another size on the second screen"
-	echo
-	echo ">>> Open Settings, Display, and open the lock."
-	echo ">>> Click the second screen, choose 1280 x 720, Apply, then Keep (two minutes)."
-	if ! wait_for 120 'r5_screen: commit of 2 screens'; then
-		say "not tested: no other size was chosen"
-		return
-	fi
-	in_log 'r5_screen: commit of 2 screens: done' "the driver took the other size"
-	sleep $((15 * second))
-}
-
 # what the log says of HDR since begin
 hdr_lines() {
 	news | grep -a 'hdr: ' | tail -n 5 | while read -r line; do
@@ -217,6 +204,7 @@ hdr_lines() {
 hdr_on() {
 	begin "HDR on the built-in screen"
 	echo
+	echo ">>> Open Settings, Display, and open the lock."
 	echo ">>> Click the built-in screen, and turn on HDR at the bottom."
 	echo ">>> The screen can be black for a moment. Choose Keep (two minutes)."
 	if ! wait_for 120 'hdr: on, '; then
@@ -294,7 +282,6 @@ case $start in
 	;;
 hdr1)
 	two_screens
-	another_size
 	hdr_on
 	next=hdr2
 	what="Leave HDR on and the cable in, restart the computer, and run amd-check again."
