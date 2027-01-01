@@ -85,11 +85,6 @@ enum StartUpPolicy {
 
 enum {
 	NEW_WINDOW						= 'nwnd',
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	DOWNLOAD_URL					= 'dlur',
-	// SPDX-SnippetEnd
 	NEW_TAB							= 'ntab',
 	WINDOW_OPENED					= 'wndo',
 	WINDOW_CLOSED					= 'wndc',
@@ -98,6 +93,15 @@ enum {
 	SHOW_CONSOLE_WINDOW				= 'scwd',
 	SHOW_COOKIE_WINDOW				= 'skwd'
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	// download "url" with a page that is already open
+	DOWNLOAD_URL					= 'dlur'
+};
+// SPDX-SnippetEnd
 
 
 class BrowserWindow : public BWebWindow {
