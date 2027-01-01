@@ -13,6 +13,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01: Network - changing an address can't freeze the network any more (#6622, parts 1 and 5)
+
+- **Two locks in both orders.** `update_interface_address()` adds and removes routes while it holds the lock of the address table, so it takes the lock of the domain second. `get_buffer_route()`, which runs for every packet that is sent, took the same two the other way around. An address that changed while a packet was sent could stop both threads for good, and with them the network. `get_buffer_route()` now looks up the address before it locks the domain.
+- **A network card that did not come up.** When `Interface::_SetUp()` failed after the device itself was up, it turned the device off but left the count of `up_device_interface()` as it was. The next try then took the device for up and did not start it. When a protocol had already turned the device off, it was turned off twice. Now the count is put back, and the device goes down once.
+- Found by reading the code; neither was seen to happen. Points 2, 3, 4 and 6 of the issue are still open.
+
 ## 2027-01-01 - Pe and other programs from HaikuPorts start again (#5242)
 
 - **Problem:** the text editor Pe did not start on R5: `Permission denied`. Its program and library have the mode 0711 in the package, which is what Jam gives a program it installs. So other accounts may run it, but not read it. The runtime loader works with the rights of the account, and has to read a program to start it. Haiku does not notice, because everyone is root there.
