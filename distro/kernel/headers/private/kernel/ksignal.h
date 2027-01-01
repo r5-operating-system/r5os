@@ -215,6 +215,11 @@ extern "C" {
 
 void handle_signals(Thread* thread);
 bool is_team_signal_blocked(Team* team, int signal);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void send_child_signal(Team* parent, const Signal& signal, uint32 flags);
+// SPDX-SnippetEnd
 void signal_get_user_stack(addr_t address, stack_t* stack);
 
 status_t send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
