@@ -100,6 +100,9 @@ typedef struct vnode {
 		// and not needed to read or write a page.
 	int32		open_count = 0;
 		// how many programs have the file open
+	bool		forgotten = false;
+		// The file is deleted and nobody uses it. What was not written yet
+		// is lost, so nobody may open it or give it a name again.
 	// SPDX-SnippetEnd
 } vnode;
 
