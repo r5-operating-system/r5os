@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Drawing: a picture that is drawn smaller keeps its alpha (#6433)
+
+- **Problem:** `DrawBitmap()` with `B_OP_COPY` and `B_FILTER_BITMAP_BILINEAR` into a `B_RGBA32` bitmap left the alpha at what it was, mostly 0. The picture was there, but nobody saw it when the bitmap was drawn on the screen. Without the filter, and at the same size, the alpha was copied.
+- **Cause:** the scaler for `B_OP_COPY` in `DrawBitmapBilinear.h` wrote blue, green and red, and never the fourth byte. Haiku has the same code.
+- **What changed:** all its versions (SSE2, the plain one and the one for 1.5, 2, 2.5 and 3 times) scale the alpha too. It is rounded, so that opaque stays 255. The colours are computed as before.
+- A `B_RGB32` bitmap has no alpha, so its copy is opaque there. The classic Skia shader does the same as Painter for this copy.
+- The hand-written MMX code for 32-bit x86 isn't changed.
+
 ## 2027-01-01 - Films from a web address: going to another place, and the end (#6431)
 
 - **Problem:** seeking in a film from an http address did nothing. A read at the end of the film waited ten seconds and then failed, also when everything had arrived, as `HTTPMediaIO` never said that the download was over. The decoder takes that for an error, not for the end.

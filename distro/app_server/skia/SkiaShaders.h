@@ -301,12 +301,10 @@ float2 bilinearWeights(float i, float size, float scale) {
 	return float2(n, float(255 - int((f - n) * 255.0)));
 }
 
-// Whether BilinearLowFilterRatio copies the whole texel, alpha included.
-bool bilinearDirectHit(float2 px) {
-	float2 i = px - destOrigin;
-	return sampling == 3
-		&& bilinearWeights(i.x, srcSize.x, bscale.x).y == 255.0
-		&& bilinearWeights(i.y, srcSize.y, bscale.y).y == 255.0;
+// r5_bilinear_alpha(): DrawModeCopy (special 6) rounds the alpha, so what
+// is opaque stays opaque. The weights add up to 255 * 255.
+int4 copyAlpha(int4 c, int sum) {
+	return special == 6 ? int4(c.rgb, (sum + 32512) / 65025) : c;
 }
 
 int4 sampleBilinear(float2 px) {
@@ -331,15 +329,19 @@ int4 sampleBilinear(float2 px) {
 	}
 	if (lastColumn && lastRow)
 		return s00;
-	if (lastRow || srcSize.y <= 1.0)
-		return (s00 * wl + texel(x + 1.0, y) * wr) / 256;
-	if (lastColumn)
-		return (s00 * wt + texel(x, y + 1.0) * wb) / 256;
+	if (lastRow || srcSize.y <= 1.0) {
+		int4 row = s00 * wl + texel(x + 1.0, y) * wr;
+		return copyAlpha(row / 256, row.a * 255);
+	}
+	if (lastColumn) {
+		int4 column = s00 * wt + texel(x, y + 1.0) * wb;
+		return copyAlpha(column / 256, column.a * 255);
+	}
 	int4 top = s00 * wl + texel(x + 1.0, y) * wr;
 	int4 bottom = texel(x, y + 1.0) * wl + texel(x + 1.0, y + 1.0) * wr;
 	// (a * wTop + b * wBottom) >> 16 in uint32, without int overflow
-	return int4((float4(top) * float(wt) + float4(bottom) * float(wb))
-		/ 65536.0);
+	return copyAlpha(int4((float4(top) * float(wt)
+		+ float4(bottom) * float(wb)) / 65536.0), top.a * wt + bottom.a * wb);
 }
 
 int4 source(float2 p) {
@@ -356,7 +358,6 @@ int4 source(float2 p) {
 static const char* kR5BlendSamplingNone = R"SKSL(
 // sampling 0 only: Skia's own sampling of the source
 int4 source(float2 p) { return toI(srcColors.eval(p)); }
-bool bilinearDirectHit(float2 px) { return false; }
 
 
 )SKSL";
@@ -383,7 +384,7 @@ int4 blendSpecial(int4 d, float2 p) {
 		else
 			r = int4(alphaRGB(d.rgb, c.rgb, c.a), d.a);
 	} else if (special == 6) {
-		r = bilinearDirectHit(floor(p)) ? c : int4(c.rgb, d.a);
+		r = c;
 	} else if (special == 7) {
 		if (c.a == 255)
 			r = int4(c.rgb, d.a);

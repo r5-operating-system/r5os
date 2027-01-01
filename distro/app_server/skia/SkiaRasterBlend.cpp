@@ -519,9 +519,9 @@ Blender::BlendPixel(const I4& d, int32 cov, int32 x, int32 y,
 				}
 				break;
 			case 6:
-				// bilinearDirectHit() is only true with sampling 3,
-				// which stays with the shader
-				r = I4{ c.r, c.g, c.b, d.a };
+				// only with Painter's sampling, which stays with the
+				// shader
+				r = c;
 				break;
 			case 7:
 				if (c.a == 255)
