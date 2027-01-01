@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Menus - shortcut symbols grow with the text in classic menus (#3962)
+
+**Problem.** In the classic menus, the small keys for Alt, Shift and Ctrl stayed as small as they are at font size 12, also with a large menu font.
+
+**What changed.** The symbols grow with the menu font, and the menu keeps room for that. Below size 12 they stay as they are. The R5 menus write the keys as text, so nothing changes there.
+
+**Limits.** The symbols are small pictures that are made larger, so they are a bit soft at a large size.
+
+**Tested.** In QEMU, with the Classic theme: at size 12 the menu looks as before, and at size 72 the symbols are as high as the text and nothing overlaps.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
