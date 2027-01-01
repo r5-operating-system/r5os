@@ -62,6 +62,13 @@
 
 
 #include <BeBuild.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// this header can be the only one that a program includes (#3350)
+#include <netinet/in.h>
+#include <stdint.h>
+// SPDX-SnippetEnd
 
 
 /*
