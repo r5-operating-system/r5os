@@ -77,6 +77,8 @@ FILES = (
     "src/preferences/mail/ProviderInfo/yahoo.de.rdef",
     # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
     "src/apps/mail/MailWindow.cpp",
+    # UTF-8 as the default character set is really used (#3606).
+    "src/apps/mail/MailApp.cpp",
     # Zoom() beside the Deskbar: links libr5ui.so.
     "src/apps/mail/Jamfile",
     # Sendan's send later: mail_daemon waits for MAIL:send_at.

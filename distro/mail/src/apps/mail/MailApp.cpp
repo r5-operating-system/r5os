@@ -143,6 +143,15 @@ TMailApp::TMailApp()
 
 	// Find and read settings file.
 	LoadSettings();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The character set roster's ID for UTF-8 is B_MAIL_NULL_CONVERSION, which
+	// the Mail Kit takes as "none chosen": the message then went out without
+	// its character set.
+	if (fMailCharacterSet == B_MAIL_NULL_CONVERSION)
+		fMailCharacterSet = B_MAIL_UTF8_CONVERSION;
+	// SPDX-SnippetEnd
 
 	_CheckForSpamFilterExistence();
 	fContentFont.SetSpacing(B_BITMAP_SPACING);
