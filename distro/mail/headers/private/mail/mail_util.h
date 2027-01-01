@@ -21,6 +21,12 @@
 
 
 class BString;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class BFile;
+struct entry_ref;
+// SPDX-SnippetEnd
 
 
 status_t write_read_attr(BNode& node, read_flags flag);
@@ -91,6 +97,18 @@ ssize_t readfoldedline(BPositionIO &in, char **buffer, size_t *buflen);
 status_t parse_header(BMessage &headers, BPositionIO &input);
 status_t extract_from_header(const BString& header, const BString& field,
 	BString& target);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+status_t read_mail_header(BFile& file, BString& header);
+	// The header of a message file, without the body
+
+status_t move_mail(entry_ref& ref, ino_t directory);
+	// Moves a message to another folder on the same disk, and gives it another
+	// name when that one is taken there. ref follows the file.
+// SPDX-SnippetEnd
 
 void extract_address(BString &address);
 	// retrieves the mail address only from an address header formatted field

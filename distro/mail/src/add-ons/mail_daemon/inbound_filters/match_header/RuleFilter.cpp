@@ -11,6 +11,11 @@
 
 #include "RuleFilter.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fnmatch.h>
+// SPDX-SnippetEnd
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -21,6 +26,11 @@
 #include <String.h>
 
 #include <MailProtocol.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <mail_util.h>
+// SPDX-SnippetEnd
 
 #include "MatchHeaderSettings.h"
 
@@ -41,13 +51,20 @@ RuleFilter::RuleFilter(BMailProtocol& protocol,
 	fAttribute.CapitalizeEachWord();
 
 	fExpression = settings.Expression();
-	int32 index = fExpression.FindFirst("REGEX:");
-	if (index == B_ERROR || index > 0)
-		EscapeRegexTokens(fExpression);
-	else
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIsRegex = fExpression.StartsWith("REGEX:");
+	if (fIsRegex) {
 		fExpression.RemoveFirst("REGEX:");
-
-	fMatcher.SetPattern(fExpression, false);
+		fMatcher.SetPattern(fExpression, false);
+	} else if (fExpression.FindFirst('*') < 0
+		&& fExpression.FindFirst('?') < 0) {
+		// "Subject has spam": also in the middle of it
+		fExpression.Prepend("*");
+		fExpression.Append("*");
+	}
+	// SPDX-SnippetEnd
 
 	fAction = settings.Action();
 	fMoveTarget = settings.MoveTarget();
@@ -63,16 +80,19 @@ RuleFilter::HeaderFetched(entry_ref& ref, BFile& file, BMessage& attributes)
 	if (fAttribute == "")
 		return B_NO_MAIL_ACTION;
 
-	attr_info info;
-	if (file.GetAttrInfo("Subject", &info) != B_OK
-		|| info.type != B_STRING_TYPE)
-		return B_NO_MAIL_ACTION;
-
-	BString data = attributes.GetString(fAttribute.String(), NULL);
-	if (data.IsEmpty() || !fMatcher.Match(data)) {
-		// We're not supposed to do anything
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The rule names a field of the message, "Subject" or "List-Id". The
+	// attributes have other names ("MAIL:subject"), and not every field.
+	BString header;
+	BString data;
+	if (read_mail_header(file, header) != B_OK
+		|| extract_from_header(header, fAttribute, data) != B_OK
+		|| !_Matches(data)) {
 		return B_NO_MAIL_ACTION;
 	}
+	// SPDX-SnippetEnd
 
 	switch (fAction) {
 		case ACTION_MOVE_TO:
@@ -83,8 +103,14 @@ RuleFilter::HeaderFetched(entry_ref& ref, BFile& file, BMessage& attributes)
 			if (status != B_OK)
 				return status;
 
-			ref.device = nodeRef.device;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The protocol moves it there when the message is complete.
+			if (nodeRef.device != ref.device)
+				return B_CROSS_DEVICE_LINK;
 			ref.directory = nodeRef.node;
+			// SPDX-SnippetEnd
 			return B_MOVE_MAIL_ACTION;
 		}
 
@@ -100,18 +126,37 @@ RuleFilter::HeaderFetched(entry_ref& ref, BFile& file, BMessage& attributes)
 				sizeof(int32));
 			break;
 		case ACTION_SET_AS_READ:
-		{
-			BInboundMailProtocol& protocol
-				= (BInboundMailProtocol&)fMailProtocol;
-			protocol.MarkMessageAsRead(ref, B_READ);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The protocol does not know the message yet.
+			attributes.SetInt32(B_MAIL_ATTR_READ, B_READ);
+			attributes.SetString(B_MAIL_ATTR_STATUS, "Read");
 			break;
-		}
+			// SPDX-SnippetEnd
 		default:
 			fprintf(stderr,"Unknown do_what: 0x%04x!\n", fAction);
 	}
 
 	return B_NO_MAIL_ACTION;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+RuleFilter::_Matches(const BString& value) const
+{
+	if (fIsRegex)
+		return fMatcher.Match(value);
+
+	// Only * and ? are special: "[list]" is a common part of a subject.
+	BString pattern(fExpression);
+	pattern.CharacterEscape("[\\", '\\');
+	return fnmatch(pattern, value, FNM_CASEFOLD) == 0;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -

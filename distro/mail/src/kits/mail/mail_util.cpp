@@ -14,6 +14,13 @@
 #include <ctype.h>
 #include <errno.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <List.h>
 #include <Locker.h>
@@ -1544,6 +1551,69 @@ extract_from_header(const BString& header, const BString& field,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the header of a message, and not the body: a message of a gigabyte
+	is not read into memory to find its subject (code review S10, Dec 2026).
+*/
+status_t
+read_mail_header(BFile& file, BString& header)
+{
+	off_t size;
+	status_t status = file.GetSize(&size);
+	if (status != B_OK)
+		return status;
+
+	// 256 KiB holds any real header
+	static const off_t kMaxHeaderSize = 256 * 1024;
+	if (size > kMaxHeaderSize)
+		size = kMaxHeaderSize;
+
+	char* buffer = header.LockBuffer(size);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	ssize_t bytesRead = file.ReadAt(0, buffer, size);
+	header.UnlockBuffer(bytesRead > 0 ? bytesRead : 0);
+	if (bytesRead < 0)
+		return bytesRead;
+	if (bytesRead != size)
+		return B_IO_ERROR;
+
+	// The header ends at the first empty line (RFC 5322, 2.1).
+	int32 end = header.FindFirst("\r\n\r\n");
+	int32 bareEnd = header.FindFirst("\n\n");
+	if (end < 0 || (bareEnd >= 0 && bareEnd < end))
+		end = bareEnd;
+	if (end >= 0)
+		header.Truncate(end + 1);
+	return B_OK;
+}
+
+
+status_t
+move_mail(entry_ref& ref, ino_t directory)
+{
+	node_ref nodeRef;
+	nodeRef.device = ref.device;
+	nodeRef.node = directory;
+	BDirectory target(&nodeRef);
+	BEntry entry(&ref);
+
+	BString name(ref.name);
+	status_t status = entry.MoveTo(&target, name);
+	for (int32 i = 2; status == B_FILE_EXISTS; i++) {
+		name = ref.name;
+		name << "_" << i;
+		status = entry.MoveTo(&target, name);
+	}
+	if (status == B_OK)
+		status = entry.GetRef(&ref);
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 void
