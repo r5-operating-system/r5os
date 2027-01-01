@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - moving an unread message no longer says new mail (#3725)
+
+**Problem.** Dragging an unread message to another folder gave the notice of a new message. The mail service saw the message leave one folder and come into another, and took it for a new one.
+
+**What changed.** The mail service asks for real moves now, and leaves a message alone that it already knew.
+
+**Limits.** A message that goes to another disk is a new file, and is still announced.
+
+**Tested.** In QEMU: a new message is announced once; moving it to another folder and to the Trash says nothing, and the number of new messages stays right when the Trash is emptied.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
