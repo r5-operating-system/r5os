@@ -1273,66 +1273,6 @@ Journal::_TagSize() const
 }
 
 
-/*!	Takes the blocks that a transaction freed from the log. */
-status_t
-Journal::_ScanRevokeBlock(const JournalHeader* header, uint32 commitID)
-{
-	const size_t end = fBlockSize
-		- (fChecksumEnabled ? sizeof(JournalBlockTail) : 0);
-	const size_t size = fFeature64bits ? sizeof(uint64) : sizeof(uint32);
-	const size_t used = ((const JournalRevokeHeader*)header)->NumBytes();
-		// with the header
-	if (used < sizeof(JournalRevokeHeader) || used > end
-		|| (fChecksumEnabled && !_Checksum((uint8*)header, false)))
-		return B_BAD_DATA;
-
-	const uint8* data = (const uint8*)header;
-	for (size_t offset = sizeof(JournalRevokeHeader); offset + size <= used;
-			offset += size) {
-		uint32 number[2] = {};
-		memcpy(number, data + offset, size);
-		if (fFeature64bits && number[0] != 0)
-			return B_UNSUPPORTED;
-		status_t status = fRevokeManager->Insert(
-			B_BENDIAN_TO_HOST_INT32(number[fFeature64bits ? 1 : 0]), commitID);
-		if (status != B_OK)
-			return status;
-	}
-
-	return B_OK;
-}
-
-
-/*!	Writes a block from the log to its place. It goes through the block cache:
-	that has some blocks already, to find the log, and would keep the old ones.
-*/
-status_t
-Journal::_ReplayBlock(const LogTag& tag, uint8* data)
-{
-	if (tag.block >= (uint64)fFilesystemVolume->NumBlocks()) {
-		// Linux made the volume larger. Mount() stops after this, as the block
-		// cache has the old size.
-		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
-		if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0)
-			memcpy(data, &magic, sizeof(magic));
-		return write_pos(fFilesystemVolume->Device(), tag.block * fBlockSize,
-			data, fBlockSize) == (ssize_t)fBlockSize ? B_OK : B_IO_ERROR;
-	}
-
-	void* block = block_cache_get_empty(fFilesystemBlockCache, tag.block, -1);
-	if (block == NULL)
-		return B_IO_ERROR;
-
-	memcpy(block, data, fBlockSize);
-	if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0) {
-		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
-		memcpy(block, &magic, sizeof(magic));
-	}
-	block_cache_put(fFilesystemBlockCache, tag.block);
-	return B_OK;
-}
-
-
 /*!	Whether \a data, a block of the log, is what was written for \a tag. */
 bool
 Journal::_CheckTag(const LogTag& tag, const uint8* data, uint32 commitID) const
@@ -2116,3 +2056,67 @@ Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 	release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the blocks that a transaction freed from the log. */
+status_t
+Journal::_ScanRevokeBlock(const JournalHeader* header, uint32 commitID)
+{
+	const size_t end = fBlockSize
+		- (fChecksumEnabled ? sizeof(JournalBlockTail) : 0);
+	const size_t size = fFeature64bits ? sizeof(uint64) : sizeof(uint32);
+	const size_t used = ((const JournalRevokeHeader*)header)->NumBytes();
+		// with the header
+	if (used < sizeof(JournalRevokeHeader) || used > end
+		|| (fChecksumEnabled && !_Checksum((uint8*)header, false)))
+		return B_BAD_DATA;
+
+	const uint8* data = (const uint8*)header;
+	for (size_t offset = sizeof(JournalRevokeHeader); offset + size <= used;
+			offset += size) {
+		uint32 number[2] = {};
+		memcpy(number, data + offset, size);
+		if (fFeature64bits && number[0] != 0)
+			return B_UNSUPPORTED;
+		status_t status = fRevokeManager->Insert(
+			B_BENDIAN_TO_HOST_INT32(number[fFeature64bits ? 1 : 0]), commitID);
+		if (status != B_OK)
+			return status;
+	}
+
+	return B_OK;
+}
+
+
+/*!	Writes a block from the log to its place. It goes through the block cache:
+	that has some blocks already, to find the log, and would keep the old ones.
+*/
+status_t
+Journal::_ReplayBlock(const LogTag& tag, uint8* data)
+{
+	if (tag.block >= (uint64)fFilesystemVolume->NumBlocks()) {
+		// Linux made the volume larger. Mount() stops after this, as the block
+		// cache has the old size.
+		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
+		if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0)
+			memcpy(data, &magic, sizeof(magic));
+		return write_pos(fFilesystemVolume->Device(), tag.block * fBlockSize,
+			data, fBlockSize) == (ssize_t)fBlockSize ? B_OK : B_IO_ERROR;
+	}
+
+	void* block = block_cache_get_empty(fFilesystemBlockCache, tag.block, -1);
+	if (block == NULL)
+		return B_IO_ERROR;
+
+	memcpy(block, data, fBlockSize);
+	if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0) {
+		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
+		memcpy(block, &magic, sizeof(magic));
+	}
+	block_cache_put(fFilesystemBlockCache, tag.block);
+	return B_OK;
+}
+// SPDX-SnippetEnd
