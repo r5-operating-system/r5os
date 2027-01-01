@@ -472,3 +472,13 @@ r5_display_kernel_set_brightness(int node, uint32_t connector, float brightness)
 	return ioctl(node, R5_SCREEN_SET_BRIGHTNESS, &asked, sizeof(asked)) == 0
 		? 0 : -1;
 }
+
+
+void
+r5_display_kernel_card(struct r5_display* display, uint16_t* _vendor,
+	uint16_t* _device)
+{
+	bool isOpen = display != NULL && sEngine != NULL;
+	*_vendor = isOpen ? sEngine->info.vendor : 0;
+	*_device = isOpen ? sEngine->info.device : 0;
+}

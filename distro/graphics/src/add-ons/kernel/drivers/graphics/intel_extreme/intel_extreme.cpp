@@ -1319,6 +1319,11 @@ intel_extreme_init(intel_info &info)
 #else
 	strcpy(info.shared_info->device_identifier, info.device_identifier);
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	info.shared_info->pci_device_id = info.pci->device_id;
+// SPDX-SnippetEnd
 
 	// setup overlay registers
 

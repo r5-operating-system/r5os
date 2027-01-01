@@ -10,9 +10,14 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons accelerants common ] ;
 UseHeaders [ FDirName $(HAIKU_TOP) src add-ons accelerants common ] ;
 UsePrivateHeaders graphics r5display r5gpu shared ;
 UsePrivateHeaders [ FDirName graphics common ] ;
+# radeon_hd_devices.h and intel_extreme_devices.h, for the names of the cards
+UsePrivateHeaders [ FDirName graphics radeon_hd ] ;
+UsePrivateHeaders [ FDirName graphics intel_extreme ] ;
 
 Addon r5_screen.accelerant :
 	accelerant.cpp
+	card_name_amd.cpp
+	card_name_intel.cpp
 	r5_screens.cpp
 	: be libaccelerantscommon.a libr5display.so
 ;
