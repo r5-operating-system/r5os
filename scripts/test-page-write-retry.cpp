@@ -136,6 +136,56 @@ test_quota()
 }
 
 
+/*!	A disk image and the disk its file is on. Writing a page of the image writes
+	one to the disk, which waits for the quota of the disk first.
+	\return whether the image gets written; false when it waits for itself.
+*/
+static bool
+image_gets_written(uint64 imagePages, uint64 diskPages, bigtime_t average,
+	bool isDiskImage)
+{
+	while (imagePages > 0) {
+		const bigtime_t global
+			= PageWriteQuota::GlobalShare(imagePages, average, isDiskImage)
+				+ PageWriteQuota::GlobalShare(diskPages, average, false);
+		if (!PageWriteQuota::IsOver(diskPages, average, 1, global)) {
+			imagePages--;
+			diskPages++;
+		} else if (diskPages > 0) {
+			// the page writer of the disk needs nobody
+			diskPages--;
+		} else
+			return false;
+	}
+	return true;
+}
+
+
+static void
+test_disk_image()
+{
+	const bigtime_t kAverage = 1000;
+
+	CHECK(PageWriteQuota::GlobalShare(100, kAverage, false) == 100 * kAverage);
+	CHECK(PageWriteQuota::GlobalShare(100, kAverage, true) == 0);
+
+	// up to the quota of all queues both ways work
+	CHECK(image_gets_written(4000, 0, kAverage, false));
+	CHECK(image_gets_written(4000, 0, kAverage, true));
+	// more than that: an image that counts for its own disk waits for ever
+	CHECK(!image_gets_written(6000, 0, kAverage, false));
+	CHECK(!image_gets_written(6000, 2000, kAverage, false));
+	CHECK(image_gets_written(6000, 0, kAverage, true));
+	CHECK(image_gets_written(1000000, 6000, kAverage, true));
+
+	// a program that writes to the image still waits, for the image itself and
+	// for the disks
+	CHECK(PageWriteQuota::IsOver(3001, kAverage, 0, 0));
+	CHECK(PageWriteQuota::IsOver(1, kAverage, 0,
+		PageWriteQuota::GlobalShare(5001, kAverage, false)));
+}
+
+
 static void
 test_failures()
 {
@@ -730,6 +780,7 @@ main()
 	test_rounds();
 	test_round_without_success();
 	test_quota();
+	test_disk_image();
 	test_failures();
 	test_limit();
 	test_run();

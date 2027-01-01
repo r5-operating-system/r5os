@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "settings"
 USERS = ROOT / "distro" / "users"
@@ -84,10 +84,8 @@ SOURCES = (
     "SettingsApp.cpp",
     "SettingsFont.cpp",
     "SettingsFont.h",
-    "SettingsIcon.cpp",
-    "SettingsIcon.h",
-    "overlay-prefs.hvif",
     "default_star.inc",
+    "page_icons.inc",
     "personalization_icon.inc",
     "touchpad_icon.inc",
     "touchscreen_icon.inc",
@@ -114,8 +112,6 @@ SOURCES = (
     "SettingsWindow.cpp",
     "SettingsWindow.h",
     "WallpaperModule.cpp",
-    "GraphicsCardName.cpp",
-    "GraphicsCardName.h",
     "InformationModule.cpp",
     "DisplayModule.cpp",
     "DisplayScreens.cpp",

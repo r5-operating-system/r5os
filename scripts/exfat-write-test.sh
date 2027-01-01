@@ -21,7 +21,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cp -r "$STUBS/." "$WORK/"
 cp "$SRC/DirectoryIterator.cpp" "$SRC/DirectoryIterator.h" \
-	"$SRC/CachedBlock.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
+	"$SRC/CachedBlock.h" "$SRC/CachedClusters.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
 "$CXX" -std=c++17 -Wall -Werror -DEXFAT_HOST_TEST -I"$SRC" \
 	-c -o "$WORK/update.o" "$SRC/exfat_update.cpp"
 "$CXX" -std=c++17 -Wall -Werror -I"$WORK" -o "$WORK/driver_test" \
@@ -79,6 +79,22 @@ cp -r "$STUBS/vfs/." "$WORK/driver/"
 truncate -s 32M "$WORK/empty.img"
 "$MK" -q -c 4K "$WORK/empty.img"
 "$WORK/vfs_test" "$WORK/empty.img" "$WORK/images"
+# These two tests leave a folder "d" that they damaged on purpose. fsck.exfat
+# has to find that, and nothing else.
+for name in clear-error wrong-count; do
+	image="$WORK/images/$name.img"
+	if "$CK" -n "$image" > "$WORK/damaged.txt" 2>&1; then
+		echo "$name: the damage is gone" >&2
+		exit 1
+	fi
+	if ! grep -q '^ERROR: /d: ' "$WORK/damaged.txt" \
+		|| grep '^ERROR' "$WORK/damaged.txt" | grep -v '^ERROR: /d: '; then
+		cat "$WORK/damaged.txt" >&2
+		exit 1
+	fi
+	echo "$name: only the damage of the test itself"
+	rm "$image"
+done
 for image in "$WORK"/images/*.img; do
 	"$CK" -n "$image"
 done

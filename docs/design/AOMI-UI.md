@@ -3,13 +3,13 @@
 
 # Aomi window: layout options
 
-Design only, 25 Nov 2026. Nothing is built.
+**Built** as option B (`distro/apps/aomi/AomiWindow.cpp`). The design of 25 Nov 2026.
 
-**Owner's choice (25 Nov 2026): option B, Compact.** Options A and C stay below as the record of what was weighed. No brief or code before the owner's explicit go.
+**Owner's choice (25 Nov 2026): option B, Compact.** Options A and C stay below as the record of what was weighed.
 
 **Changed after the owner's review (27 Nov 2026).** The downloads button opens the Downloads window, a normal titled R5 window, instead of a panel under the button: the panel did not look or behave like a window. The settings form became a window in the frame of R5's Settings (a list of pages on the left, the page heading, the page, Revert and Defaults), with five pages: General, Search, Appearance, Downloads, Privacy. Both are opaque, like Settings: glass behind a form showed a box behind every label. The chrome of the browser window keeps the glass.
 
-Aomi is the R5 browser (`docs/AOMI.md`). Its engine changes: Servo first, Gecko as the fallback (`docs/design/LADYBIRD-PORT.md`, PR #4657). This document designs the window apart from the engine, so the window survives an engine change. The mockups are in `aomi-mockup/`.
+Aomi is the R5 browser (`docs/AOMI.md`). Its engine became Servo, the only one since 26 Nov 2026 (the comparison: `docs/archive/LADYBIRD-PORT.md`, PR #4657). This document designs the window apart from the engine, so the window survives an engine change. The mockups are in `aomi-mockup/`.
 
 ## What every option keeps
 
@@ -73,7 +73,7 @@ Missing (named, not designed here):
 
 The window talks to the engine through one view, `BWebContentView`, and nothing else. A WebKit, Servo or Gecko view implements it (`BServoView`, `BGeckoView`, a wrapper around `BWebView`). The header lives in `distro/apps/aomi`, MIT, not in `libbe` and not in `libr5ui`, until a second program (a help viewer, Appsolutely) needs a web view; then it moves to a library with a fixed ABI.
 
-The view is a `BView` and draws itself, on the GPU where the engine can (`docs/design/LADYBIRD-PORT.md`, "GPU from the first step"); the window does not know how. It reports to a `BMessenger` the window hands it, in `BMessage`s with fixed codes, so the window code has no engine types in it.
+The view is a `BView` and draws itself, on the GPU where the engine can (`docs/archive/LADYBIRD-PORT.md`, "GPU from the first step"); the window does not know how. It reports to a `BMessenger` the window hands it, in `BMessage`s with fixed codes, so the window code has no engine types in it.
 
 | Area | The window asks | The view reports |
 |---|---|---|
@@ -87,7 +87,7 @@ The view is a `BView` and draws itself, on the GPU where the engine can (`docs/d
 | Dialogs | | alert, confirm, prompt, leave this page, HTTP sign-in, choose a file, a permission (camera, microphone, location, notifications), a context menu with its items. Each carries a reply message; the window shows a native Haiku dialog and sends the answer back |
 | Session | created with a `BWebSession` (cookies, cache, storage, a private flag); private windows get a session that keeps nothing on disk | |
 
-That list covers what WebPositive uses today from `BWebView` and `BWebPage` (`docs/AOMI.md`) and what the Servo `WebViewDelegate` and a GeckoView-style bridge offer (`docs/design/LADYBIRD-PORT.md`). Something one engine cannot do (for example `SavePage` as MHTML) returns `B_NOT_SUPPORTED`, and the window greys out that item. A new call goes at the end; a call that shipped does not change.
+That list covers what WebPositive uses today from `BWebView` and `BWebPage` (`docs/AOMI.md`) and what the Servo `WebViewDelegate` and a GeckoView-style bridge offer (`docs/archive/LADYBIRD-PORT.md`). Something one engine cannot do (for example `SavePage` as MHTML) returns `B_NOT_SUPPORTED`, and the window greys out that item. A new call goes at the end; a call that shipped does not change.
 
 ## The header is the contract
 

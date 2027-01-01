@@ -259,8 +259,8 @@ void SetSubtitle(const char* text);
 void SetIcon(const BBitmap* icon);</div>
 				<p>An empty eyebrow hides that line without leaving a gap. The title is bold, 8 points larger than the
 				bold font. The subtitle is plain, at 70 percent of the text color. Each line ends with an ellipsis when it
-				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48). Render it at exactly that size, because any other size is stretched and loses its sharp edges. If the icon gets a wrench, draw it
-				before <code class="inline">SetIcon()</code>, which keeps a copy.</p></div>
+				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48). Render it at exactly that size, because any other size is stretched and loses its sharp edges. <code class="inline">SetIcon()</code>
+				keeps a copy.</p></div>
 
 <pre class="code">BAppearanceKit::BPageHeader* heading = <span class="k">new</span> BAppearanceKit::BPageHeader(<span class="s">"heading"</span>);
 heading-&gt;SetEyebrow(<span class="s">"System"</span>);
@@ -294,7 +294,7 @@ void SetDefaultsEnabled(bool enabled);</div></div>
 			<div class="member"><div class="sig">virtual void Revert();
 virtual void Defaults();
 virtual void PageSelected(const char* id);
-virtual BBitmap* PageIcon(const char* id, float side);</div><p>The hooks. <code class="inline">PageIcon()</code> returns a new bitmap for the list and the heading; the default is the program's icon. No preferences wrench: that is only for the Settings program.</p></div>
+virtual BBitmap* PageIcon(const char* id, float side);</div><p>The hooks. <code class="inline">PageIcon()</code> returns a new bitmap for the list and the heading; the default is the program's icon.</p></div>
 		</section>
 
 		<!-- BSidebar -->

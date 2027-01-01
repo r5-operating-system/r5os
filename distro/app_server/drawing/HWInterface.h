@@ -38,6 +38,12 @@ class EventStream;
 class Overlay;
 class RenderingBuffer;
 class ServerBitmap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_display_hdr_info;
+	// <r5_display_outputs.h>
+// SPDX-SnippetEnd
 
 
 class HWInterfaceListener {
@@ -217,6 +223,14 @@ public:
 	// graphics driver does not say what it is connected to. For the finger
 	// on a built-in touch screen (docs/design/TOUCH.md, 2).
 	virtual	int32				R5BuiltIn() const { return -1; }
+	// What the screen says about HDR. An error: it says nothing, or the
+	// graphics driver cannot read it.
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const
+									{ return B_NOT_SUPPORTED; }
+	// The screen in HDR (HDRScreen.h), with ordinary white at that many
+	// cd/m2. All windows locked. The desktop's port hears when it ends.
+	virtual	status_t			R5StartHDR(float white, port_id desktop)
+									{ return B_NOT_SUPPORTED; }
 // SPDX-SnippetEnd
 
 protected:
@@ -262,6 +276,11 @@ protected:
 									int32 originX, int32 originY, uint8* src,
 									uint32 srcBPR, int32 x, int32 y,
 									int32 right, int32 bottom) const;
+			// This part of the desktop changed on the screens: the ones in HDR
+			// convert it.
+			void				_R5TellHDR(int32 x, int32 y, int32 right,
+									int32 bottom) const;
+			void				_R5TellHDR(const BRegion& region) const;
 // SPDX-SnippetEnd
 
 			IntRect				_CursorFrame() const;

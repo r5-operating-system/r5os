@@ -4,8 +4,8 @@
  */
 
 
-/*!	Gives an Intel card of the newest kind (Lunar Lake, Arc B) to Intel's own core
-	for those (r5_xe.h). No other driver of R5 knows these cards, so there is nobody
+/*!	Gives a Lunar Lake, an Arc A or an Arc B card to Intel's own core for those
+	(r5_xe.h). No other driver of R5 knows these cards, so there is nobody
 	to share one with. The screen stays with the driver "framebuffer", which shows
 	the picture that the computer's firmware left.
 */
@@ -47,7 +47,7 @@ xe_take(gpu_driver_card* _card)
 	if (status != B_OK)
 		return status;
 
-	// The first card that is for this core: a computer with an Arc B can have an
+	// The first card that is for this core: a computer with an Arc card can have an
 	// older Intel chip in its processor, too.
 	pci_info info;
 	status = B_ENTRY_NOT_FOUND;
@@ -93,7 +93,9 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_xe/0",
 	"sensors/gpu/intel_xe/0",
 	"xe",
+	"intel_xe",
 	kVendorIntel,
+	false,
 	&kXeCore,
 	xe_take,
 	xe_give_back,

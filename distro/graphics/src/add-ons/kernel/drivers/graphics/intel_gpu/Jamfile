@@ -1,45 +1,11 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# intel_gpu: R5's driver with Intel's own core from Linux
-# (docs/design/GPU-LINUX-CORE.md). scripts/apply-gpu-maker.py puts everything
-# here that it is made of, and says in linux.jam where Linux's files are.
+# intel_gpu: R5's driver with Intel's own core from Linux.
 SubDir HAIKU_TOP src add-ons kernel drivers graphics intel_gpu ;
 
 include [ FDirName $(SUBDIR) linux.jam ] ;
-
-
-rule MakerDriver
-{
-	# MakerDriver <driver> : <core> : <inputs> ;
-	#
-	# Like KernelAddon, with the script that compiles the core, checks the
-	# licence of every file that the compiler read, and links. It links against
-	# the kernel of this build, so the driver never belongs to another one.
-	local inputs = [ FGristFiles $(3) ] ;
-	local kernel = kernel.so ;
-	local glue = $(HAIKU_KERNEL_ADDON_BEGIN_GLUE_CODE[2]) ;
-
-	SEARCH on $(inputs) = $(SUBDIR) ;
-	MakeLocateDebug $(1) ;
-	Depends $(1) : $(inputs) $(kernel) $(glue) ;
-	LocalDepends all : $(1) ;
-	LocalClean clean : $(1) ;
-
-	R5_CORE on $(1) = $(2) ;
-	R5_COMPILER on $(1) = $(HAIKU_CC_$(TARGET_KERNEL_ARCH)) ;
-	R5_SCRIPT on $(1) = [ FDirName $(SUBDIR) root scripts
-		check-linux-layer-haiku.sh ] ;
-	MakerDriver1 $(1) : $(inputs) $(kernel) $(glue) ;
-}
-
-actions MakerDriver1
-{
-	LINUX_SRC="$(R5_LINUX_CORE)" CORES="$(R5_CORE)" R5_ONLY_DRIVER=1 \
-		R5_CC="$(R5_COMPILER)" R5_KERNEL="$(2[2])" R5_GLUE="$(2[3])" \
-		bash "$(R5_SCRIPT)" -d "$(1:D)" "$(HAIKU_TOP)"
-}
-
+include [ FDirName $(SUBDIR) MakerDriver.jam ] ;
 
 if $(TARGET_ARCH) = x86_64 {
 	MakerDriver intel_gpu : i915 : inputs ;

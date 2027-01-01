@@ -1443,6 +1443,12 @@ radeon_hd_uninit(radeon_info &info)
 	TRACE("card(%" B_PRId32 "): %s called\n", info.id, __func__);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	// the kernel console may still write to the picture app_server gave it
+	frame_buffer_update(0, 0, 0, 0, 0);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	r5_gpu_amd_detach();

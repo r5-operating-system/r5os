@@ -14,7 +14,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5spell.so ] :
 	AffixDictionary.cpp
 	HyphenPatterns.cpp
 	SpellChecker.cpp
-	: be localestub [ TargetLibstdc++ ]
+	: be libr5storage.so localestub [ TargetLibstdc++ ]
 	;
 
 DoCatalogs libr5spell.so :

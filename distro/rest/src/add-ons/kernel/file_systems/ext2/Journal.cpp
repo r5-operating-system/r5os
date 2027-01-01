@@ -969,8 +969,15 @@ Journal::_SaveSuperBlock()
 	superblock.SetFirstCommitID(fFirstCommitID);
 	superblock.SetLogStart(fLogStart);
 
-	if (fChecksumEnabled)
-		superblock.SetChecksum(_Checksum(&superblock));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The log is empty when this comes here first, and what we write to it has
+	// short tags without checksums. Linux turns these on again when it mounts
+	// the volume.
+	if (fVersion >= 2)
+		superblock.ClearTagFeatures();
+	// SPDX-SnippetEnd
 
 	TRACE("Journal::SaveSuperBlock(): Write to %" B_PRIdOFF "\n",
 		superblockPos);
@@ -1028,6 +1035,14 @@ Journal::_LoadSuperBlock()
 		return B_BAD_VALUE;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fChecksumEnabled = false;
+	fChecksumV3Enabled = false;
+	fFeature64bits = false;
+	bool badChecksum = false;
+	// SPDX-SnippetEnd
 	if (fVersion >= 2) {
 		TRACE("Journal::_LoadSuperBlock(): incompatible features %" B_PRIx32
 			", read-only features %" B_PRIx32 "\n",
@@ -1040,10 +1055,11 @@ Journal::_LoadSuperBlock()
 			return status;
 
 		if (fChecksumEnabled) {
-			if (superblock.Checksum() != _Checksum(&superblock)) {
-				ERROR("Journal::_LoadSuperBlock(): Invalid checksum\n");
-				return B_BAD_DATA;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			badChecksum = superblock.Checksum() != _Checksum(&superblock);
+			// SPDX-SnippetEnd
 			fChecksumSeed = calculate_crc32c(0xffffffff, (uint8*)superblock.uuid,
 				sizeof(superblock.uuid));
 		}
@@ -1062,6 +1078,29 @@ Journal::_LoadSuperBlock()
 	fFirstLogBlock = superblock.FirstLogBlock();
 	fLogStart = superblock.LogStart();
 	fLogSize = superblock.NumBlocks();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (badChecksum && fLogStart != 0) {
+		// Older versions of R5 did not update the checksum, and nothing in the
+		// log that they wrote can be replayed (#5946). The descriptor blocks of
+		// Linux have a checksum, those of R5 do not.
+		fsblock_t physical;
+		status = MapBlock(fLogStart, physical);
+		if (status != B_OK)
+			return status;
+		CachedBlock cached(fJournalVolume);
+		JournalHeader* header = (JournalHeader*)cached.SetTo(physical);
+		if (header == NULL)
+			return B_IO_ERROR;
+		if (header->CheckMagic() && header->Sequence() == fFirstCommitID
+			&& _Checksum((uint8*)header, false)) {
+			ERROR("Journal::_LoadSuperBlock(): Invalid checksum\n");
+			return B_BAD_DATA;
+		}
+		fLogStart = 0;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1113,7 +1152,11 @@ Journal::_CheckFeatures(JournalSuperBlock* superblock)
 		return B_BAD_VALUE;
 	}
 
-	fChecksumEnabled = hasCsumV2 && hasCsumV3;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fChecksumEnabled = hasCsumV2 || hasCsumV3;
+	// SPDX-SnippetEnd
 	fChecksumV3Enabled = hasCsumV3;
 	fFeature64bits =
 		(superblock->IncompatibleFeatures() & JOURNAL_FEATURE_INCOMPATIBLE_64BIT) != 0;
@@ -1140,7 +1183,12 @@ Journal::_Checksum(uint8* block, bool set)
 		- sizeof(JournalBlockTail));
 	uint32 oldChecksum = tail->checksum;
 	tail->checksum = 0;
-	uint32 checksum = calculate_crc32c(0xffffffff, block, fBlockSize);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 checksum = calculate_crc32c(fChecksumSeed, block, fBlockSize);
+	checksum = B_HOST_TO_BENDIAN_INT32(checksum);
+	// SPDX-SnippetEnd
 	if (set) {
 		tail->checksum = checksum;
 	} else {
@@ -1150,34 +1198,59 @@ Journal::_Checksum(uint8* block, bool set)
 }
 
 
-uint32
-Journal::_CountTags(JournalHeader* descriptorBlock)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the tag at \a offset of a descriptor block, and moves \a offset to the
+	next one. Linux writes them in three sizes. Returns \c false when there is no
+	room for another tag.
+*/
+bool
+Journal::_NextTag(const JournalHeader* descriptorBlock, size_t& offset,
+	LogTag& tag) const
 {
-	uint32 count = 0;
-	size_t tagSize = _TagSize();
-	size_t size = fBlockSize;
+	const size_t end = fBlockSize
+		- (fChecksumEnabled ? sizeof(JournalBlockTail) : 0);
+	const size_t size = _TagSize();
+	if (offset + size > end)
+		return false;
 
-	if (fChecksumEnabled)
-		size -= sizeof(JournalBlockTail);
-
-	JournalBlockTag* tags = (JournalBlockTag*)descriptorBlock->data;
-		// Skip the header
-	JournalBlockTag* lastTag = (JournalBlockTag*)
-		(descriptorBlock + size - tagSize);
-
-	while (tags < lastTag && (tags->Flags() & JOURNAL_FLAG_LAST_TAG) == 0) {
-		if ((tags->Flags() & JOURNAL_FLAG_SAME_UUID) == 0)
-			tags = (JournalBlockTag*)((uint8*)tags + 16); // Skip new UUID
-
-		TRACE("Journal::_CountTags(): Tag block: %" B_PRIu32 "\n",
-			tags->BlockNumber());
-
-		tags = (JournalBlockTag*)((uint8*)tags + tagSize); // Go to next tag
-		count++;
+	const uint8* data = (const uint8*)descriptorBlock + offset;
+	if (fChecksumV3Enabled) {
+		const JournalBlockTagV3* blockTag = (const JournalBlockTagV3*)data;
+		tag.block = blockTag->BlockNumber(fFeature64bits);
+		tag.flags = blockTag->Flags();
+		tag.checksum = B_BENDIAN_TO_HOST_INT32(blockTag->checksum);
+	} else {
+		const JournalBlockTag* blockTag = (const JournalBlockTag*)data;
+		tag.block = blockTag->BlockNumber();
+		tag.flags = blockTag->Flags();
+		tag.checksum = B_BENDIAN_TO_HOST_INT16(blockTag->checksum);
+		if (fFeature64bits) {
+			uint32 high;
+			memcpy(&high, data + sizeof(JournalBlockTag), sizeof(high));
+			tag.block |= (uint64)B_BENDIAN_TO_HOST_INT32(high) << 32;
+		}
 	}
 
-	if ((tags->Flags() & JOURNAL_FLAG_LAST_TAG) != 0)
+	offset += size;
+	if ((tag.flags & JOURNAL_FLAG_SAME_UUID) == 0)
+		offset += 16;
+	return true;
+}
+
+
+uint32
+Journal::_CountTags(const JournalHeader* descriptorBlock) const
+{
+	uint32 count = 0;
+	size_t offset = sizeof(JournalHeader);
+	LogTag tag;
+	while (_NextTag(descriptorBlock, offset, tag)) {
 		count++;
+		if ((tag.flags & JOURNAL_FLAG_LAST_TAG) != 0)
+			break;
+	}
 
 	TRACE("Journal::_CountTags(): counted tags: %" B_PRIu32 "\n", count);
 
@@ -1186,7 +1259,7 @@ Journal::_CountTags(JournalHeader* descriptorBlock)
 
 
 size_t
-Journal::_TagSize()
+Journal::_TagSize() const
 {
 	if (fChecksumV3Enabled)
 		return sizeof(JournalBlockTagV3);
@@ -1194,10 +1267,45 @@ Journal::_TagSize()
 	size_t size = sizeof(JournalBlockTag);
 	if (fChecksumEnabled)
 		size += sizeof(uint16);
-	if (!fFeature64bits)
-		size -= sizeof(uint32);
+	if (fFeature64bits)
+		size += sizeof(uint32);
 	return size;
 }
+
+
+/*!	Whether \a data, a block of the log, is what was written for \a tag. */
+bool
+Journal::_CheckTag(const LogTag& tag, const uint8* data, uint32 commitID) const
+{
+	if (!fChecksumEnabled)
+		return true;
+
+	const uint32 sequence = B_HOST_TO_BENDIAN_INT32(commitID);
+	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)&sequence,
+		sizeof(sequence));
+	checksum = calculate_crc32c(checksum, (uint8*)data, fBlockSize);
+	return tag.checksum == (fChecksumV3Enabled ? checksum : checksum & 0xffff);
+}
+
+
+bool
+Journal::_CheckCommit(const JournalHeader* header) const
+{
+	// Behind the header are the type and the size of the checksum, and it is at
+	// 16. It counts as zero itself.
+	const size_t offset = 16;
+	const uint32 zero = 0;
+	const uint8* data = (const uint8*)header;
+	uint32 checksum = calculate_crc32c(fChecksumSeed, (uint8*)data, offset);
+	checksum = calculate_crc32c(checksum, (uint8*)&zero, sizeof(zero));
+	checksum = calculate_crc32c(checksum,
+		(uint8*)data + offset + sizeof(zero),
+		fBlockSize - offset - sizeof(zero));
+	uint32 stored;
+	memcpy(&stored, data + offset, sizeof(stored));
+	return B_BENDIAN_TO_HOST_INT32(stored) == checksum;
+}
+// SPDX-SnippetEnd
 
 
 /*virtual*/ status_t
@@ -1225,7 +1333,13 @@ Journal::Recover()
 	// StartLog() makes the log empty next
 	status = _RecoverPassReplay(lastCommitID);
 	if (status == B_OK)
+		status = block_cache_sync(fFilesystemBlockCache);
+	if (status == B_OK)
 		status = _FlushDriveCache();
+	// What is still in the log may not look like a part of the new one. It can
+	// have a part of transaction lastCommitID.
+	if (status == B_OK)
+		fFirstCommitID = lastCommitID + 1;
 	// StartLog() has to flush again, after it wrote that the log is empty: the
 	// drive still has the start of the log that was replayed.
 	fFlushedLogStart = 0;
@@ -1252,19 +1366,50 @@ Journal::_RecoverPassScan(uint32& lastCommitID)
 
 	header = (JournalHeader*)cached.SetTo(nextBlockPos);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 blocksSeen = 0;
+	bool damaged = false;
+	if (header == NULL)
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
+
 	while (header->CheckMagic() && header->Sequence() == nextCommitID) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A damaged log can go round for ever.
+		if (++blocksSeen > fLogSize)
+			return B_BAD_DATA;
+		// SPDX-SnippetEnd
 		uint32 blockType = header->BlockType();
 
 		if (blockType == JOURNAL_DESCRIPTOR_BLOCK) {
-			if (fChecksumEnabled && !_Checksum((uint8*)header, false)) {
-				ERROR("Journal::_RecoverPassScan(): Invalid checksum\n");
-				return B_BAD_DATA;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The last transaction may be written only partly. That is the end of
+			// the log then, as long as it has no commit block.
+			if (fChecksumEnabled && !_Checksum((uint8*)header, false))
+				damaged = true;
+			// SPDX-SnippetEnd
 			uint32 tags = _CountTags(header);
 			nextBlock += tags;
 			TRACE("Journal recover pass scan: Found a descriptor block with "
 				"%" B_PRIu32 " tags\n", tags);
 		} else if (blockType == JOURNAL_COMMIT_BLOCK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (damaged) {
+				ERROR("Journal::_RecoverPassScan(): Invalid checksum\n");
+				return B_BAD_DATA;
+			}
+			// As above: this one was not written completely.
+			if (fChecksumEnabled && !_CheckCommit(header))
+				break;
+			// SPDX-SnippetEnd
 			nextCommitID++;
 			TRACE("Journal recover pass scan: Found a commit block. Next "
 				"commit ID: %" B_PRIu32 "\n", nextCommitID);
@@ -1284,6 +1429,12 @@ Journal::_RecoverPassScan(uint32& lastCommitID)
 			return status;
 
 		header = (JournalHeader*)cached.SetTo(nextBlockPos);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (header == NULL)
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("Journal Recovery pass scan: Last detected transaction ID: %"
@@ -1311,6 +1462,12 @@ Journal::_RecoverPassRevoke(uint32 lastCommitID)
 		return status;
 
 	header = (JournalHeader*)cached.SetTo(nextBlockPos);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (header == NULL)
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
 
 	while (nextCommitID < lastCommitID) {
 		if (!header->CheckMagic() || header->Sequence() != nextCommitID) {
@@ -1326,8 +1483,11 @@ Journal::_RecoverPassRevoke(uint32 lastCommitID)
 			nextCommitID++;
 		else if (blockType == JOURNAL_REVOKE_BLOCK) {
 			TRACE("Journal::_RecoverPassRevoke(): Found a revoke block\n");
-			status = fRevokeManager->ScanRevokeBlock(
-				(JournalRevokeHeader*)header, nextCommitID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = _ScanRevokeBlock(header, nextCommitID);
+			// SPDX-SnippetEnd
 
 			if (status != B_OK)
 				return status;
@@ -1343,6 +1503,12 @@ Journal::_RecoverPassRevoke(uint32 lastCommitID)
 			return status;
 
 		header = (JournalHeader*)cached.SetTo(nextBlockPos);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (header == NULL)
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	if (nextCommitID != lastCommitID) {
@@ -1374,6 +1540,12 @@ Journal::_RecoverPassReplay(uint32 lastCommitID)
 
 	CachedBlock cached(fJournalVolume);
 	JournalHeader* header = (JournalHeader*)cached.SetTo(nextBlockPos);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (header == NULL)
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
 
 	int count = 0;
 
@@ -1396,51 +1568,41 @@ Journal::_RecoverPassReplay(uint32 lastCommitID)
 		uint32 blockType = header->BlockType();
 
 		if (blockType == JOURNAL_DESCRIPTOR_BLOCK) {
-			JournalBlockTag* last_tag = (JournalBlockTag*)((uint8*)header
-				+ fBlockSize - sizeof(JournalBlockTag));
-
-			for (JournalBlockTag* tag = (JournalBlockTag*)header->data;
-				tag <= last_tag; ++tag) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			size_t offset = sizeof(JournalHeader);
+			LogTag tag;
+			while (_NextTag(header, offset, tag)) {
 				nextBlock = _WrapAroundLog(nextBlock + 1);
 
 				status = MapBlock(nextBlock, nextBlockPos);
 				if (status != B_OK)
 					return status;
 
-				if (!fRevokeManager->Lookup(tag->BlockNumber(),
-						nextCommitID)) {
-					// Block isn't revoked
-					size_t read = read_pos(fJournalVolume->Device(),
-						nextBlockPos * fBlockSize, data, fBlockSize);
-					if (read != fBlockSize)
+				if (tag.block > UINT32_MAX)
+					return B_UNSUPPORTED;
+				if (!fRevokeManager->Lookup(tag.block, nextCommitID)) {
+					if (read_pos(fJournalVolume->Device(),
+							nextBlockPos * fBlockSize, data, fBlockSize)
+							!= (ssize_t)fBlockSize)
 						return B_IO_ERROR;
-
-					if ((tag->Flags() & JOURNAL_FLAG_ESCAPED) != 0) {
-						// Block is escaped
-						((int32*)data)[0]
-							= B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
+					if (!_CheckTag(tag, data, nextCommitID)) {
+						ERROR("Journal::_RecoverPassReplay(): Invalid checksum "
+							"for block %" B_PRIu64 "\n", tag.block);
+						return B_BAD_DATA;
 					}
 
-					TRACE("Journal::_RevoverPassReplay(): Write to %" B_PRIu32
-						"\n", tag->BlockNumber() * fBlockSize);
-					size_t written = write_pos(fFilesystemVolume->Device(),
-						tag->BlockNumber() * fBlockSize, data, fBlockSize);
-
-					if (written != fBlockSize)
-						return B_IO_ERROR;
-
+					status = _ReplayBlock(tag, data);
+					if (status != B_OK)
+						return status;
 					++count;
 				}
 
-				if ((tag->Flags() & JOURNAL_FLAG_LAST_TAG) != 0)
+				if ((tag.flags & JOURNAL_FLAG_LAST_TAG) != 0)
 					break;
-				if ((tag->Flags() & JOURNAL_FLAG_SAME_UUID) == 0) {
-					// TODO: Check new UUID with file system UUID
-					tag += 2;
-						// sizeof(JournalBlockTag) = 8
-						// sizeof(UUID) = 16
-				}
 			}
+			// SPDX-SnippetEnd
 		} else if (blockType == JOURNAL_COMMIT_BLOCK)
 			nextCommitID++;
 		else if (blockType != JOURNAL_REVOKE_BLOCK) {
@@ -1455,6 +1617,12 @@ Journal::_RecoverPassReplay(uint32 lastCommitID)
 			return status;
 
 		header = (JournalHeader*)cached.SetTo(nextBlockPos);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (header == NULL)
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
 	}
 
 	if (nextCommitID != lastCommitID) {
@@ -1888,3 +2056,67 @@ Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 	release_sem_etc(journal->fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the blocks that a transaction freed from the log. */
+status_t
+Journal::_ScanRevokeBlock(const JournalHeader* header, uint32 commitID)
+{
+	const size_t end = fBlockSize
+		- (fChecksumEnabled ? sizeof(JournalBlockTail) : 0);
+	const size_t size = fFeature64bits ? sizeof(uint64) : sizeof(uint32);
+	const size_t used = ((const JournalRevokeHeader*)header)->NumBytes();
+		// with the header
+	if (used < sizeof(JournalRevokeHeader) || used > end
+		|| (fChecksumEnabled && !_Checksum((uint8*)header, false)))
+		return B_BAD_DATA;
+
+	const uint8* data = (const uint8*)header;
+	for (size_t offset = sizeof(JournalRevokeHeader); offset + size <= used;
+			offset += size) {
+		uint32 number[2] = {};
+		memcpy(number, data + offset, size);
+		if (fFeature64bits && number[0] != 0)
+			return B_UNSUPPORTED;
+		status_t status = fRevokeManager->Insert(
+			B_BENDIAN_TO_HOST_INT32(number[fFeature64bits ? 1 : 0]), commitID);
+		if (status != B_OK)
+			return status;
+	}
+
+	return B_OK;
+}
+
+
+/*!	Writes a block from the log to its place. It goes through the block cache:
+	that has some blocks already, to find the log, and would keep the old ones.
+*/
+status_t
+Journal::_ReplayBlock(const LogTag& tag, uint8* data)
+{
+	if (tag.block >= (uint64)fFilesystemVolume->NumBlocks()) {
+		// Linux made the volume larger. Mount() stops after this, as the block
+		// cache has the old size.
+		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
+		if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0)
+			memcpy(data, &magic, sizeof(magic));
+		return write_pos(fFilesystemVolume->Device(), tag.block * fBlockSize,
+			data, fBlockSize) == (ssize_t)fBlockSize ? B_OK : B_IO_ERROR;
+	}
+
+	void* block = block_cache_get_empty(fFilesystemBlockCache, tag.block, -1);
+	if (block == NULL)
+		return B_IO_ERROR;
+
+	memcpy(block, data, fBlockSize);
+	if ((tag.flags & JOURNAL_FLAG_ESCAPED) != 0) {
+		const uint32 magic = B_HOST_TO_BENDIAN_INT32(JOURNAL_MAGIC);
+		memcpy(block, &magic, sizeof(magic));
+	}
+	block_cache_put(fFilesystemBlockCache, tag.block);
+	return B_OK;
+}
+// SPDX-SnippetEnd

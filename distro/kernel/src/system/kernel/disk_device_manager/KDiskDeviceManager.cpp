@@ -657,17 +657,26 @@ KDiskDeviceManager::RegisterFileDevice(const char* filePath)
 	struct stat st;
 	const bool exists = stat(filePath, &st) == 0;
 
+	KFileDiskDevice* device = NULL;
 	if (ManagerLocker locker = this) {
-		KFileDiskDevice* device = exists
-			? FindFileDevice(st.st_dev, st.st_ino)
+		device = exists ? FindFileDevice(st.st_dev, st.st_ino)
 			: _FindDeletedFileDevice(filePath);
-		if (device != NULL && (!exists || is_path_of(filePath, device))) {
+		if (device != NULL)
 			device->Register();
-			return device;
-		}
 	}
 	// SPDX-SnippetEnd
-	return NULL;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Look up the path again without the lock: a file system that does not
+	// answer would hold up everything that asks for the disks.
+	if (device != NULL && exists && !is_path_of(filePath, device)) {
+		device->Unregister();
+		device = NULL;
+	}
+	return device;
+	// SPDX-SnippetEnd
 }
 
 
@@ -896,7 +905,17 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 		// SPDX-License-Identifier: MIT
 		device = FindFileDevice(st.st_dev, st.st_ino);
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (device != NULL) {
+			// Registered, so it stays while the path is looked up without
+			// the lock.
+			device->Register();
+			PartitionRegistrar registrar(device, true);
+			locker.Unlock();
+
 			if (!is_path_of(filePath, device))
 				return B_ENTRY_NOT_FOUND;
 
@@ -1383,14 +1402,22 @@ KDiskDeviceManager::_AddDevice(KDiskDevice* device)
 bool
 KDiskDeviceManager::_RemoveDevice(KDiskDevice* device)
 {
-	if (device != NULL && fDevices->Remove(device->ID())
-		&& PartitionRemoved(device)) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The callers have the lock of the device. The one of the manager comes
+	// after it, and guards the lists.
+	bool removed = false;
+	if (ManagerLocker locker = this) {
+		removed = device != NULL && fDevices->Remove(device->ID())
+			&& PartitionRemoved(device);
+	}
+	if (removed) {
 		_NotifyDeviceEvent(device, B_DEVICE_REMOVED,
 			B_DEVICE_REQUEST_DEVICE_LIST);
-		return true;
 	}
-
-	return false;
+	return removed;
+	// SPDX-SnippetEnd
 }
 
 

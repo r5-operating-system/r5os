@@ -639,17 +639,25 @@ JobSetupView::AddIntSlider(const DriverSpecificCap* capability,
 	name << "pds_" << key;
 	BMessage* message = new BMessage(kMsgIntSliderChanged);
 	message->AddInt32(kCategoryID, category);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// One step of the slider is one step of the value, for the arrow keys too.
 	BSlider* slider = new BSlider(name.String(), label,
-		message, 0, 1000, B_HORIZONTAL);
+		message, range->Lower(), range->Upper(), B_HORIZONTAL);
+	// SPDX-SnippetEnd
 	slider->SetModificationMessage(new BMessage(*message));
 	slider->SetTarget(this);
 
 	int32 value = range->DefaultValue();
 	if (fJobData->Settings().HasInt(key))
 		value = fJobData->Settings().GetInt(key);
-	float position = (value - range->Lower()) /
-		(range->Upper() - range->Lower());
-	slider->SetPosition(position);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the position was a division of whole numbers: always 0 or 1)
+	slider->SetValue(value);
+	// SPDX-SnippetEnd
 
 	gridLayout->AddView(slider, 0, row, 2);
 	row ++;

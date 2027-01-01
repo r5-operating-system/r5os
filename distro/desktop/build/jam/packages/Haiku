@@ -243,10 +243,12 @@ AddDriversToPackage graphics
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# R5's driver with Intel's own core (docs/design/GPU-LINUX-CORE.md). In this
-# package, because it only works with the kernel of the same build.
+# R5's drivers with the makers' own core (docs/design/GPU-LINUX-CORE.md). In this
+# package, because they only work with the kernel of the same build.
 AddDriversToPackage graphics :
 	intel_gpu@x86_64
+	intel_gpu_screen@x86_64
+	amd_gpu@x86_64
 	;
 # SPDX-SnippetEnd
 AddDriversToPackage input :
@@ -319,6 +321,13 @@ if Media in $(SYSTEM_PREFERENCES) {
 	SYSTEM_PREFERENCES = [ FFilter $(SYSTEM_PREFERENCES) : Media ] ;
 	SYSTEM_APPS += Media ;
 	DESKBAR_APPLICATIONS += Media ;
+}
+# HaikuDepot is not in R5 any more (owner, 1 Jan 2027, #4576): Appsolutely
+# does its work, also for a package file. Its source stays; it is only left
+# out of the package. Without Appsolutely nothing could open a package.
+if Appsolutely in $(SYSTEM_APPS) {
+	SYSTEM_APPS = [ FFilter $(SYSTEM_APPS) : HaikuDepot ] ;
+	DESKBAR_APPLICATIONS = [ FFilter $(DESKBAR_APPLICATIONS) : HaikuDepot ] ;
 }
 # SPDX-SnippetEnd
 AddFilesToPackage apps
@@ -738,11 +747,9 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 	# One route to install (owner, 7 Dec 2026): the installer starts only
 	# from "Install R5" on the welcome screen, so it has no Deskbar link,
 	# in Try R5 nor on an installed system. DriveSetup keeps its link.
-	# HaikuDepot and SoftwareUpdater have no link in Alpha 1 (owner, 10 Dec
-	# 2026): HaikuDepot does not work on R5 yet, and R5 has no update server
-	# of its own. Both programs stay installed.
-	if $(linkTarget) != Installer && $(linkTarget) != HaikuDepot
-		&& $(linkTarget) != SoftwareUpdater {
+	# SoftwareUpdater has no link since Alpha 1 (owner, 10 Dec 2026). The
+	# program stays installed.
+	if $(linkTarget) != Installer && $(linkTarget) != SoftwareUpdater {
 # SPDX-SnippetEnd
 	AddSymlinkToPackage data deskbar menu Applications
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;

@@ -362,6 +362,9 @@ def letter_strokes(letter: str, x: float, y: float) -> list:
 			P(0, 7), P(4, 7)]]
 	if letter == "7":
 		return [[P(0, 0), P(4, 0), P(1.4, 7)]]
+	# For the labels of scripts/generate-file-type-icons.py.
+	if letter == "W":
+		return [[P(-0.6, 0), P(0.7, 7), P(2, 2), P(3.3, 7), P(4.6, 0)]]
 	raise SystemExit(f"no strokes for {letter}")
 
 
@@ -377,14 +380,24 @@ def label_strokes(text: str, cx: float, top: float) -> list:
 
 
 def build_document_icon(base: bytes, colour: tuple, text: str) -> bytes:
-	styles, paths, shapes = split_hvif(base)
+	styles, _, shapes = split_hvif(base)
 	# The flag is the last three shapes: its outline, its red fill and the
 	# white letters "PDF".
-	flag = shapes[-3:]
 	if not any(styles[shape_style(s)][:1] == b"\x02"
-			and b"\xff\x6d\x6d" in styles[shape_style(s)] for s in flag):
+			and b"\xff\x6d\x6d" in styles[shape_style(s)] for s in shapes[-3:]):
 		raise SystemExit("Haiku's PDF icon changed: the flag is not last")
-	shapes = shapes[:-3]
+	return labelled(base, 3, colour, text, 0)
+
+
+def labelled(base: bytes, flag: int, colour: tuple, text: str,
+		narrower: float | None = None) -> bytes:
+	"""`base` without its last `flag` shapes, with a label at the lower right.
+	A label of three letters is `narrower` than one of four."""
+	styles, paths, shapes = split_hvif(base)
+	shapes = shapes[:len(shapes) - flag]
+	if narrower is None:
+		narrower = 5.25 * (4 - len(text))
+	left, width = 22.9 + narrower, 40.2 - narrower
 
 	first_style = len(styles)
 	styles += [solid(0, 0, 0, 77), solid(0, 0, 0), solid(*colour),
@@ -398,13 +411,14 @@ def build_document_icon(base: bytes, colour: tuple, text: str) -> bytes:
 	big = (0.45, 4.0)
 	small = (0.0, 0.45)
 	# Large: the label with the letters; a 2.2 outline is a larger shape.
-	shapes.append(shape(shadow, [add_path(rounded_rect(24.5, 41.3, 40.2, 19.2,
+	shapes.append(shape(shadow, [add_path(rounded_rect(left + 1.6, 41.3, width, 19.2,
 		9.6))], big))
-	shapes.append(shape(black, [add_path(rounded_rect(22.9, 39.9, 40.2, 19.2,
+	shapes.append(shape(black, [add_path(rounded_rect(left, 39.9, width, 19.2,
 		9.6))], big))
-	shapes.append(shape(fill, [add_path(rounded_rect(25.1, 42.1, 35.8, 14.8,
+	shapes.append(shape(fill, [add_path(rounded_rect(left + 2.2, 42.1, width - 4.4, 14.8,
 		7.4))], big))
-	letters = [add_path(stroke, False) for stroke in label_strokes(text, 43, 46)]
+	letters = [add_path(stroke, False) for stroke in label_strokes(text,
+		left + width / 2, 46)]
 	shapes.append(shape(white, letters, big, stroke=2))
 	# Small: only the colour.
 	shapes.append(shape(shadow, [add_path(rounded_rect(27.5, 39.3, 36.2, 24.2,

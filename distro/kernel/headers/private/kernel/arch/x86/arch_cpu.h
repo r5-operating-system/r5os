@@ -616,6 +616,14 @@ typedef struct arch_cpu_info {
 	struct tss			double_fault_tss;
 	void*				kernel_tls;
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	// The last account, other than root, that ran a program on this CPU
+	// (arch_thread_context_switch()). 0 is none yet.
+	uid_t				last_user;
+// SPDX-SnippetEnd
 } arch_cpu_info;
 
 

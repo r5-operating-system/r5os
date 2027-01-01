@@ -207,6 +207,7 @@ ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(Model* model,
 	InstallPackageProcess* process
 		= new InstallPackageProcess(action.PackageName(), action.DepotName(), model);
 	process->SetApprovedRemovals(action.ApprovedRemovals());
+	process->SetPackageFile(action.PackageFile());
 	return _CreateSingleProcessCoordinator("InstallPackage", new BMessage(MSG_PACKAGE_ACTION_DONE),
 		process);
 // SPDX-SnippetEnd

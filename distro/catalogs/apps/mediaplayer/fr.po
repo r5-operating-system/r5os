@@ -1,0 +1,762 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-MediaPlayer\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entry into Trash"
+msgstr "Envoyer l’entrée à la corbeille"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Volume of background clips"
+msgstr "Volume en arrière-plan"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Use hardware video overlays if available"
+msgstr "Utiliser le recouvrement vidéo si le matériel est disponible"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Subtitle placement:"
+msgstr "Emplacement des sous-titres :"
+
+msgctxt "System name"
+msgid "MediaPlayer"
+msgstr "Lecteur Média"
+
+msgctxt "MediaPlayer-Main"
+msgid "Audio track"
+msgstr "Piste audio"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Muted"
+msgstr "Muet"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open Playlist"
+msgstr "Ouvrir une liste de lecture"
+
+msgctxt "MediaPlayer-Main"
+msgid "Subtitles"
+msgstr "Sous-titres"
+
+msgctxt "MediaPlayer-Main"
+msgid "%app% encountered an internal error. The file could not be opened."
+msgstr "%app% a rencontré une erreur interne. Le fichier n’a pas pu être ouvert."
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "DrawBitmap"
+msgstr "DrawBitmap"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The film stopped at %time%."
+msgstr "Le film s’est arrêté à %time%."
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "File info"
+msgstr "Informations du fichier"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "raw audio"
+msgstr "audio brut"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Select all"
+msgstr "Sélectionner tout"
+
+msgctxt "MediaPlayer-MovePLItemsCmd"
+msgid "Move Entries"
+msgstr "Déplacer les entrées"
+
+msgctxt "MediaPlayer-Main"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Remove"
+msgstr "Retirer"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<unknown>"
+msgstr "<inconnu>"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Resume:"
+msgstr "Reprendre :"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Duration"
+msgstr "Durée"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The TV doesn't know this kind of file."
+msgstr "La télé ne connaît pas ce type de fichier."
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The song stopped at %time%."
+msgstr "Le morceau s’est arrêté à %time%."
+
+msgctxt "MediaPlayer-ImportPLItemsCmd"
+msgid "Import Entries"
+msgstr "Importer une entrée"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open network stream"
+msgstr "Ouvrir un flux réseau"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "%appname% settings"
+msgstr "Réglages de %appname%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open file…"
+msgstr "Ouvrir un fichier…"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Scale controls in full screen mode"
+msgstr "Agrandir les commandes en mode plein écran"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "View options"
+msgstr "Options d’affichage"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kHz"
+msgstr "%d kHz"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "%device% can't play this file"
+msgstr "%device% ne peut pas lire ce fichier"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Play here"
+msgstr "Lire ici"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Full volume"
+msgstr "Plein volume"
+
+msgctxt "PlaylistItem-title"
+msgid "<untitled>"
+msgstr "<sans titre>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Start media server"
+msgstr "Démarrer le serveur de médias"
+
+msgctxt "MediaPlayer-Main"
+msgid "It appears the media server is not running.\nWould you like to start it ?"
+msgstr "Il semble que le serveur de médias ne soit pas en fonction.\nVoulez-vous le démarrer maintenant ?"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Location"
+msgstr "Emplacement"
+
+msgctxt "MediaPlayer-Main"
+msgid "Opening '%s'."
+msgstr "Ouverture de « %s »."
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Medium"
+msgstr "Intermédiaire"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Play mode"
+msgstr "Mode de lecture"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Playlist"
+msgstr "Liste de lecture"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d Bit"
+msgstr "%d Bit"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save error"
+msgstr "Enregistrer l’erreur"
+
+msgctxt "Audio Track Menu"
+msgid "Track"
+msgstr "Piste"
+
+msgctxt "MediaPlayer-Main"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "MediaPlayer-Main"
+msgid "Attributes"
+msgstr "Attributs"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Bottom of screen"
+msgstr "Au bas de l’écran"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Copyright"
+msgstr "Droits d’auteurs"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Invalid URL inserted!"
+msgstr "L’URL saisie est invalide !"
+
+msgctxt "MediaPlayer-Main"
+msgid "%appname%: %title%"
+msgstr "%appname% : %title%"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Saving the playlist failed.\n\nError: "
+msgstr "La sauvegarde de la liste de lecture a échoué.\n\nErreur : "
+
+msgctxt "MediaPlayer-Main"
+msgid "Aspect ratio"
+msgstr "Aspect proportionnel"
+
+msgctxt "MediaPlayer-Main"
+msgid "Eject device"
+msgstr "Éjecter le périphérique"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<no media>"
+msgstr "<aucun média>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Hide interface"
+msgstr "Masquer l’interface"
+
+msgctxt "MediaPlayer-Main"
+msgid "Error: "
+msgstr "Erreur : "
+
+msgctxt "MediaPlayer-Main"
+msgid "Video track"
+msgstr "Piste vidéo"
+
+msgctxt "MediaPlayer-Main"
+msgid "Playlist…"
+msgstr "Liste de lecture…"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "<unnamed media>"
+msgstr "<média sans nom>"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save"
+msgstr "Enregistrer"
+
+msgctxt "MediaPlayer-Main"
+msgid "25% scale"
+msgstr ""
+
+msgctxt "MediaPlayer-RandomizePLItemsCmd"
+msgid "Randomize Entries"
+msgstr "Classer les entrées aléatoirement"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "MediaPlayer-Main"
+msgid "Nothing to Play"
+msgstr "Rien à Lire"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entries"
+msgstr "Retirer les entrées"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "never"
+msgstr "jamais"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Loop audio"
+msgstr "Lire les pistes audios en boucle"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (malformed message). Saving the playlist failed."
+msgstr "Erreur interne (message incorrect). La liste de lecture n’a pas pu être sauvegardée."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open…"
+msgstr "Ouvrir…"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Revert"
+msgstr "Rétablir"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Low volume"
+msgstr "Volume atténué"
+
+msgctxt "MediaPlayer-Main"
+msgid "Audio"
+msgstr "Audio"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "%device% can't be reached"
+msgstr "%device% est injoignable"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "{0, plural, =1{Mono} =2{Stereo} other{# Channels}}"
+msgstr "{0, plural, =1{Mono} =2{Stéréo} other{# Canaux}}"
+
+msgctxt "MediaPlayer-Main"
+msgid "Quit"
+msgstr "Quitter"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Try again"
+msgstr "Réessayer"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Redo"
+msgstr "Rétablir"
+
+msgctxt "MediaPlayer-MovePLItemsCmd"
+msgid "Move Entry"
+msgstr "Déplacer l’entrée"
+
+msgctxt "PlaylistItem-author"
+msgid "<unknown>"
+msgstr "<inconnu>"
+
+msgctxt "MediaPlayer-Main"
+msgid "Reset rating"
+msgstr "Effacer l’évaluation"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Large"
+msgstr "Large"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Play on"
+msgstr "Lire sur"
+
+msgctxt "MediaPlayer-ImportPLItemsCmd"
+msgid "Import Entry"
+msgstr "Importer une entrée"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "unknown format"
+msgstr "format inconnu"
+
+#. The '×' is the Unicode multiplication sign U+00D7
+#, fuzzy
+msgctxt "MediaPlayer-InfoWin"
+msgid "%u × %u"
+msgstr "%lu × %lu"
+
+msgctxt "MediaPlayer-Main"
+msgid "Track %d"
+msgstr "Piste %d"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "All files could not be moved into Trash."
+msgstr "Les fichiers n’ont pas tous pu être envoyés à la corbeille."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Total duration: %s"
+msgstr "Durée totale : %s"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%.3f kHz"
+msgstr "%.3f kHz"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Move into trash error"
+msgstr "Erreur en déplaçant dans la corbeille"
+
+msgctxt "MediaPlayer-Main"
+msgid "50% scale"
+msgstr "Échelle 50%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Drop files to play"
+msgstr "Déposez les fichiers à lire"
+
+msgctxt "MediaPlayer-CopyPLItemsCmd"
+msgid "Copy Entry"
+msgstr "Copier l’entrée"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Close window after playing audio"
+msgstr "Fermer la fenêtre après la lecture des pistes audios"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Edit"
+msgstr "Éditer"
+
+msgctxt "MediaPlayer-CopyPLItemsCmd"
+msgid "Copy Entries"
+msgstr "Copier les entrées"
+
+msgctxt "MediaPlayer-Main"
+msgid "Always on top"
+msgstr "Toujours au dessus"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Open"
+msgstr "Ouvrir"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Something else plays on %device% now"
+msgstr "Autre chose est en cours de lecture sur %device%"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "always"
+msgstr "toujours"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Loop video"
+msgstr "Lire les vidéos en boucle"
+
+msgctxt "PlaylistItem-album"
+msgid "<unknown>"
+msgstr "<inconnu>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Stream URL:"
+msgstr "URL du flux :"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "The file can't be sent to %device%"
+msgstr "Le fichier ne peut pas être envoyé à %device%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Stream settings"
+msgstr "Réglages du flux"
+
+msgctxt "Subtitles menu"
+msgid "none"
+msgstr "aucun"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save Playlist"
+msgstr "Enregistrer la liste de lecture"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Overlay"
+msgstr "Recouvrement"
+
+msgctxt "MediaPlayer-Main"
+msgid "2.35 : 1 (Cinemascope)"
+msgstr "2.35 : 1 (Cinémascope)"
+
+msgctxt "MediaPlayer-Main"
+msgid "Rating"
+msgstr "Évaluation"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (out of memory). Saving the playlist failed."
+msgstr "Erreur interne (plus de mémoire). La liste de lecture n’a pas pu être sauvegardée."
+
+msgctxt "MediaPlayer-Main"
+msgid "Video"
+msgstr "Vidéo"
+
+msgctxt "MediaPlayer-Main"
+msgid "There is no decoder installed to handle the file format, or the decoder has trouble with the specific version of the format."
+msgstr "Il n’existe pas de décodeur capable de prendre en charge ce format de fichier ou bien le décodeur a des soucis avec cette version spécifique du format."
+
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr "Verrouiller les crêtes"
+
+msgctxt "Audio track menu"
+msgid "none"
+msgstr "aucun"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Open network stream"
+msgstr "Ouvrir un flux réseau"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Automatically start playing"
+msgstr "Commencer la lecture automatiquement"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Undo"
+msgstr "Annuler"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Display mode"
+msgstr "Modes d’affichage"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Bottom of video"
+msgstr "Au bas de la vidéo"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Small"
+msgstr "Petit"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Playing on %device%"
+msgstr "Lecture sur %device%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Settings…"
+msgstr "Réglages…"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Saving the playlist failed:\n\nError: "
+msgstr "La sauvegarde de la liste de lecture a échoué :\n\nErreur : "
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Video"
+msgstr "Vidéo"
+
+msgctxt "MediaPlayer-Main"
+msgid "File info…"
+msgstr "Informations du fichier…"
+
+msgctxt "MediaPlayer-Main"
+msgid "1.85 : 1 (American)"
+msgstr "1.85 : 1 (Panoramique américain)"
+
+msgctxt "PlaylistItem-name"
+msgid "<unnamed>"
+msgstr "<sans nom>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Video Track Menu"
+msgid "Track"
+msgstr "Piste"
+
+msgctxt "MediaPlayer-Main"
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Internal error (locking failed). Saving the playlist failed."
+msgstr "Erreur interne (échec du verrouillage). La liste de lecture n’a pas pu être sauvegardée."
+
+msgctxt "MediaPlayer-Main"
+msgid "100% scale"
+msgstr "Échelle 100%"
+
+msgctxt "MediaPlayer-Main"
+msgid "New player"
+msgstr "Nouveau lecteur"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "<nothing to redo>"
+msgstr "<rien à rétablir>"
+
+msgctxt "MediaPlayer-NetworkStream"
+msgid "Bad URL"
+msgstr "URL invalide"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "This file can't be played on another device."
+msgstr "Ce fichier ne peut pas être lu sur un autre appareil."
+
+msgctxt "MediaPlayer-Main"
+msgid "Save"
+msgstr "Enregistrer"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Close window after playing video"
+msgstr "Fermer la fenêtre après la lecture des vidéos"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Scale movies smoothly (non-overlay mode)"
+msgstr "Redimensionner le film harmonieusement (mode sans-recouvrements)"
+
+msgctxt "MediaPlayer-Main"
+msgid "200% scale"
+msgstr "Échelle 200%"
+
+msgctxt "MediaPlayer-Main"
+msgid "The file '%filename' could not be opened.\n\n"
+msgstr "Impossible d’ouvrir le fichier « %filename ».\n\n"
+
+msgctxt "MediaPlayer-Main"
+msgid "None of the files you wanted to play appear to be media files."
+msgstr "Aucun des fichiers que vous voulez lire ne semble être un média."
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entry"
+msgstr "Retirer l’entrée"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Remove Entries into Trash"
+msgstr "Envoyer les entrées à la corbeille"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Subtitle size:"
+msgstr "Taille des sous-titres :"
+
+msgctxt "MediaPlayer-Main"
+msgid "No aspect correction"
+msgstr "Pas de correction d’aspect"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "raw video"
+msgstr "vidéo brute"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Choose another device"
+msgstr "Choisir un autre appareil"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "Container"
+msgstr "Conteneur"
+
+msgctxt "MediaPlayer-Main"
+msgid "none"
+msgstr "aucun"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open clips"
+msgstr "Ouvrir des clips"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Some files could not be moved into Trash."
+msgstr "Certains fichiers n’ont pas pu être envoyés à la corbeille."
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "<nothing to undo>"
+msgstr "<rien à rétablir>"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Save as…"
+msgstr "Enregistrer sous…"
+
+msgctxt "MediaPlayer-RemovePLItemsCmd"
+msgid "Error: "
+msgstr "Erreur : "
+
+msgctxt "MediaPlayer-Main"
+msgid "300% scale"
+msgstr "Echelle 300%"
+
+msgctxt "MediaPlayer-Main"
+msgid "Open"
+msgstr "Ouvrir"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "ask every time"
+msgstr "demander à chaque fois"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "(not supported)"
+msgstr "(non-supporté)"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "Randomize"
+msgstr "Mélanger"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%.3f fps"
+msgstr "%.3f fps"
+
+msgctxt "Subtitles menu"
+msgid "Off"
+msgstr "Désactivé"
+
+#, fuzzy
+msgctxt "MediaPlayer-Main"
+msgid "Playing a video"
+msgstr "Lecture d’une vidéo"
+
+msgctxt "MediaPlayer-Main"
+msgid "400% scale"
+msgstr "Échelle 400%"
+
+msgctxt "MediaPlayer-PlaylistWindow"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Previous"
+msgstr "Précédent"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Next"
+msgstr "Suivant"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Rewind"
+msgstr "Retour rapide"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Forward"
+msgstr "Avance rapide"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play"
+msgstr "Lecture"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Stop"
+msgstr "Arrêter"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Leave full screen"
+msgstr "Quitter le plein écran"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Mute"
+msgstr "Couper le son"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Unmute"
+msgstr "Rétablir le son"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play on"
+msgstr "Lire sur"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Show peak meter"
+msgstr "Afficher le crête-mètre"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "HDR, shown as an ordinary picture"
+msgstr "HDR, affiché comme une image ordinaire"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"

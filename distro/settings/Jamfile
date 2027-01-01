@@ -52,7 +52,6 @@ Application Settings :
 	SettingsHost.cpp
 	HomeView.cpp
 	SettingsFont.cpp
-	SettingsIcon.cpp
 	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
 		[ TargetLibstdc++ ] localestub
 	: Settings.rdef
@@ -69,7 +68,6 @@ Application settings-index :
 	SettingsHost.cpp
 	HomeView.cpp
 	SettingsFont.cpp
-	SettingsIcon.cpp
 	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
 		[ TargetLibstdc++ ] localestub
 	: SettingsIndex.rdef
@@ -205,7 +203,6 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
-	GraphicsCardName.cpp
 	HostName.cpp
 	RenameWindow.cpp
 	SettingsFont.cpp
@@ -272,7 +269,6 @@ Addon settings_softwareupdate :
 Addon settings_display :
 	DisplayModule.cpp
 	DisplayScreens.cpp
-	GraphicsCardName.cpp
 	NetworkPage.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs) libr5power.so
@@ -512,7 +508,6 @@ DoCatalogs Settings :
 	SettingsHost.cpp
 	HomeView.cpp
 	SettingsFont.cpp
-	SettingsIcon.cpp
 	;
 
 rule R5SettingsPageCatalog name : sources

@@ -56,7 +56,14 @@ struct core_output {
 	// The address of this output's own buffer (cpu); buffer.gpuAddress
 	// differs from it while app_server shows a GPU buffer there (flip_hook)
 	uint64				ownAddress;
+	// A larger buffer for a mode that the engine refused: for the next one
+	// that needs it, because memory is not given back
+	uint8*				spareCpu;
+	uint64				spareBytes;
+	uint64				spareAddress;
 	bool				flipLogged;
+	r5_display_colors	colors;		// R5_SET_DISPLAY_HDR
+	float				white;
 	// Where app_server put this output on the desktop (the hardware
 	// pointer, R5_DISPLAY_CURSOR_PLACES); placed false: no pointer on it
 	bool				placed;
@@ -90,9 +97,16 @@ extern bool sRetraceStats;
 
 void output_note_connector(const r5_display_connector_info& connector);
 void output_take_edid(core_output& output, const r5_display_connector_info& info);
+void output_display_mode(const r5_display_mode& m, display_mode* mode);
 status_t outputs_poll_thread(void*);
 status_t retrace_thread(void*);
+/* Wakes who waits for the retrace now. */
+void retrace_wake_waiters();
 
+/* Of a picture in this mode. */
+uint32 r5_screens_row_bytes(const r5_display_mode& mode);
+/* For an accelerant that can change the mode of the main screen. */
+status_t r5_screens_set_main(const r5_display_output& main);
 /* Whether the main screen is shown. */
 bool r5_screens_run();
 /* The hooks of r5_display_outputs.h, the retrace semaphore, the pointer, and
@@ -111,6 +125,17 @@ void output_marker(bool running);
  * given back. */
 status_t r5_screens_memory(uint64 bytes, uint64 alignment, uint64* _offset,
 	uint8** _cpu);
+/* What the screen on an output can do, the best first. The engine takes these.
+ * Returns how many, at most max. */
+uint32 r5_screens_modes(const core_output& output, r5_display_mode* modes,
+	uint32 max);
+/* The driver's name of the connector, as "DP-2", or "": then the outputs of a kind get
+ * numbers in the order of the list. */
+const char* r5_screens_name(const core_output& output);
+/* Whether the driver can send HDR to the screen on a connector. */
+bool r5_screens_can_hdr(uint32 connector);
+/* Bits for a colour that the last commit sends there; 0: unknown. */
+uint32 r5_screens_depth(uint32 connector);
 /* A picture for a flip ends before this offset. */
 uint64 r5_screens_memory_size();
 

@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# intel_gpu_screen: R5's driver with Intel's own core from Linux, which has the screens.
+SubDir HAIKU_TOP src add-ons kernel drivers graphics intel_gpu_screen ;
+
+include [ FDirName $(SUBDIR) linux.jam ] ;
+include [ FDirName $(SUBDIR) MakerDriver.jam ] ;
+
+if $(TARGET_ARCH) = x86_64 {
+	MakerDriver intel_gpu_screen : i915_screen : inputs ;
+}

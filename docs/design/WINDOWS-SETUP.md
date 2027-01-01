@@ -1,6 +1,6 @@
 # R5 Setup for Windows: design
 
-Design only, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). The owner approved this document's choices (section 0) and the mockup of section 9 that day. The program is built in [#5501](https://github.com/r5-operating-system/r5os/pull/5501). Sections 5, 7 and 9 were brought up to date with it on 29 Dec 2026: when an install counts as finished, an uninstall that stops, the program's copies and the Fast Startup texts.
+Design, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). The owner approved this document's choices (section 0) and the mockup of section 9 that day. **Built:** the program came in [#6436](https://github.com/r5-operating-system/r5os/pull/6436) (29 Dec 2026, `windows/setup`); its first version was [#5501](https://github.com/r5-operating-system/r5os/pull/5501), which was closed. Sections 5, 7 and 9 were brought up to date with it on 29 Dec 2026: when an install counts as finished, an uninstall that stops, the program's copies and the Fast Startup texts.
 
 R5 Setup for Windows is a normal Windows program that installs R5 next to Windows on a real partition. It does the preparation people now do by hand before they use the installer on a stick (#5472): turn off Fast Startup, make room, write R5, add the start entry. The stick installer stays; this is a second way in.
 
@@ -86,7 +86,7 @@ R5 Setup never resizes NTFS itself. Windows shrinks `C:` with the same code Disk
 | Check | `SHA256SUMS.sig` is checked with the R5 release key (Ed25519, `distro/release/r5-release-key.pem`, built into the program) using Monocypher, which R5 already ships (`distro/security/monocypher`). Then the SHA-256 of the `.xz` and, after unpacking, of the image (Windows CNG, `BCryptHash`). A file that fails is deleted and never written to a disk |
 | Resume | WinHTTP with HTTP `Range` requests into `%ProgramData%\R5 Setup\download\`; a stopped download (sleep, lost Wi-Fi, a restart for the Secure Boot step) continues where it stopped. The partial file is checked only when complete |
 | Unpack | XZ Embedded (0BSD, the small decoder of the xz project) unpacks the `.xz` while it is read, into the image file next to it |
-| Offline (S12) | "I already have the file": picks an `.iso` or `.iso.xz`. R5 Setup still wants `SHA256SUMS` and `SHA256SUMS.sig` next to it and checks them the same way; without them it says so and does not continue |
+| Offline (S12) | "I already have the file", on the overview and on the check screen when GitHub can't be reached; "Download R5 instead" goes back. Picks an `.iso` or `.iso.xz`. R5 Setup still wants `SHA256SUMS` and `SHA256SUMS.sig` next to it and checks them the same way; without them it says so and does not continue |
 | When | Downloading happens after the checks and before anything on the disk changes, so a failed download changes nothing |
 
 ## 5. Writing R5 from Windows (S1)

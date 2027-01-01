@@ -22,8 +22,8 @@ GN_COMMIT=b2afae122eeb6ce09c52d63f67dc53fc517dbdc8
 GN_URL=https://gn.googlesource.com/gn
 
 # Build directory in WSL, outside the Haiku tree.
-SKIA_WORK=${SKIA_WORK:-/home/nickr/r5os/skia-build}
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+SKIA_WORK=${SKIA_WORK:-$HOME/r5os/skia-build}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
 CROSS=$HAIKU/generated.x86_64/cross-tools-x86_64
 FREETYPE=$HAIKU/generated.x86_64/build_packages/freetype-2.14.3-1-x86_64
-NINJA=${NINJA:-/home/nickr/r5os/mesa-build/ninja}
+NINJA=${NINJA:-$HOME/r5os/mesa-build/ninja}

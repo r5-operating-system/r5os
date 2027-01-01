@@ -7,6 +7,15 @@
 #include "VideoView.h"
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <math.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <new>
+// SPDX-SnippetEnd
 
 #include <Application.h>
 // SPDX-SnippetBegin
@@ -43,6 +52,15 @@ enum {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 using BGraphicsKit::BVideoPicture;
+
+
+// How long the HDR label shows after a film started.
+static const bigtime_t kHDRLabelTime = 4000000;
+
+// In full screen the controls go this long after the last move of the mouse,
+// and after the longer time also when the mouse lies on them.
+static const bigtime_t kHide = 3000000;
+static const bigtime_t kHideAlways = 6000000;
 
 
 /*!	Whether the graphics card may show the video (docs/FFMPEG.md, "Show video
@@ -84,7 +102,8 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 	fIsFullscreen(false),
 	fFullscreenControlsVisible(false),
 	fFirstPulseAfterFullscreen(false),
-	fSendHideCounter(0),
+	fHideStep(0),
+	fLastWake(0),
 	fLastMouseMove(system_time()),
 
 	fSubtitleBitmap(new SubtitleBitmap),
@@ -92,6 +111,11 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 	fSubtitleMaxButtom(Bounds().bottom),
 	fHasSubtitle(false),
 	fSubtitleChanged(false),
+
+	fIsHDR(false),
+	fHDRLabelEnd(0),
+	fShowsHDRLabel(false),
+	fHDRLabel(NULL),
 
 	fGlobalSettingsListener(this)
 {
@@ -122,6 +146,11 @@ VideoView::~VideoView()
 {
 	Settings::Default()->RemoveListener(&fGlobalSettingsListener);
 	delete fSubtitleBitmap;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete fHDRLabel;
+	// SPDX-SnippetEnd
 }
 
 
@@ -153,6 +182,15 @@ VideoView::Draw(BRect updateRect)
 
 	if (fHasSubtitle)
 		_DrawSubtitle();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fShowsHDRLabel) {
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawBitmapAsync(fHDRLabel, _HDRLabelFrame().LeftTop());
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -186,48 +224,85 @@ VideoView::MessageReceived(BMessage* message)
 /*!
 	Disables the screen saver, and hides the full screen controls.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::Pulse()
 {
+	_UpdateHDRLabel();
+
 	if (!fIsFullscreen || !fIsPlaying)
 		return;
 
-	bigtime_t now = system_time();
-	if (now - fLastMouseMove > 1500000) {
-		fLastMouseMove = now;
-		BPoint where;
-		uint32 buttons;
-		GetMouse(&where, &buttons, false);
-		if (buttons == 0) {
-			// Hide the full screen controls (and the mouse pointer)
-			// after a while
-			if (fFullscreenControlsVisible || fFirstPulseAfterFullscreen) {
-				if (fSendHideCounter == 0 || fSendHideCounter == 3) {
-					// Send after 1.5s and after 4.5s
-					BMessage message(M_HIDE_FULL_SCREEN_CONTROLS);
-					message.AddPoint("where", where);
-					if (fSendHideCounter > 0)
-						message.AddBool("force", true);
-					Window()->PostMessage(&message, Window());
-				}
-				fSendHideCounter++;
-				fFirstPulseAfterFullscreen = false;
-			}
+	// The bar with the controls is a window of its own, so this view does not
+	// hear of the mouse there.
+	BPoint where;
+	uint32 buttons;
+	if (get_mouse(&where, &buttons) != B_OK)
+		return;
+	_MouseAt(where);
 
-			// Take care of disabling the screen saver
-			ConvertToScreen(&where);
-			set_mouse_position((int32)where.x, (int32)where.y);
+	const bigtime_t now = system_time();
+	if (buttons != 0) {
+		_RestartHiding();
+		return;
+	}
+
+	// Hide the full screen controls (and the mouse pointer) after a while
+	if (fFullscreenControlsVisible || fFirstPulseAfterFullscreen) {
+		const bigtime_t still = now - fLastMouseMove;
+		const uint8 step = still >= kHideAlways ? 2 : still >= kHide ? 1 : 0;
+		if (step > fHideStep) {
+			fHideStep = step;
+			BMessage message(M_HIDE_FULL_SCREEN_CONTROLS);
+			if (step == 2)
+				message.AddBool("force", true);
+			Window()->PostMessage(&message, Window());
+			fFirstPulseAfterFullscreen = false;
 		}
 	}
+
+	// Take care of disabling the screen saver
+	if (now - max_c(fLastMouseMove, fLastWake) > 1500000) {
+		fLastWake = now;
+		set_mouse_position((int32)where.x, (int32)where.y);
+	}
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::MouseMoved(BPoint where, uint32 transit,
 	const BMessage* dragMessage)
 {
-	fLastMouseMove = system_time();
+	_MouseAt(ConvertToScreen(where));
 }
+
+
+/*!	Pulse() puts the mouse on a whole number, and that comes back here as a
+	move. Less than one pixel is nobody's hand.
+*/
+void
+VideoView::_MouseAt(BPoint place)
+{
+	if (fabsf(place.x - fLastPlace.x) < 1 && fabsf(place.y - fLastPlace.y) < 1)
+		return;
+	fLastPlace = place;
+	_RestartHiding();
+}
+
+
+void
+VideoView::_RestartHiding()
+{
+	fLastMouseMove = system_time();
+	fHideStep = 0;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -299,19 +374,19 @@ VideoView::SetBitmap(const BBitmap* bitmap)
 			SetViewColor(B_TRANSPARENT_COLOR);
 		}
 		if (!fOverlayMode) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (fSubtitleChanged) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				BAutolock _(fSubtitleLock);
-				// SPDX-SnippetEnd
 				_LayoutSubtitle();
 				Invalidate(fVideoFrame | fSubtitleFrame);
-			} else if (fHasSubtitle
-				&& fVideoFrame.Intersects(fSubtitleFrame)) {
+			} else if (fShowsHDRLabel || (fHasSubtitle
+					&& fVideoFrame.Intersects(fSubtitleFrame))) {
 				Invalidate(fVideoFrame);
 			} else
 				_DrawBitmap(bitmap);
+			// SPDX-SnippetEnd
 		}
 
 		UnlockBitmap();
@@ -360,11 +435,18 @@ VideoView::AttachedToWindow()
 status_t
 VideoView::DeviceConnected()
 {
-	if (Device()->IsSoftware() && !fUseSoftware)
+	// play-test looks for these two lines.
+	if (Device()->IsSoftware() && !fUseSoftware) {
+		syslog(LOG_INFO, "video: no graphics card renders in windows now, so "
+			"each picture is copied\n");
 		return B_NOT_SUPPORTED;
+	}
 	status_t status = BVideoView::DeviceConnected();
-	if (status == B_OK)
+	if (status == B_OK) {
+		syslog(LOG_INFO, "video: %s renders the film in the window\n",
+			Device()->Name());
 		atomic_set(&fOnCard, ++fDeviceCount);
+	}
 	return status;
 }
 
@@ -454,19 +536,31 @@ VideoView::DisableOverlay()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::SetPlaying(bool playing)
 {
+	// While it was paused the controls stayed, however long that was.
+	if (playing && !fIsPlaying)
+		_RestartHiding();
 	fIsPlaying = playing;
 }
+// SPDX-SnippetEnd
 
 
 void
 VideoView::SetFullscreen(bool fullScreen)
 {
 	fIsFullscreen = fullScreen;
-	fSendHideCounter = 0;
 	fFirstPulseAfterFullscreen = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_RestartHiding();
+	_UpdateHDRLabel();
+	// SPDX-SnippetEnd
 }
 
 
@@ -474,7 +568,12 @@ void
 VideoView::SetFullscreenControlsVisible(bool visible)
 {
 	fFullscreenControlsVisible = visible;
-	fSendHideCounter = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_RestartHiding();
+	_UpdateHDRLabel();
+	// SPDX-SnippetEnd
 }
 
 
@@ -506,7 +605,7 @@ VideoView::SetVideoFrame(const BRect& frame)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_ShowSubtitleOnCard();
+	_ShowOverlayOnCard();
 	// SPDX-SnippetEnd
 }
 
@@ -536,7 +635,7 @@ VideoView::SetSubTitle(const char* text)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_ShowSubtitleOnCard();
+	_ShowOverlayOnCard();
 	// SPDX-SnippetEnd
 
 	if (!fIsPlaying && Window() != NULL) {
@@ -571,7 +670,7 @@ VideoView::SetSubTitleMaxBottom(float bottom)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_ShowSubtitleOnCard();
+	_ShowOverlayOnCard();
 	// SPDX-SnippetEnd
 }
 
@@ -647,7 +746,7 @@ VideoView::_AdoptGlobalSettings()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_ShowSubtitleOnCard();
+	_ShowOverlayOnCard();
 	// SPDX-SnippetEnd
 	Invalidate();
 }
@@ -706,15 +805,122 @@ VideoView::_LayoutSubtitle()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The card draws the subtitle over the video, from its own copy. Needs
-	fSubtitleLock.
+/*!	The film is an HDR film. The label shows for some seconds, and in full screen
+	again with the controls. Called with the window locked, as all of the label.
 */
 void
-VideoView::_ShowSubtitleOnCard()
+VideoView::SetHDR(bool hdr)
+{
+	fIsHDR = hdr;
+	fHDRLabelEnd = system_time() + kHDRLabelTime;
+	_UpdateHDRLabel();
+}
+
+
+/*!	The card shows the subtitle and the HDR label over the video, from its own
+	copy. It takes one bitmap. Needs fSubtitleLock.
+*/
+void
+VideoView::_ShowOverlayOnCard()
 {
 	if (!fUseCard)
 		return;
-	SetOverlay(fHasSubtitle ? fSubtitleBitmap->Bitmap() : NULL,
-		fSubtitleFrame.LeftTop());
+
+	const BBitmap* subtitle = fHasSubtitle ? fSubtitleBitmap->Bitmap() : NULL;
+	if (!fShowsHDRLabel) {
+		SetOverlay(subtitle, fSubtitleFrame.LeftTop());
+		return;
+	}
+	const BRect labelFrame = _HDRLabelFrame();
+	if (subtitle == NULL) {
+		SetOverlay(fHDRLabel, labelFrame.LeftTop());
+		return;
+	}
+
+	const BPoint subtitleAt(roundf(fSubtitleFrame.left),
+		roundf(fSubtitleFrame.top));
+	const BRect frame
+		= subtitle->Bounds().OffsetToCopy(subtitleAt) | labelFrame;
+	BBitmap both(frame.OffsetToCopy(B_ORIGIN), 0, B_RGBA32);
+	if (both.InitCheck() != B_OK) {
+		SetOverlay(subtitle, fSubtitleFrame.LeftTop());
+		return;
+	}
+	memset(both.Bits(), 0, both.BitsLength());
+	both.ImportBits(subtitle, B_ORIGIN, subtitleAt - frame.LeftTop(),
+		subtitle->Bounds().Size());
+	both.ImportBits(fHDRLabel, B_ORIGIN, labelFrame.LeftTop() - frame.LeftTop(),
+		fHDRLabel->Bounds().Size());
+	SetOverlay(&both, frame.LeftTop());
+}
+
+
+/*!	At the top right of the part of the film that is in view. */
+BRect
+VideoView::_HDRLabelFrame() const
+{
+	const BRect visible = fVideoFrame & Bounds();
+	const BRect bounds = fHDRLabel->Bounds();
+	const float margin = ceilf(bounds.Height() * 0.6f);
+	return bounds.OffsetToCopy(floorf(visible.right - margin - bounds.Width()),
+		floorf(visible.top + margin));
+}
+
+
+/*!	White letters on see-through black, round in every theme as each label is
+	(docs/LIBR5.md).
+*/
+void
+VideoView::_MakeHDRLabel()
+{
+	const char* text = "HDR";
+	BFont font(be_bold_font);
+	font.SetSize(be_plain_font->Size() * 0.95f);
+	font_height height;
+	font.GetHeight(&height);
+	const float textHeight = height.ascent + height.descent;
+	const float labelHeight = ceilf(textHeight * 1.3f);
+	const BRect bounds(0, 0,
+		ceilf(font.StringWidth(text) + labelHeight * 0.9f) - 1,
+		labelHeight - 1);
+
+	BBitmap* label = new(std::nothrow) BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS,
+		B_RGBA32);
+	if (label == NULL || label->InitCheck() != B_OK || !label->Lock()) {
+		delete label;
+		return;
+	}
+	memset(label->Bits(), 0, label->BitsLength());
+	BView* view = new BView(bounds, NULL, B_FOLLOW_NONE, B_WILL_DRAW);
+	label->AddChild(view);
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	view->SetHighColor(0, 0, 0, 140);
+	view->FillRoundRect(bounds, labelHeight / 2, labelHeight / 2);
+	view->SetHighColor(255, 255, 255);
+	view->SetFont(&font);
+	view->DrawString(text,
+		BPoint((bounds.Width() + 1 - font.StringWidth(text)) / 2,
+			roundf((labelHeight - textHeight) / 2 + height.ascent)));
+	view->Sync();
+	label->Unlock();
+	fHDRLabel = label;
+}
+
+
+void
+VideoView::_UpdateHDRLabel()
+{
+	BAutolock _(fSubtitleLock);
+	bool show = fIsHDR && (system_time() < fHDRLabelEnd
+		|| (fIsFullscreen && fFullscreenControlsVisible));
+	if (show && fHDRLabel == NULL)
+		_MakeHDRLabel();
+	if (fHDRLabel == NULL || show == fShowsHDRLabel)
+		return;
+
+	fShowsHDRLabel = show;
+	_ShowOverlayOnCard();
+	Invalidate(_HDRLabelFrame());
 }
 // SPDX-SnippetEnd

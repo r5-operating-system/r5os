@@ -10,6 +10,9 @@ import("//build/toolchain/gcc_toolchain.gni")
 
 declare_args() {
   r5_cross = ""
+
+  # The folder that __FILE__ leaves out.
+  r5_home = ""
 }
 
 gcc_toolchain("x64") {
@@ -20,6 +23,8 @@ gcc_toolchain("x64") {
   nm = "${prefix}nm"
   ar = "${prefix}ar"
   ld = cxx
+  extra_cflags = "-ffile-prefix-map=$r5_home/="
+  extra_cxxflags = extra_cflags
 
   toolchain_args = {
     current_cpu = "x64"

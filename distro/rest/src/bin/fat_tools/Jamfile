@@ -1,0 +1,36 @@
+SubDir HAIKU_TOP src bin fat_tools ;
+
+include [ FDirName $(HAIKU_TOP) src add-ons kernel file_systems fat JamCommon ] ;
+
+SEARCH_SOURCE += $(fatTop) ;
+SEARCH_SOURCE += [ FDirName $(fatTop) bsd fs msdosfs ] ;
+
+local defines = [ FDefines TOOL USER=1 ] ;
+SubDirCcFlags $(defines) ;
+SubDirC++Flags $(defines) ;
+
+UsePrivateKernelHeaders ;
+UseHeaders [ FDirName $(HAIKU_TOP) headers compatibility bsd ] : true ;
+
+Application fatdumpdir :
+	fatdumpdir.cpp
+	: libkernelland_emu.so [ TargetLibstdc++ ]
+;
+
+Application fatfixname :
+	fatfixname.cpp
+	encodings.cpp
+	encodings_bsd.cpp
+	msdosfs_conv.c
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The only part of libkernelland_emu.so it uses. That library is for tests and
+# is not in the image, so the tool did not start.
+	convertutf.cpp
+	: be [ TargetLibstdc++ ]
+;
+
+SEARCH on [ FGristFiles convertutf.cpp ]
+	= [ FDirName $(HAIKU_TOP) src system kernel util ] ;
+# SPDX-SnippetEnd

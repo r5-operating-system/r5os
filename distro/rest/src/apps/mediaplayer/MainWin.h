@@ -32,6 +32,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <CastKit.h>
 #include <PowerRoster.h>
 // SPDX-SnippetEnd
 
@@ -39,6 +40,14 @@
 class ControllerObserver;
 class PlaylistObserver;
 class PlaylistWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class FullScreenBar;
+class NowPlayingView;
+class PlayOnNote;
+class PlayOnView;
+// SPDX-SnippetEnd
 
 
 class MainWin : public BWindow {
@@ -73,6 +82,12 @@ public:
 									int widthAspect, int heightAspect);
 
 			void				GetQuitMessage(BMessage* message);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				QuitFullScreenBar();
+			void				SetQuitting(bool quitting);
+			// SPDX-SnippetEnd
 
 	virtual	BHandler*			ResolveSpecifier(BMessage* message, int32 index,
 									BMessage* specifier, int32 what,
@@ -118,8 +133,17 @@ private:
 			void				_ToggleAlwaysOnTop();
 			void				_ToggleNoInterface();
 			void				_ShowIfNeeded();
-			void				_ShowFullscreenControls(bool show,
-									bool animate = true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_ShowFullscreenControls(bool show);
+			float				_FullScreenScale() const;
+			void				_UpdateControlsSize();
+			void				_UpdatePeakMeter();
+			void				_ShowNowPlaying(
+									const PlaylistItemRef& item);
+			void				_CoverLoaded(BMessage* message);
+// SPDX-SnippetEnd
 
 			void				_Wind(bigtime_t howMuch, int64 frames);
 
@@ -142,6 +166,23 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			void				_UpdateScreenHold(uint32 state);
+			void				_UpdateHDR();
+
+			// "Play on" (docs/design/CHROMECAST.md)
+			bool				_GetCastRef(entry_ref& ref);
+			void				_ChooseCastDevice();
+			bool				_IsCastAlive();
+			void				_CastDeviceChosen(BMessage* message);
+			void				_CastFrom(bigtime_t position);
+			void				_CastStatusChanged(BMessage* message);
+			void				_EndCasting();
+			void				_CastFailed(const char* text,
+									bool again);
+			void				_ShowCastNote(const char* text,
+									bool again);
+			void				_HideCastNote();
+			void				_ShowCastView();
+			void				_SetGlass();
 // SPDX-SnippetEnd
 
 private:
@@ -213,6 +254,26 @@ private:
 // SPDX-License-Identifier: MIT
 			BPowerKit::BPowerHold* fScreenHold;
 				// while a video plays (docs/design/KEEP-SCREEN-ON.md)
+
+			BCastKit::BCastRequest* fCastRequest;
+				// "Play on" is open
+			BCastKit::BCastPlayer fCastPlayer;
+			BCastKit::BCastDevice fCastDevice;
+			int32				fCastSession;
+				// -1: nothing of this window plays on a TV
+			bigtime_t			fCastPosition;
+				// where Try again goes on
+			PlayOnView*			fCastView;
+			PlayOnNote*			fCastNote;
+			int					fCastNoteHeight;
+				// 0 while it is hidden
+			NowPlayingView*		fNowPlaying;
+			int					fNowPlayingHeight;
+			FullScreenBar*		fFullScreenBar;
+				// NULL until the controls are first shown in full screen
+			bool				fShowPeakMeter;
+			uint32				fEnabledButtons;
+			bool				fQuitting;
 // SPDX-SnippetEnd
 
 	static	int					sNoVideoWidth;

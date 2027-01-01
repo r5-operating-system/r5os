@@ -74,7 +74,7 @@ Anything else is a question for `Features()` or `HasExtension()`. Known differen
 
 **A lost device.** The kit calls `DeviceLost()` and `DeviceDisconnected()`, makes a new device and calls `DeviceConnected()`. When three devices are lost within ten seconds, the program takes Lavapipe for the rest of its life. When that is lost as well, the view calls `ErrorCallback()`. A lost device reaches every view of the program, each in its own thread.
 
-**A GPU that cannot show anything in a window.** That is the case with `gpu_present false` in the driver settings. The view then takes the next device, Lavapipe, and so does every `BGPUDevice` that is made after that. An object that was there already keeps its device.
+**A GPU that cannot show anything in a window.** That is the case with `gpu_present false` in the driver settings. The view then takes the next device, Lavapipe, and so does every `BGPUDevice` that is made after that. An object that was there already keeps its device. A program that needs a queue and no window asks for it by its type: `BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE)` gives the GPU, also after a view has Lavapipe. There are two devices in the program then, and `IsForViews()` says whether a device is the one that the views render on.
 
 **A window that nobody sees.** While the view is hidden or the window is minimised, the kit does not call `Render()`. It draws one frame when the window comes back. Nothing tells a view that its window was hidden or minimised, so the drawing thread looks ten times a second, and only while a frame is asked for. A program that asks for nothing costs nothing.
 
@@ -85,9 +85,10 @@ Anything else is a question for `Features()` or `HasExtension()`. Known differen
 `BVideoPicture` is one picture and `BVideoView` shows it. The names of the calls follow `BMediaTrack` and `BBitmap`; there is no Haiku class that does this.
 
 - **The road to the decoder** is `BMediaTrack::Perform()`, which Haiku has for such additions. `libmedia` passes the question to the decoder add-on, which fills a `decoder_picture` (`DecoderPicture.h`, private). The add-on stays loaded as long as a picture of it exists.
-- **One device.** The FFmpeg add-on decodes on the device of `BGPUDevice`, so the view can use the image as it is. A picture of another or a lost device is not drawn.
+- **One device.** The FFmpeg add-on decodes on the device of `BGPUDevice`, so the view can use the image as it is. A picture of another or a lost device is not rendered. When the card may not render in windows, the add-on still decodes on it, and copies each picture to memory for the window.
 - **Waiting.** The view waits for the decoder with `AddWait()` on the picture's own semaphore, and holds the picture until the GPU has shown the next one.
 - **Colours.** The add-on gives a matrix with the picture, from the rule in `VideoColors.h`. The kit has no rule of its own.
+- **An HDR film** has a table with the picture instead: for 65 x 65 x 65 colors of the film the color on the screen. The add-on makes it once for each film, and the processor uses the same one (`docs/FFMPEG.md`, "HDR films"). The view keeps it as a 3D texture. The shader for it is made at the first such picture.
 - **A picture from the processor** is copied to a texture. Colours and size are then still done by the graphics card.
 - **The subtitle** is a bitmap that the view copies and draws over the video.
 

@@ -24,7 +24,7 @@ Lees de eerdere reviewlijsten (`generated/gpu-m11/REVIEW-STACK*.md`) pas **na** 
 
 ## De stack
 
-- Repository: `C:\Users\nickr\Projects\R5OS`, branch `claude/m11-stick`.
+- Repository: `%USERPROFILE%\Projects\R5OS`, branch `claude/m11-stick`.
 - Te reviewen commit: `5b0b19bb03`. Commits erna wijzigen alleen documentatie en het opnieuw ingepakte `mesa_radv-25.3.6-9`-pakket.
 - Basis: `7144867f45`, de commit vóór M11 stap 0 (`c25f47408a`). Stap 0 tot en met 5 zitten in `origin/main` (laatste merge `9729b942c2`, #4261). Stap 6 en de fixes erna staan op `claude/m11-stick` (`git log --oneline 9729b942c2..5b0b19bb03`).
 - De wijzigingen zie je met:

@@ -809,13 +809,19 @@ bfs_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 static status_t
 bfs_io(fs_volume* _volume, fs_vnode* _node, void* _cookie, io_request* request)
 {
-#if KDEBUG_RW_LOCK_DEBUG
-	// bfs_io depends on read-locks being implicitly transferrable across threads.
-	return B_UNSUPPORTED;
-#endif
-
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
+	// SPDX-License-Identifier: MIT
+	// We depend on read-locks being implicitly transferrable across threads,
+	// which they aren't if we own the write lock, or under RW_LOCK_DEBUG.
+#if !KDEBUG_RW_LOCK_DEBUG
+	if (inode->Lock().holder == find_thread(NULL))
+#endif
+		return B_UNSUPPORTED;
+	// SPDX-SnippetEnd
 
 #ifndef FS_SHELL
 	if (io_request_is_write(request) && volume->IsReadOnly()) {
@@ -1758,8 +1764,15 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 			| INODE_LOGGED);
 
 		// links usually don't have a file cache attached - but we now need one
-		link->SetFileCache(file_cache_create(volume->ID(), link->ID(), 0));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		link->SetMap(file_map_create(volume->ID(), link->ID(), 0));
+		if (link->Map() != NULL)
+			link->SetFileCache(file_cache_create(volume->ID(), link->ID(), 0));
+		// SPDX-SnippetEnd
 
 		// The following call will have to write the inode back, so
 		// we don't have to do that here...

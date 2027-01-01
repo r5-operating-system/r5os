@@ -13,7 +13,7 @@
 #   --translate   plant boot 2 directly ("iommu_translate rtsx" too)
 #   --all         plant boot 3 directly (all five drivers translated)
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 STAGE=/tmp/iommu-plant

@@ -17,6 +17,8 @@
 
 #include <edid.h>
 
+#include "r5_mode_list.h"
+
 
 struct r5_display* sDisplay;
 bool sHardwareCursor;
@@ -29,6 +31,7 @@ bool sHaveMain;
 r5_display_output sMain;
 uint64 sMainOwnAddress;
 static bool sMainFlipLogged;
+static float sMainWhite;
 uint64 sFbStart;
 bool sOutputsReady;
 static pthread_mutex_t sOutputLock = PTHREAD_MUTEX_INITIALIZER;
@@ -53,6 +56,9 @@ screens_are_off()
 
 static void cursor_program_locked();
 static void outputs_unlock();
+static void cursor_convert_locked();
+static bool hdr_drop_locked(bool all);
+static int commit_without_hdr_locked();
 
 
 void
@@ -72,20 +78,12 @@ output_take_edid(core_output& output, const r5_display_connector_info& info)
 	output.modeCount = 0;
 	if (!output.connected)
 		return;
-	r5_display_mode modes[16];
-	uint32 count = r5_display_edid_modes(output.edid, output.edidSize, modes,
-		B_COUNT_OF(modes));
-	for (uint32 i = 0; i < count
-			&& output.modeCount < R5_DISPLAY_OUTPUT_MAX_MODES; i++) {
-		// app_server's screens are progressive.
-		if ((modes[i].flags & R5_DISPLAY_MODE_INTERLACED) != 0)
-			continue;
-		output.modes[output.modeCount++] = modes[i];
-	}
+	output.modeCount = r5_mode_list_tidy(output.modes,
+		r5_screens_modes(output, output.modes, B_COUNT_OF(output.modes)));
 }
 
 
-static void
+void
 output_display_mode(const r5_display_mode& m, display_mode* mode)
 {
 	memset(mode, 0, sizeof(*mode));
@@ -118,6 +116,9 @@ outputs_commit(bool mainOnly = false)
 	if (screens_are_off())
 		return 0;
 		// it comes on the screens when they are on again
+	// The engine refuses all of a commit for one screen that cannot have HDR any
+	// more, for example another monitor on the same connector.
+	hdr_drop_locked(false);
 	r5_display_output list[1 + kMaxOutputs];
 	uint32 count = 0;
 	if (sHaveMain)
@@ -130,6 +131,7 @@ outputs_commit(bool mainOnly = false)
 		entry.connector = output.connector;
 		entry.mode = output.mode;
 		entry.buffer = output.buffer;
+		entry.colors = output.colors;
 	}
 	output_marker(true);
 	int status = r5_display_commit(sDisplay, list, count);
@@ -225,8 +227,13 @@ get_output_hook(uint32 index, r5_display_output_info* info)
 		if (sOutputs[i].type == output.type)
 			number++;
 	}
-	snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
-		number);
+	const char* name = r5_screens_name(output);
+	if (name[0] != '\0')
+		strlcpy(info->connector, name, sizeof(info->connector));
+	else {
+		snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
+			number);
+	}
 	info->connected = output.connected;
 	info->active = output.active;
 	info->hasEdid = output.connected;
@@ -280,11 +287,12 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 	// The scanout reads linear rows of a multiple of 64 pixels.
 	uint32 width = wanted->hActive;
 	uint32 height = wanted->vActive;
-	uint32 bytesPerRow = ((width + 63) & ~63u) * 4;
+	uint32 bytesPerRow = r5_screens_row_bytes(*wanted);
 	uint64 bytes = (uint64)bytesPerRow * height;
 	// VRAM from the pool is not given back; the buffer of an output is
 	// kept for a later mode of the same size or smaller.
-	if (output.cpu == NULL || output.bufferBytes < bytes) {
+	const bool needsLarger = output.cpu == NULL || output.bufferBytes < bytes;
+	if (needsLarger && (output.spareCpu == NULL || output.spareBytes < bytes)) {
 		uint64 offset = 0;
 		uint8* cpu = NULL;
 		status_t status = r5_screens_memory(bytes, 64 * 1024, &offset, &cpu);
@@ -294,15 +302,28 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 			outputs_unlock();
 			return B_NO_MEMORY;
 		}
-		output.cpu = cpu;
-		output.bufferBytes = bytes;
-		output.ownAddress = sFbStart + offset;
+		output.spareCpu = cpu;
+		output.spareBytes = bytes;
+		output.spareAddress = sFbStart + offset;
 	}
-	memset(output.cpu, 0, bytes);
+
+	// All of what is shown now, with the address of a flip and app_server's
+	// buffer: when the engine refuses the mode, it stays.
+	const core_output previous = output;
+	if (needsLarger) {
+		output.cpu = output.spareCpu;
+		output.bufferBytes = output.spareBytes;
+		output.ownAddress = output.spareAddress;
+		output.spareCpu = NULL;
+		output.spareBytes = 0;
+	}
 	// A new mode shows the output's own buffer again (flip_hook).
 	output.buffer.gpuAddress = output.ownAddress;
-
-	core_output previous = output;
+	// A picture that is on the screen is cleared after the engine accepted.
+	const bool isShown = (previous.active || previous.mirrored)
+		&& previous.buffer.gpuAddress == output.ownAddress;
+	if (!isShown)
+		memset(output.cpu, 0, bytes);
 	output.mode = *wanted;
 	output.buffer.width = width;
 	output.buffer.height = height;
@@ -310,19 +331,25 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 	output.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
 	output.active = true;
 	output.mirrored = false;
+	memset(&output.colors, 0, sizeof(output.colors));
 	report("output %" B_PRIu32 ": %ux%u, %" B_PRIu32 " kHz, buffer 0x%"
 		B_PRIx64, index, width, height, wanted->pixelClockKHz,
 		output.buffer.gpuAddress);
 	status_t status = B_OK;
-	if (outputs_commit() != 0) {
-		// Back to what was shown before.
-		output.mode = previous.mode;
-		output.buffer = previous.buffer;
-		output.active = previous.active;
-		output.mirrored = previous.mirrored;
-		outputs_commit();
+	if (outputs_commit() != 0 && commit_without_hdr_locked() != 0) {
+		// Back to what was shown before. app_server asks with
+		// R5_GET_DISPLAY_OUTPUT whether the screen is still on.
+		output = previous;
+		if (outputs_commit() != 0 && commit_without_hdr_locked() != 0
+			&& (output.active || output.mirrored)) {
+			output.active = false;
+			output.mirrored = false;
+			outputs_commit();
+		}
 		status = B_ERROR;
 	} else {
+		if (isShown)
+			memset(output.cpu, 0, bytes);
 		buffer->bits = output.cpu;
 		buffer->bytesPerRow = bytesPerRow;
 		buffer->width = width;
@@ -420,11 +447,17 @@ flip_hook(uint32 index, uint64 displayOffset, uint32 width, uint32 height,
 		outputs_unlock();
 		return B_BAD_INDEX;
 	}
+	const bool hdr = shown->format == R5_DISPLAY_FORMAT_XBGR2101010;
+	if (hdr && displayOffset == R5_DISPLAY_FLIP_OWN) {
+		// an ordinary picture, far too bright here
+		outputs_unlock();
+		return B_NOT_ALLOWED;
+	}
 	uint64 address = ownAddress;
 	if (displayOffset != R5_DISPLAY_FLIP_OWN
-		&& index == R5_DISPLAY_MAIN_SCREEN) {
+		&& index == R5_DISPLAY_MAIN_SCREEN && !hdr) {
 		// A screen that mirrors the main screen reads the boot frame buffer
-		// too; it would get every second frame.
+		// too; it would get every second frame. In HDR that one has them all.
 		for (uint32 i = 0; i < sOutputCount; i++) {
 			if (!sOutputs[i].mirrored)
 				continue;
@@ -538,6 +571,14 @@ static uint64 sCursorGpu[kCursorBuffers];
 static bigtime_t sCursorLeft[kCursorBuffers];	// when the display left it
 static int32 sCursorShown = -1;		// the buffer of the image, -1: none
 static uint32 sCursorSide;			// that image's width, height and pitch
+// The same image for each screen in HDR, the main screen last. Memory is not given
+// back, so it is asked for when the first screen is in HDR.
+struct hdr_cursor {
+	uint8*		cpu[kCursorBuffers];
+	uint64		gpu[kCursorBuffers];
+	r5_display_hdr_table table;		// for the white of this screen
+};
+static hdr_cursor sHDRCursors[kMaxOutputs + 1];
 static int32 sCursorHotX;
 static int32 sCursorHotY;
 static int32 sCursorX;				// the pointer's point on the desktop
@@ -550,15 +591,17 @@ static uint32 sCursorRefused;		// one report per refusal, not per move
 
 
 /*!	Sets the pointer on one screen; sOutputLock is held. False when the
-	screen refused the image.
+	screen refused the image. "hdr": that screen's own images, or NULL.
 */
 static bool
-cursor_program_on(uint32 connector, int32 left, int32 top, bool visible)
+cursor_program_on(uint32 connector, int32 left, int32 top, bool visible,
+	const hdr_cursor* hdr = NULL)
 {
 	r5_display_cursor_state cursor;
 	memset(&cursor, 0, sizeof(cursor));
 	if (sCursorShown >= 0) {
-		cursor.gpuAddress = sCursorGpu[sCursorShown];
+		cursor.gpuAddress = hdr != NULL ? hdr->gpu[sCursorShown]
+			: sCursorGpu[sCursorShown];
 		cursor.width = sCursorSide;
 		cursor.height = sCursorSide;
 		cursor.bytesPerRow = sCursorSide * 4;
@@ -579,7 +622,8 @@ cursor_program_locked()
 	if (!sHardwareCursor || sDisplay == NULL || !sHaveMain
 		|| sCursorShown < 0 || screens_are_off())
 		return;
-	bool ok = cursor_program_on(sMain.connector, sMainLeft, sMainTop, true);
+	bool ok = cursor_program_on(sMain.connector, sMainLeft, sMainTop, true,
+		sMain.colors.hdr ? &sHDRCursors[kMaxOutputs] : NULL);
 	for (uint32 i = 0; i < sOutputCount; i++) {
 		const core_output& output = sOutputs[i];
 		if (!output.connected || (!output.active && !output.mirrored))
@@ -589,7 +633,7 @@ cursor_program_locked()
 				true);
 		} else {
 			ok &= cursor_program_on(output.connector, output.left, output.top,
-				output.placed);
+				output.placed, output.colors.hdr ? &sHDRCursors[i] : NULL);
 		}
 	}
 	if (!ok && sCursorRefused++ == 0)
@@ -673,6 +717,60 @@ cursor_buffers_locked()
 }
 
 
+//!	Memory for the pointer of a screen in HDR; sOutputLock held.
+static status_t
+cursor_hdr_buffers_locked(hdr_cursor& cursor)
+{
+	for (int32 i = 0; i < kCursorBuffers; i++) {
+		if (cursor.cpu[i] != NULL)
+			continue;
+		uint64 offset = 0;
+		uint8* cpu = NULL;
+		if (r5_screens_memory(kCursorMaxSide * kCursorMaxSide * 4, 4096, &offset,
+				&cpu) != B_OK || cpu == NULL)
+			return B_NO_MEMORY;
+		cursor.cpu[i] = cpu;
+		cursor.gpu[i] = sFbStart + offset;
+	}
+	return B_OK;
+}
+
+
+/*!	The image of the buffer sCursorShown for one screen in HDR, over "from", with
+	white at this light. It is made in ordinary memory: reading the memory of a
+	card is slow.
+*/
+static void
+cursor_convert_for(hdr_cursor& cursor, const uint32* from, float white)
+{
+	if (cursor.table.white != white)
+		r5_display_hdr_table_make(&cursor.table, white);
+	uint32 row[kCursorMaxSide];
+	uint32* to = (uint32*)cursor.cpu[sCursorShown];
+	for (uint32 y = 0; y < sCursorSide; y++) {
+		memcpy(row, from + (size_t)y * sCursorSide, sCursorSide * 4);
+		r5_display_image_to_hdr(row, sCursorSide, &cursor.table);
+		memcpy(to + (size_t)y * sCursorSide, row, sCursorSide * 4);
+	}
+}
+
+
+//!	The image that is shown, for every screen in HDR; sOutputLock held.
+static void
+cursor_convert_locked()
+{
+	if (sCursorShown < 0)
+		return;
+	const uint32* from = (const uint32*)sCursorCpu[sCursorShown];
+	if (sMain.colors.hdr)
+		cursor_convert_for(sHDRCursors[kMaxOutputs], from, sMainWhite);
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		if (sOutputs[i].colors.hdr)
+			cursor_convert_for(sHDRCursors[i], from, sOutputs[i].white);
+	}
+}
+
+
 /*!	Shows an image of width x height 32-bit premultiplied pixels. alpha
 	false: every pixel is opaque (B_RGB32).
 */
@@ -722,6 +820,7 @@ cursor_set_image(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
 	sCursorSide = side;
 	sCursorHotX = hotX;
 	sCursorHotY = hotY;
+	cursor_convert_locked();
 	sCursorRefused = 0;
 	cursor_program_locked();
 	if (previous >= 0)
@@ -850,6 +949,8 @@ cursor_places_hook(int32 mainLeft, int32 mainTop,
  * position it wakes them once per refresh by the clock. "display_retrace
  * false" in the radeon_hd settings turns it off; WaitForRetrace() then
  * reports B_UNSUPPORTED as before and the waiters pace by the clock.
+ * r5_screen.accelerant has a thread of its own for it, with a driver that does
+ * have the interrupt.
  */
 sem_id sRetraceSem = -1;
 thread_id sRetraceThread = -1;
@@ -861,7 +962,7 @@ bigtime_t sRetraceFallback = 16667;
 bool sRetraceStats = false;
 
 
-static void
+void
 retrace_wake_waiters()
 {
 	int32 count = 0;
@@ -971,6 +1072,16 @@ retrace_semaphore_hook()
 // #pragma mark - Screens off and on
 
 
+static void
+output_ordinary(r5_display_buffer& buffer, r5_display_colors& colors,
+	uint64 address)
+{
+	buffer.gpuAddress = address;
+	buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
+	memset(&colors, 0, sizeof(colors));
+}
+
+
 static int
 display_power(bool on)
 {
@@ -1013,6 +1124,61 @@ commit_main_alone()
 }
 
 
+/*!	Every screen in HDR to its own ordinary buffer, because they do not come on, or
+	without "all" only those that cannot have HDR any more. The next flip of app_server
+	is then refused, and it starts again from there; the generation has it flip soon
+	(R5OutputHWInterface::_Poll()). Whether there was one; sOutputLock is held.
+*/
+static bool
+hdr_drop_locked(bool all)
+{
+	bool any = sMain.colors.hdr && (all || !r5_screens_can_hdr(sMain.connector));
+	if (any)
+		output_ordinary(sMain.buffer, sMain.colors, sMainOwnAddress);
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		core_output& output = sOutputs[i];
+		if (!output.colors.hdr || (!all && r5_screens_can_hdr(output.connector)))
+			continue;
+		output_ordinary(output.buffer, output.colors, output.ownAddress);
+		any = true;
+	}
+	if (any) {
+		report("screens on: without HDR");
+		atomic_add(&sOutputGeneration, 1);
+	}
+	return any;
+}
+
+
+/*!	After a commit that failed: once more without HDR on any screen. When that is not
+	why, HDR stays as it was. sOutputLock is held.
+*/
+static int
+commit_without_hdr_locked()
+{
+	const r5_display_buffer mainBuffer = sMain.buffer;
+	const r5_display_colors mainColors = sMain.colors;
+	r5_display_buffer buffers[kMaxOutputs];
+	r5_display_colors colors[kMaxOutputs];
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		buffers[i] = sOutputs[i].buffer;
+		colors[i] = sOutputs[i].colors;
+	}
+	if (!hdr_drop_locked(true))
+		return -1;
+	const int status = outputs_commit();
+	if (status == 0)
+		return 0;
+	sMain.buffer = mainBuffer;
+	sMain.colors = mainColors;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		sOutputs[i].buffer = buffers[i];
+		sOutputs[i].colors = colors[i];
+	}
+	return status;
+}
+
+
 /*!	The screens on again as they were, after a sleep with the engine first
 	("engine"). It is tried twice, and then with the main screen alone: without a
 	picture the computer is of no use to anybody. sOutputLock is held.
@@ -1026,6 +1192,8 @@ screens_back(bool engine)
 		if (engine)
 			ready = display_power(true) == 0;
 		if (ready)
+			status = outputs_commit();
+		if (ready && status != 0 && hdr_drop_locked(true))
 			status = outputs_commit();
 	}
 	if (status != 0 && ready)
@@ -1129,6 +1297,180 @@ main_built_in_hook()
 }
 
 
+static status_t
+get_hdr_hook(uint32 index, r5_display_hdr_info* info)
+{
+	if (info == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	const uint8* edid = NULL;
+	uint32 size = 0;
+	if (index < sOutputCount && sOutputs[index].connected) {
+		edid = sOutputs[index].edid;
+		size = sOutputs[index].edidSize;
+	}
+	for (uint32 i = 0; index == R5_DISPLAY_MAIN_OUTPUT && i < sBootConnectorCount;
+			i++) {
+		if (sBootConnectors[i].index == sMain.connector) {
+			edid = sBootConnectors[i].edid;
+			size = sBootConnectors[i].edidSize;
+		}
+	}
+	r5_display_hdr hdr;
+	info->supported = r5_display_edid_hdr(edid, size, &hdr);
+	info->brightest = hdr.brightest;
+	info->brightestFull = hdr.brightestFull;
+	info->darkest = hdr.darkest / 10000.0f;
+	info->canShow = info->supported && r5_screens_can_hdr(
+		index == R5_DISPLAY_MAIN_OUTPUT ? sMain.connector
+			: sOutputs[index].connector);
+	outputs_unlock();
+	return edid != NULL ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	sOutputLock is held. While the screens are off it only counts for later, and the
+	depth is unknown.
+*/
+static status_t
+set_hdr_locked(uint32 index, r5_display_hdr_picture& picture)
+{
+	const bool isMain = index == R5_DISPLAY_MAIN_OUTPUT;
+	uint32 connector = 0;
+	uint64 ownAddress = 0;
+	bool* logged = NULL;
+	r5_display_buffer* shown = flip_screen(index, &connector, &ownAddress,
+		&logged);
+	if (shown == NULL)
+		return B_BAD_INDEX;
+	if (picture.hdr && !r5_screens_can_hdr(connector))
+		return B_NOT_SUPPORTED;
+	const bool own = picture.displayOffset == R5_DISPLAY_FLIP_OWN;
+	const uint64 bytes = (uint64)picture.bytesPerRow * picture.height;
+	const uint64 memory = r5_screens_memory_size();
+	if (own ? picture.hdr : picture.width != shown->width
+			|| picture.height != shown->height
+			|| picture.bytesPerRow != shown->bytesPerRow
+			|| (picture.displayOffset & 255) != 0 || bytes > memory
+			|| picture.displayOffset > memory - bytes)
+		return B_BAD_VALUE;
+	hdr_cursor& cursor = sHDRCursors[isMain ? kMaxOutputs : index];
+	if (picture.hdr && sHardwareCursor
+		&& cursor_hdr_buffers_locked(cursor) != B_OK)
+		return B_NO_MEMORY;
+
+	r5_display_colors& colors = isMain ? sMain.colors : sOutputs[index].colors;
+	float& white = isMain ? sMainWhite : sOutputs[index].white;
+	const r5_display_buffer previous = *shown;
+	const r5_display_colors previousColors = colors;
+	const float previousWhite = white;
+	output_ordinary(*shown, colors, own ? ownAddress
+		: sFbStart + picture.displayOffset);
+	if (picture.hdr) {
+		shown->format = R5_DISPLAY_FORMAT_XBGR2101010;
+		colors.hdr = true;
+		colors.brightest = (uint16)picture.brightest;
+		colors.brightestFull = (uint16)picture.brightestFull;
+		colors.darkest = (uint32)(picture.darkest * 10000.0f + 0.5f);
+		white = picture.white;
+		cursor_convert_locked();
+	}
+	status_t status = B_OK;
+	const bool refused = outputs_commit() != 0;
+	if (refused && !picture.hdr) {
+		// Never back to HDR: nobody converts pictures for it any more. This one stays
+		// ordinary here, also when nothing helps, so that the next commit of anything
+		// puts it right.
+		hdr_drop_locked(true);
+		if (outputs_commit() != 0 && commit_main_alone() != 0)
+			status = B_ERROR;
+	} else if (refused) {
+		*shown = previous;
+		colors = previousColors;
+		white = previousWhite;
+		cursor_convert_locked();
+		status = B_ERROR;
+		if (outputs_commit() != 0) {
+			// at least the main screen, and app_server sees that the others are off
+			hdr_drop_locked(true);
+			if (outputs_commit() != 0)
+				commit_main_alone();
+		}
+	}
+	picture.depth = status == B_OK && !screens_are_off()
+		? r5_screens_depth(connector) : 0;
+	report("screen %" B_PRId32 ": HDR %s: %s, %" B_PRIu32 " bits", (int32)index,
+		picture.hdr ? "on" : "off", status == B_OK ? "done" : "FAILED",
+		picture.depth);
+	return status;
+}
+
+
+static status_t
+set_hdr_hook(uint32 index, r5_display_hdr_picture* picture)
+{
+	if (picture == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	status_t status = set_hdr_locked(index, *picture);
+	outputs_unlock();
+	return status;
+}
+
+
+static status_t
+set_hdr_white_hook(uint32 index, float white)
+{
+	status_t status = B_BAD_INDEX;
+	pthread_mutex_lock(&sOutputLock);
+	if (index == R5_DISPLAY_MAIN_OUTPUT && sMain.colors.hdr) {
+		sMainWhite = white;
+		status = B_OK;
+	} else if (index < sOutputCount && sOutputs[index].colors.hdr) {
+		sOutputs[index].white = white;
+		status = B_OK;
+	}
+	// The display may read the image while it changes: for one frame a part of the
+	// pointer has the light of before.
+	if (status == B_OK)
+		cursor_convert_locked();
+	outputs_unlock();
+	return status;
+}
+
+
+uint32
+r5_screens_row_bytes(const r5_display_mode& mode)
+{
+	return (((uint32)mode.hActive + 63) & ~63u) * 4;
+}
+
+
+/*!	Shows this on the main screen, also when the screens were off. When it cannot,
+	what was shown stays.
+*/
+status_t
+r5_screens_set_main(const r5_display_output& main)
+{
+	pthread_mutex_lock(&sOutputLock);
+	const r5_display_output previous = sMain;
+	const bool hadMain = sHaveMain;
+	sMain = main;
+	sHaveMain = true;
+	sDisplayDark = false;
+	status_t status = B_OK;
+	if (outputs_commit() != 0 && commit_without_hdr_locked() != 0) {
+		sMain = previous;
+		sHaveMain = hadMain;
+		if (hadMain && outputs_commit() != 0)
+			commit_without_hdr_locked();
+		status = B_ERROR;
+	}
+	outputs_unlock();
+	return status;
+}
+
+
 bool
 r5_screens_run()
 {
@@ -1157,6 +1499,12 @@ r5_screens_hook(uint32 feature)
 		return sHaveMain && sBootConnectorCount > 0
 			? (void*)main_built_in_hook : NULL;
 	}
+	if (feature == R5_GET_DISPLAY_HDR)
+		return sHaveMain ? (void*)get_hdr_hook : NULL;
+	if (feature == R5_SET_DISPLAY_HDR)
+		return sHaveMain ? (void*)set_hdr_hook : NULL;
+	if (feature == R5_SET_DISPLAY_HDR_WHITE)
+		return sHaveMain ? (void*)set_hdr_white_hook : NULL;
 	// Without Display Core (or when the VRAM check failed) there are no
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)

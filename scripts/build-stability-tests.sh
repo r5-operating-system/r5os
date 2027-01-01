@@ -112,6 +112,31 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   tls_room_test + libtlsroom_small.so + libtlsroom_big.so +
+#   libtlsroom_ie.so + libtlsroom_iebig.so + libtlsroom_base.so +
+#   libtlsroom_user.so
+#                                  every thread has room for thread-local
+#                                  data (GitHub #6615,
+#                                  scripts/tls-room-guest.sh)
+#   clone_rights_test              a clone of a read-only file mapping
+#                                  does not become writable (GitHub #6573,
+#                                  scripts/clone-rights-guest.sh)
+#   fork_area_test                 fork() copies an area after a clone that
+#                                  was refused, and a locked area (GitHub
+#                                  #6574; root;
+#                                  scripts/kernel-fork-timer-unmount-root.sh)
+#   cpu_timer_thread_exit_test     threads that exit while a CPU-time timer
+#                                  runs; two or more processors (GitHub
+#                                  #6575; the same script)
+#   forced_unmount_test            a forced unmount of a volume that a
+#                                  program or a mapped file uses (GitHub
+#                                  #6579; root; the same script)
+#   bfs_attr_mapped_test           an attribute whose data is a mapped part of
+#                                  the same file; two processors (GitHub
+#                                  #6577; scripts/bfs-attr-mapped-root.sh)
+#   stack_tile_close_test          windows that close during Stack and Tile
+#                                  (GitHub #6576;
+#                                  scripts/stack-tile-close-guest.sh)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -134,9 +159,9 @@
 #
 # Usage: scripts/build-stability-tests.sh [OUT]
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-/home/nickr/r5os/stability-tests}"
+OUT="${1:-$HOME/r5os/stability-tests}"
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 LIBS="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
 
@@ -153,6 +178,21 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/libroot/tls_leak_big_lib.cpp"
 "$CXX" -O2 -Wall -o "$OUT/tls_leak_test" \
 	"$WIN/distro/tests/libroot/tls_leak_test.cpp"
+tls_room_lib() {
+	name=$1
+	shift
+	"$CXX" -O2 -Wall -shared -fPIC -o "$OUT/libtlsroom_$name.so" "$@" \
+		"$WIN/distro/tests/libroot/tls_room_lib.cpp"
+}
+tls_room_lib small -DDATA_SIZE=400
+tls_room_lib big -DDATA_SIZE=2097152
+tls_room_lib ie -DDATA_SIZE=20000 -DINITIAL_EXEC
+tls_room_lib iebig -DDATA_SIZE=2097152 -DINITIAL_EXEC
+tls_room_lib base -DDATA_SIZE=90000 -DSHARED_DATA=1
+tls_room_lib user -DDATA_SIZE=90000 -DSHARED_DATA=2 -DINITIAL_EXEC \
+	-Wl,--no-as-needed -L"$OUT" -ltlsroom_base -Wl,-rpath,'$ORIGIN'
+"$CXX" -O2 -Wall -o "$OUT/tls_room_test" \
+	"$WIN/distro/tests/libroot/tls_room_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/time_test" \
 	"$WIN/distro/tests/libroot/time_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ether_ioctl_test" \
@@ -258,8 +298,20 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/clone_rights_test" \
+	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/fork_area_test" \
+	"$WIN/distro/tests/kernel/fork_area_test.cpp"
+"$CXX" -O2 -Wall -x c++ -o "$OUT/cpu_timer_thread_exit_test" \
+	"$WIN/distro/tests/kernel/cpu_timer_thread_exit_test.c"
+"$CXX" -O2 -Wall -o "$OUT/forced_unmount_test" \
+	"$WIN/distro/tests/kernel/forced_unmount_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_attr_mapped_test" \
+	"$WIN/distro/tests/kernel/bfs_attr_mapped_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
 	"$WIN/distro/tests/kernel/bfs_index_race_test.cpp" \
 	-L"$LIBS/kits" -lbe
@@ -273,6 +325,10 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/stack_tile_close_test" \
+	-I"$HAIKU/headers/private/app" -I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/stack_tile_close_test.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
 	-I"$HAIKU/headers/private/interface" \

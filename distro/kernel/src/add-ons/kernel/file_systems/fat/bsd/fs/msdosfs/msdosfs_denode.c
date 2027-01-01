@@ -191,6 +191,14 @@ badoff:
 		return (EBADF);
 	}
 	ldep = malloc(sizeof(struct denode), M_MSDOSFSNODE, M_WAITOK | M_ZERO);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (ldep == NULL) {
+		*depp = NULL;
+		return (ENOMEM);
+	}
+	// SPDX-SnippetEnd
 
 	/*
 	 * Directory entry was not in cache, have to create a vnode and

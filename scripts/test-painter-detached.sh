@@ -12,7 +12,9 @@
 #
 # Without the third argument it tests this checkout's Painter.cpp; another one
 # (git show <commit>:distro/app_server/drawing/Painter/Painter.cpp) shows what
-# that version did.
+# that version did. For case 8 (#6506) with the bitmap code of before that,
+# give also a checkout's distro/app_server/drawing/Painter/bitmap_painter as
+# BITMAP_PAINTER.
 set -u
 W=$(cd "$(dirname "$0")/.." && pwd)
 H=${1:?haiku tree}
@@ -27,6 +29,7 @@ mkdir -p "$OUT"
 rm -f "$OUT"/*.o
 
 I=()
+[ -n "${BITMAP_PAINTER:-}" ] && I+=(-iquote "$BITMAP_PAINTER")
 for d in $A/drawing/Painter $A/drawing/Painter/bitmap_painter \
 		$A/drawing/Painter/drawing_modes $A/drawing $A/font $A \
 		$S/drawing/Painter $S/drawing/Painter/bitmap_painter \
@@ -70,14 +73,14 @@ g++ -no-pie -o "$OUT/test-painter-detached" "$OUT/test.o" "$OUT/Painter.o" \
 	"$OUT/PixelFormat.o" "$OUT/SkiaRasterBlend.o" \
 	"$O"/servers/app/drawing/Painter/libpainter.a \
 	"$O"/servers/app/drawing/PatternHandler.o \
-	"$O"/kits/interface/{Region,RegionSupport,Rect,Point,Size,AffineTransform}.o \
+	"$O"/kits/interface/{Region,RegionSupport,Rect,Point,Size,AffineTransform,Gradient,GradientLinear}.o \
 	"$O"/kits/support/{Archivable,Flattenable,List,PointerList}.o \
 	"$O"/servers/app/{IntRect,IntPoint}.o "$O"/libs/agg/libagg.a \
 	-Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all \
 	-Wl,-z,muldefs || exit 1
 
 fail=0
-for t in 0 1 2 3 4 5 6 7; do
+for t in 0 1 2 3 4 5 6 7 8; do
 	timeout 20 "$OUT/test-painter-detached" $t
 	status=$?
 	if [ $status -ne 0 ]; then

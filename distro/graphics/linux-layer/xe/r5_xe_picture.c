@@ -144,6 +144,20 @@ r5_xe_keep_picture(struct xe_device* xe)
 		return -ENODEV;
 	}
 
+	/* Memory of an Arc A is given out in pieces of 64 KB. Both ends of the picture get
+		the rest of their piece, which nobody has yet. */
+	if ((xe->info.vram_flags & XE_VRAM_FLAGS_NEED64K) != 0) {
+		const u64 before = memory % SZ_64K;
+
+		if (place % SZ_64K != before) {
+			drm_err(&xe->drm, "the picture of the firmware is not in whole pieces\n");
+			return -ENODEV;
+		}
+		memory -= before;
+		place -= before;
+		bytes = ALIGN(bytes + before, SZ_64K);
+	}
+
 	/* xe leaves the begin of the table alone, and only the memory is to be kept */
 	below = clamp(xe_ggtt_start(table), place, place + bytes) - place;
 	if (below > 0)

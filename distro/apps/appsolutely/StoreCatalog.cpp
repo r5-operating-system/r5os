@@ -14,6 +14,7 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Font.h>
+#include <Node.h>
 #include <Path.h>
 #include <StringFormat.h>
 #include <StringForSize.h>
@@ -26,6 +27,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <memory>
+#include <set>
 
 #include "BitmapHolder.h"
 #include "DepotInfo.h"
@@ -34,6 +37,8 @@
 #include "PackageClassificationInfo.h"
 #include "PackageCoreInfo.h"
 #include "PackageIconRepository.h"
+#include "PackageKitUtils.h"
+#include "PackageLocalInfo.h"
 #include "PackageLocalizedText.h"
 #include "PackageScreenshotInfo.h"
 #include "PackageUtils.h"
@@ -54,6 +59,7 @@ StoreApp::StoreApp()
 	canInstall(false),
 	desktop(false),
 	installed(false),
+	canOpen(false),
 	installedSize(0),
 	installedTime(0),
 	alsoFromR5(false)
@@ -109,6 +115,49 @@ installed_packages(std::map<BString, InstalledPackage>& installed)
 }
 
 
+/*!	The names of the packages with a program in Deskbar's menu, the same links
+	OpenPackageProcess looks for. The package file system says of each link
+	which package it is from, so no package file has to be read.
+*/
+static void
+packages_to_open(const BPath& folder, std::set<BString>& names)
+{
+	BDirectory directory(folder.Path());
+	BEntry entry;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		BPath path;
+		if (entry.GetPath(&path) != B_OK)
+			continue;
+		if (entry.IsDirectory()) {
+			packages_to_open(path, names);
+			continue;
+		}
+		BNode node(&entry);
+		BString package;
+		if (!entry.IsSymLink()
+			|| node.ReadAttrString("SYS:PACKAGE", &package) != B_OK)
+			continue;
+		// "name-version"; a name has no "-"
+		const int32 end = package.FindFirst('-');
+		if (end > 0)
+			package.Truncate(end);
+		names.insert(package);
+	}
+}
+
+
+/*!	The names of every installed package with something to open. */
+static void
+packages_to_open(std::set<BString>& names)
+{
+	BPath menu;
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &menu) == B_OK
+		&& menu.Append("deskbar/menu") == B_OK) {
+		packages_to_open(menu, names);
+	}
+}
+
+
 static bool
 app_before(const StoreApp& a, const StoreApp& b)
 {
@@ -142,6 +191,8 @@ StoreCatalog::Rebuild(Model& model)
 
 	std::map<BString, InstalledPackage> installed;
 	installed_packages(installed);
+	std::set<BString> toOpen;
+	packages_to_open(toOpen);
 
 	// Packages() gives the store's pick of every name: the package of the
 	// source with the best priority, R5's first (P1, S3).
@@ -174,6 +225,7 @@ StoreCatalog::Rebuild(Model& model)
 
 		if (found != installed.end()) {
 			app.installed = true;
+			app.canOpen = toOpen.find(app.name) != toOpen.end();
 			app.installedVersion = found->second.version;
 			app.installedSize = found->second.size;
 			app.installedTime = found->second.time;
@@ -231,6 +283,79 @@ StoreCatalog::Rebuild(Model& model)
 	std::sort(fApps.begin(), fApps.end(), app_before);
 	for (size_t i = 0; i < fApps.size(); i++)
 		fIndex[fApps[i].name] = i;
+
+	_UpdateFiles();
+}
+
+
+status_t
+StoreCatalog::AddFile(const BString& path)
+{
+	BPackageInfo info;
+	status_t status = info.ReadFromPackageFile(path.String());
+	if (status != B_OK)
+		return status;
+
+	off_t size = 0;
+	BEntry(path.String()).GetSize(&size);
+
+	PackageInfoRef package = PackageKitUtils::CreatePackageInfo(info);
+	PackageLocalInfoBuilder localInfo(package->LocalInfo());
+	localInfo.WithLocalFilePath(path.String()).WithSize(size);
+
+	StoreApp app;
+	app.package = PackageInfoBuilder(package).WithLocalInfo(localInfo.BuildRef()).BuildRef();
+	app.name = path;
+	app.filePath = path;
+	app.canInstall = true;
+	PackageUtils::TitleOrName(app.package, app.title);
+	PackageUtils::Summary(app.package, app.summary);
+	fFiles[path] = app;
+	_UpdateFiles();
+	return B_OK;
+}
+
+
+/*!	What the computer and the sources have of the package files that were
+	opened.
+*/
+void
+StoreCatalog::_UpdateFiles()
+{
+	if (fFiles.empty())
+		return;
+
+	std::map<BString, InstalledPackage> installed;
+	installed_packages(installed);
+	std::set<BString> toOpen;
+	packages_to_open(toOpen);
+
+	std::map<BString, StoreApp>::iterator it;
+	for (it = fFiles.begin(); it != fFiles.end(); it++) {
+		StoreApp& app = it->second;
+		const BString& name = app.package->Name();
+
+		// the app's own name, when a source has it
+		const StoreApp* known = Find(name);
+		if (known != NULL)
+			app.title = known->title;
+
+		app.installed = false;
+		app.canOpen = false;
+		app.installedPath = "";
+		app.installedVersion = BPackageVersion();
+
+		std::map<BString, InstalledPackage>::const_iterator found = installed.find(name);
+		if (found == installed.end())
+			continue;
+		app.installedVersion = found->second.version;
+		PackageVersionRef version = PackageUtils::Version(app.package);
+		if (!version.IsSet() || version->Compare(app.installedVersion) != 0)
+			continue;
+		app.installed = true;
+		app.installedPath = found->second.path;
+		app.canOpen = toOpen.find(name) != toOpen.end();
+	}
 }
 
 
@@ -244,6 +369,12 @@ StoreCatalog::Apps() const
 const StoreApp*
 StoreCatalog::Find(const BString& name) const
 {
+	std::map<BString, StoreApp>::const_iterator file = fFiles.find(name);
+	if (file != fFiles.end()) {
+		const StoreApp& app = file->second;
+		return std::addressof(app);
+	}
+
 	std::map<BString, size_t>::const_iterator it = fIndex.find(name);
 	if (it == fIndex.end())
 		return NULL;
@@ -434,6 +565,9 @@ StoreCatalog::PlannedPackage(const StoreApp& app)
 {
 	if (app.installed)
 		return app.update;
+	// the planner asks the sources, and they do not have this file
+	if (!app.filePath.IsEmpty())
+		return PackageInfoRef();
 	return app.canInstall ? app.package : PackageInfoRef();
 }
 

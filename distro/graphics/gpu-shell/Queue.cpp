@@ -22,7 +22,7 @@ uint32
 Card::_Pump()
 {
 	uint32 written = 0;
-	bool more = !fLost;
+	bool more = !fLost && !fRests;
 	while (more) {
 		more = false;
 		for (File* file = fFiles; file != NULL; file = file->fNext) {
@@ -266,7 +266,6 @@ Card::_OldJobsRun(const File* file) const
 void
 Card::_LoseCard()
 {
-	dprintf("%s: the card is off until the next start\n", fSettings.driver);
 	fLost = true;
 	fAllDirty = true;
 	for (File* file = fFiles; file != NULL; file = file->fNext)

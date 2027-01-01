@@ -136,6 +136,11 @@ uint64 gFPUSaveLength = 512;
 bool gHasXsave = false;
 bool gHasXsavec = false;
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool gHasIBPB = false;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -2151,6 +2156,27 @@ arch_cpu_init_post_vm(kernel_args* args)
 		} else
 			dprintf("SMAP disabled per safemode setting\n");
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// if available enable UMIP (User-Mode Instruction Prevention): a program
+	// cannot read where the kernel's descriptor tables are
+	if (x86_check_feature(IA32_FEATURE_UMIP, FEATURE_7_ECX)) {
+		if (!get_safemode_boolean(B_SAFEMODE_DISABLE_UMIP, false)) {
+			dprintf("enable UMIP\n");
+			call_all_cpus_sync(add_to_cr4, (void*)IA32_CR4_UMIP);
+		} else
+			dprintf("UMIP disabled per safemode setting\n");
+	}
+
+	// Intel names it together with IBRS, AMD by itself; the register is the
+	// same (IA32_MSR_PRED_CMD). Used by arch_thread_context_switch().
+	gHasIBPB = x86_check_feature(IA32_FEATURE_IBRS, FEATURE_7_EDX)
+		|| x86_check_feature(IA32_FEATURE_IBPB, FEATURE_EXT_8_EBX);
+	if (gHasIBPB)
+		dprintf("branch predictor barrier between accounts\n");
+	// SPDX-SnippetEnd
 
 	// if available enable XSAVE (XSAVE and extended states)
 	gHasXsave = x86_check_feature(IA32_FEATURE_EXT_XSAVE, FEATURE_EXT);

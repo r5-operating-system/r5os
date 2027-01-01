@@ -7,8 +7,6 @@
  * context. A buffer is one of amdgpu's, and has a number in each file that used it.
  * amdgpu knows what a file has at which address, and gets the list of the file's
  * buffers with each job.
- *
- * Nothing of this has run on a card yet.
  */
 
 
@@ -19,6 +17,7 @@
 
 #include "amdgpu.h"
 #include "amdgpu_discovery.h"
+#include "amdgpu_display.h"
 #include "amdgpu_dpm.h"
 #include "amdgpu_gem.h"
 #include "amdgpu_object.h"
@@ -28,6 +27,7 @@
 
 #include "r5_amdgpu.h"
 #include "r5_amdgpu_card.h"
+#include "r5_drm_screen.h"
 
 
 #define VENDOR_AMD		0x1002
@@ -193,6 +193,8 @@ amdgpu_core_bo_put(struct r5_core_bo* bo)
 		amdgpu_list_put(container_of(name->file, struct r5_core_file, own));
 	r5_drm_forget_bo(&bo->own);
 	mutex_unlock(&bo->card->lock);
+	if (bo->isOffered)
+		r5_drm_screen_withdraw(bo->own.object);
 	/* amdgpu keeps the memory while a job uses it */
 	drm_gem_object_put(bo->own.object);
 	kfree(bo);
@@ -223,6 +225,75 @@ amdgpu_core_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	drm_gem_handle_delete(viewer, number);
 	*_area = area;
 	return r5_drm_answer(status);
+}
+
+
+/* A new one is as every other buffer. amdgpu looks for a place in one piece when a
+ * screen is going to show it. */
+static int
+amdgpu_core_scanout(struct r5_core_file* file, int own,
+	struct r5_core_picture* picture, struct r5_core_bo** _bo)
+{
+	struct r5_core_bo* bo;
+	u32 flags = 0;
+	int status;
+
+	if (own == 0) {
+		status = amdgpu_core_bo_create(file, R5_GPU_DOMAIN_VRAM, &flags,
+			picture->bytes, &bo);
+		if (status != R5_CORE_OK)
+			return status;
+		status = r5_drm_screen_offer(bo->own.object, picture);
+		if (status != R5_CORE_OK) {
+			amdgpu_core_bo_put(bo);
+			return status;
+		}
+		bo->isOffered = true;
+		*_bo = bo;
+		return R5_CORE_OK;
+	}
+
+	bo = kzalloc_obj(*bo);
+	if (bo == NULL)
+		return R5_CORE_NO_MEMORY;
+	bo->card = file->card;
+	INIT_LIST_HEAD(&bo->own.names);
+	bo->own.object = r5_drm_screen_own(adev_to_drm(file->card->amd), picture);
+	if (bo->own.object == NULL) {
+		kfree(bo);
+		return R5_CORE_NOT_SUPPORTED;
+	}
+	*_bo = bo;
+	return R5_CORE_OK;
+}
+
+
+/* For the kernel's debugger. A screen that shows the buffer has a pin of its own; this
+ * one asks for the same places (amdgpu_display_supported_domains()). */
+static int
+pin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+	int status = amdgpu_bo_reserve(bo, true);
+
+	if (status != 0)
+		return status;
+	status = amdgpu_bo_pin(bo, amdgpu_display_supported_domains(
+		amdgpu_ttm_adev(bo->tbo.bdev), bo->flags));
+	amdgpu_bo_unreserve(bo);
+	return status;
+}
+
+
+static void
+unpin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+
+	if (amdgpu_bo_reserve(bo, true) != 0)
+		return;
+	amdgpu_bo_unpin(bo);
+	amdgpu_bo_unreserve(bo);
 }
 
 
@@ -604,6 +675,7 @@ const struct r5_core_ops kAmdgpuCore = {
 	.bo_create = amdgpu_core_bo_create,
 	.bo_put = amdgpu_core_bo_put,
 	.bo_map = amdgpu_core_bo_map,
+	.scanout = amdgpu_core_scanout,
 	.va_map = amdgpu_va_map,
 	.va_clear = amdgpu_va_clear,
 	.submit = amdgpu_submit,
@@ -657,6 +729,7 @@ start_card(struct r5_core_card* card)
 	if (entry != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		/* amdgpu leaves this one behind, and it keeps the card */
 		amdgpu_discovery_sysfs_early_fini(card->pci);
 		r5_drm_release_card(card->pci);
@@ -677,6 +750,7 @@ start_card(struct r5_core_card* card)
 		}
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 	}
@@ -708,6 +782,9 @@ r5_amdgpu_start(const struct r5_amdgpu_host* host, struct r5_core_card** _card)
 	 * what app_server draws into it. */
 	amdgpu_dc_debug_mask |= DC_DISABLE_PSR | DC_DISABLE_PSR_SU
 		| DC_DISABLE_REPLAY;
+	r5_drm_screen_set_pin(pin_for_kernel, unpin_for_kernel);
+	r5_drm_screen_set_link(r5_amdgpu_link);
+	r5_drm_screen_set_depth(r5_amdgpu_depth);
 
 	status = lx_module_drm_core_init();
 	if (status != 0)
@@ -754,9 +831,120 @@ void
 r5_amdgpu_rest(struct r5_core_card* card)
 {
 	lx_task_enter_wait();
-	/* from here on the shell gives it no jobs */
+	/* the shell and the screens let nobody in any more; this is for a call that
+	 * did not end in time */
 	WRITE_ONCE(card->lost, true);
 	card->driver->shutdown(card->pci);
+}
+
+
+/* #pragma mark - sleep */
+
+
+/*	Which way amdgpu goes (amdgpu_acpi.c, which R5 does not build: the rest of it calls
+	methods of the firmware). A processor's graphics have a way of their own for S0ix.
+	They count on the engines being off then, and on the power controller of the
+	processor; whoever calls this knows about that one. */
+static bool
+can_idle(const struct amdgpu_device* amd)
+{
+	return (amd->flags & AMD_IS_APU) != 0 && amd->asic_type >= CHIP_RAVEN
+		&& (amd->pm.pp_feature & PP_GFXOFF_MASK) != 0;
+}
+
+
+int
+r5_amdgpu_is_in_processor(struct r5_core_card* card)
+{
+	return (card->amd->flags & AMD_IS_APU) != 0;
+}
+
+
+const char*
+r5_amdgpu_stays_awake(struct r5_core_card* card, int idle)
+{
+	const struct amdgpu_device* amd = card->amd;
+
+	if (idle != 0)
+		return (amd->flags & AMD_IS_APU) == 0 || can_idle(amd) ? NULL : " from S0ix";
+	/*	Vega, and the processors up to Cezanne. At the wake amdgpu resets them when
+		the computer never got as far as S3 (soc15_need_reset_on_resume()), and
+		R5's kernel does not say whether it did. The layer's answer is "it did not"
+		(pm_resume_via_firmware()), and after a real S3 that is wrong. */
+	if (amd->family == AMDGPU_FAMILY_AI || amd->family == AMDGPU_FAMILY_RV)
+		return " from S3";
+	return NULL;
+}
+
+
+/* amdgpu_pmops_resume() and amdgpu_pmops_complete() */
+int
+r5_amdgpu_resume(struct r5_core_card* card)
+{
+	struct drm_device* device = adev_to_drm(card->amd);
+	int status;
+
+	lx_task_enter_wait();
+	if (!pci_device_is_present(card->pci))
+		card->amd->no_hw_access = true;
+	status = amdgpu_device_resume(device, true);
+	card->amd->in_s0ix = card->amd->in_s3 = false;
+	amdgpu_device_complete(device);
+	if (status != 0) {
+		WRITE_ONCE(card->lost, true);
+		dev_err(card->amd->dev, "the card did not wake up: %d\n", status);
+	}
+	return r5_drm_answer(status);
+}
+
+
+/*	The steps of amdgpu_pmops_prepare(), _suspend() and _suspend_noirq(), in the order
+	in which Linux calls them. The part of the PCI bus is not here: R5's bus manager
+	keeps the configuration, and leaves a graphics card in D0. */
+int
+r5_amdgpu_suspend(struct r5_core_card* card, int idle)
+{
+	const suspend_state_t target = idle != 0 ? PM_SUSPEND_TO_IDLE : PM_SUSPEND_MEM;
+	struct amdgpu_device* amd = card->amd;
+	struct drm_device* device = adev_to_drm(amd);
+	int status;
+
+	lx_task_enter_wait();
+	/* amdgpu allows one kind until the next start */
+	if (r5_amdgpu_stays_awake(card, idle) != NULL
+			|| (amd->last_suspend_state != PM_SUSPEND_ON
+				&& amd->last_suspend_state != target))
+		return R5_CORE_NOT_SUPPORTED;
+	status = amdgpu_device_prepare(device);
+	if (status == 0) {
+		amd->in_s0ix = idle != 0 && can_idle(amd);
+		amd->in_s3 = !amd->in_s0ix;
+		amd->last_suspend_state = target;
+		status = amdgpu_device_suspend(device, true);
+	}
+	if (status != 0) {
+		/* amdgpu has turned on again what it had turned off, or this says it has not */
+		if (amd->in_suspend)
+			WRITE_ONCE(card->lost, true);
+		amd->in_s0ix = amd->in_s3 = false;
+		amdgpu_device_complete(device);
+		dev_err(amd->dev, "the card does not go to sleep: %d\n", status);
+		return r5_drm_answer(status);
+	}
+	/*	A card of its own goes through a reset, as in Linux before S3, so that it comes
+		back the same way also when the computer does not get that far. In S0ix Linux
+		takes its power away instead. R5's bus manager leaves the power on, so there it
+		is the reset too. */
+	if ((amd->flags & AMD_IS_APU) == 0) {
+		amdgpu_device_lock_reset_domain(amd->reset_domain);
+		status = amdgpu_asic_reset(amd);
+		amdgpu_device_unlock_reset_domain(amd->reset_domain);
+		if (status != 0) {
+			dev_err(amd->dev, "no reset before the sleep: %d\n", status);
+			r5_amdgpu_resume(card);
+		}
+	}
+	return r5_drm_answer(status);
 }
 
 

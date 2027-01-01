@@ -62,6 +62,7 @@ struct r5_core_file {
 struct r5_core_bo {
 	struct r5_core_card* card;
 	struct r5_drm_bo own;
+	bool isOffered;			/* to the screens */
 };
 
 struct r5_core_fence {
@@ -92,6 +93,13 @@ void r5_amdgpu_video_engine(struct r5_core_file* file, u32 kind,
 int r5_amdgpu_video_take(struct r5_core_file* file,
 	struct amdgpu_cs_parser* parser);
 void r5_amdgpu_video_sent(struct r5_core_file* file, struct dma_fence* fence);
+
+/* r5_amdgpu_link.c: 1: the panel receives the signal, 0: not, -1: nobody knows */
+struct drm_connector;
+int r5_amdgpu_link(struct drm_connector* connector);
+/* the bits for each colour that go to the screen, 0: the pipe is off */
+struct drm_crtc_state;
+int r5_amdgpu_depth(const struct drm_crtc_state* pipe);
 
 /* r5_amdgpu_jobs.c */
 int amdgpu_new_context(struct r5_core_file* file);

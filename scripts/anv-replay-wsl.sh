@@ -25,7 +25,7 @@
 # usage: scripts/anv-replay-wsl.sh <run folder>
 #   for example generated/boot-5625u-55/r5-gpu/pipelines/run-1
 # R5_ANV_REPLAY_WORK sets the work folder (default
-# /home/nickr/r5os/mesa-build/linux-anv). The first run builds for some
+# ~/r5os/mesa-build/linux-anv). The first run builds for some
 # minutes; it does not take the build lock and does not touch the Haiku
 # tree, the Haiku Mesa build or the shared r5-sysroot.
 set -euo pipefail
@@ -41,7 +41,7 @@ MESA_VERSION=26.3.2
 MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 LIBDRM_VERSION=2.4.134
 LIBDRM_SHA256=ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
-BUILD=/home/nickr/r5os/mesa-build
+BUILD=$HOME/r5os/mesa-build
 WORK=${R5_ANV_REPLAY_WORK:-$BUILD/linux-anv}
 CLC=$BUILD/clc-$MESA_VERSION
 MESON="python3 $BUILD/meson-1.7.0/meson.py"
@@ -66,7 +66,7 @@ fetch() {
 # headers and drmGetDevices2().
 DRM_PREFIX=$WORK/libdrm-install
 if [ ! -f "$DRM_PREFIX/lib/pkgconfig/libdrm.pc" ]; then
-	tarball=/home/nickr/r5os/src-third/libdrm-$LIBDRM_VERSION.tar.xz
+	tarball=$HOME/r5os/src-third/libdrm-$LIBDRM_VERSION.tar.xz
 	[ -f "$tarball" ] || tarball=$WORK/libdrm-$LIBDRM_VERSION.tar.xz
 	fetch "https://dri.freedesktop.org/libdrm/libdrm-$LIBDRM_VERSION.tar.xz" \
 		"$tarball" "$LIBDRM_SHA256"

@@ -318,6 +318,10 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	status = fCachedClusters.Init(fSuperBlock.NumBlocks(),
+		fSuperBlock.BlocksPerClusterShift());
+	if (status != B_OK)
+		return status;
 	status = FinishMount();
 	if (status != B_OK)
 		return status;
@@ -594,6 +598,7 @@ exfat_store_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 	uint8* out = (uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		const void* data;
+		volume->Cached().Add((off_t)(block + index));
 		status_t status = exfat_block_status(block_cache_get_etc(
 			volume->BlockCache(), (off_t)(block + index), &data));
 		if (status != B_OK)
@@ -617,6 +622,7 @@ exfat_store_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 	const uint8* in = (const uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		void* data;
+		volume->Cached().Add((off_t)(block + index));
 		status_t status = exfat_block_status(block_cache_get_writable_etc(
 			volume->BlockCache(), (off_t)(block + index), -1, &data));
 		if (status != B_OK)

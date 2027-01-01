@@ -141,6 +141,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 			vk->timestampPeriod = properties.limits.timestampPeriod;
 			strlcpy(vk->deviceName, properties.deviceName,
 				sizeof(vk->deviceName));
+			vk->vendorID = properties.vendorID;
+			vk->deviceID = properties.deviceID;
 			break;
 		}
 	}

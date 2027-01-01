@@ -74,7 +74,8 @@
 				<code class="inline">_NOT_CHARGING</code>, and <code class="inline">percent</code> runs from 0 to 100.
 				<code class="inline">time_left</code> is the number of seconds until the battery is empty or full.
 				<code class="inline">health</code> is the full charge as a percentage of the design capacity. The
-				struct also has the three capacities, with <code class="inline">in_mah</code> telling their unit. A
+				struct also has the three capacities, with <code class="inline">in_mah</code> telling their unit, and
+				<code class="inline">rate</code>, how fast the battery empties or fills now, in mW or mA. A
 				value the firmware does not report is -1.</p></div>
 			<div class="member"><div class="sig">bool IsOnAC() const;</div>
 				<p>Returns true when the computer is plugged in, and always on a computer without a battery. The

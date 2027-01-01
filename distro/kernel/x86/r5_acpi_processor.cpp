@@ -452,6 +452,23 @@ finish_result(int32 result, const bool* told, int32 cpuCount)
 }
 
 
+/*!	Whether one of these processors has an _OSC or a _PDC method at all. */
+static bool
+has_capability_method(acpi_module_info* acpi, const processor* processors,
+	int32 count)
+{
+	for (int32 i = 0; i < count; i++) {
+		acpi_handle method;
+		if (acpi->get_handle(processors[i].handle, "_OSC", &method) == B_OK
+			|| acpi->get_handle(processors[i].handle, "_PDC", &method)
+				== B_OK) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
 static void
 negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 {
@@ -466,6 +483,14 @@ negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 	if (count == 0) {
 		dprintf("R5 ACPI: processor _OSC: no processor present\n");
 		atomic_set(&sResult, R5_ACPI_PROCESSOR_NOT_TOLD);
+		free(processors);
+		return;
+	}
+
+	// Such firmware (coreboot, for example) does not wait for an answer.
+	if (!has_capability_method(acpi, processors, count)) {
+		dprintf("R5 ACPI: no processor has _OSC or _PDC, nothing to tell\n");
+		atomic_set(&sResult, R5_ACPI_PROCESSOR_NO_METHODS);
 		free(processors);
 		return;
 	}

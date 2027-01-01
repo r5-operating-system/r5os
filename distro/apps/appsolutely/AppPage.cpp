@@ -17,6 +17,7 @@
 #include <LayoutUtils.h>
 #include <Resources.h>
 #include <Messenger.h>
+#include <Path.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
@@ -126,7 +127,8 @@ public:
 		BView(name, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
 		fIcon(NULL),
 		fMessage(NULL),
-		fFirst(false)
+		fFirst(false),
+		fIsNumber(false)
 	{
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
 	}
@@ -152,6 +154,13 @@ public:
 	{
 		delete fMessage;
 		fMessage = message;
+	}
+
+	//! The rating, the version and the size: not cut before the others.
+	void SetIsNumber(bool isNumber)
+	{
+		fIsNumber = isNumber;
+		InvalidateLayout();
 	}
 
 	virtual void AttachedToWindow()
@@ -215,7 +224,9 @@ public:
 
 	virtual BSize MinSize()
 	{
-		return _Size(roundf(36 * unit()));
+		// A number has to stay whole; a category or a license is words, and is
+		// on the Information card too (#6010).
+		return _Size(roundf((fIsNumber ? 80 : 36) * unit()));
 	}
 
 	virtual BSize MaxSize()
@@ -253,6 +264,7 @@ private:
 	BString		fCaption;
 	BMessage*	fMessage;
 	bool		fFirst;
+	bool		fIsNumber;
 };
 
 
@@ -945,7 +957,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	float u = unit();
 
 	// BitmapHolder takes the icon over
-	BBitmap* icon = StoreCatalog::Icon(*fModel, app.name, roundf(112 * u));
+	BBitmap* icon = StoreCatalog::Icon(*fModel, app.package->Name(), roundf(112 * u));
 	if (icon != NULL)
 		fIconView->SetBitmap(BitmapHolderRef(new BitmapHolder(icon), true));
 	else
@@ -971,6 +983,7 @@ AppPage::_FillHeading(const StoreApp& app)
 			star = store_copy_bitmap(blueStar->Bitmap());
 		fFacts[fact]->Set(star, text.String(),
 			rating_count_text(summary->RatingCount()).String(), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -980,6 +993,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!version.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.haiku-package", side),
 			version.String(), B_TRANSLATE("Version"), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -989,6 +1003,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!size.IsEmpty()) {
 		fFacts[fact]->Set(r5_vector_icon_bitmap(kR5NVMeDriveIcon, sizeof(kR5NVMeDriveIcon),
 			side), size.String(), B_TRANSLATE("Size"), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(new BMessage(MSG_STORE_OTHER_VERSIONS));
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -998,6 +1013,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!category.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.Be-directory", side),
 			category.String(), B_TRANSLATE("Category"), fact == 0);
+		fFacts[fact]->SetIsNumber(false);
 		BMessage* message = new BMessage(MSG_STORE_SHOW_CATEGORY);
 		message->AddString(STORE_KEY_CODE, category_code(app.package));
 		fFacts[fact]->SetMessage(message);
@@ -1018,6 +1034,7 @@ AppPage::_FillHeading(const StoreApp& app)
 		license = B_TRANSLATE("Not listed");
 	fFacts[fact]->Set(r5_mime_icon_bitmap("text/plain", side), license.String(),
 		B_TRANSLATE("License"), fact == 0);
+	fFacts[fact]->SetIsNumber(false);
 	fFacts[fact]->SetMessage(NULL);
 	set_view_shown(fFacts[fact++], true);
 
@@ -1124,11 +1141,18 @@ AppPage::UpdateInstallState()
 			note.ReplaceAll("%source%", source);
 		}
 	} else if (app->installed || (!busy && (state == ACTIVATED || state == INSTALLED))) {
-		label = B_TRANSLATE("Open");
+		// a package without a program has nothing to open
+		enabled = app->canOpen || !app->installed;
+		label = enabled ? B_TRANSLATE("Open") : B_TRANSLATE("Installed");
 		message = new BMessage(MSG_STORE_OPEN);
 	} else {
 		label = B_TRANSLATE("Install");
 		message = new BMessage(MSG_STORE_INSTALL);
+		if (!app->filePath.IsEmpty() && app->installedVersion.InitCheck() == B_OK) {
+			// another version than the one of this file
+			note = B_TRANSLATE("Version %version% is installed.");
+			note.ReplaceAll("%version%", StoreCatalog::VersionText(app->installedVersion));
+		}
 		if (!app->canInstall) {
 			enabled = false;
 			note = B_TRANSLATE("This source cannot install apps yet.");
@@ -1157,8 +1181,11 @@ AppPage::UpdateInstallState()
 	fInstallNote->SetText(note.String());
 	// an empty note takes no line, so the button stays in the middle
 	set_view_shown(fInstallNote, !note.IsEmpty());
-	bool manyVersions = StoreCatalog::Versions(*fModel, fPackageName).size() > 1;
-	set_view_shown(fOtherVersions, manyVersions);
+	// a package file is not one of the versions of the sources
+	size_t own = app->filePath.IsEmpty() ? 1 : 0;
+	bool otherVersions
+		= StoreCatalog::Versions(*fModel, app->package->Name()).size() > own;
+	set_view_shown(fOtherVersions, otherVersions);
 }
 
 
@@ -1320,6 +1347,8 @@ AppPage::_FillAbout(const StoreApp& app)
 		{ B_TRANSLATE("Version"), StoreCatalog::VersionText(app.package) },
 		// of an installed app where it came from, else where it would
 		{ B_TRANSLATE("Source"), app.installedDepot.IsEmpty() ? app.depot : app.installedDepot },
+		{ B_TRANSLATE("File"), app.filePath.IsEmpty() ? BString() : BString(
+			BPath(app.filePath.String()).Leaf()) },
 		{ B_TRANSLATE("Size"), StoreCatalog::SizeText(PackageUtils::Size(app.package)) },
 		{ B_TRANSLATE("Developer"), PackageUtils::PublisherName(app.package) },
 		{ B_TRANSLATE("Website"), BString() },
@@ -1327,9 +1356,9 @@ AppPage::_FillAbout(const StoreApp& app)
 	};
 	PackageCoreInfoRef core = app.package->CoreInfo();
 	if (core.IsSet() && core->Publisher().IsSet())
-		rows[4].value = core->Publisher()->Website();
+		rows[5].value = core->Publisher()->Website();
 	if (core.IsSet())
-		rows[5].value = core->License();
+		rows[6].value = core->License();
 
 	int32 row = 0;
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
@@ -1673,7 +1702,9 @@ AppPage::_FillVersions(const StoreApp& app)
 	// the store's pick first and marked, What's new when it opens.
 	fVersionsList->MakeEmptyAndDelete();
 
-	std::vector<PackageInfoRef> versions = StoreCatalog::Versions(*fModel, app.name);
+	const BString& name = app.package->Name();
+		// not the app's name here when it is a package file
+	std::vector<PackageInfoRef> versions = StoreCatalog::Versions(*fModel, name);
 	PackageVersionRef r5Version;
 	for (size_t i = 0; i < versions.size(); i++) {
 		if (StoreCatalog::IsR5Depot(*fModel, PackageUtils::DepotName(versions[i]))) {
@@ -1688,7 +1719,7 @@ AppPage::_FillVersions(const StoreApp& app)
 		BString version = StoreCatalog::VersionText(package);
 		bool isR5 = StoreCatalog::IsR5Depot(*fModel, depot);
 
-		AppRowItem* item = new AppRowItem(app.name.String(), version.String(), "");
+		AppRowItem* item = new AppRowItem(name.String(), version.String(), "");
 		item->SetDepot(depot.String());
 		item->AddColumn(depot.String(), kVersionSource);
 
@@ -1716,9 +1747,11 @@ AppPage::_FillVersions(const StoreApp& app)
 				|| source->Identifier() == app.installedSourceId
 				|| source->Identifier() == LOCAL_DEPOT_IDENTIFIER);
 		bool canInstall = StoreCatalog::CanInstallFrom(*fModel, depot);
-		if (installedThis)
-			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
-		else if (canInstall)
+		if (installedThis) {
+			item->AddAction(app.canOpen ? B_TRANSLATE("Open")
+				: B_TRANSLATE("Installed"), MSG_STORE_OPEN);
+			item->SetActionsEnabled(app.canOpen);
+		} else if (canInstall)
 			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, i == 0);
 
 		if (i == 0) {

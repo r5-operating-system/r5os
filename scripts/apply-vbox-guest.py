@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tarfile
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 STAGE = HAIKU / "src" / "add-ons" / "kernel" / "r5_vbox_guest" / "stage"
@@ -51,8 +51,8 @@ def fail(message: str) -> None:
 ADDITIONS_ARCHIVE = "vbox_additions-7.2.22-2-x86_64.tar.xz"
 SOURCE_TARBALL = "VirtualBox-7.2.22.tar.bz2"
 SOURCE_URL = "https://download.virtualbox.org/virtualbox/7.2.22/VirtualBox-7.2.22.tar.bz2"
-LOCAL_TREE = pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22")
-LOCAL_TARBALL = pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22.tar.bz2")
+LOCAL_TREE = pathlib.Path(pathlib.Path.home() / "r5os/third_party/VirtualBox-7.2.22")
+LOCAL_TARBALL = pathlib.Path(pathlib.Path.home() / "r5os/third_party/VirtualBox-7.2.22.tar.bz2")
 ADDITIONS_DIR = pathlib.Path("out") / "haiku.amd64" / "release" / "bin" / "additions"
 
 

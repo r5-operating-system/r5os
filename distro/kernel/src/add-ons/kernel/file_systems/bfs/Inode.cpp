@@ -718,8 +718,15 @@ Inode::Inode(Volume* volume, ino_t id)
 	if (IsContainer())
 		fTree = new(std::nothrow) BPlusTree(this);
 	if (NeedsFileCache()) {
-		SetFileCache(file_cache_create(fVolume->ID(), ID(), Size()));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		SetMap(file_map_create(volume->ID(), ID(), Size()));
+		if (Map() != NULL)
+			SetFileCache(file_cache_create(fVolume->ID(), ID(), Size()));
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1724,6 +1731,19 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	bool hasIndex = openStatus == B_OK;
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What the index needs of the buffer. This inode is not locked yet: the
+	// buffer can be a mapped part of this very file, and reading a page of that
+	// needs fLock, also for another thread that we would have to wait for.
+	uint8 newKey[MAX_INDEX_KEY_LENGTH];
+	if (pos < MAX_INDEX_KEY_LENGTH && *_length > 0
+		&& user_memcpy(newKey, buffer, min_c(*_length,
+			(size_t)(MAX_INDEX_KEY_LENGTH - pos))) != B_OK)
+		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
+
 	Inode* attribute = NULL;
 	status_t status = B_OK;
 
@@ -1937,9 +1957,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			memset(indexBuffer, 0, sizeof(indexBuffer));
 			memcpy(indexBuffer, oldBuffer, oldLength);
 		}
-		// _AddSmallData() already read the buffer
-		if (user_memcpy(indexBuffer + pos, buffer, length) != B_OK)
-			status = B_BAD_ADDRESS;
+		memcpy(indexBuffer + pos, newKey, length);
 		length += pos;
 		if (keepsRest && length < oldLength)
 			length = oldLength;
@@ -1953,7 +1971,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// Update index. Note, Index::Update() may be called even if
 		// initializing the index failed - it will just update the live
 		// queries in this case
-		if (status == B_OK && (length > 0 || oldLength > 0)) {
+		if (length > 0 || oldLength > 0) {
 			status_t indexStatus = index.Update(transaction, name, type,
 				oldData, oldLength, indexBuffer, length, this);
 			if (indexStatus == B_BAD_VALUE) {
@@ -5209,10 +5227,18 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		parent->ContainerContentsChanged(transaction);
 
 	if (inode->NeedsFileCache()) {
-		inode->SetFileCache(file_cache_create(volume->ID(), inode->ID(),
-			inode->Size()));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		inode->SetMap(file_map_create(volume->ID(), inode->ID(),
 			inode->Size()));
+		if (inode->Map() != NULL) {
+			inode->SetFileCache(file_cache_create(volume->ID(), inode->ID(),
+				inode->Size()));
+		}
+		// SPDX-SnippetEnd
 
 		if (inode->FileCache() == NULL || inode->Map() == NULL)
 			return B_NO_MEMORY;

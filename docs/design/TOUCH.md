@@ -18,7 +18,7 @@ Mockups, in `docs/design/touch-mockup/` (light and dark; open them from the repo
 
 ## In short
 
-1. **One finger works as a mouse, and no more than that.** Since the reset fix of 16 Dec 2026 a tap is a click on the reference convertible. A finger cannot scroll or open a menu, and the shared tablet code still has faults that can spoil a tap. Those come first, and are small.
+1. **One finger works as a mouse, and no more than that.** Since the reset fix of 16 Dec 2026 a tap is a click on the reference convertible. At that time a finger could not scroll or open a menu. Since 25 Dec 2026 it can (steps 1 to 4 below are built).
 2. **Old programs keep working with the mouse messages they know.** A tap is a click, a moving finger scrolls, press and hold is the secondary click. Programs that want more can ask for it.
 3. **Turning the picture is done in app_server,** so it works with every graphics card and without one.
 4. **Knowing that the computer is folded is the least certain part.** It needs a Linux capture before any code.
@@ -50,7 +50,7 @@ The owner also said that a tap works as a click on the reference convertible sin
 | Issue | State on 23 Dec 2026 | What it says |
 |---|---|---|
 | [#4775](https://github.com/r5-operating-system/r5os/issues/4775) | closed on 23 Dec | A finger on the touch screen does nothing (seen on 1 Dec). A tap works since #5594 |
-| [#5671](https://github.com/r5-operating-system/r5os/issues/5671) | open | A Touch screen page in Settings; touch screens are listed on the Mouse page |
+| [#5671](https://github.com/r5-operating-system/r5os/issues/5671) | open; closed on 25 Dec, built (#6016) | A Touch screen page in Settings; touch screens are listed on the Mouse page |
 | [#5342](https://github.com/r5-operating-system/r5os/issues/5342) | open | Pinch to zoom in Aomi; R5 delivers no pinch yet |
 | [#4686](https://github.com/r5-operating-system/r5os/issues/4686) | open | Aomi dark mode and scaling; its pinch part moved to #5342 |
 | [#5673](https://github.com/r5-operating-system/r5os/issues/5673) | open | Settings per touchpad |

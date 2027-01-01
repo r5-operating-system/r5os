@@ -51,6 +51,13 @@ ICONS = [
 	("screen", "distro/rest/src/preferences/screen/Screen.rdef", "vector_icon", None),
 	("personalization", "distro/settings/personalization_icon.inc", None, None),
 	("touchscreen", "distro/settings/touchscreen_icon.inc", None, None),
+	("settings-theme", "distro/settings/page_icons.inc", "kThemeIcon", None),
+	("settings-fonts", "distro/settings/page_icons.inc", "kFontsIcon",
+		"the letter A (FontDemo)"),
+	("settings-connections", "distro/settings/page_icons.inc", "kConnectionsIcon", None),
+	("settings-discovery", "distro/settings/page_icons.inc", "kDiscoveryIcon", None),
+	("settings-gamecontrollers", "distro/settings/page_icons.inc", "kGameControllersIcon",
+		None),
 	("terminal", "distro/rest/src/apps/terminal/Terminal.rdef", "vector_icon", None),
 	("activitymonitor", "distro/rest/src/apps/activitymonitor/ActivityMonitor.rdef",
 		"vector_icon", None),
@@ -122,8 +129,11 @@ ICONS = [
 	("virtualmemory", "distro/rest/src/preferences/virtualmemory/VirtualMemory.rdef",
 		"vector_icon", None),
 	("wifi", "distro/wifi/app/WiFi.rdef", "vector_icon", None),
+	("recovery", "distro/rest/src/apps/recovery/Recovery.rdef",
+		"vector_icon", "the drive (mount_server)"),
 	# the servers and daemons
 	("airplay_server", "distro/airplay/AirPlayServer.rdef", "vector_icon", None),
+	("cast_server", "distro/cast/CastServer.rdef", "vector_icon", None),
 	("app_server", "distro/desktop/src/servers/app/app_server.rdef",
 		"vector_icon", "the three blocks (the program file type)"),
 	("bluetooth_server", "distro/bluetooth/server/bluetooth_server.rdef", "vector_icon", None),
@@ -188,6 +198,20 @@ ICONS = [
 		'7, "META:ICON"', "the three blocks (the program file type)"),
 	("package-software", "distro/mime_db/application/x-scode-upkg", '7, "META:ICON"', None),
 	("video-file", "distro/mime_db/video.super", '7, "META:ICON"', None),
+	("font-ttf", "distro/mime_db/application/x-font-ttf",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("font-otf", "distro/mime_db/application/x-font-otf",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("font-woff", "distro/mime_db/application/font-woff",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("e-book", "distro/mime_db/application/epub+zip",
+		'6, "META:ICON"', None),
+	("document-doc", "distro/mime_db/application/msword",
+		'6, "META:ICON"', "the sheet (the PDF file type)"),
+	("document-xls", "distro/mime_db/application/vnd.ms-excel",
+		'6, "META:ICON"', "the sheet (the XLSX file type)"),
+	("document-ppt", "distro/mime_db/application/vnd.ms-powerpoint",
+		'6, "META:ICON"', "the sheet and the chart (the PPTX file type)"),
 	# apps and games of the repository r5-apps
 	("clipup", "r5-apps:clipup/src/ClipUp.icons.rdef", "vector_icon", None),
 	("flood", "r5-apps:games/flood/Flood.rdef", "vector_icon", None),
@@ -266,7 +290,7 @@ def read_icon(name, source, resource, apps):
 		return path.read_bytes()
 	if path.suffix in (".inc", ".h"):
 		text = path.read_text(encoding="utf-8")
-		body = re.search(r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+		body = re.search((resource or "") + r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
 		data = bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", body))
 	else:
 		found = [data for ident, data in hvif.vector_icons(path) if ident == resource]
@@ -390,7 +414,7 @@ def overview(icons):
 	from PIL import Image, ImageDraw, ImageFont
 
 	width, height = 1600, 900
-	columns, side = 18, 70
+	columns, side = 20, 68
 	image = Image.new("RGB", (width, height))
 	draw = ImageDraw.Draw(image)
 	top, bottom = (246, 248, 251), (222, 228, 236)
@@ -402,7 +426,7 @@ def overview(icons):
 	draw.text((width / 2, 68), "R5 Operating System", font=bold, fill=(30, 34, 42),
 		anchor="mm")
 	rows = (len(icons) + columns - 1) // columns
-	cell_w, cell_h = 84, 92
+	cell_w, cell_h = 78, 92
 	x0 = (width - columns * cell_w) / 2
 	y0 = 110 + (height - 130 - rows * cell_h) / 2 + (cell_h - side) / 2
 	for index, data in enumerate(icons):

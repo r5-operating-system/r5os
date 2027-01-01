@@ -20,6 +20,7 @@ minute=${R5_MINUTE:-60}
 one=$films/play-h264-1080p.mp4
 two=$films/play-h265-10bit-1080p.mp4
 keep=$HOME/m10/video
+copy=${TMPDIR:-/tmp}/play-test-player
 settings=$(finddir B_USER_SETTINGS_DIRECTORY)/Media/video_decoding
 mkdir -p "$keep" "${settings%/*}"
 answers=$keep/play-$(date +%H%M%S).txt
@@ -44,6 +45,14 @@ check() {
 # prints did not find it on R5.
 start() {
 	"$player" "$@" > /dev/null 2>&1 &
+	pids="$pids $!"
+}
+
+# start_second <film>: one more player at the same time. MediaPlayer starts once: a
+# second one gives its film to the first and ends. A copy counts as another program.
+start_second() {
+	cp "$player" "$copy" && chmod 755 "$copy" || return
+	"$copy" "$@" > /dev/null 2>&1 &
 	pids="$pids $!"
 }
 
@@ -77,7 +86,7 @@ finish() {
 	else
 		rm -f "$settings"
 	fi
-	rm -f "$keep/video_decoding.before"
+	rm -f "$keep/video_decoding.before" "$copy"
 	grep -a 'video: \|intel_extreme\|i915\|radeon_hd\|amdgpu\|gpu layer' "$log" | tail -n 2000 \
 		> "${answers%.txt}-log.txt"
 	sync
@@ -171,11 +180,19 @@ short() {
 	start "$one"
 	if end 20; then
 		on_card 1
+		if grep -q 'no graphics card renders in windows now' \
+				"$keep/play-lines.txt"; then
+			say "without a copy is not judged: the card does not render in" \
+				"windows in this start (gpu_present)"
+		else
+			grep -q 'renders the film in the window' "$keep/play-lines.txt"
+			check $? "the graphics card showed the film"
+		fi
 	fi
 
 	begin "3 of 6: two films at once" "hardware true"
 	start "$one"
-	start "$two"
+	start_second "$two"
 	if end 25; then
 		on_card 2
 	fi
@@ -297,4 +314,5 @@ fi
 finish
 echo
 [ $failed = 0 ] && echo "Nothing failed." || echo "Something failed; the answers are kept."
-echo "Done. You can shut down now."
+echo "Done."
+exit $failed

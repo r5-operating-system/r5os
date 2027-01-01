@@ -1618,7 +1618,7 @@ team_create_thread_start_internal(void* args)
 	// size								| usage
 	// ---------------------------------+--------------------------------
 	// USER_MAIN_THREAD_STACK_SIZE		| actual stack
-	// TLS_SIZE							| TLS data
+	// TLS_AREA_SIZE						| TLS slots and static TLS block
 	// sizeof(user_space_program_args)	| argument structure for the runtime
 	//									| loader
 	// flat arguments size				| flat process arguments and environment
@@ -1630,8 +1630,12 @@ team_create_thread_start_internal(void* args)
 	argCount = teamArgs->arg_count;
 	envCount = teamArgs->env_count;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	programArgs = (struct user_space_program_args*)(thread->user_stack_base
-		+ thread->user_stack_size + TLS_SIZE);
+		+ thread->user_stack_size + TLS_AREA_SIZE);
+	// SPDX-SnippetEnd
 
 	userArgs = (char**)(programArgs + 1);
 	userEnv = userArgs + argCount + 1;

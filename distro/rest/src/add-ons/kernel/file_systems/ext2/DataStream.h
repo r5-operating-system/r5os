@@ -13,6 +13,11 @@
 #include "Transaction.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class CachedBlock;
+// SPDX-SnippetEnd
 class Volume;
 
 
@@ -36,6 +41,13 @@ public:
 
 private:
 	uint32			_BlocksNeeded(off_t end);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32*			_GetIndirectBlock(CachedBlock& cached,
+						fsblock_t block) const;
+	// SPDX-SnippetEnd
 
 	status_t		_GetBlock(Transaction& transaction, uint32& block);
 	status_t		_PrepareBlock(Transaction& transaction, uint32* pos,

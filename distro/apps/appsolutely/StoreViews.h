@@ -88,7 +88,8 @@ public:
 			void				AddApp(const char* packageName,
 									const char* kicker, const char* title,
 									const char* summary, bool madeForR5,
-									bool installed, bool canInstall);
+									bool installed, bool canOpen,
+									bool canInstall);
 			void				SetPicture(const char* packageName,
 									const BBitmap* picture);
 				// copies the screenshot
@@ -114,6 +115,7 @@ private:
 		BString		summary;
 		bool		madeForR5;
 		bool		installed;
+		bool		canOpen;
 		bool		canInstall;
 		BBitmap*	picture;
 	};

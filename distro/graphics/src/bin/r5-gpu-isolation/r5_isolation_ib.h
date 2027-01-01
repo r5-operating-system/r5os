@@ -22,7 +22,12 @@
  *   COPY_DATA_COUNT_SEL    (1 << 16)
  *   COPY_DATA_WR_CONFIRM   (1 << 20)
  * Memory to memory is SRC_SEL(1) | DST_SEL(5) | COUNT_SEL | WR_CONFIRM.
+ *
+ * The rest is NOPs of one word. AMD's own driver only takes a list with a
+ * multiple of 8 words (Linux 7.3 amdgpu_kms.c, ib_size_alignment 32).
  */
+#define R5_ISOLATION_AMD_DWORDS 16u
+
 static inline void
 r5_isolation_fill_ib(uint32_t* words, uint64_t dest, uint64_t readBack)
 {
@@ -40,6 +45,8 @@ r5_isolation_fill_ib(uint32_t* words, uint64_t dest, uint64_t readBack)
 	words[11] = 0xffff1000u;
 	words[12] = 0xffff1000u;
 	words[13] = 0xffff1000u;
+	words[14] = 0xffff1000u;
+	words[15] = 0xffff1000u;
 }
 
 

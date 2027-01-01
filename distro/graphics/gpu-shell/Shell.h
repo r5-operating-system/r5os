@@ -57,6 +57,7 @@ static const uint64 kDesktopPart = 1024ull * 1024 * 1024;
 static const uint64 kDesktopLogStep = 64ull * 1024 * 1024;
 static const bigtime_t kFreeWait = 15000000;
 static const bigtime_t kRoomWait = 100000;
+static const bigtime_t kSleepWait = 5000000;
 
 
 struct Settings {
@@ -115,7 +116,7 @@ struct Job {
 	uint64			sched;
 	File*			owner;			// NULL when that is closed
 	r5_core_fence*	fence;
-	bigtime_t		queued;
+	bigtime_t		queued;			// this and the next in _AwakeTime()
 	bigtime_t		roomSince;
 	bigtime_t		submitted;
 
@@ -162,8 +163,9 @@ struct TeamUse {
 
 
 struct FenceTeam {
-	bool		live;
+	FenceTeam*	next;
 	team_id		team;
+	uid_t		uid;
 	area_id		kernelArea;
 	area_id		userArea;
 	uint8*		pages;
@@ -189,12 +191,36 @@ public:
 			status_t			SensorControl(uint32 op, void* buffer,
 									size_t length);
 
+	// The computer restarts or goes off, and programs still run. From here on
+	// every call is refused and every wait ends. B_OK: no call is in the core any
+	// more, and none comes. What the files have stays as it is.
+			status_t			Rest(bigtime_t end);
+
 	// Looks at all jobs. Answers after how much time it has to again; before
 	// that the core says so. The card's own thread does this.
 			bigtime_t			Retire();
 
+	// Around sleep, while the programs are stopped. Sleep() waits until the core
+	// has no job left; after it the core is not called before WakeUp(). The jobs
+	// that wait stay in their queues.
+			status_t			Sleep();
+			void				WakeUp();
+			bool				IsLost();
+
 private:
+	// Whether it may go to the core. If so, _Leave() afterwards.
+			bool				_ComeIn();
+			void				_Leave();
+	// what the calls above do then
+			status_t			_Open(File** _file);
+			void				_Free(File* file);
+			status_t			_Control(File* file, uint32 op, void* buffer,
+									size_t length);
+			status_t			_SensorControl(uint32 op, void* buffer,
+									size_t length);
+			bigtime_t			_Retire();
 			status_t			_Enter();
+			bigtime_t			_AwakeTime() const;
 			void				_WaitToEnter();
 			void				_Lock();
 			void				_Unlock();
@@ -219,6 +245,14 @@ private:
 
 	// Buffers.cpp: buffers and addresses
 			status_t			_CreateBuffer(File* file, void* buffer,
+									size_t length);
+	// for a screen when there is a picture; then it says how large it is.
+	// B_OK: with the lock
+			status_t			_MakeBuffer(File* file, const char* call,
+									uint32 domain, uint32* flags, uint64* _bytes,
+									r5_core_picture* picture, bool own,
+									uint32* _number);
+			status_t			_Scanout(File* file, void* buffer,
 									size_t length);
 			status_t			_FreeBuffer(File* file, void* buffer,
 									size_t length);
@@ -329,7 +363,7 @@ private:
 			void				_ClosePage(File* file);
 			void				_ReapPages();
 			void				_DropPages(FenceTeam* team);
-			FenceTeam*			_NewFenceTeam();
+			bool				_MakeFenceRoom(uid_t uid);
 
 	// Info.cpp: what it says about itself
 			status_t			_Info(File* file, void* buffer, size_t length);
@@ -342,8 +376,11 @@ private:
 			status_t			_Clients(void* buffer, size_t length);
 
 private:
-	static	const uint32		kFenceTeams = 32;
+	// of one account other than root: as many as it has files
+	static	const uint32		kMaxUserFenceTeams = kMaxUserFiles;
 	static	const uint32		kFenceBlocks = 4;
+	// in fInside when the card is at rest, above any number of calls
+	static	const int32			kResting = 1 << 30;
 
 			r5_core_card*		fCore;
 			const r5_core_ops*	fOps;
@@ -365,6 +402,11 @@ private:
 			thread_id			fThread;
 			int32				fQuit;
 			bool				fLost;
+			int32				fInside;		// calls that may use the core
+			bool				fRests;		// no job goes to the core
+			int32				fAsleep;	// nothing does
+			bigtime_t			fAsleepSince;
+			bigtime_t			fSlept;		// in all
 
 			File*				fFiles;
 			Handle*				fParked;
@@ -386,7 +428,7 @@ private:
 			uint64				fBusy[R5_GPU_RING_MAX];
 			bigtime_t			fBusyEdge[R5_GPU_RING_MAX];
 
-			FenceTeam			fFenceTeams[kFenceTeams];
+			FenceTeam*			fFenceTeams;
 			bool				fAllDirty;
 			r5_gpu_fence_slot	fSlots[kMaxSync];
 };

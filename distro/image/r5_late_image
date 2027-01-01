@@ -9,7 +9,7 @@
 # including Haiku's own system repository on Haiku's server. On an installed
 # R5, SoftwareUpdater would then offer Haiku's "haiku" package as soon as its
 # version sorts above R5's (Haiku r1~beta7 or R1), and replace R5's system.
-# R5 keeps HaikuPorts for HaikuDepot, and drops the Haiku repository, as
+# R5 keeps HaikuPorts for Appsolutely, and drops the Haiku repository, as
 # air/OS does. The build itself still uses the repository's cache on the host
 # to resolve packages; only the copy in the image is removed.
 

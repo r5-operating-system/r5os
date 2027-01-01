@@ -73,6 +73,7 @@ static const allowed_key kAllowedKeys[] = {
 	{ "virtual_memory", "swap_volume_capacity", kValueNonNegInt64 },
 	{ "radeon_hd", "multi_screen_place", kValueScreenPlace },
 	{ "radeon_hd", "multi_screen_main", kValueScreenKey },
+	{ "radeon_hd", "screen_hdr", kValueScreenKey },
 	{ "vesa", "mode", kValueVesaMode },
 };
 

@@ -970,14 +970,13 @@ main()
 		if (!r5_vm_lookup(&spaceB, va, &gotBook) || gotBook != leaf)
 			return fail("space other");
 		const char* book[] = {
-			"gpu_prt_release_tree(&tree->space)",
 			"gpu_same_vm(range->vm, vm)",
-			"gpu_same_vm(sPrt[i].vm, vm)",
-			"sPrt[i].vm = vm"
+			"return tree != NULL ? tree->prts : sSharedPrts;",
+			"const gpu_prt* prts = gpu_prt_table(vm);"
 		};
 		if (source_order(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
-				"r5gpu/r5_gpu_core.cpp", book, 4) != 0)
+				"r5gpu/r5_gpu_core.cpp", book, 3) != 0)
 			return 1;
 	}
 	{

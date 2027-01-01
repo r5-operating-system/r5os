@@ -50,8 +50,12 @@ jobs:
 
       - name: Fetch the base and the pull request down to their merge base
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The base is the branch as it is now. The base.sha of the event can be
+        # older than what the pull request merged since, and then the commits of
+        # others in main count as commits of the pull request (#6493).
+        #
         # A merge base alone is not enough: when the pull request merged main
         # earlier, main's older commits are reachable from the head, and with
         # the base cut short they look like commits of the pull request
@@ -60,6 +64,9 @@ jobs:
         # them sits at the cut. A count that is still too high only gives a
         # false FAIL, never a false pass.
         run: |
+          BASE_SHA="$(git ls-remote origin "refs/heads/$BASE_REF" | cut -f1)"
+          [ -n "$BASE_SHA" ] || { echo "no branch $BASE_REF"; exit 1; }
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
           count() {
             local base
@@ -85,7 +92,6 @@ jobs:
 
       - name: Run scripts/check-pr-policy.py
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           # Read by the script from the environment; never put into the

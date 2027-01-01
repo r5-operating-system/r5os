@@ -825,6 +825,24 @@ InputServer::QuitRequested()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	input_server ends only through QuitRequested(): BApplication::Quit()
+	posts _QUIT_ when another thread calls it, and none does.
+*/
+void
+InputServer::DispatchMessage(BMessage* message, BHandler* handler)
+{
+	if (message->what == _QUIT_) {
+		syslog(LOG_WARNING, "input_server: refused to end\n");
+		return;
+	}
+	BApplication::DispatchMessage(message, handler);
+}
+// SPDX-SnippetEnd
+
+
 void
 InputServer::ReadyToRun()
 {
@@ -982,10 +1000,8 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_GET_MODIFIERS:
 			case IS_FIND_DEVICES:
 			case IS_IS_DEVICE_RUNNING:
-			case IS_SET_KEYBOARD_ID:
 				// HandleGetKeyInfo() and HandleGetModifiers() decide who
-				// sees the keys. The keyboard ID comes from the keyboard
-				// add-on and changes nothing else.
+				// sees the keys.
 				break;
 
 			case IS_SET_MOUSE_TYPE:
@@ -1046,10 +1062,13 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_RETRY_UNSTARTED_DEVICES:
 			case IS_SAVE_SETTINGS:
 			case IS_SAVE_KEYMAP:
+			case IS_SET_KEYBOARD_ID:
 			case kMsgSettingsUid:
-				// The saves come only from input_server itself
-				// (_SaveLater()), after a change that was allowed; the
-				// person on screen only from its admin port (Login).
+				// The keyboard ID comes only from the keyboard add-on, in
+				// this team, which marks it. The saves come only from
+				// input_server itself (_SaveLater()), after a change that
+				// was allowed; the person on screen only from its admin
+				// port (Login).
 				if (!_SenderIsSystem(message))
 					refused = B_NOT_ALLOWED;
 				break;
@@ -1464,6 +1483,22 @@ InputServer::MessageReceived(BMessage* message)
 		case kMsgAppServerStarted:
 		{
 			BApplication::MessageReceived(message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+			// The app_server that took the input stream still runs: there is
+			// nothing to connect again (BApplication::_ReconnectToServer()
+			// looks at the same).
+			team_info appServer;
+			{
+				BAutolock _(sEventStateLocker);
+				if (fAppServerTeam >= 0
+					&& get_team_info(fAppServerTeam, &appServer) == B_OK) {
+					return;
+				}
+			}
+// SPDX-SnippetEnd
 
 			BPrivate::AppServerLink link;
 			link.StartMessage(AS_REGISTER_INPUT_SERVER);
@@ -4413,10 +4448,26 @@ InputServer::_DispatchEvent(BMessage* event)
 	if (appServerPort < 0)
 		return B_BAD_PORT_ID;
 
+	// app_server reads its port all the time, but can be late when it is
+	// busy. A release or a key that got lost then would leave a button or a key
+	// down (#6505), so this waits for room, except for what comes again
+	// anyway. When app_server hangs, it waits only once. Only the event loop
+	// comes here.
+	static bool sWait = true;
+	bigtime_t timeout = sWait ? 1000000 : 0;
+	if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_IDLE
+		|| event->what == B_MOUSE_WHEEL_CHANGED)
+		timeout = 0;
+
 	BMessenger reply;
 	BMessage::Private messagePrivate(event);
-	return messagePrivate.SendMessage(appServerPort, appServerTeam, 0, 0,
-		false, reply);
+	status_t status = messagePrivate.SendMessage(appServerPort, appServerTeam,
+		0, timeout, false, reply);
+	if (status == B_OK)
+		sWait = true;
+	else if (timeout > 0)
+		sWait = false;
+	return status;
 // SPDX-SnippetEnd
 }
 

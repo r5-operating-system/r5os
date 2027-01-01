@@ -14,6 +14,7 @@
 #ifndef INTEL_HOST_H
 #define INTEL_HOST_H
 
+#include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdarg.h>
@@ -46,6 +47,9 @@ typedef uintptr_t addr_t;
 typedef uint64 phys_addr_t;
 typedef uint64 phys_size_t;
 
+// for the headers of the kernel
+#define _PRINTFLIKE(format, arguments)
+
 #define B_PRId32 "d"
 #define B_PRIu32 "u"
 #define B_PRIx32 "x"
@@ -60,6 +64,7 @@ typedef uint64 phys_size_t;
 enum {
 	B_OK = 0,
 	B_ERROR = -1,
+	B_IO_ERROR = -2000,
 	B_NO_MEMORY = -1000,
 	B_BAD_VALUE,
 	B_BAD_INDEX,
@@ -69,6 +74,7 @@ enum {
 	B_BUSY,
 	B_NO_INIT,
 	B_ENTRY_NOT_FOUND,
+	B_NAME_IN_USE,
 	B_BAD_SEM_ID,
 	B_DEV_INVALID_IOCTL
 };
@@ -238,6 +244,33 @@ status_t remove_io_interrupt_handler(int32 vector, interrupt_handler, void* data
 void* load_driver_settings(const char*);
 static inline status_t unload_driver_settings(void*) { return B_OK; }
 static inline bool get_driver_boolean_parameter(void*, const char*, bool unknown, bool) { return unknown; }
+
+// for intel_maker_screen.h: no safe mode, and no other driver in the kernel
+#define B_SAFEMODE_SAFE_MODE "safemode"
+#define B_SAFEMODE_FAIL_SAFE_VIDEO_MODE "fail_safe_video_mode"
+#define B_SAFEMODE_DISABLE_USER_ADD_ONS "disable_user_addons"
+#ifndef B_SYSTEM_TEAM
+#	define B_SYSTEM_TEAM 1
+#endif
+struct image_info { char name[1024]; };
+extern const char* gRevision;
+static inline const char* get_haiku_revision() { return gRevision; }
+static inline bool get_safemode_boolean(const char*, bool byDefault) { return byDefault; }
+static inline status_t get_next_image_info(int32, int32*, image_info*) { return B_BAD_VALUE; }
+// one semaphore of the kernel, or none
+#ifndef B_OS_NAME_LENGTH
+#	define B_OS_NAME_LENGTH 32
+#endif
+struct sem_info { char name[B_OS_NAME_LENGTH]; };
+extern const char* gSemaphore;
+static inline status_t
+get_next_sem_info(int32, int32* cookie, sem_info* info)
+{
+	if (gSemaphore == NULL || (*cookie)++ != 0)
+		return B_BAD_VALUE;
+	snprintf(info->name, sizeof(info->name), "%s", gSemaphore);
+	return B_OK;
+}
 static inline void* get_boot_item(const char*, size_t*) { return NULL; }
 static inline uint64 parse_expression(const char*) { return 0; }
 static inline int add_debugger_command(const char*, int (*)(int, char**), const char*) { return 0; }

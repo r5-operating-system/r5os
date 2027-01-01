@@ -23,6 +23,14 @@
 namespace R5Shell {
 
 
+/*!	For the log: what _CheckJob() found. */
+static const char*
+why_not(status_t status)
+{
+	return status == B_BAD_VALUE ? "size or place of the commands" : "mapped";
+}
+
+
 status_t
 Card::_Submit(File* file, void* buffer, size_t length)
 {
@@ -62,7 +70,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 	}
 	status = _CheckJob(file, in.ring, ibs, in.ib_count);
 	if (status != B_OK)
-		return _Refuse("CS_SUBMIT", "mapped", status);
+		return _Refuse("CS_SUBMIT", why_not(status), status);
 
 	const uint32 context = file->fContextNumber;
 	Job* job = NULL;
@@ -85,7 +93,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 			return _Refuse("CS_SUBMIT", "job", status);
 		status = _CheckJob(file, in.ring, ibs, in.ib_count);
 		if (status != B_OK)
-			return _Refuse("CS_SUBMIT", "mapped", status);
+			return _Refuse("CS_SUBMIT", why_not(status), status);
 	}
 
 	// the wait for a place has shown what was new until then
@@ -94,7 +102,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 	job->owner = file;
 	job->ring = in.ring;
 	job->sched = ++fHighest;
-	job->queued = system_time();
+	job->queued = _AwakeTime();
 	job->ibCount = in.ib_count;
 	memcpy(job->ibs, ibs, sizeof(ibs[0]) * in.ib_count);
 	job->waitCount = in.wait_count;
@@ -165,7 +173,7 @@ Card::_CheckJob(File* file, uint32 ring, const r5_gpu_ib* ibs, uint32 ibCount)
 status_t
 Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 {
-	bigtime_t deadline = system_time() + kFreeWait;
+	bigtime_t deadline = _AwakeTime() + kFreeWait;
 	while (true) {
 		Job* job = NULL;
 		uint32 queued = 0;
@@ -186,7 +194,7 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 			return B_OK;
 		}
 
-		bigtime_t now = system_time();
+		bigtime_t now = _AwakeTime();
 		if (now >= deadline) {
 			// Full of the jobs of others that hang, while the ring works: the core
 			// ends each of them, so there will be a place.
@@ -206,7 +214,7 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 			return status;
 		// A job ended, so the card goes on with those of others.
 		if (status == B_OK)
-			deadline = system_time() + kFreeWait;
+			deadline = _AwakeTime() + kFreeWait;
 		if (!_RingUsable(ring))
 			return B_BAD_VALUE;
 	}
@@ -320,7 +328,7 @@ Card::_WriteJob(Job* job, const char** _why)
 	bool ready = true;
 	for (uint32 i = 0; i < job->waitCount && ready; i++)
 		ready = _WaitMet(job, i, fences, &fenceCount);
-	bigtime_t now = system_time();
+	bigtime_t now = _AwakeTime();
 	if (!ready) {
 		*_why = "wait";
 		return r5_queue_step(false, false, now, job->queued, &job->roomSince,
@@ -332,8 +340,8 @@ Card::_WriteJob(Job* job, const char** _why)
 	if (!_RingUsable(job->ring))
 		return B_ERROR;
 	// the program may have changed it since
-	*_why = "mapped";
 	status_t status = _CheckJob(file, job->ring, job->ibs, job->ibCount);
+	*_why = why_not(status);
 	if (status != B_OK)
 		return status;
 

@@ -20,6 +20,11 @@
 #include <stdio.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <intel_maker_screen.h>
+// SPDX-SnippetEnd
 
 #include <AGP.h>
 #include <KernelExport.h>
@@ -204,6 +209,15 @@ init_hardware(void)
 	status = get_next_intel_extreme(&cookie, info, type);
 
 	put_module(B_PCI_MODULE_NAME);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && intel_card_is_for_screen_driver()) {
+		dprintf(DEVICE_NAME ": the card is for Intel's own driver, "
+			INTEL_SCREEN_DRIVER "\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	return status;
 }
 

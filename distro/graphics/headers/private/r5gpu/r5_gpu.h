@@ -625,14 +625,19 @@ typedef struct {
  * out.
  * R5_GPU_SCANOUT_NEW: a new buffer in VRAM, cleared, owned by the calling
  * file like a BO_CREATE buffer (BO_FREE gives it back) and counted in the
- * file's VRAM. width, height, bytes_per_row and format are in;
- * bytes_per_row is at least width * 4 and a multiple of
+ * file's VRAM, or in its shared memory on a GPU without VRAM. width, height,
+ * bytes_per_row and format are in; bytes_per_row is at least width * 4 and a
+ * multiple of
  * R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
- * R5_GPU_SCANOUT_MAX_BYTES. A GPU without VRAM refuses it.
+ * R5_GPU_SCANOUT_MAX_BYTES. R5's own driver refuses it without VRAM. format is
+ * B_RGB32 (0 means the same), or R5_GPU_SCANOUT_RGB10 for a screen in HDR, which
+ * only a maker's own driver knows.
  *
  * Out for both: handle, gpu_va, bytes, and display_offset, the offset in
  * the VRAM window that the graphics driver's display engine reads (the
- * accelerant adds its frame buffer base). The kernel only hands out the
+ * accelerant adds its frame buffer base). With a maker's own driver
+ * (amd_gpu) it is a number that only its accelerant knows. The kernel only hands
+ * out the
  * buffer; showing it (a page flip at the next vertical blank) is the
  * accelerant's. A buffer that is on screen must be replaced on screen
  * before BO_FREE. flags is 0. */
@@ -640,6 +645,9 @@ typedef struct {
 #define R5_GPU_SCANOUT_NEW 1u
 #define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
 #define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
+/* 32 bits for a pixel: 10 for red, the lowest, 10 for green, 10 for blue, 2 unused.
+ * Not B_RGB30, which has blue there. */
+#define R5_GPU_SCANOUT_RGB10 0x52350001u
 typedef struct {
 	uint32_t	size;
 	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
@@ -647,7 +655,7 @@ typedef struct {
 	uint32_t	width;		/* in (NEW) or out (MAIN) */
 	uint32_t	height;
 	uint32_t	bytes_per_row;
-	uint32_t	format;		/* B_RGB32 */
+	uint32_t	format;		/* B_RGB32 or R5_GPU_SCANOUT_RGB10 */
 	uint32_t	flags;		/* in: 0 */
 	uint64_t	gpu_va;		/* out */
 	uint64_t	bytes;		/* out */
@@ -962,6 +970,8 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 #define R5_GPU_INTEL_PLATFORM_ALDERLAKE_P 14u	/* and Raptor Lake P and U */
 #define R5_GPU_INTEL_PLATFORM_LUNARLAKE 15u
 #define R5_GPU_INTEL_PLATFORM_BATTLEMAGE 16u	/* Arc B */
+#define R5_GPU_INTEL_PLATFORM_METEORLAKE 17u	/* and Arrow Lake */
+#define R5_GPU_INTEL_PLATFORM_ALCHEMIST 18u	/* Arc A */
 
 /* flags */
 #define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */
@@ -975,6 +985,7 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 #define R5_GPU_INTEL_MOCS_GEN11 3u
 #define R5_GPU_INTEL_MOCS_TIGERLAKE 4u	/* and Rocket Lake */
 #define R5_GPU_INTEL_MOCS_GEN12 5u
+#define R5_GPU_INTEL_MOCS_METEORLAKE 6u	/* and Arrow Lake */
 
 /* huc: the small processor for video. H.265 needs it. */
 #define R5_GPU_INTEL_HUC_OFF 0u		/* the driver did not ask for it */
@@ -992,7 +1003,7 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	device_id;		/* PCI device */
 	uint32_t	revision;		/* PCI revision */
-	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90 */
+	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90, 12.70 is 127 */
 	uint32_t	platform;		/* R5_GPU_INTEL_PLATFORM_* */
 	uint32_t	flags;			/* R5_GPU_INTEL_HAS_* */
 	uint32_t	mocs_version;		/* R5_GPU_INTEL_MOCS_* */

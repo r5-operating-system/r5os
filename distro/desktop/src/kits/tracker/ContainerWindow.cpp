@@ -170,8 +170,17 @@ namespace BPrivate {
 int
 CompareContainerWindowNodeRef(const BContainerWindow* item1, const BContainerWindow* item2)
 {
-	const node_ref* ref1 = item1->TargetModel()->NodeRef();
-	const node_ref* ref2 = item2->TargetModel()->NodeRef();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	node_ref node1;
+	node_ref node2;
+	entry_ref entry;
+	item1->PoseView()->GetTarget(&node1, &entry);
+	item2->PoseView()->GetTarget(&node2, &entry);
+	const node_ref* ref1 = &node1;
+	const node_ref* ref2 = &node2;
+	// SPDX-SnippetEnd
 	if (*ref1 < *ref2)
 		return -1;
 	else if (*ref1 == *ref2)
@@ -1878,8 +1887,15 @@ BContainerWindow::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 				node_ref childNode;
 				bool selectChild = TargetModel() != NULL;
-				if (selectChild)
+				if (selectChild) {
 					childNode = *TargetModel()->NodeRef();
+					// not on the way into a folder: the one we leave is
+					// not in there
+					if (ref.device == childNode.device
+						&& ref.directory == childNode.node) {
+						selectChild = false;
+					}
+				}
 
 // SPDX-SnippetEnd
 				SwitchDirectory(&ref);
@@ -1888,9 +1904,16 @@ BContainerWindow::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 
 				// Keep the folder we just left selected (Haiku #11029).
-				TTracker* tracker = dynamic_cast<TTracker*>(be_app);
-				if (selectChild && tracker != NULL)
-					tracker->SelectChildInParentSoon(&ref, &childNode);
+				// A message, because this window is locked here:
+				// SelectChildInParentSoon() waits for the task loop, and
+				// a task may wait for this window (#6543).
+				if (selectChild && dynamic_cast<TTracker*>(be_app) != NULL) {
+					BMessage select(kSelectChildSoon);
+					select.AddRef("parent", &ref);
+					select.AddData("child", B_RAW_TYPE, &childNode,
+						sizeof(node_ref));
+					be_app->PostMessage(&select);
+				}
 // SPDX-SnippetEnd
 
 				if (Navigator() != NULL) {
@@ -1998,8 +2021,17 @@ BContainerWindow::MessageReceived(BMessage* message)
 									if (window == NULL || second == NULL)
 										continue;
 
-									const node_ref* windowRef = window->TargetModel()->NodeRef();
-									const node_ref* secondRef = second->TargetModel()->NodeRef();
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+									// SPDX-License-Identifier: MIT
+									node_ref windowNode;
+									node_ref secondNode;
+									entry_ref entry;
+									window->PoseView()->GetTarget(&windowNode, &entry);
+									second->PoseView()->GetTarget(&secondNode, &entry);
+									const node_ref* windowRef = &windowNode;
+									const node_ref* secondRef = &secondNode;
+									// SPDX-SnippetEnd
 									if (*windowRef == *secondRef) {
 										// duplicate windows found, close second window
 										// use BMessenger::SendMessage(), safer than PostMessage()

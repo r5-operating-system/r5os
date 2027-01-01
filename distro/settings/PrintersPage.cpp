@@ -741,7 +741,7 @@ PrintersPage::_FillCards()
 		BBitmap* picture = r5_mime_icon_bitmap(info->IsPdf()
 			? "application/pdf" : PSRV_PRINTER_FILETYPE, side);
 		// The default: HaikuDepot's blue star over the lower right of the
-		// picture, as the wrench over a preferences icon (owner).
+		// picture (owner).
 		if (info->isDefault && picture != NULL) {
 			r5_icon_apply_overlay(picture, kDefaultStarIcon,
 				sizeof(kDefaultStarIcon), 0.5f);

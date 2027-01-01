@@ -1,6 +1,6 @@
 # Review: GPU Desktop Copy Fallback (M8 Stick Boot 41)
 
-This review documents the root-cause investigation of why `app_server` fell back to CPU rendering on the Ryzen 5 5625U (Renoir, PCI `1002:15e7`) during M8 stick boot 41 (commit `cd7ee483`), even though `gpu_app_server true` and `gpu_debug true` were planted in `/boot/home/config/settings/kernel/drivers/radeon_hd`.
+This review documents the root-cause investigation of why `app_server` fell back to CPU rendering on the Ryzen 5 5625U (Renoir, PCI `1002:15e7`) during M8 stick boot 41 (commit `6f1fa552`), even though `gpu_app_server true` and `gpu_debug true` were planted in `/boot/home/config/settings/kernel/drivers/radeon_hd`.
 
 ---
 

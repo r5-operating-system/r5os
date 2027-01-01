@@ -1,0 +1,290 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-ShowImage\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "System name"
+msgid "ShowImage"
+msgstr "ShowImage"
+
+msgctxt "Menus"
+msgid "Page setup…"
+msgstr "Mise en page…"
+
+msgctxt "Menus"
+msgid "Previous file"
+msgstr "Fichier précédent"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "The file can't be sent to %device%"
+msgstr "Le fichier ne peut pas être envoyé à %device%"
+
+msgctxt "Menus"
+msgid "View"
+msgstr "Vue"
+
+msgctxt "Menus"
+msgid "Leave full screen"
+msgstr "Sortie du plein écran"
+
+msgctxt "Menus"
+msgid "Show caption in full screen mode"
+msgstr "Afficher la légende en mode plein écran"
+
+msgctxt "Menus"
+msgid "Flip left to right"
+msgstr "Mirroir vertical"
+
+msgctxt "Menus"
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgctxt "Menus"
+msgid "Copy"
+msgstr "Copier"
+
+msgctxt "PrintOptionsWindow"
+msgid "Height: "
+msgstr "Hauteur : "
+
+msgctxt "Menus"
+msgid "Next file"
+msgstr "Fichier suivant"
+
+msgctxt "Menus"
+msgid "Slide show"
+msgstr "Diaporama"
+
+msgctxt "Menus"
+msgid "Original size"
+msgstr "Taille originale"
+
+msgctxt "ClosePrompt"
+msgid "The document '%filename%' has been changed. Do you want to close the document?"
+msgstr ""
+
+msgctxt "PrintOptionsWindow"
+msgid "Width:"
+msgstr "Largeur :"
+
+msgctxt "PrintOptionsWindow"
+msgid "Resize to (in 1/72 inches):"
+msgstr "Redimensionner (en 1/72 pouces) :"
+
+msgctxt "PrintOptionsWindow"
+msgid "Zoom factor in %:"
+msgstr "Facteur de zoom en % :"
+
+msgctxt "Menus"
+msgid "Zoom out"
+msgstr "Zoom arrière"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "This file can't be played on another device."
+msgstr "Ce fichier ne peut pas être lu sur un autre appareil."
+
+msgctxt "Alerts"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Menus"
+msgid "File"
+msgstr "Fichier"
+
+msgctxt "ClosePrompt"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "Menus"
+msgid "Image"
+msgstr "Image"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "Play on"
+msgstr "Lire sur"
+
+msgctxt "Menus"
+msgid "Flip top to bottom"
+msgstr "Mirroir horizontal"
+
+#, fuzzy
+msgctxt "Menus"
+msgid "Play on…"
+msgstr "Lire sur…"
+
+msgctxt "Menus"
+msgid "Zoom in"
+msgstr "Zoom avant"
+
+msgctxt "Menus"
+msgid "Last page"
+msgstr "Dernière page"
+
+msgctxt "ClosePrompt"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "Menus"
+msgid "Attributes"
+msgstr "Attributs"
+
+msgctxt "Menus"
+msgid "Show boundaries marks"
+msgstr ""
+
+#, fuzzy
+msgctxt "Play on"
+msgid "%device% can't be reached"
+msgstr "%device% est injoignable"
+
+msgctxt "Menus"
+msgid "High-quality zooming"
+msgstr "Zoom haute qualité"
+
+msgctxt "Menus"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "Menus"
+msgid "Selection mode"
+msgstr "Mode de sélection"
+
+msgctxt "Menus"
+msgid "Reset rating"
+msgstr "Effacer l’évaluation"
+
+msgctxt "PrintOptionsWindow"
+msgid "DPI:"
+msgstr "PPP :"
+
+msgctxt "PrintOptionsWindow"
+msgid "Fit image to page"
+msgstr "Adapter l’image à la page"
+
+msgctxt "Menus"
+msgid "Show tool bar"
+msgstr "Afficher la barre d’outils"
+
+msgctxt "Menus"
+msgid "First page"
+msgstr "Première page"
+
+msgctxt "SaveToFile"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Menus"
+msgid "Print…"
+msgstr "Imprimer…"
+
+msgctxt "SaveToFile"
+msgid "The file '%s' could not be written."
+msgstr "Le fichier « %s » ne peut pas être écrit."
+
+msgctxt "Menus"
+msgid "Quit"
+msgstr "Quitter"
+
+msgctxt "Menus"
+msgid "Get info"
+msgstr "Obtenir les informations"
+
+msgctxt "Menus"
+msgid "Rating"
+msgstr "Évaluation"
+
+msgctxt "ClosePrompt"
+msgid "Close document"
+msgstr "Fermer le document"
+
+msgctxt "Menus"
+msgid "Stretch to window"
+msgstr "Étirer à la fenêtre"
+
+msgctxt "PrintOptionsWindow"
+msgid "Job setup"
+msgstr "Définir la tâche"
+
+msgctxt "Menus"
+msgid "Clear selection"
+msgstr "Effacer la sélection"
+
+msgctxt "Menus"
+msgid "Rotate clockwise"
+msgstr "Rotation horaire"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Menus"
+msgid "Open with…"
+msgstr "Ouvrir avec…"
+
+msgctxt "Menus"
+msgid "Rotate counterclockwise"
+msgstr "Rotation antihoraire"
+
+msgctxt "ClosePrompt"
+msgid "The document '%filename%' (page %number%) has been changed. Do you want to close the document?"
+msgstr ""
+
+msgctxt "Menus"
+msgid "Previous page"
+msgstr "Page précédente"
+
+msgctxt "Menus"
+msgid "Fit to window"
+msgstr "Ajuster à la fenêtre"
+
+msgctxt "Menus"
+msgid "Go to page"
+msgstr "Aller à la page"
+
+msgctxt "Menus"
+msgid "Browse"
+msgstr "Parcourir"
+
+#, fuzzy
+msgctxt "Play on"
+msgid "%device% can't show this picture"
+msgstr "%device% ne peut pas afficher cette image"
+
+msgctxt "Menus"
+msgid "Edit"
+msgstr "Editer"
+
+msgctxt "Menus"
+msgid "Move to Trash"
+msgstr "Mettre à la corbeille"
+
+msgctxt "Menus"
+msgid "Use as background…"
+msgstr "Utiliser comme fond d’écran…"
+
+msgctxt "Menus"
+msgid "Open…"
+msgstr "Ouvrir…"
+
+msgctxt "Menus"
+msgid "Save as…"
+msgstr "Enregistrer sous…"
+
+msgctxt "Menus"
+msgid "Next page"
+msgstr "Page suivante"
+
+msgctxt "PrintOptionsWindow"
+msgid "Print options"
+msgstr "Options d’impression"
+
+msgctxt "Menus"
+msgid "Slide delay"
+msgstr "Délai de diaporama"
+
+msgctxt "Menus"
+msgid "Select all"
+msgstr "Selectionner tout"

@@ -124,6 +124,14 @@ public:
 									uint32& length);
 			status_t			FreeBlocks(Transaction& transaction,
 									fsblock_t start, uint32 length);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				IsSystemBlock(fsblock_t start,
+									uint32 length = 1) const;
+			Inode*				JournalInode() const
+									{ return fJournalInode; }
+			// SPDX-SnippetEnd
 
 			status_t			LoadSuperBlock();
 			status_t			WriteSuperBlock(Transaction& transaction);
@@ -171,6 +179,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status_t			_ReloadBlockGroups();
+			status_t			_LoadAfterRecovery(bool& sameVolume);
+			bool				_IsSameVolume(
+									const ext2_super_block& other) const;
 			bool				_IsAbortedInode(ino_t id);
 			status_t			_ClearInode(Transaction& transaction,
 									ino_t id);

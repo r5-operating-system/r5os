@@ -94,6 +94,15 @@ enum {
 	SHOW_COOKIE_WINDOW				= 'skwd'
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	// download "url" with a page that is already open
+	DOWNLOAD_URL					= 'dlur'
+};
+// SPDX-SnippetEnd
+
 
 class BrowserWindow : public BWebWindow {
 public:

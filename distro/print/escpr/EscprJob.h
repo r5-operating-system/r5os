@@ -32,6 +32,10 @@ typedef struct escpr_r5_job {
 		// "STANDARD" or "HIGH", as the PPD files name them per paper
 	int			grayscale;
 		// black ink only
+	int			brightness;
+	int			contrast;
+	int			saturation;
+		// -50 to 50; 0 changes nothing
 	escpr_r5_writer	writer;
 	void*		cookie;
 } escpr_r5_job;

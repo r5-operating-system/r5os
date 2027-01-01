@@ -97,6 +97,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5TouchEvents.h>
+#include "HDRScreen.h"
+#include "R5OutputHWInterface.h"
 // SPDX-SnippetEnd
 #include "ServerApp.h"
 #include "ServerConfig.h"
@@ -133,6 +135,7 @@
 #include <R5Admin.h>
 #include <R5ScreenPlaces.h>
 #include <R5ServerProtocol.h>
+#include <r5_display_outputs.h>
 #include <String.h>
 // SPDX-SnippetEnd
 
@@ -1165,6 +1168,11 @@ Desktop::Init(bool startHidden)
 
 	if (fShown)
 		fVirtualScreen.HWInterface()->SetCursorVisible(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_R5AdoptHDR();
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1389,6 +1397,7 @@ Desktop::Activate()
 				_R5AddScreens(r5Screens);
 			}
 		}
+		_R5AdoptHDR();
 	}
 
 	// Re-acquire the input stream outside fWindowLock.
@@ -1694,6 +1703,12 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 		if (status != B_OK) {
 			locker.Unlock();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// trying it ended HDR
+			_R5AdoptHDR();
+// SPDX-SnippetEnd
 			_ResumeDirectFrameBufferAccess();
 			return status;
 		}
@@ -1993,6 +2008,8 @@ Desktop::LockDirectScreen(team_id team)
 	}
 	if (fCompositor != NULL)
 		fCompositor->DirectScreenChanged(true);
+	// It writes to the screen itself, in ordinary colours.
+	_R5PauseHDR(true);
 // SPDX-SnippetEnd
 
 	status_t status = fDirectScreenLock.LockWithTimeout(1000000L);
@@ -2002,10 +2019,12 @@ Desktop::LockDirectScreen(team_id team)
 	if (status == B_OK) {
 		fDirectScreenTeam = team;
 		fDirectScreenCount = 1;
-	} else if (fCompositor != NULL) {
+	} else {
 		// this team does not get the screen; the compositor counts the
 		// teams that hold or wait for it (M11 review)
-		fCompositor->DirectScreenChanged(false);
+		if (fCompositor != NULL)
+			fCompositor->DirectScreenChanged(false);
+		_R5PauseHDR(false);
 	}
 // SPDX-SnippetEnd
 
@@ -2033,6 +2052,7 @@ Desktop::UnlockDirectScreen(team_id team, bool all)
 		fDirectScreenLock.Unlock();
 		if (fCompositor != NULL)
 			fCompositor->DirectScreenChanged(false);
+		_R5PauseHDR(false);
 // SPDX-SnippetEnd
 		return B_OK;
 	}
@@ -4303,6 +4323,13 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		case AS_R5_HDR_ENDED:
+		{
+			AutoWriteLocker _(fWindowLock);
+			_R5AdoptHDR();
+			break;
+		}
+
 		case AS_R5_CURSOR_SCALE_CHANGED:
 		{
 			// the person's pointer size (ServerApp, #5670), as
@@ -5033,6 +5060,11 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 void
 Desktop::_SetBackground(BRegion& background)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	R5DirectAccessChanged();
+// SPDX-SnippetEnd
 	// NOTE: the drawing operation is carried out
 	// in the clipping region rebuild, but it is
 	// ok actually, because it also avoids trails on
@@ -5651,6 +5683,225 @@ Desktop::R5GetScale(int32 screenID, float& scale, int32& chosen,
 			steps[count++] = kR5ScaleSteps[i];
 	}
 	return B_OK;
+}
+
+
+status_t
+Desktop::R5GetHDR(int32 screenID, screen_hdr& hdr)
+{
+	AutoReadLocker windows(fWindowLock);
+	Screen* screen = _R5ScreenForClient(screenID);
+	if (screen == NULL)
+		return B_BAD_VALUE;
+	::HWInterface* interface = screen->HWInterface();
+	r5_display_hdr_info light;
+	status_t status = interface->R5GetHDR(&light);
+	if (status != B_OK)
+		return status;
+	hdr.canSwitch = HDRScreen::CanSwitch(interface, &light);
+	hdr.supported = light.supported;
+	hdr.on = HDRScreen::IsOn(interface);
+	hdr.white = _R5White(interface, light);
+	char key[64];
+	interface->R5MonitorKey(key, sizeof(key));
+	hdr.chosenWhite = fSettings->ScreenWhite(key);
+	hdr.mostWhite = (int32)light.brightestFull;
+	return B_OK;
+}
+
+
+status_t
+Desktop::R5SetHDR(int32 screenID, bool on)
+{
+	AutoWriteLocker windows(fWindowLock);
+	Screen* screen = _R5ScreenForClient(screenID);
+	if (screen == NULL || !fShown)
+		return B_BAD_VALUE;
+	::HWInterface* interface = screen->HWInterface();
+	if (on && !HDRScreen::CanSwitch(interface))
+		return B_NOT_SUPPORTED;
+	HDRScreen::Ask(interface, on);
+	if (!on)
+		return _R5AdoptHDR();
+
+	R5OutputHWInterface* further = dynamic_cast<R5OutputHWInterface*>(interface);
+	if (further != NULL && !further->R5HasScanout()) {
+		// The same mode again, now with a buffer that HDR can be converted from.
+		_SuspendDirectFrameBufferAccess();
+		status_t status;
+		{
+			AutoWriteLocker _(fScreenLock);
+			display_mode mode;
+			interface->GetMode(&mode);
+			status = interface->SetMode(mode);
+		}
+		if (status == B_OK)
+			_ScreenChanged(screen);
+		_ResumeDirectFrameBufferAccess();
+	} else
+		_R5AdoptHDR();
+
+	if (HDRScreen::IsOn(interface))
+		return B_OK;
+	HDRScreen::Ask(interface, false);
+	_R5AdoptHDR();
+	return B_ERROR;
+}
+
+
+status_t
+Desktop::R5SetWhite(int32 screenID, int32 white, bool store)
+{
+	// Each step of the slider comes here (#6625): only the last one, that is
+	// kept, changes something of the desktop.
+	if (store) {
+		AutoWriteLocker windows(fWindowLock);
+		return _R5SetWhite(screenID, white, true);
+	}
+	AutoReadLocker windows(fWindowLock);
+	return _R5SetWhite(screenID, white, false);
+}
+
+
+//!	fWindowLock is held, for writing when the choice is kept.
+status_t
+Desktop::_R5SetWhite(int32 screenID, int32 white, bool store)
+{
+	Screen* screen = _R5ScreenForClient(screenID);
+	if (screen == NULL)
+		return B_BAD_VALUE;
+	::HWInterface* interface = screen->HWInterface();
+	r5_display_hdr_info light;
+	HDRScreen::GetLight(interface, light);
+	if (white != 0) {
+		white = min_c(max_c(white, (int32)HDRScreen::kLeastWhite),
+			(int32)light.brightestFull);
+	}
+	if (store) {
+		char key[64];
+		interface->R5MonitorKey(key, sizeof(key));
+		status_t status = fSettings->SetScreenWhite(key, white);
+		if (status != B_OK) {
+			// it is used all the same, as the scale is
+			syslog(LOG_WARNING, "app_server: brightness in HDR not saved: %s\n",
+				strerror(status));
+		}
+	}
+	if (white == 0)
+		white = _R5White(interface, light);
+	HDRScreen::Update(interface, white, fMessagePort);
+	return B_OK;
+}
+
+
+void
+Desktop::R5DirectAccessChanged()
+{
+	if (!HDRScreen::Any() || fVirtualScreen.CountScreens() == 0)
+		return;
+	// They get the main screen's memory; scaled, a buffer of their own instead.
+	BRegion region;
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL
+			&& !fVirtualScreen.R5IsScaled();
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->ServerWindow()->IsDirectlyAccessing())
+			region.Include(&window->VisibleContentRegion());
+	}
+	const BRect frame = fVirtualScreen.R5RealFrameAt(0);
+	region.OffsetBy(-(int32)frame.left, -(int32)frame.top);
+	HDRScreen::SetDirect(fVirtualScreen.HWInterface(), region);
+}
+
+
+Screen*
+Desktop::_R5ScreenForClient(int32 clientID)
+{
+	AutoReadLocker _(fScreenLock);
+	return fVirtualScreen.ScreenByExactID(
+		fVirtualScreen.R5ClientScreenID(clientID));
+}
+
+
+//!	The light of ordinary white: the person's choice for this monitor, or 203 cd/m2.
+int32
+Desktop::_R5White(::HWInterface* screen, const r5_display_hdr_info& light) const
+{
+	char key[64];
+	screen->R5MonitorKey(key, sizeof(key));
+	int32 white = fSettings->ScreenWhite(key);
+	if (white == 0)
+		white = HDRScreen::kDefaultWhite;
+	return min_c(max_c(white, (int32)HDRScreen::kLeastWhite),
+		(int32)light.brightestFull);
+}
+
+
+/*!	Puts every screen in HDR or back, as it is wanted now: at the start, after another
+	mode, when this desktop is shown, after the switch, and when HDR ended by itself.
+	The main screen is ordinary as long as a BWindowScreen has it.
+*/
+status_t
+Desktop::_R5AdoptHDR()
+{
+	if (!fShown)
+		return B_OK;
+	status_t result = B_OK;
+	bool changed = false;
+	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
+		::HWInterface* screen = fVirtualScreen.ScreenAt(i)->HWInterface();
+		if (screen == NULL)
+			continue;
+		const bool paused = i == 0 && atomic_get(&fR5HDRPaused) > 0;
+		bool wanted = screen->R5IsConnected() && HDRScreen::Wanted(screen);
+		if (paused) {
+			fR5HDRWaits = wanted;
+			wanted = false;
+		}
+		const bool on = HDRScreen::IsOn(screen);
+		if (!on || !wanted) {
+			// also what is left of one that ended by itself
+			changed |= HDRScreen::Exists(screen);
+			status_t status = HDRScreen::Stop(screen);
+			if (result == B_OK)
+				result = status;
+		}
+		if (!wanted)
+			continue;
+		r5_display_hdr_info light;
+		HDRScreen::GetLight(screen, light);
+		const int32 white = _R5White(screen, light);
+		if (on) {
+			HDRScreen::Update(screen, white, fMessagePort);
+			continue;
+		}
+		if (i == 0 && fCompositor != NULL)
+			fCompositor->HDRStarting();
+		status_t status = screen->R5StartHDR(white, fMessagePort);
+		if (status != B_OK) {
+			syslog(LOG_INFO, "app_server: screen %" B_PRId32 " stays without HDR:"
+				" %s\n", i, strerror(status));
+		}
+		changed = true;
+	}
+	if (!changed)
+		return result;
+	if (fCompositor != NULL)
+		fCompositor->HDRChanged();
+	R5DirectAccessChanged();
+	return result;
+}
+
+
+void
+Desktop::_R5PauseHDR(bool pause)
+{
+	atomic_add(&fR5HDRPaused, pause ? 1 : -1);
+	if (pause ? !HDRScreen::Any() : !fR5HDRWaits)
+		return;
+	AutoWriteLocker _(fWindowLock);
+	if (!pause)
+		fR5HDRWaits = false;
+	_R5AdoptHDR();
 }
 
 
@@ -6491,6 +6742,12 @@ Desktop::_ScreenChanged(Screen* screen)
 		}
 // SPDX-SnippetEnd
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a new mode is an ordinary picture
+	_R5AdoptHDR();
+// SPDX-SnippetEnd
 }
 
 
@@ -6786,10 +7043,18 @@ Desktop::_SetCurrentWorkspaceConfiguration()
 		fWorkspaces[fCurrentWorkspace].CurrentScreenConfiguration(),
 		&changedScreens);
 
-	for (int32 i = 0; changedScreens != 0; i++, changedScreens /= 2) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku's loop moved the bits and the test for them, so a new mode on the
+	// second screen was never seen. All bits are set when it is not known which.
+	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
 		if ((changedScreens & (1 << i)) != 0)
 			_ScreenChanged(fVirtualScreen.ScreenAt(i));
 	}
+	// a mode that did not go in ended HDR all the same (#6625)
+	_R5AdoptHDR();
+// SPDX-SnippetEnd
 }
 
 

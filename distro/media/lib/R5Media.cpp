@@ -273,3 +273,31 @@ r5_media_set_equalizer(const r5_media_equalizer& equalizer)
 	return BPrivate::media::dataexchange::QueryServer(SERVER_SET_EQUALIZER,
 		&request, sizeof(request), &reply, sizeof(reply));
 }
+
+
+status_t
+r5_media_get_video_decoders(r5_media_video_decoder* decoders, int32* count)
+{
+	if (decoders == NULL || count == NULL || *count < 0)
+		return B_BAD_VALUE;
+
+	server_get_video_decoders_request request;
+	server_get_video_decoders_reply reply;
+	status_t status = BPrivate::media::dataexchange::QueryServer(
+		SERVER_GET_VIDEO_DECODERS, &request, sizeof(request), &reply,
+		sizeof(reply));
+	if (status != B_OK)
+		return status;
+
+	*count = min_c(*count, reply.count);
+	for (int32 i = 0; i < *count; i++) {
+		const server_video_decoder& decoder = reply.decoders[i];
+		decoders[i].team = decoder.team;
+		decoders[i].hardware = decoder.hardware;
+		decoders[i].width = decoder.width;
+		decoders[i].height = decoder.height;
+		strlcpy(decoders[i].format, decoder.format,
+			sizeof(decoders[i].format));
+	}
+	return B_OK;
+}

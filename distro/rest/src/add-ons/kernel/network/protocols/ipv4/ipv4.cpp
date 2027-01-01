@@ -254,6 +254,11 @@ static mutex sMulticastGroupsLock;
 
 typedef MultiHashTable<MulticastStateHash> MulticastState;
 static MulticastState* sMulticastState;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static net_interface_listener sInterfaceListener;
+// SPDX-SnippetEnd
 
 static net_protocol_module_info* sReceivingProtocol[256];
 static mutex sReceivingProtocolLock;
@@ -1160,6 +1165,14 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 	net_interface* interface, const in_addr* groupAddr,
 	const in_addr* sourceAddr)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The groups of a socket change under this lock. The interface was looked
+	// up without it: that takes the lock of the interface list.
+	MutexLocker _(sMulticastGroupsLock);
+
+	// SPDX-SnippetEnd
 	IPv4MulticastFilter& filter = protocol->multicast_filter;
 	IPv4GroupInterface* state = NULL;
 	status_t status = B_OK;
@@ -1189,9 +1202,48 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 		return status;
 
 	status = ipv4_delta_group(state, option, interface, sourceAddr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (option == IP_ADD_SOURCE_MEMBERSHIP && state->IsEmpty()) {
+		// There was no memory for the source. ReturnState() deletes the
+		// state, but does not leave the group.
+		IPv4Multicast::LeaveGroup(state);
+		status = B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 	filter.ReturnState(state);
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Leaves all groups that were joined on \a interface, which is being
+	removed: a group has a pointer to its interface, but no reference. See
+	net_interface_listener.
+*/
+static void
+ipv4_interface_removed(net_interface_listener* listener,
+	net_interface* interface)
+{
+	MutexLocker _(sMulticastGroupsLock);
+
+	MulticastState::Iterator iterator = sMulticastState->GetIterator();
+	while (iterator.HasNext()) {
+		IPv4GroupInterface* state = iterator.Next();
+		if (state->Interface() != interface)
+			continue;
+
+		state->Drop();
+		state->Parent()->ReturnState(state);
+
+		// the table may have been resized
+		iterator = sMulticastState->GetIterator();
+	}
+}
+// SPDX-SnippetEnd
 
 
 static int
@@ -1250,8 +1302,14 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 	if (interface == NULL)
 		return B_DEVICE_NOT_FOUND;
 
-	return ipv4_delta_membership(protocol, option, interface,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = ipv4_delta_membership(protocol, option, interface,
 		groupAddr, sourceAddr);
+	sDatalinkModule->put_interface(interface);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1266,7 +1324,6 @@ ipv4_generic_delta_membership(ipv4_protocol* protocol, int option,
 
 	const in_addr* groupAddr = &((const sockaddr_in*)_groupAddr)->sin_addr;
 
-	// TODO: this is broken and leaks references
 	net_interface* interface;
 	if (index == 0)
 		interface = get_multicast_interface(protocol, groupAddr);
@@ -1280,8 +1337,14 @@ ipv4_generic_delta_membership(ipv4_protocol* protocol, int option,
 	if (_sourceAddr != NULL)
 		sourceAddr = &((const sockaddr_in*)_sourceAddr)->sin_addr;
 
-	return ipv4_delta_membership(protocol, generic_to_ipv4(option), interface,
-		groupAddr, sourceAddr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = ipv4_delta_membership(protocol, generic_to_ipv4(option),
+		interface, groupAddr, sourceAddr);
+	sDatalinkModule->put_interface(interface);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1629,7 +1692,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&mreq, value, sizeof(ip_mreq)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_delta_membership(protocol, option, &mreq.imr_interface,
 				&mreq.imr_multiaddr, NULL);
 		}
@@ -1645,7 +1707,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&mreq, value, sizeof(ip_mreq_source)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_delta_membership(protocol, option, &mreq.imr_interface,
 				&mreq.imr_multiaddr, &mreq.imr_sourceaddr);
 		}
@@ -1658,7 +1719,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&greq, value, sizeof(group_req)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_generic_delta_membership(protocol, option,
 				greq.gr_interface, &greq.gr_group, NULL);
 		}
@@ -1674,7 +1734,6 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 			if (user_memcpy(&greq, value, sizeof(group_source_req)) != B_OK)
 				return B_BAD_ADDRESS;
 
-			MutexLocker _(sMulticastGroupsLock);
 			return ipv4_generic_delta_membership(protocol, option,
 				greq.gsr_interface, &greq.gsr_group, &greq.gsr_source);
 		}
@@ -2357,6 +2416,13 @@ init_ipv4()
 	add_debugger_command("ipv4_multicast", dump_ipv4_multicast,
 		"list all current IPv4 multicast states");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sInterfaceListener.interface_removed = ipv4_interface_removed;
+	gStackModule->add_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	return B_OK;
 
 err6:
@@ -2375,6 +2441,12 @@ err4:
 status_t
 uninit_ipv4()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	gStackModule->remove_interface_listener(&sInterfaceListener);
+
+	// SPDX-SnippetEnd
 	mutex_lock(&sReceivingProtocolLock);
 
 	remove_debugger_command("ipv4_multicast", dump_ipv4_multicast);

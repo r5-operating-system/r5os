@@ -55,6 +55,23 @@ compare_app_pointer(const ServerApp* a, const ServerApp* b)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A huge width makes the bytes per row wrap to a small value, and
+	BitsLength() multiplies in 32 bits, so check both in 64 bits. The width
+	limit (8 bytes per pixel at most) was pointed out by Kevin Adams
+	(RenkuOS).
+*/
+static bool
+size_fits(const ServerBitmap* bitmap)
+{
+	return bitmap->Width() <= INT32_MAX / 8
+		&& (int64)bitmap->BytesPerRow() * bitmap->Height() <= INT32_MAX;
+}
+// SPDX-SnippetEnd
+
+
 //! Sets up stuff to be ready to allocate space for bitmaps
 BitmapManager::BitmapManager()
 	:
@@ -122,12 +139,7 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// A huge width makes the bytes per row wrap to a small value, and
-	// BitsLength() multiplies in 32 bits, so check both in 64 bits. The width
-	// limit (8 bytes per pixel at most) was pointed out by Kevin Adams
-	// (RenkuOS).
-	if (bitmap != NULL && (bitmap->Width() > INT32_MAX / 8
-			|| (int64)bitmap->BytesPerRow() * bitmap->Height() > INT32_MAX)) {
+	if (bitmap != NULL && !size_fits(bitmap)) {
 		delete bitmap;
 		bitmap = NULL;
 	}
@@ -234,6 +246,13 @@ BitmapManager::CloneFromClient(area_id clientArea, size_t areaOffset,
 		bytesPerRow), true);
 	if (bitmap == NULL || bitmap->BitsLength() == 0)
 		return NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The size and the offset in the area come from the program.
+	if (!size_fits(bitmap) || areaOffset > SIZE_MAX - bitmap->BitsLength())
+		return NULL;
+// SPDX-SnippetEnd
 
 	ClonedAreaMemory* memory = new(std::nothrow) ClonedAreaMemory;
 	if (memory == NULL)

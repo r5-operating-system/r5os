@@ -15,7 +15,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "distro" / "kernel"
 # The folders of distro/kernel that have the same path in the Haiku tree. The
 # others are installed under another path.
@@ -26,8 +26,6 @@ NOT_INSTALLED = {
         "only for scripts/exfat-write-test.sh",
     "src/bin/Jamfile":
         "installed, and other apply scripts add their programs to it",
-    "src/kits/package/hpkg/PackageFileHeapAccessorBase.cpp":
-        "never built, has to be measured first (#6212)",
 }
 
 

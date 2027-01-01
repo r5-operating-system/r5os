@@ -19,6 +19,10 @@
 
 #include "gem/i915_gem_context.h"
 #include "gem/i915_gem_ioctls.h"
+#ifdef R5_I915_SCREEN
+#	include "display/intel_display_core.h"
+#	include "display/intel_display_types.h"
+#endif
 #include "gem/i915_gem_object.h"
 #include "gt/intel_engine_regs.h"
 #include "gt/intel_engine_user.h"
@@ -36,6 +40,9 @@
 #include "r5_i915.h"
 #include "r5_i915_card.h"
 #include "r5_i915_private.h"
+#ifdef R5_I915_SCREEN
+#	include "r5_drm_screen.h"
+#endif
 
 
 /* page 0 has nothing, so that a program's mistake is found */
@@ -206,25 +213,37 @@ i915_team_gone(struct r5_core_card* card, int32_t team)
 /* #pragma mark - buffers */
 
 
+/*	i915 would only look for memory when a job uses the buffer. Then nobody can tell
+	the program that there is none. */
 static int
-i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
-	uint64_t bytes, struct r5_core_bo** _bo)
+keep_pages(struct drm_i915_gem_object* object)
 {
-	struct drm_i915_private* i915 = file->card->i915;
-	struct intel_memory_region* memory
-		= i915->mm.regions[INTEL_REGION_SMEM];
-	struct r5_core_bo* bo;
 	int status;
 
-	/* there is no memory of its own, and all of it is cached */
-	if (domain != R5_GPU_DOMAIN_GTT)
-		return R5_CORE_NOT_SUPPORTED;
-	*flags &= ~(R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED);
+	do {
+		status = i915_gem_object_pin_pages_unlocked(object);
+	} while (r5_drm_try_again(status));
+	return status;
+}
 
-	bo = kzalloc_obj(*bo);
+
+/*	A screen reads the memory, not the caches. i915 stops using them for a buffer
+	when a screen shows it for the first time, and takes it from every address for
+	that. A buffer for a screen is so from the start, and nothing has to wait. */
+static int
+make_buffer(struct r5_core_card* card, uint64_t bytes, bool isForScreen,
+	struct r5_core_bo** _bo)
+{
+	struct drm_i915_private* i915 = card->i915;
+	struct intel_memory_region* memory
+		= i915->mm.regions[INTEL_REGION_SMEM];
+	struct r5_core_bo* bo = kzalloc_obj(*bo);
+	int status;
+
 	if (bo == NULL)
 		return R5_CORE_NO_MEMORY;
-	bo->card = file->card;
+	bo->card = card;
+	bo->isForScreen = isForScreen;
 	INIT_LIST_HEAD(&bo->own.names);
 	bo->object = __i915_gem_object_create_user(i915, bytes, &memory, 1);
 	if (IS_ERR(bo->object)) {
@@ -234,13 +253,12 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	}
 	/*	Without a cache in common the card has to look into that of the processor,
 		or a program reads what was there before. */
-	if (!HAS_LLC(i915))
+	if (isForScreen) {
+		i915_gem_object_set_cache_coherency(bo->object,
+			HAS_WT(i915) ? I915_CACHE_WT : I915_CACHE_NONE);
+	} else if (!HAS_LLC(i915))
 		i915_gem_object_set_cache_coherency(bo->object, I915_CACHE_LLC);
-	/*	i915 would only look for memory when a job uses the buffer. Then nobody
-		can tell the program that there is none. */
-	do {
-		status = i915_gem_object_pin_pages_unlocked(bo->object);
-	} while (r5_drm_try_again(status));
+	status = keep_pages(bo->object);
 	if (status != 0) {
 		i915_gem_object_put(bo->object);
 		kfree(bo);
@@ -252,12 +270,28 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 }
 
 
+static int
+i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
+	uint64_t bytes, struct r5_core_bo** _bo)
+{
+	/* there is no memory of its own, and all of it is cached */
+	if (domain != R5_GPU_DOMAIN_GTT)
+		return R5_CORE_NOT_SUPPORTED;
+	*flags &= ~(R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED);
+	return make_buffer(file->card, bytes, false, _bo);
+}
+
+
 static void
 i915_bo_put(struct r5_core_bo* bo)
 {
 	mutex_lock(&bo->card->lock);
 	r5_drm_forget_bo(&bo->own);
 	mutex_unlock(&bo->card->lock);
+#ifdef R5_I915_SCREEN
+	if (bo->isOffered)
+		r5_drm_screen_withdraw(&bo->object->base);
+#endif
 	/* a job that runs has the buffer too, and its pages */
 	i915_gem_object_unpin_pages(bo->object);
 	i915_gem_object_put(bo->object);
@@ -270,7 +304,9 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 {
 	struct r5_core_card* card = bo->card;
 	struct drm_file* viewer = card->viewer->private_data;
-	struct drm_i915_gem_mmap_offset place = { .flags = I915_MMAP_OFFSET_WB };
+	struct drm_i915_gem_mmap_offset place = {
+		.flags = bo->isForScreen ? I915_MMAP_OFFSET_WC : I915_MMAP_OFFSET_WB
+	};
 	void* address = NULL;
 	int area = -1;
 	int status;
@@ -288,6 +324,53 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	*_area = area;
 	return r5_drm_answer(status);
 }
+
+
+#ifdef R5_I915_SCREEN
+static int
+i915_scanout(struct r5_core_file* file, int own, struct r5_core_picture* picture,
+	struct r5_core_bo** _bo)
+{
+	struct drm_gem_object* object;
+	struct r5_core_bo* bo;
+	int status;
+
+	if (own == 0) {
+		status = make_buffer(file->card, picture->bytes, true, &bo);
+		if (status != R5_CORE_OK)
+			return status;
+		status = r5_drm_screen_offer(&bo->object->base, picture);
+		if (status != R5_CORE_OK) {
+			i915_bo_put(bo);
+			return status;
+		}
+		bo->isOffered = true;
+		*_bo = bo;
+		return R5_CORE_OK;
+	}
+
+	/* A screen showed it already, so i915 has stopped using the caches for it. */
+	object = r5_drm_screen_own(&file->card->i915->drm, picture);
+	if (object == NULL)
+		return R5_CORE_NOT_SUPPORTED;
+	bo = kzalloc_obj(*bo);
+	status = bo != NULL ? keep_pages(to_intel_bo(object)) : -ENOMEM;
+	if (status != 0) {
+		drm_gem_object_put(object);
+		kfree(bo);
+		return r5_drm_answer(status);
+	}
+	bo->card = file->card;
+	bo->isForScreen = true;
+	INIT_LIST_HEAD(&bo->own.names);
+	bo->object = to_intel_bo(object);
+	bo->own.object = object;
+	*_bo = bo;
+	return R5_CORE_OK;
+}
+
+
+#endif
 
 
 /* #pragma mark - the card */
@@ -326,6 +409,8 @@ platform_of(struct drm_i915_private* i915)
 			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_S;
 		case INTEL_ALDERLAKE_P:
 			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_P;
+		case INTEL_METEORLAKE:
+			return R5_GPU_INTEL_PLATFORM_METEORLAKE;
 		default:
 			return 0;
 	}
@@ -336,6 +421,8 @@ platform_of(struct drm_i915_private* i915)
 static u32
 mocs_of(struct drm_i915_private* i915)
 {
+	if (GRAPHICS_VER_FULL(i915) >= IP_VER(12, 70))
+		return R5_GPU_INTEL_MOCS_METEORLAKE;
 	if (IS_TIGERLAKE(i915) || IS_ROCKETLAKE(i915))
 		return R5_GPU_INTEL_MOCS_TIGERLAKE;
 	if (GRAPHICS_VER(i915) >= 12)
@@ -396,18 +483,21 @@ say(const char* what, int status)
 }
 
 
-/* The small processor for video. */
+/* The small processor for video, which is with the engines for video. */
 static u32
 huc_state(struct drm_i915_private* i915, bool video)
 {
+	struct intel_gt* part = i915->media_gt != NULL ? i915->media_gt
+		: to_gt(i915);
 	int status;
 
 	if (!video)
 		return R5_GPU_INTEL_HUC_OFF;
-	status = intel_huc_check_status(&to_gt(i915)->uc.huc);
+	status = intel_huc_check_status(&part->uc.huc);
 	if (status == -ENODEV || status == -EOPNOTSUPP)
 		return R5_GPU_INTEL_HUC_OFF;
-	if (status == 1) {
+	/* 2: for all video that is not protected, and R5 has no other */
+	if (status == 1 || status == 2) {
 		say("the firmware for H.265 runs", status);
 		return R5_GPU_INTEL_HUC_RUNS;
 	}
@@ -422,6 +512,7 @@ fill_block(struct r5_core_card* card, bool video)
 	struct drm_i915_private* i915 = card->i915;
 	const struct sseu_dev_info* units = &to_gt(i915)->info.sseu;
 	r5_gpu_intel_info* block = &card->block;
+	const int release = RUNTIME_INFO(i915)->graphics.ip.rel;
 	int slice, part;
 	u32 i;
 
@@ -429,13 +520,15 @@ fill_block(struct r5_core_card* card, bool video)
 	block->version = R5_GPU_INTEL_INFO_VERSION;
 	block->device_id = card->pci->device;
 	block->revision = card->pci->revision;
+	/* 12.70 is 127 */
 	block->graphics_ver = GRAPHICS_VER(i915) * 10
-		+ RUNTIME_INFO(i915)->graphics.ip.rel;
+		+ (release < 10 ? release : release / 10);
 	block->platform = platform_of(i915);
 	block->flags = HAS_LLC(i915) ? R5_GPU_INTEL_HAS_LLC : 0;
 	block->mocs_version = mocs_of(i915);
 	block->max_slices = units->max_slices;
-	block->max_subslices = units->max_subslices;
+	block->max_subslices = min_t(u32, units->max_subslices,
+		R5_GPU_INTEL_MAX_SUBSLICES);
 	block->max_eus_per_subslice = units->max_eus_per_subslice;
 	block->eu_total = units->eu_total;
 	block->slice_mask = units->slice_mask;
@@ -443,10 +536,16 @@ fill_block(struct r5_core_card* card, bool video)
 			R5_GPU_INTEL_MAX_SLICES); slice++) {
 		if ((units->slice_mask & BIT(slice)) == 0)
 			continue;
-		block->subslice_mask[slice] = units->subslice_mask.hsw[slice];
-		for (part = 0; part < min_t(int, units->max_subslices,
-				R5_GPU_INTEL_MAX_SUBSLICES); part++)
-			block->eu_mask[slice][part] = units->eu_mask.hsw[slice][part];
+		/*	Meteor Lake has another shape of these: one slice, and room for more
+			parts than such a card has (has_eight_parts()) */
+		block->subslice_mask[slice] = units->has_xehp_dss
+			? (u32)units->subslice_mask.xehp[0]
+			: units->subslice_mask.hsw[slice];
+		for (part = 0; part < block->max_subslices; part++) {
+			block->eu_mask[slice][part] = units->has_xehp_dss
+				? units->eu_mask.xehp[part]
+				: units->eu_mask.hsw[slice][part];
+		}
 	}
 	block->ppgtt_bytes = 1ull << RUNTIME_INFO(i915)->ppgtt_size;
 	block->ggtt_bytes = to_gt(i915)->ggtt->vm.total;
@@ -500,10 +599,24 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 }
 
 
+bool
+r5_i915_gave_up(struct drm_i915_private* card)
+{
+	struct intel_gt* part;
+	unsigned int i;
+
+	for_each_gt(part, card, i) {
+		if (intel_gt_is_wedged(part))
+			return true;
+	}
+	return false;
+}
+
+
 static int
 i915_lost(struct r5_core_card* card)
 {
-	return READ_ONCE(card->resting) || intel_gt_is_wedged(to_gt(card->i915));
+	return READ_ONCE(card->resting) || r5_i915_gave_up(card->i915);
 }
 
 
@@ -563,6 +676,9 @@ const struct r5_core_ops kI915Core = {
 	.bo_create = i915_bo_create,
 	.bo_put = i915_bo_put,
 	.bo_map = i915_bo_map,
+#ifdef R5_I915_SCREEN
+	.scanout = i915_scanout,
+#endif
 	.submit = i915_submit,
 	.fence_state = i915_fence_state,
 	.fence_hook = i915_fence_hook,
@@ -575,11 +691,33 @@ const struct r5_core_ops kI915Core = {
 /* #pragma mark - start and stop */
 
 
+/*	Meteor Lake and Arrow Lake have their engines for video in a second part of the
+	card. Other kinds of parts are not known here. */
+static bool
+knows_parts(const struct intel_device_info* info)
+{
+	const struct intel_gt_definition* part = info->extra_gt_list;
+
+	return part == NULL || (part[0].type == GT_MEDIA && part[1].name == NULL);
+}
+
+
+/*	What programs are told has room for eight parts with engines of 3D, and no chip
+	of these has more. */
+static bool
+has_eight_parts(struct drm_i915_private* i915)
+{
+	const struct sseu_dev_info* units = &to_gt(i915)->info.sseu;
+
+	return !units->has_xehp_dss || find_next_bit(units->subslice_mask.xehp,
+		XEHP_BITMAP_BITS(units->subslice_mask), R5_GPU_INTEL_MAX_SUBSLICES)
+			>= XEHP_BITMAP_BITS(units->subslice_mask);
+}
+
+
 /*	Whether this file knows how to use a card, from the table of i915 alone, so
 	that a card that cannot be used is never touched. It has to have the memory of
-	the computer, seen through the processor's cache, and four levels of tables.
-	Meteor Lake (12.70) has its engines for video in a second part of the card,
-	which this file does not know. */
+	the computer, seen through the processor's cache, and four levels of tables. */
 static bool
 is_known_id(const struct pci_device_id* entry)
 {
@@ -590,15 +728,12 @@ is_known_id(const struct pci_device_id* entry)
 		return false;
 	first = &info->__runtime;
 	if (first->graphics.ip.ver < 8 || first->graphics.ip.ver > 12
-			|| info->extra_gt_list != NULL)
+			|| !knows_parts(info))
 		return false;
-	if (info->has_llc && first->ppgtt_size == 48)
-		return true;
-	/*	Broxton and Gemini Lake have no cache in common with the processor, but can
-		look into it; Elkhart Lake and Jasper Lake have shorter addresses. They came
-		with video. Cherryview has only three levels. */
-	return gR5I915Host->video && (info->has_llc || info->has_snoop)
-		&& first->ppgtt_size > 32;
+	/*	Broxton, Gemini Lake and Meteor Lake have no cache in common with the
+		processor, but can look into it; Elkhart Lake and Jasper Lake have shorter
+		addresses. Cherryview has only three levels. */
+	return (info->has_llc || info->has_snoop) && first->ppgtt_size > 32;
 }
 
 
@@ -629,6 +764,58 @@ ask_for_firmware(const struct pci_device_id* entry)
 }
 
 
+#ifdef R5_I915_SCREEN
+extern int* const r5_i915_setting_enable_fbc;
+extern int* const r5_i915_setting_enable_psr;
+extern int* const r5_i915_setting_enable_panel_replay;
+
+
+/*	The card can show a copy of the picture that it made smaller (FBC), and a panel
+	can show the last one that it got (PSR and Panel Replay). Both have to hear that
+	the picture is another one. app_server draws in the one that is shown, with the
+	processor or the card, and tells nobody, so without this the screen would stand
+	still. */
+static void
+always_read_the_picture(void)
+{
+	*r5_i915_setting_enable_fbc = 0;
+	*r5_i915_setting_enable_psr = 0;
+	*r5_i915_setting_enable_panel_replay = 0;
+}
+
+
+/*	i915 goes on with the light that the firmware left behind the panel. When it is
+	off at 0, the panel would stay dark: on Linux another program sets the light, and
+	R5 has none. i915 itself leaves it so when it stops. */
+static void
+light_the_panel(struct drm_i915_private* i915)
+{
+	struct intel_display* display = i915->display;
+	struct drm_connector_list_iter all;
+	struct drm_connector* connector;
+
+	drm_connector_list_iter_begin(&i915->drm, &all);
+	drm_for_each_connector_iter(connector, &all) {
+		struct intel_panel* panel = &to_intel_connector(connector)->panel;
+
+		mutex_lock(&display->backlight.lock);
+		if (panel->backlight.present && !panel->backlight.enabled
+				&& panel->backlight.level <= panel->backlight.min) {
+			panel->backlight.level = panel->backlight.max;
+			if (panel->backlight.device != NULL) {
+				panel->backlight.device->props.brightness
+					= panel->backlight.device->props.max_brightness;
+			}
+		}
+		mutex_unlock(&display->backlight.lock);
+	}
+	drm_connector_list_iter_end(&all);
+}
+
+
+#endif
+
+
 static int
 start_card(struct r5_core_card* card, bool video)
 {
@@ -651,28 +838,54 @@ start_card(struct r5_core_card* card, bool video)
 		/* i915 has a copy of its settings for each card */
 		if (video && ask_for_firmware(entry))
 			i915_modparams.enable_guc = ENABLE_GUC_LOAD_HUC;
+#ifdef R5_I915_SCREEN
+		always_read_the_picture();
+#endif
+		/*	The third small processor of a Meteor Lake (GSC) is for protected video,
+			and only a reset of the whole card stops it, with the screen of R5.
+			Without its file i915 leaves it off, and then the part for video does
+			not sleep as deep. */
+		i915_modparams.gsc_firmware_path = "";
 		status = card->driver->probe(card->pci, entry);
+		i915_modparams.gsc_firmware_path = NULL;
 		i915_modparams.enable_guc = firmware;
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		r5_drm_release_card(card->pci);
 		return status;
 	}
 	card->i915 = to_i915((struct drm_device*)pci_get_drvdata(card->pci));
 
 	/*	i915 goes on without its engines when they do not start, for the screen.
-		Here that is no use. */
-	if (intel_gt_is_wedged(to_gt(card->i915)))
+		Where that is another driver's it is no use. */
+	if (r5_i915_gave_up(card->i915)) {
+#ifdef R5_I915_SCREEN
+		say("the engines do not start, only the screens", -EIO);
+#else
 		status = -EIO;
+#endif
+	} else if (!has_eight_parts(card->i915)) {
+#ifdef R5_I915_SCREEN
+		/* i915 has set up the screens, so nobody else can have the card now */
+		status = -EIO;
+#else
+		status = -ENODEV;
+#endif
+	}
 	if (status == 0) {
 		card->viewer = r5_drm_open(&card->i915->drm);
 		status = PTR_ERR_OR_ZERO(card->viewer);
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 		return status;
 	}
+#ifdef R5_I915_SCREEN
+	light_the_panel(card->i915);
+#endif
 	fill_rings(card, video);
 	fill_block(card, video);
 	return 0;
@@ -734,6 +947,13 @@ noDrm:
 }
 
 
+int
+r5_i915_draws(struct r5_core_card* card)
+{
+	return !r5_i915_gave_up(card->i915);
+}
+
+
 /*	No job goes to i915 from here on, and nobody looks how long they run. */
 static void
 stop_jobs(struct r5_core_card* card)
@@ -756,6 +976,69 @@ r5_i915_rest(struct r5_core_card* card)
 }
 
 
+/* #pragma mark - sleep */
+
+
+/* what intel_gt_suspend_late() and suspend_to_idle() look at (r5_i915_config.h) */
+suspend_state_t r5_i915_sleep_target = PM_SUSPEND_TO_IDLE;
+
+
+/*	The steps of i915's own pm_ops, in the order in which Linux calls them for one
+	card (drivers/base/power/main.c). The part of the PCI bus is not here: R5's
+	bus manager keeps the configuration. It leaves a graphics card in D0, where Linux
+	uses D3hot. */
+int
+r5_i915_resume(struct r5_core_card* card)
+{
+	const struct dev_pm_ops* steps = card->driver->driver.pm;
+	struct device* device = &card->pci->dev;
+	int status;
+
+	lx_task_enter_wait();
+	status = steps->resume_early(device);
+	if (status == 0)
+		status = steps->resume(device);
+	/* without the processor's own firmware it stops in the middle */
+	if (status != 0)
+		intel_gt_set_wedged(to_gt(card->i915));
+	steps->complete(device);
+	if (status == 0 && i915_lost(card))
+		status = -EIO;
+	if (status != 0)
+		say("the card did not wake up", status);
+	return r5_drm_answer(status);
+}
+
+
+int
+r5_i915_suspend(struct r5_core_card* card, int off)
+{
+	const struct dev_pm_ops* steps = card->driver->driver.pm;
+	struct device* device = &card->pci->dev;
+	int status;
+
+	lx_task_enter_wait();
+	r5_i915_sleep_target = off ? PM_SUSPEND_MEM : PM_SUSPEND_TO_IDLE;
+	status = steps->prepare(device);
+	if (status != 0) {
+		/* nothing was turned off yet */
+		say("the card does not go to sleep", status);
+		return r5_drm_answer(status);
+	}
+	status = steps->suspend(device);
+	if (status == 0)
+		status = steps->suspend_late(device);
+	/* what is not idle in time, i915 gives up */
+	if (status == 0 && i915_lost(card))
+		status = -EBUSY;
+	if (status != 0) {
+		say("the card does not go to sleep", status);
+		r5_i915_resume(card);
+	}
+	return r5_drm_answer(status);
+}
+
+
 void
 r5_i915_stop(struct r5_core_card* card)
 {
@@ -773,3 +1056,14 @@ r5_i915_stop(struct r5_core_card* card)
 	gR5I915Host = NULL;
 	kfree(card);
 }
+
+
+#ifdef R5_I915_SCREEN
+struct drm_device*
+r5_i915_screen_device(struct r5_core_card* card)
+{
+	return pci_get_drvdata(card->pci);
+}
+
+
+#endif

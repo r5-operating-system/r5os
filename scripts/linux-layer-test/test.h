@@ -87,6 +87,11 @@ long host_program(int what, void* address, unsigned long size,
 /* how the program sees that page now: LX_HAIKU_MAP_*, or -1 when it is not
    there */
 int host_page_type(void* address);
+/* the computer goes off: after all checks, and the test ends with it */
+extern void (*gHostPowerOff)(void);
+/* the pages that the kernel of the tests has */
+#define RAM_FIRST_FRAME	0x140000ul
+#define RAM_FRAMES		49152ul
 _Bool host_frame_has_type(unsigned long frame);
 /* so many times there is no memory to give frames a type; the answer is how many
    were left of the last time */
@@ -108,6 +113,8 @@ _Bool host_word_meanwhile(void* address, unsigned int* value, _Bool write);
 void host_area_gone(void* address);
 /* LOOK is in the environment: who tests wants to see what happens */
 int host_looks(void);
+/* threads that nobody waited for: their code would go with the add-on */
+int host_threads_left(void);
 /* this thread is of that program from now on */
 void host_be_team(int team);
 /* the largest that a mapping asked for its books since the last call */

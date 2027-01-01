@@ -1,7 +1,7 @@
 # Security Audit: Network and Radio Input Parsing in R5
 
 - **Scope:** Every R5-owned component and R5 modification (`SPDX-Snippet`) under `distro/` that reads, parses, or acts on untrusted data arriving over the LAN, Wi-Fi, Bluetooth, or from remote servers/printers.
-- **Target commit:** `origin/main` @ `2c198eaef9` (`r5-operating-system/r5os`)
+- **Target commit:** `origin/main` @ `7d1b45c594` (`r5-operating-system/r5os`)
 - **Date:** 2026-12-09
 - **Mode:** Review only (no code modified).
 - **Summary of findings:** **4 Critical**, **5 High**, **6 Medium**, **3 Low** (18 total, all verified in code).
@@ -45,7 +45,7 @@
 | Aomi Browser Downloads | Outbound HTTP/HTTPS via `/bin/curl` | `distro/apps/aomi/AomiDownloads.cpp:183-287, 337-492, 524-550` | User uid | URL scheme check, `Content-Disposition` filename sanitization, curl invocation | **OK** (Servo/WebKit engines: **not checked**, third-party) |
 | Mail (`POP3.cpp`, `mail_util.cpp`) | Outbound TCP `110`/`995` | `distro/mail/src/add-ons/mail_daemon/inbound_protocols/pop3/POP3.cpp`, `distro/mail/src/kits/mail/mail_util.cpp` | User uid (`mail_daemon`) | POP3 responses / MIME utilities | **not checked** (only checked for R5 snippets; no R5 network-parsing snippets found) |
 | `libnetservices` / `libnetservices2` | HTTP/1.1 responses & cookies | `distro/rest/src/kits/network/libnetservices2/HttpParser.cpp`, `distro/network/src/kits/network/libnetservices/HttpRequest.cpp` | Caller's uid | HTTP status line, chunked/gzip decompression (64 MiB cap in R5 snippet) | **OK** (R5 snippets) |
-| Sendan / Weather / Store (HaikuDepot) | N/A on `origin/main` | Not present under `distro/` on `origin/main` @ `2c198eaef9` | N/A | N/A | **not checked** (not merged to `origin/main`) |
+| Sendan / Weather / Store (HaikuDepot) | N/A on `origin/main` | Not present under `distro/` on `origin/main` @ `7d1b45c594` | N/A | N/A | **not checked** (not merged to `origin/main`) |
 
 ### Default Listening Services in the Image
 

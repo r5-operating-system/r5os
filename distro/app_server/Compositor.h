@@ -63,6 +63,11 @@ public:
 	// Fast user switching: hide or show this desktop's compositor without
 	// destroying its window buffers. Called with fWindowLock write-locked.
 			void				SetHidden(bool hidden, HWInterface* screen);
+	// Before a screen goes to HDR: the main screen shows its own buffer
+	// again, which HDR is converted from. After a change: the page flip
+	// starts again when it can, and the screens in HDR get all there is.
+			void				HDRStarting();
+			void				HDRChanged();
 			bool				IsHidden() const { return fHidden; }
 			uint64				WindowBytes() const
 									{ return (uint64)atomic_get64(
@@ -147,6 +152,9 @@ public:
 	// window's outline, and the window is drawn at its new size at the end.
 			bool				OutlineResize() const
 									{ return IsActive() && fOnLavapipe; }
+	// A graphics card renders the desktop now, not the processor.
+			bool				OnGraphicsCard() const
+									{ return IsActive() && !fOnLavapipe; }
 
 	// Start splash (owner, 17 Nov 2026): Window::EndUpdate of a window with
 	// a frame that has no update left. While the boot picture is held, the

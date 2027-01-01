@@ -64,6 +64,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			void		EnsureCache();
+			bool		HasCaches() const;
 			// SPDX-SnippetEnd
 
 			bool		IsDirectory() const

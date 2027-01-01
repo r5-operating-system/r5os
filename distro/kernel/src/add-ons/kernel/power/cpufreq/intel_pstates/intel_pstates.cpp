@@ -682,10 +682,12 @@ init_pstates()
 		bool dec = (powerControl & kPowerControlDECEnable) != 0;
 		// #5614: firmware that left HWP off and was not told that the OS
 		// handles it (the ACPI processor handshake, r5_acpi_processor.cpp)
-		// may hang in SMM once HWP is on, so HWP stays off then
+		// may hang in SMM once HWP is on, so HWP stays off then. Firmware
+		// without the methods to tell it cannot wait for that (#5637).
 		int32 handshake = r5_acpi_processor_result(NULL);
 		bool told = handshake == R5_ACPI_PROCESSOR_OSC
-			|| handshake == R5_ACPI_PROCESSOR_PDC;
+			|| handshake == R5_ACPI_PROCESSOR_PDC
+			|| handshake == R5_ACPI_PROCESSOR_NO_METHODS;
 		sHWPActive = forced || ((sHWPEPP || dec) && !noHWP && told);
 		if (forced) {
 			dprintf("intel_pstates: HWP enabled by the firmware%s\n",

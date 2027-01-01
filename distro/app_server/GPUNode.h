@@ -26,6 +26,9 @@ public:
 	static	const char*			Path();
 	static	bool				IsAmd();
 	static	bool				IsIntel();
+	// Intel's own driver has the screens of that card too (intel_gpu_screen), not
+	// intel_extreme.
+	static	bool				IsIntelWithScreens();
 	// The Vulkan driver's short name for the log: "radv", "anv"
 	static	const char*			VulkanName();
 	// The switch is named in the driver's settings and true. A named

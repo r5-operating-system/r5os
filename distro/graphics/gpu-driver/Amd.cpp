@@ -4,8 +4,10 @@
  */
 
 
-/*!	Gives an AMD card to AMD's own core (r5_amdgpu.h), all of it. Only where
-	radeon_hd is not installed: the two cannot be on one card.
+/*!	Gives an AMD card to AMD's own core (r5_amdgpu.h), all of it. The two drivers
+	cannot be on one card. radeon_hd leaves the cards alone on which this one is on
+	without a setting (r5_gpu_maker.h). Any other card only comes here where radeon_hd
+	is not installed.
 */
 
 
@@ -15,6 +17,11 @@
 
 #include <KernelExport.h>
 #include <PCI.h>
+
+#include <r5_amd_pmc.h>
+#include <r5_gpu_maker.h>
+#include <r5_gpu_picture.h>
+#include <r5_sleep.h>
 
 #include "Driver.h"
 #include "r5_amdgpu.h"
@@ -47,40 +54,65 @@ radeon_hd_is_there()
 }
 
 
+/*!	One card: there is one render node. In a computer with two it is the one that the
+	firmware shows its picture on, because the screen is there. A laptop often has the
+	other one first on the bus, without a screen. When the picture is in a card of
+	another maker, this driver is not on without the setting (Tested.cpp).
+*/
+static status_t
+find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
+{
+	status_t status = B_ENTRY_NOT_FOUND;
+	pci_info info;
+	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (info.vendor_id != kVendorAmd || info.class_base != PCI_display
+			|| (isDefault && !r5_gpu_maker_takes(info.vendor_id, info.device_id,
+				info.class_base, info.class_sub))) {
+			continue;
+		}
+		const bool shows = r5_gpu_shows_picture(info);
+		if (status != B_OK || shows)
+			_info = info;
+		status = B_OK;
+		if (shows)
+			break;
+	}
+	return status;
+}
+
+
 static status_t
 amd_take(gpu_driver_card* _card)
 {
-	if (radeon_hd_is_there()) {
-		dprintf("%s: AMD's own core needs a system without the driver"
-			" radeon_hd; the card is left alone\n", kMaker.name);
-		return B_BUSY;
-	}
-
 	pci_module_info* pci;
 	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&pci);
 	if (status != B_OK)
 		return status;
 
-	// The first card, as radeon_hd's own drawing side: there is one render node.
 	pci_info info;
-	status = B_ENTRY_NOT_FOUND;
-	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.vendor_id != kVendorAmd || info.class_base != PCI_display)
-			continue;
-		memset(&sHost, 0, sizeof(sHost));
-		sHost.bus = info.bus;
-		sHost.device = info.device;
-		sHost.function = info.function;
-		_card->vendor = info.vendor_id;
-		_card->device = info.device_id;
-		_card->bus = info.bus;
-		_card->slot = info.device;
-		_card->function = info.function;
-		status = B_OK;
-		break;
+	status = find_card(pci, true, info);
+	if (status != B_OK) {
+		if (radeon_hd_is_there()) {
+			dprintf("%s: on this card AMD's own core needs a system without the"
+				" driver radeon_hd; the card is left alone\n", kMaker.name);
+			status = B_BUSY;
+		} else
+			status = find_card(pci, false, info);
 	}
 	put_module(B_PCI_MODULE_NAME);
-	return status;
+	if (status != B_OK)
+		return status;
+
+	memset(&sHost, 0, sizeof(sHost));
+	sHost.bus = info.bus;
+	sHost.device = info.device;
+	sHost.function = info.function;
+	_card->vendor = info.vendor_id;
+	_card->device = info.device_id;
+	_card->bus = info.bus;
+	_card->slot = info.device;
+	_card->function = info.function;
+	return B_OK;
 }
 
 
@@ -99,12 +131,43 @@ amd_start(bool video, bool screen, r5_core_card** _core)
 }
 
 
+static int
+amd_sleep(r5_core_card* core, bool idle)
+{
+	return r5_amdgpu_suspend(core, idle ? 1 : 0);
+}
+
+
+/*!	In S0ix amdgpu counts on the power controller of the processor. The kernel only
+	knows some of those, and on another processor Linux leaves the card on as well.
+*/
+static const char*
+amd_stays_awake(r5_core_card* core)
+{
+	const bool idle = r5_sleep_uses_s0ix();
+	const char* why = r5_amdgpu_stays_awake(core, idle ? 1 : 0);
+	if (why != NULL || !idle || !r5_amdgpu_is_in_processor(core))
+		return why;
+
+	pci_module_info* pci;
+	if (get_module(B_PCI_MODULE_NAME, (module_info**)&pci) != B_OK)
+		return " from S0ix";
+	const uint16 vendor = pci->read_pci_config(0, 0, 0, PCI_vendor_id, 2);
+	const uint16 device = pci->read_pci_config(0, 0, 0, PCI_device_id, 2);
+	put_module(B_PCI_MODULE_NAME);
+	return r5_find_pmc(vendor, device) != NULL ? NULL
+		: " from S0ix: the power controller of this processor is not known";
+}
+
+
 const gpu_driver_maker kMaker = {
 	"radeon_hd",
 	"gpu/radeon_hd/0",
 	"sensors/gpu/radeon_hd/0",
 	"amdgpu",
+	"radeon_hd",
 	0x1002,
+	true,
 	&kAmdgpuCore,
 	amd_take,
 	amd_give_back,
@@ -113,5 +176,9 @@ const gpu_driver_maker kMaker = {
 	r5_amdgpu_rest,
 	&kScreen,
 	"graphics/amd_gpu",
-	r5_amdgpu_screen_device
+	r5_amdgpu_screen_device,
+	NULL,
+	amd_sleep,
+	r5_amdgpu_resume,
+	amd_stays_awake
 };

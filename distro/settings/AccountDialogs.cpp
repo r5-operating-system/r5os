@@ -1091,7 +1091,8 @@ public:
 								PasswordWindow(BWindow* parent,
 									const BMessenger& page, const char* name,
 									const char* realName, bool admin,
-									bool self, const BBitmap* photo);
+									bool self, bool noPassword,
+									const BBitmap* photo);
 
 	virtual	void				DispatchMessage(BMessage* message,
 									BHandler* target);
@@ -1117,7 +1118,7 @@ private:
 
 PasswordWindow::PasswordWindow(BWindow* parent, const BMessenger& page,
 	const char* name, const char* realName, bool admin, bool self,
-	const BBitmap* photo)
+	bool noPassword, const BBitmap* photo)
 	:
 	BWindow(BRect(0, 0, px(440), px(400)), B_TRANSLATE("Change password"),
 		B_TITLED_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
@@ -1140,7 +1141,8 @@ PasswordWindow::PasswordWindow(BWindow* parent, const BMessenger& page,
 	BString title;
 	BString subtitle;
 	if (self) {
-		title = B_TRANSLATE("Change your password");
+		title = noPassword ? B_TRANSLATE("Set a password")
+			: B_TRANSLATE("Change your password");
 		subtitle << shown << kDot << "@" << name;
 	} else {
 		title = B_TRANSLATE("New password for %name%");
@@ -1178,14 +1180,18 @@ PasswordWindow::PasswordWindow(BWindow* parent, const BMessenger& page,
 		.Layout();
 
 	if (self) {
-		fCurrent = new BPasswordControl("current", NULL);
+		if (!noPassword) {
+			fCurrent = new BPasswordControl("current", NULL);
+			BLayoutBuilder::Group<>(layout)
+				.Add(field_label("current label",
+					B_TRANSLATE("Current password")))
+				.Add(fCurrent)
+				.AddStrut(px(6));
+		}
 		fStrength = new BPasswordStrengthBar("strength");
 		fStrengthText = small_label("strength text",
 			BPasswordStrengthBar::HintFor(0));
 		BLayoutBuilder::Group<>(layout)
-			.Add(field_label("current label", B_TRANSLATE("Current password")))
-			.Add(fCurrent)
-			.AddStrut(px(6))
 			.Add(field_label("new label", B_TRANSLATE("New password")))
 			.Add(fNext)
 			.Add(fStrength)
@@ -1325,10 +1331,11 @@ account_open_add_window(BWindow* parent, const BMessenger& page,
 void
 account_open_password_window(BWindow* parent, const BMessenger& page,
 	const char* name, const char* realName, bool admin, bool self,
-	const BBitmap* photo)
+	bool noPassword, const BBitmap* photo)
 {
 	if (name == NULL || name[0] == '\0')
 		return;
-	(new PasswordWindow(parent, page, name, realName, admin, self, photo))
+	(new PasswordWindow(parent, page, name, realName, admin, self,
+		noPassword, photo))
 		->Show();
 }

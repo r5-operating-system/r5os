@@ -20,7 +20,8 @@
 	is start-before.txt.
 */
 void	start_trail_begin(const char* driver);
-// Can be called at any time and from anywhere, also from an interrupt.
+// Can be called at any time and from anywhere, also from an interrupt. After the
+// first minute it does nothing.
 void	start_trail_add(const char* line);
 void	start_trail_end();
 

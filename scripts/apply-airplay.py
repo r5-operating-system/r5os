@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "airplay"
 THIRD = SRC / "third_party"
@@ -39,6 +39,8 @@ def copy_sources() -> None:
         "AirPlayServer.cpp",
         "AirPlayPlayer.cpp",
         "AirPlayPlayer.h",
+        "AirPlayRequest.cpp",
+        "AirPlayRequest.h",
         "AirPlayCrypto.cpp",
         "AirPlayCrypto.h",
         "AirPlaySender.cpp",
@@ -135,26 +137,6 @@ def patch_jams() -> None:
 
 
 def patch_launch() -> None:
-    replace_once(
-        HAIKU / "data" / "launch" / "system",
-        "service x-vnd.Haiku-net_server {\n"
-        "	launch /system/servers/net_server\n"
-        "	no_safemode\n"
-        "	legacy\n"
-        "}\n",
-        "service x-vnd.Haiku-net_server {\n"
-        "	launch /system/servers/net_server\n"
-        "	no_safemode\n"
-        "	legacy\n"
-        "}\n"
-        "\n"
-        "service x-vnd.R5OS-airplay {\n"
-        "	launch /system/servers/airplay_server\n"
-        "	no_safemode\n"
-        "	legacy\n"
-        "}\n",
-        "airplay launch job",
-    )
     system = HAIKU / "data" / "launch" / "system"
     tray_service = (
         "\n"
@@ -164,7 +146,23 @@ def patch_launch() -> None:
         "	legacy\n"
         "}\n"
     )
+    # Until 30 Dec 2026 the receiver was a service of the system, so it ran as
+    # root. Login starts it for each person who signs in (LoginApp.cpp).
+    server_service = (
+        "\n"
+        "service x-vnd.R5OS-airplay {\n"
+        "	launch /system/servers/airplay_server\n"
+        "	no_safemode\n"
+        "	legacy\n"
+        "}\n"
+    )
     system_text = system.read_text(encoding="utf-8")
+    if server_service in system_text:
+        system_text = system_text.replace(server_service, "", 1)
+        system.write_text(system_text, encoding="utf-8")
+        print("patched system (remove airplay service)")
+    if "airplay_server" in system_text:
+        raise SystemExit("airplay_server is still a system service")
     if tray_service in system_text:
         system.write_text(system_text.replace(tray_service, "\n", 1), encoding="utf-8")
         print("patched system (remove airplay tray service)")

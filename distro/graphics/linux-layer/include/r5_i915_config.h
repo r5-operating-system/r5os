@@ -40,10 +40,30 @@
 	counting them, and gives them all back. */
 #define CONFIG_PM	1
 
+/*	i915 asks the rest of Linux only one thing about sleep: whether the card loses
+	its power (i915/r5_i915.c). The engines ask in the words of the kernel, and the
+	screens in those of ACPI. */
+#define CONFIG_SUSPEND	1
+#define CONFIG_PM_SLEEP	1
+extern int r5_i915_sleep_target;
+#undef pm_suspend_target_state
+#define pm_suspend_target_state	r5_i915_sleep_target
+#define CONFIG_ACPI_SLEEP	1
+#define ACPI_STATE_S0	0
+#define ACPI_STATE_S3	3
+#define acpi_target_system_state() \
+	(r5_i915_sleep_target == PM_SUSPEND_MEM ? ACPI_STATE_S3 : ACPI_STATE_S0)
+
 /*	A function of i915_utils.c that Haiku's kernel has too. An add-on would get
 	the kernel's, without a word. */
 #define cancel_timer	i915_cancel_timer
 
+
+/*	With R5_I915_SCREEN the core has the screens and the whole card. Without it R5's
+	driver of the screen keeps them, and the rest of this file is about that. */
+#ifdef R5_I915_SCREEN
+#	include "r5_i915_screen.h"
+#else
 
 /*	The interrupt of the card and the right to choose it belong to R5's driver of
 	the screen. i915 only writes in the log that it did not get a message. */
@@ -69,6 +89,8 @@
 int r5_i915_leave_window(struct pci_dev* card);
 #define aperture_remove_conflicting_pci_devices(card, name) \
 	r5_i915_leave_window(card)
+
+#endif	/* R5_I915_SCREEN */
 
 
 #endif	/* R5_I915_CONFIG_H */

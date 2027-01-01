@@ -498,15 +498,16 @@ DownloadProgressView::MessageReceived(BMessage* message)
 			// We can't create a download without a full web context (mainly
 			// because it needs to access the cookie jar), and when we get here
 			// the original context is long gone (possibly the browser was
-			// restarted). So we create a new window to restart the download
-			// in a fresh context.
-			// FIXME this has of course the huge downside of leaving the new
-			// window open with a blank page. I can't think of a better
-			// solution right now...
-			BMessage* request = new BMessage(NEW_WINDOW);
-			request->AddString("url", fURL);
-			be_app->PostMessage(request);
+			// restarted).
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The application looks for a window that can do it.
+			BMessage request(DOWNLOAD_URL);
+			request.AddString("url", fURL);
+			be_app->PostMessage(&request);
 			break;
+			// SPDX-SnippetEnd
 		}
 
 		case CANCEL_DOWNLOAD:

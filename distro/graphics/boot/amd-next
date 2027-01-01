@@ -6,8 +6,11 @@
 # drivers cannot be on one card, so each has its own start of the computer.
 #   amd-next          keep the log of this start, and say which driver runs
 #   amd-next r5       R5's own driver (radeon_hd) from the next start on
-#   amd-next amd      AMD's own driver from the next start on
-#   amd-next video    the same, and programs get the engine that decodes video
+#   amd-next amd      AMD's own driver from the next start on; the processor
+#                     renders the desktop
+#   amd-next flips    the same, and the card renders the desktop and shows each new
+#                     picture with a flip
+#   amd-next video    as amd, and programs get the engine that decodes video
 # As an administrator it asks for a Yes.
 
 settings=${R5_SYSTEM_SETTINGS:-/boot/system/settings}
@@ -16,22 +19,31 @@ log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/radeon_hd
 driver=$kernel/drivers/bin/radeon_hd
 mark=$settings/kernel/drivers/radeon_hd_screen_start
+tries=$settings/kernel/drivers/radeon_hd_start_try
 films=$settings/kernel/drivers/radeon_hd_video_start
 trails=${R5_GPU_TRAILS:-/boot/system/var/log/r5-gpu}
 node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
 keep=$HOME/m10/amd
+# plant-m10-stick.sh has the same names
+desktop="gpu_present gpu_opengl gpu_compositor gpu_app_server
+	gpu_compositor_scanout gpu_page_flip"
 mkdir -p "$keep"
 
 is_off() {
 	grep -qs 'drivers/bin/radeon_hd' "$settings/packages"
 }
 
-# put_settings <AMD's own driver> <video>
+# put_settings <AMD's own driver> <video> [<the card renders the desktop>]
+# Without the last one the lines for the desktop go, and the driver's defaults count.
 put_settings() {
 	{
-		grep -v '^gpu_maker_core \|^gpu_maker_video ' "$file" 2> /dev/null
+		grep -v '^gpu_maker_core \|^gpu_maker_video ' "$file" 2> /dev/null \
+			| grep -v "^\\($(echo $desktop | sed 's/ /\\|/g')\\) "
 		echo "gpu_maker_core $1"
 		echo "gpu_maker_video $2"
+		for name in ${3:+$desktop}; do
+			echo "$name $3"
+		done
 	} > "$keep/settings"
 	if [ -w "$file" ]; then
 		cat "$keep/settings" > "$file"
@@ -51,6 +63,13 @@ fail_driver() {
 
 case ${1:-} in
 r5)
+	# r5_gpu_maker.h: on such a card radeon_hd never starts (cap: r5_gpu.h, 16)
+	cap=$(r5gpuinfo 2> /dev/null | sed -n 's/.* cap \([0-9a-f]*\).*/\1/p' | head -n 1)
+	if [ $((0x${cap:-0} & 16)) != 0 ] && [ -e "$node" ] \
+		&& ls /dev/graphics | grep -q '^amd_gpu_'; then
+		echo "On this card AMD's own driver is the default. R5's own does not start here."
+		exit 1
+	fi
 	put_settings false false
 	if is_off; then
 		r5-machine-file --unblock "$driver"
@@ -58,17 +77,27 @@ r5)
 	fi
 	echo "The next start is with R5's own driver. Restart now."
 	;;
-amd|video)
+amd|flips|video)
 	video=false
-	[ "$1" = amd ] || video=true
-	put_settings true $video
+	renders=false
+	[ "$1" != video ] || video=true
+	[ "$1" != flips ] || renders=true
+	put_settings true $video $renders
 	# left by a start that did not get to its end; with it there is no second try
-	for left in "$mark" "$films"; do
-		[ -e "$left" ] || continue
-		if [ -w "$settings/kernel/drivers" ]; then
-			rm -f "$left"
-		else
-			r5-machine-file --remove "kernel/drivers/${left##*/}"
+	there=
+	for left in "$mark" "$tries" "$films"; do
+		[ ! -e "$left" ] || there="$there kernel/drivers/${left##*/}"
+	done
+	if [ -n "$there" ] && [ -w "$settings/kernel/drivers" ]; then
+		rm -f "$mark" "$tries" "$films"
+	elif [ -n "$there" ]; then
+		# all in one question
+		r5-machine-file --remove $there
+	fi
+	for left in "$mark" "$tries" "$films"; do
+		if [ -e "$left" ]; then
+			echo "FAIL: $left is still there, so AMD's driver would not start. Run this again and choose Yes."
+			exit 1
 		fi
 	done
 	if ! is_off; then
@@ -77,6 +106,8 @@ amd|video)
 	fi
 	if [ $video = true ]; then
 		echo "The next start is with AMD's own driver and its video. Restart now."
+	elif [ $renders = true ]; then
+		echo "The next start is with AMD's own driver, and the card renders the desktop. Restart now."
 	else
 		echo "The next start is with AMD's own driver. Restart now."
 	fi
@@ -85,10 +116,10 @@ amd|video)
 	name=$keep/start-$(date +%H%M%S).txt
 	{
 		date
-		cat "$file" "$settings/packages" "$mark" "$films"
+		cat "$file" "$settings/packages" "$mark" "$tries" "$films"
 		ls /dev/graphics /dev/gpu/radeon_hd
 		r5gpuinfo
-		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer' "$log"
+		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer\|r5_screen\|app_server: .*\(gpu\|scanout\|flip\|compos\|copy\)' "$log"
 	} > "$name" 2>&1
 	# the steps of the last two starts, each on the disk before it began
 	for trail in start.txt start-before.txt; do
@@ -98,6 +129,11 @@ amd|video)
 	if is_off && [ -e "$node" ]; then
 		echo "AMD's own driver runs."
 		grep -a 'radeon_hd: screen: .* on, the first' "$name" | tail -1
+		if grep -qs '^gpu_page_flip true' "$file"; then
+			# of this start: the last lines that say it
+			grep -a 'app_server: \(gpu compositor\|gpu copy not\|scanout through vulkan\|page flip o\)' \
+				"$log" | tail -4
+		fi
 		if grep -qs '^gpu_maker_video true' "$file"; then
 			if [ -e "$films" ]; then
 				echo "Video is off: the last start with it did not get to its end."
@@ -106,7 +142,8 @@ amd|video)
 			fi
 		fi
 	elif [ -e "$mark" ]; then
-		echo "The last start with AMD's own driver showed no picture, so it is off."
+		echo "AMD's own driver is off: a start with it did not pass its checks. The log says why:"
+		grep -a 'start check' "$log" | tail -3
 		echo "The log of that start is kept too. The last step it began:"
 		grep -av '^$' "$trails/start.txt" 2> /dev/null | tail -1
 	elif is_off; then
@@ -119,7 +156,7 @@ amd|video)
 	echo "The log is in $name."
 	;;
 *)
-	echo "usage: amd-next [r5|amd|video]"
+	echo "usage: amd-next [r5|amd|flips|video]"
 	exit 1
 	;;
 esac

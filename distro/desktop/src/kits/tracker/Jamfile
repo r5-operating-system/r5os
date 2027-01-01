@@ -85,6 +85,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 # SPDX-License-Identifier: MIT
 			# the mount server's admin port (root services audit R11)
 			MountServerRequest.cpp
+			NetworkShareRequest.cpp
 # SPDX-SnippetEnd
 			Navigator.cpp
 			NavMenu.cpp

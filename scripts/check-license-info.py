@@ -70,8 +70,11 @@ SECTIONS = {
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Web font fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Text console fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "Picture and text request fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
     "WebPositive fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Input events for busy programs, from RenkuOS": ["RenkuOS", "Haiku"],
     "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
@@ -113,6 +116,7 @@ SECTIONS = {
     "Robustness from air/OS": ["air/OS", "Haiku"],
     "NFS server errors, from RenkuOS": ["RenkuOS", "Haiku"],
     "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Drawing in layers, from RenkuOS": ["RenkuOS", "Haiku"],
     "Damaged data and failed disk requests, from RenkuOS": ["RenkuOS",
         "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
@@ -125,6 +129,7 @@ SECTIONS = {
     "Teapot control points": ["Teapot control points"],
     "Jolt Physics (WavePebble 3D)": ["Jolt Physics"],
     "AirPlay receiver": ["AirPlay"],
+    "Play on a TV (cast_server)": ["Play on a TV"],
     "SMB client library": ["SMB client library"],
     "SMB file system": ["air/OS", "SMB client library"],
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
@@ -146,7 +151,8 @@ SECTIONS = {
     "GNU coreutils": ["GNU coreutils"],
     "ntfsresize (installer)": ["NTFS"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
-    "Intel's drawing driver from Linux (intel_gpu)": ["Intel graphics driver"],
+    "Intel's graphics driver from Linux (intel_gpu, intel_gpu_screen)": ["Intel graphics driver"],
+    "AMD's driver from Linux (amd_gpu)": ["AMD graphics driver"],
     "Writan and the Document Kit": ["HarfBuzz", "ICU", "pugixml", "miniz",
                                     "WordCraft", "craft-libs",
                                     "Noto Sans Arabic, Hebrew and Math"],
@@ -168,6 +174,7 @@ SECTIONS = {
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],
+    "Firmware for Intel Wi-Fi cards (package)": ["Intel Wi-Fi firmware"],
     "Firmware for graphics cards (packages)": [
         "AMD graphics card firmware", "Intel graphics card firmware"],
     "AMD GFX9 clear-state table": ["AMD graphics clear-state table"],
@@ -195,6 +202,8 @@ EXCLUDED = {
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
     "List of registers from AMD's umr": "nothing builds it into an image yet",
+    "Repairs for Intel's Arc A cards from Linux's i915": "part of the driver "
+        "intel_xe, which nothing builds into an image yet",
     "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
         "builds distro/third_party/linux-layer into the image yet; when a "
         "driver does, it needs an entry on the page.",

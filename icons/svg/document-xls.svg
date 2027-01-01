@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon document-xls, written by scripts/export-icons.py from icons/hvif/document-xls.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><radialGradient id="g2" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="64" gradientTransform="matrix(0.571 0 0 0.333 26 35)"><stop offset="0.486" stop-color="#f1b706"/><stop offset="1" stop-color="#fffcc0"/></radialGradient><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0.088 0.352 -0.878 0.22 56.52 19.525)"><stop offset="0" stop-color="#ffefa5"/><stop offset="0.741" stop-color="#fffcc0"/><stop offset="1" stop-color="#fff890"/></linearGradient><linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0.125 0 0 1 28 0)"><stop offset="0" stop-color="#010101"/><stop offset="1" stop-color="#9e9e9e"/></linearGradient></defs>
+<g opacity="0.4"><path d="M27 57L29 59L32.127 55.804L37 59L45.392 47.52L64 38L59 35L61 37L36 49L27 57ZM58 34L62 31L58 29L55 32L58 34Z" fill="#000000"/></g>
+<path d="M6.245 30C6.245 30 11.873 36 16.873 42.5C21.873 49 26.245 55.745 26.245 55.745L59.098 36.853L32 15L6.245 30Z" fill="none" stroke="#010101" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M6.245 30C6.245 30 11.873 36 16.873 42.5C21.873 49 26.245 55.745 26.245 55.745L59.098 36.853L32 15L6.245 30Z" fill="url(#g2)"/>
+<path d="M2.618 30.873C2.618 30.873 10.931 36.245 19 41.853C27.441 47.745 35.745 52.745 35.745 52.745L58.098 26.373C58.098 26.373 45.441 20.706 35.353 15.373C30.167 12.618 26 9.373 26 9.373L2.618 30.873Z" fill="none" stroke="#010101" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M2.618 30.873C2.618 30.873 10.931 36.245 19 41.853C27.441 47.745 35.745 52.745 35.745 52.745L58.098 26.373C58.098 26.373 45.441 20.706 35.353 15.373C30.167 12.618 26 9.373 26 9.373L2.618 30.873Z" fill="url(#g4)"/>
+<path d="M37.44 23.461L23.932 37.954M29 18L46 29L33 44L15 32L29 18ZM25.675 21.324L42.915 32.559M19.449 34.966L33.205 20.721M41.704 26.221L28.448 40.966M36.421 40.053L18.681 28.318M39.724 36.241L22.238 24.762" fill="none" stroke="url(#g6)" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+<g opacity="0.302"><path d="M39.353 41.304L55.098 41.304C60.402 41.304 64.696 45.598 64.696 50.902L64.696 50.902C64.696 56.206 60.402 60.5 55.098 60.5L39.353 60.5C34.049 60.5 29.745 56.206 29.745 50.902L29.745 50.902C29.745 45.598 34.049 41.304 39.353 41.304Z" fill="#000000"/></g>
+<path d="M37.745 39.902L53.5 39.902C58.804 39.902 63.098 44.196 63.098 49.5L63.098 49.5C63.098 54.804 58.804 59.098 53.5 59.098L37.745 59.098C32.451 59.098 28.147 54.804 28.147 49.5L28.147 49.5C28.147 44.196 32.451 39.902 37.745 39.902Z" fill="#000000"/>
+<path d="M37.745 42.098L53.5 42.098C57.588 42.098 60.902 45.412 60.902 49.5L60.902 49.5C60.902 53.588 57.588 56.902 53.5 56.902L37.745 56.902C33.667 56.902 30.353 53.588 30.353 49.5L30.353 49.5C30.353 45.412 33.667 42.098 37.745 42.098Z" fill="#18843e"/>
+<path d="M36.127 46L40.127 53M40.127 46L36.127 53M43.627 46L43.627 53L47.627 53M55.029 47C54.127 45.696 51.225 45.804 51.225 47.804C51.225 49.804 55.029 49.196 55.029 51.196C55.029 53.196 52.127 53.304 51.225 52" fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

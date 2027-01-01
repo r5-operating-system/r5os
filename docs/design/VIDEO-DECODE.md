@@ -48,7 +48,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | R5 DRM library, AMD | Answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS`, under the name that the version of the engine has: `UVD`, `VCN_DEC` or `VCN_ENC` | `r5_translate.c`: `r5_video_engine()`, `r5_ring_of()`, `r5_video_caps()`, `r5_amdgpu_info()` |
 | Shell | Knows more than one ring: the table, the queue per ring, the activity | `r5_core.h`: `r5_core_facts.engines`, `r5_core_job.ring`, `ring_usable()`; `Card.cpp`, the constructor |
 | Glue, Intel | With `gpu_maker_video true` it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
-| Glue, AMD | With `gpu_maker_video true` it names the video ring on VCN 2 and newer, and checks every job. Tested on the made-up card only | `r5_amdgpu.c`, `r5_amdgpu_video.c`; section 3 |
+| Glue, AMD | With `gpu_maker_video true` it names the video ring on VCN 2 and newer, and checks every job. The AMD test computer decoded ten of ten films right with it on 30 Dec 2026 | `r5_amdgpu.c`, `r5_amdgpu_video.c`; section 3 |
 | Core, Intel | Starts every engine that the chip has, and runs a job on each before it is ready | `gt/intel_gt.c`, `__engines_record_defaults()`: `for_each_engine` |
 | Core, AMD | The files for UVD 5 to 7 and VCN 1 to 5 are in the build. Those for UVD 3 and 4 (GCN 1 and 2) are not, because Linux leaves those cards out unless asked | `gpu-linux-core/amdgpu-7.3.11.tsv`; `amdgpu_device.c` 2016, 2028 |
 | Interrupts, Intel | Handled for all engines | `r5_i915_irq.c` runs Linux's handler for the whole GT |
@@ -188,7 +188,7 @@ With that, a job for VCN 2 or 3 holds only writes to five registers, "nothing", 
 - After a reset of the whole card `i915` loads both again (`intel_uc_init_hw()`, called when the GT starts again).
 - The glue has to report the state (`intel_huc_check_status()`), and the DRM library has to pass it on as `HUC_STATUS`.
 - **The place of the firmware.** `i915` keeps the top 18 MB of the card's address table for it (`ggtt_reserve_guc_top()`), and R5 has taken out the part of the screen (`intel_vgt_balloon()`). These two may not overlap. On the Intel test computer that has to be read from the log.
-- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT, which the glue does not look at. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
+- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT; the glue knows that since 31 Dec 2026, tried on a made-up card only. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
 
 ### Why ANV hides it
 
@@ -208,7 +208,7 @@ RADV already works this way: it asks the kernel for the engine and its firmware 
 
 ### Which chips the glue takes
 
-`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Meteor Lake, Cherryview and separate cards are refused.
+`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. It also takes Broxton, Gemini Lake and Meteor Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Until 31 Dec 2026 it did so only with video on. Then one bad start with video, which turns video off, would have turned off the card as well. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Cherryview and separate cards are refused.
 
 ## 5. The recording of Linux
 
@@ -285,7 +285,7 @@ MediaPlayer gets a second way to show video:
 
 **A finished picture must not wait for a later decode job.** The present mark recorded the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture also named a decode job of a later one, and app_server would show the picture too late. Since step A7 the kernel records only the last job on ring 0. Every image that is shown is drawn there, by RADV, ANV and Zink. That is enough: the drawing waits for its own decode job, so when the drawing is done, the decoding of that picture is done too. The program still cannot give a number of its own. An earlier version of this design gave the call a field for the ring, set by Mesa. That is not needed, because the answer is always ring 0, and Mesa and the R5 DRM library stay as they are.
 
-app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
+app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range. HDR films (PQ and HLG) are converted for an ordinary screen with one table on both paths (`docs/FFMPEG.md`, "HDR films").
 
 The call for step 1 is new, and applications outside R5 can use it too. The owner chose `BVideoPicture` and `BVideoView` in the Graphics Kit for it (28 Dec 2026, `docs/design/GRAPHICS-KIT.md`, "Video"). MediaPlayer uses them for all videos, also for those that the processor decodes.
 
@@ -415,13 +415,13 @@ This is for all firmware of the makers' drivers and not only for video, so the D
 | **I3** ANV and all formats | | **Same**, in V1 |
 | **I4** Hang, sleep, on by default | Partly kernel code | The kernel part is **gone**. The rest is V2 and V4 |
 
-This says what is no longer needed if the maker's core works. For Intel a real computer has shown that it draws and that it decodes. For AMD nothing has run.
+This says what is no longer needed if the maker's core works. For Intel and for AMD a real computer has shown that it renders and that it decodes.
 
 ### The order: Intel first
 
 **Intel first (decision 5), together with the open checks of L4. AMD right after it, on the stick of L5.**
 
-- Intel's core draws on a real computer and AMD's has not started on one.
+- Intel's core rendered on a real computer first. AMD's followed on 30 Dec 2026.
 - ANV's flag is no reason to wait. Linux gave the right pictures on the same computer with it.
 - What Intel shows about the shell (two rings, the mark, the player) counts for AMD too.
 - The one thing in favour of AMD is Mesa: there it is on by default.
@@ -483,6 +483,12 @@ There is no list of cards here. `HardwareVideo::HasEngine()` asks the kernel whe
 **One limit that stays.** ANV says that it does H.264 up to level 5.1 (`anv_video.c` 376), and FFmpeg refuses a film above that. 4K at 60 pictures per second is level 5.2 in H.264, so the processor plays those films. H.265 is not limited in this way. ANV gives VP9 a level too, 3.0, which is too low for 4K. It does no harm here, because FFmpeg 8.1.4 does not read a level from a VP9 film.
 
 QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode FFV1 with ordinary shaders, though, and Lavapipe runs those. An FFV1 file with the setting `test_any_codec` therefore goes the whole way in QEMU: the Vulkan device, pictures in its memory, the copy back and the switch to the processor.
+
+### AMD on a real card, 30 Dec 2026
+
+The AMD test computer decoded all ten films, H.264, H.265 and VP9, with 8 and 10 bits and in 1080p and 2160p. In each film 120 of 120 pictures were right. In MediaPlayer one film gave 598 pictures from the card, and when the card stopped after 300 pictures the processor went on. The desktop was rendered by the processor in that start. Two films at once was closed by hand, and `r5-gpu-hang` was not on the stick.
+
+The part "without a copy" failed. In that start `gpu_present false` kept the card out of windows, so it could not work. But the film should have come from the card with a copy, and it came from the processor. The view got Lavapipe, and after that the kit gave every part of the program Lavapipe, the decoder too. Now the decoder asks for a device with a video engine (`BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE)`). `play-test` says that this part is not judged when the card does not render in windows, and still wants the film from the card. This repair has not run on a card yet.
 
 ### One code for all chips
 

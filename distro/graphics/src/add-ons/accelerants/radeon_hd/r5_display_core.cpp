@@ -503,6 +503,34 @@ r5_screens_memory_size()
 }
 
 
+uint32
+r5_screens_modes(const core_output& output, r5_display_mode* modes, uint32 max)
+{
+	return r5_display_edid_modes(output.edid, output.edidSize, modes, max);
+}
+
+
+bool
+r5_screens_can_hdr(uint32 /*connector*/)
+{
+	return false;
+}
+
+
+uint32
+r5_screens_depth(uint32 /*connector*/)
+{
+	return 0;
+}
+
+
+const char*
+r5_screens_name(const core_output& /*output*/)
+{
+	return "";
+}
+
+
 bool
 r5_display_core_runs()
 {
@@ -659,6 +687,8 @@ r5_display_core_start()
 	}
 
 	r5_display_output outputs[4];
+	memset(outputs, 0, sizeof(outputs));
+		// ordinary colours too
 	uint32 count = 0;
 	uint32 connectors = r5_display_connector_count(sDisplay);
 	// The boot frame buffer is as wide as its pitch and as high as the

@@ -18,6 +18,11 @@
 
 #include <boot_item.h>
 #include <driver_settings.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#include <frame_buffer_console.h>
+// SPDX-SnippetEnd
 #include <util/AreaKeeper.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1476,6 +1481,15 @@ intel_extreme_uninit(intel_info &info)
 // SPDX-SnippetEnd
 
 	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The kernel console may still write to the picture app_server gave it.
+	// Before free_screen_memory(): when another driver keeps the card, the
+	// picture's pages go and the aperture stays.
+	frame_buffer_update(0, 0, 0, 0, 0);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

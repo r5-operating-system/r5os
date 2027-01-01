@@ -58,6 +58,22 @@ DataStream::~DataStream()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A block with the numbers of other blocks. NULL when it cannot be read, or
+	when it is one of the file system itself: those are not block numbers.
+*/
+uint32*
+DataStream::_GetIndirectBlock(CachedBlock& cached, fsblock_t block) const
+{
+	if (fVolume->IsSystemBlock(block))
+		return NULL;
+	return (uint32*)cached.SetTo(block);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 {
@@ -91,10 +107,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
-		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
-			fStream->indirect));
+		uint32* indirectBlocks = _GetIndirectBlock(cached,
+			B_LENDIAN_TO_HOST_INT32(fStream->indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -115,10 +131,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
-		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
-			fStream->double_indirect));
+		uint32* indirectBlocks = _GetIndirectBlock(cached,
+			B_LENDIAN_TO_HOST_INT32(fStream->double_indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -128,7 +144,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			// a sparse indirect block
 			block = 0;
 		} else {
-			indirectBlocks = (uint32*)cached.SetTo(indirectIndex);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+			// SPDX-SnippetEnd
 			if (indirectBlocks == NULL)
 				return B_IO_ERROR;
 
@@ -152,10 +172,10 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block = 0;
 			return B_OK;
 		}
-		// SPDX-SnippetEnd
 		CachedBlock cached(fVolume);
-		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
-			fStream->triple_indirect));
+		uint32* indirectBlocks = _GetIndirectBlock(cached,
+			B_LENDIAN_TO_HOST_INT32(fStream->triple_indirect));
+		// SPDX-SnippetEnd
 		if (indirectBlocks == NULL)
 			return B_IO_ERROR;
 
@@ -165,7 +185,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			// a sparse indirect block
 			block = 0;
 		} else {
-			indirectBlocks = (uint32*)cached.SetTo(indirectIndex);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+			// SPDX-SnippetEnd
 			if (indirectBlocks == NULL)
 				return B_IO_ERROR;
 
@@ -175,7 +199,11 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 				// a sparse indirect block
 				block = 0;
 			} else {
-				indirectBlocks = (uint32*)cached.SetTo(indirectIndex);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				indirectBlocks = _GetIndirectBlock(cached, indirectIndex);
+				// SPDX-SnippetEnd
 				if (indirectBlocks == NULL)
 					return B_IO_ERROR;
 
@@ -535,6 +563,12 @@ DataStream::_AddBlocks(Transaction& transaction, uint32* block, off_t start,
 	status_t status = _PrepareBlock(transaction, block, blockNum, clear);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fVolume->IsSystemBlock(blockNum))
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(fVolume);	
 	uint32* childBlock = (uint32*)cached.SetToWritable(transaction, blockNum,
@@ -758,6 +792,8 @@ DataStream::_FreeBlocks(Transaction& transaction, uint32* block, off_t start,
 		fRemovedBlocks += end - start;
 		return B_OK;
 	}
+	if (fVolume->IsSystemBlock(blockNum))
+		return B_BAD_DATA;
 	// SPDX-SnippetEnd
 
 	if (freeParent) {

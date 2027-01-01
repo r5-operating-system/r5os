@@ -46,7 +46,7 @@ mkdir "$dir/kit"
 for header in Application AutoDeleter Autolock Bitmap ByteOrder CodecTable Debug \
 		DecoderPlugin DemuxerTable EncoderPlugin EncoderTable FindDirectory GraphicsDefs Locker MediaDefs \
 		MediaFormats MediaIO OS Path ReaderPlugin Roster String SupportDefs WriterPlugin \
-		driver_settings gfx_util MediaNode Alert Errors MediaTrack Message Messenger View Window; do
+		driver_settings gfx_util MediaMisc ServerInterface MediaNode Alert Errors MediaTrack Message Messenger View Window; do
 	echo '#include "MediaHostKit.h"' > "$dir/kit/$header.h"
 done
 cp "$HAIKU/$PLUGIN/Utilities.h" "$dir/kit/"
@@ -87,10 +87,10 @@ together() {
 }
 
 kit=(GPUDevice SharedDevice VideoPicture VideoView VulkanView GraphicsHostKit VulkanShim)
-decoder=(AVCodecDecoder DecodedPicture HardwareVideo VideoCheck VideoChecksum)
+decoder=(AVCodecDecoder DecodedPicture HDRColors HDRPicture HardwareVideo VideoCheck VideoChecksum)
 for source in "$KIT"/{GPUDevice,SharedDevice,VideoPicture,VideoView,VulkanView}.cpp \
 		"$HOST"/{GraphicsHostKit,VulkanShim}.cpp \
-		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HardwareVideo,VideoCheck,VideoChecksum}.cpp \
+		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HDRColors,HDRPicture,HardwareVideo,VideoCheck,VideoChecksum}.cpp \
 		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,r5-films,video-supplier,video-view}.cpp \
 		"$PLAYER"/media_node_framework/video/VideoSupplier.cpp \
 		"$PLAYER"/supplier/{ProxyVideoSupplier,VideoTrackSupplier}.cpp; do
@@ -103,7 +103,7 @@ jobs+=($!)
 link test-media-file "${decoder[@]}" AVCodecEncoder AVFormatWriter &
 jobs+=($!)
 # This one includes HardwareVideo.cpp and VideoCheck.cpp.
-link test-media-video AVCodecDecoder DecodedPicture VideoChecksum &
+link test-media-video AVCodecDecoder DecodedPicture HDRColors HDRPicture VideoChecksum &
 jobs+=($!)
 link test-r5-films HardwareVideo &
 jobs+=($!)

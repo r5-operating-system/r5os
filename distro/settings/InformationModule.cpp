@@ -7,7 +7,6 @@
 
 
 
-#include "GraphicsCardName.h"
 #include "HostName.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
@@ -341,8 +340,9 @@ storage_numbers(BString& name, uint64& capacity, uint64& used)
 static BString
 graphics_name()
 {
-	BString name = graphics_card_name();
-	return name.IsEmpty() ? BString(B_TRANSLATE("Unknown")) : name;
+	BString name(B_TRANSLATE("Unknown"));
+	r5_graphics_card_name(&name);
+	return name;
 }
 
 
@@ -359,7 +359,7 @@ graphics_detail()
 	BSensorRoster roster;
 
 	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
-		: B_TRANSLATE("Drawn by the processor (software)");
+		: B_TRANSLATE("Rendered by the processor");
 
 	// GPUs come first in the roster's list.
 	for (int32 i = 0; i < roster.CountSensors(); i++) {

@@ -50,6 +50,7 @@ extern "C" {
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <String.h>
 
+#include "HDRPicture.h"
 #include "HardwareVideo.h"
 // SPDX-SnippetEnd
 
@@ -105,6 +106,8 @@ private:
 			status_t	_SwitchToProcessor(int error);
 			int			_ReceivePicture();
 			int			_CopyFromHardware();
+			void		_ReportVideo();
+			void		_SendVideoReport(int32 width, int32 height);
 			status_t	_SendNextVideoPacket();
 			AVPacket*	_HoldPacket();
 			void		_ForgetHeldPackets(size_t count);
@@ -114,6 +117,9 @@ private:
 			status_t	_ReceiveNextVideoFrame();
 			const AVFrame* _Deinterlace();
 			status_t	_ConvertPicture(const AVFrame* picture,
+							uint8_t* target, int bytesPerRow, int width,
+							int height, AVPixelFormat format);
+			status_t	_ConvertHDRPicture(const AVFrame* picture,
 							uint8_t* target, int bytesPerRow, int width,
 							int height, AVPixelFormat format);
 			status_t	_ReadPicture(decoder_picture_request* request);
@@ -236,6 +242,8 @@ private:
 				bool		shown;
 			};
 
+			HDRPicture			fHDR;
+
 			hardware_video_settings	fHardwareSettings;
 			AVBufferRef*		fHardwareDevice;
 			AVFrame*			fHardwarePicture;
@@ -255,6 +263,13 @@ private:
 			int32				fHardwareErrors;
 									// since the start or the last seek
 			int32				fHardwarePicturesSinceSeek;
+
+			// what the media server tells other programs about this film
+			int32				fReportNumber;
+			int32				fPicturesToReport;
+									// before the first report
+			bigtime_t			fNextReportTime;
+			bool				fReported;
 
 			std::deque<held_packet>	fHeldPackets;
 			size_t				fHeldSize;

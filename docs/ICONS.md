@@ -29,11 +29,11 @@ The devel package lists every library from `HaikuImageGetSystemLibs` and every h
 
 These calls do not open Tracker, and they do not read `libtracker.so`. Tracker’s resource ids are not a public interface. A program that needs an arrow or a home picture calls the function below and passes one of the names.
 
-None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, and the Online accounts icon, the Locale globe with People at the lower left, which get no wrench; owner, 30 Nov and 10 Dec 2026).
+The preferences wrench is not used in R5: Settings took it off its icons on 31 Dec 2026 (owner).
 
 ## Overlays
 
-`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it). `r5_icon_apply_overlay_at(icon, data, size, fraction, corner)` (added 10 Dec 2026) is the same in a chosen corner, `R5_ICON_CORNER_TOP_LEFT`, `_TOP_RIGHT`, `_BOTTOM_LEFT` or `_BOTTOM_RIGHT`: the Settings page Online accounts lays Haiku's People icon (`application/x-vnd.Be-PEPL`) at 0.5 over the lower left of the Locale globe (`application/x-vnd.Haiku-Locale`), with no wrench (owner, 9 Dec 2026).
+`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (such as Haiku's `Overlay_prefs`), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it). `r5_icon_apply_overlay_at(icon, data, size, fraction, corner)` (added 10 Dec 2026) is the same in a chosen corner, `R5_ICON_CORNER_TOP_LEFT`, `_TOP_RIGHT`, `_BOTTOM_LEFT` or `_BOTTOM_RIGHT`: the Settings page Online accounts lays Haiku's People icon (`application/x-vnd.Be-PEPL`) at 0.5 over the lower left of the Locale globe (`application/x-vnd.Haiku-Locale`) (owner, 9 Dec 2026).
 
 ## Thumbnails
 
@@ -121,7 +121,7 @@ Three calls take an icon the program already knows. Each returns a new bitmap of
 - `r5_file_icon_bitmap(path, side)` draws the icon of a file or folder through `BNodeInfo`. This is the public node API.
 - `r5_mime_icon_bitmap(type, side)` draws the icon of a MIME type through `BMimeType`. Example: `"application/x-vnd.Haiku-About"`.
 
-A file or type that has no icon returns `NULL`. The bitmap is not given the preferences wrench.
+A file or type that has no icon returns `NULL`.
 
 ## Buttons
 
@@ -146,7 +146,7 @@ The same height is accepted by:
 
 Each returns `B_OK` when the icon was set. The button is still resized to the square when the pointer is valid, including when the picture itself could not be loaded, so the row does not jump. A `NULL` button or a height below 1 returns `B_BAD_VALUE` and does not resize.
 
-Settings links `libr5icons.so` and calls `r5_button_set_lock()` for the lock, after the plain font is applied, so the height matches Revert and Defaults. The lock, Revert, and Defaults do not get the preferences wrench.
+Settings links `libr5icons.so` and calls `r5_button_set_lock()` for the lock, after the plain font is applied, so the height matches Revert and Defaults.
 
 ## Line glyphs
 
@@ -212,6 +212,15 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
 | `R5_GLYPH_CARD` | 57 | An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026) |
 | `R5_GLYPH_PEOPLE` | 58 | Two people, one in front of the other (Switch user in the Deskbar menu, 18 Dec 2026) |
+| `R5_GLYPH_TV` | 59 | A screen on a foot (a TV in the window "Play on", 30 Dec 2026) |
+| `R5_GLYPH_COMPUTER` | 60 | A laptop ("This computer" in "Play on", 30 Dec 2026) |
+| `R5_GLYPH_SPEAKER` | 61 | A speaker box (a device with sound only in "Play on", 30 Dec 2026) |
+| `R5_GLYPH_PLAY` | 62 | A triangle to the right (play, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_PAUSE` | 63 | Two upright lines (pause, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_PREVIOUS` | 64 | A triangle to the left against a line (the previous song or film, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_NEXT` | 65 | A triangle to the right against a line (the next one, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_FULL_SCREEN` | 66 | Four corners to the outside (full screen, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_LEAVE_FULL_SCREEN` | 67 | Four corners to the middle (leave full screen, MediaPlayer, 31 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
@@ -261,7 +270,7 @@ r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
 
 The level window of `osd_server` (the volume, brightness, microphone and keyboard light keys) shows one icon left of its bar. They are HVIF resources in `distro/rest/src/servers/osd/osd_server.rdef`, named `volume`, `volume-muted`, `brightness`, `brightness-off`, `microphone-on`, `microphone-off` and `keyboard-light-0` to `keyboard-light-2`, drawn with `r5_vector_icon_bitmap()` at the size they are shown.
 
-`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icon is Haiku's round Speaker (`icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon), unchanged, with Haiku's red cross from Speaker Box Muted when muted; `microphone-off` has the same cross, the same size and place (every level icon has one cross); the bar next to it shows how loud, as the bar next to the sun shows how bright (owner, 14 Dec 2026). The others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
+`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icon is Haiku's round Speaker (`distro/rest/src/servers/osd/icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon), unchanged, with Haiku's red cross from Speaker Box Muted when muted; `microphone-off` has the same cross, the same size and place (every level icon has one cross); the bar next to it shows how loud, as the bar next to the sun shows how bright (owner, 14 Dec 2026). The others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
 
 ## Tray symbols
 
@@ -276,7 +285,7 @@ How an item knows the style: Deskbar sets it in its own process with `r5_set_des
 | Volume (desklink) | `R5_GLYPH_VOLUME`, `R5_GLYPH_VOLUME_OFF` when muted |
 | Battery (PowerStatus) | `R5_LEVEL_BATTERY_SYMBOL`, the fill in four steps; the label in the tray colour |
 | Bluetooth | `R5_GLYPH_BLUETOOTH` in the tray colour, faint when off |
-| AirPlay | `R5_GLYPH_AIRPLAY` |
+| Play on (a TV and AirPlay) | `R5_GLYPH_AIRPLAY` |
 | Mail | `R5_GLYPH_MAIL`, `R5_GLYPH_MAIL_NEW` with new mail |
 | ProcessController | its bars, in the tray colour, the empty part a faint tint of it |
 
@@ -359,11 +368,11 @@ Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nv
 
 ## The flat screen and Personalization
 
-The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
+The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
 
-The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
+The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon.
 
-The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`). It gets **no** wrench on the page, the card and the list row, like Online accounts.
+The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`).
 
 `scripts/generate-screen-icons.py` writes them with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
@@ -380,7 +389,7 @@ Five programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/des
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. `scripts/generate-info-icons.py` writes both; `--check` fails when one differs. The mount_server's NVMe board on Haiku's drive lasted until 23 Dec 2026 and is now only part of Disks; see "The servers and daemons".
 
-Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
+Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`. A `project.godot` file is Haiku's empty sheet with that board on it (owner, 1 Jan 2027); the same script writes it into `distro/godot/x-godot-project.rdef`.
 
 ## Installer, CodyCam, Network, RemoteDesktop, DriveSetup, Disks and NetworkStatus
 
@@ -433,6 +442,7 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a serve
 | dns_resolver_server | A signpost |
 | nfs4_idmapper_server | A name card |
 | airplay_server | The AirPlay sign of the Deskbar on a purple board |
+| cast_server | A television (30 Dec 2026) |
 | input_agent | Two keys |
 | osd_server | A volume level; its icons on the screen are not changed |
 | r5_thumbnailer | Four small pictures |
@@ -471,9 +481,9 @@ Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec
 
 ## The Settings application icon
 
-The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. It has no wrench. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
+The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
 
-The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble. The wrench on a page icon is still drawn by Settings when the page is shown.
+The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble.
 
 ## The Writan program icon
 
@@ -499,7 +509,7 @@ Postan, the Mastodon client (`docs/design/mastodon-mockup`, pull request r5os#64
 
 ## The icon set in icons/
 
-The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 143: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
+The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 157: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
 
 ## Standard folder icons
 
@@ -548,6 +558,36 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a soft
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 32): an archive is Haiku's folder with the back in a color of its own, a light front, and the letters of the format on the front, because Tracker opens an archive as a folder. Twelve types have it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. LZ, LHA and XAR have it to match, although they still open in Expander. `scripts/generate-archive-icons.py` writes them into `distro/mime_db`; `--check` compares. The Archives page of Settings shows the ZIP icon. A new archive type gets a line in `FORMATS` of that script.
 
+## Fonts, e-books, old Office files and Recovery
+
+Since 29 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 35). These file types had no icon of their own and showed Haiku's empty sheet, or were not known at all:
+
+| Type | Picture |
+|---|---|
+| TrueType, OpenType and web fonts (`x-font-ttf`, `x-font-otf`, `font-woff`, `font-woff2`) | Haiku's empty sheet with the blue A of FontDemo, which is also on the Fonts folder, and a purple label TTF, OTF or WOFF |
+| E-book (`epub+zip`) | A thick blue book with a red ribbon |
+| DOC, XLS, PPT (`msword`, `vnd.ms-excel`, `vnd.ms-powerpoint`) | Haiku's sheet of DOCX, XLSX and PPTX, with a label in place of the flag |
+
+Recovery is Haiku's drive with a green arrow back. `scripts/generate-file-type-icons.py` writes them into `distro/mime_db` and `Recovery.rdef`; `--check` compares.
+
+`x-font-otf`, `font-woff2` and `epub+zip` are new types of R5. R5 looks at the contents of a file before its name, so two rules matter: an EPUB is known before ZIP, and DOC, XLS and PPT, which start with the same eight bytes, each look at their own first sector. An old Office file without that mark is known by its extension. Before, all of them were Word documents.
+
+## Settings pages with an icon of their own
+
+Since 31 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 36). Theme and Fonts both had the glasses of Haiku's Appearance, Connections and Discovery the icon of the Network category, and Game controllers that of Devices.
+
+| Page | Picture | In `distro/settings/page_icons.inc` |
+|---|---|---|
+| Theme | A window with a yellow tab, half light and half dark | `kThemeIcon` |
+| Fonts | The blue A of Haiku's FontDemo | `kFontsIcon` |
+| Connections | A network switch with two cables | `kConnectionsIcon` |
+| Discovery | A radar with the devices it found | `kDiscoveryIcon` |
+| Game controllers | A light controller | `kGameControllersIcon` |
+| Information | The processor of CPU Info; it was the pebble, as About R5 | `kInformationIcon` |
+| System (the category) | The motherboard of Device Manager; it was the screen, as Display | `kSystemIcon` |
+
+The last two came when the wrench went, which was all that told them apart; they are copies in Settings because the minimum image does not have those two programs. `module_page_icon()` and `kCategories` in `SettingsWindow.cpp` use them. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
+
 ## Document icons
 
 Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5 document icon. A new document type that R5 gives its own icon uses the same look.
@@ -555,8 +595,8 @@ Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5
 - The sheet is Haiku's own PDF document icon (`src/data/mime_db/application/pdf`, MIT) with its PDF flag left out; the rest of its shapes are unchanged.
 - A level label at the lower right names the format in white capitals on one colour.
 - At 16 and 22 pixels only the colour of the label shows, without letters.
-- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`, PDF red `#D63A2F` (the label on a PDF thumbnail; the PDF file icon stays Haiku's own). A new format takes a colour that is not in this list yet, and gets a line here.
+- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`, DOC blue as DOCX, XLS green `#18843E`, PPT orange `#E27014`, fonts purple `#963EAA`, PDF red `#D63A2F` (the label on a PDF thumbnail; the PDF file icon stays Haiku's own). A new format takes a colour that is not in this list yet, and gets a line here.
 
 The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Unlike the rest of `distro/artwork/`, these files are MIT: Haiku's MIT icon with an R5 label (`docs/LICENSING.md`).
 
-These are document icons, not the line glyphs above, and they do not get the preferences wrench.
+These are document icons, not the line glyphs above.

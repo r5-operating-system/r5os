@@ -53,8 +53,7 @@
 
 		<p>Every call here takes its picture from a public source, whether that is an HVIF buffer, a file's
 		icon or a MIME type's icon. Do not open Tracker's private resources or read
-		<code class="inline">libtracker.so</code> to draw an icon. None of these calls adds the preferences
-		wrench that Settings draws on its own icons.</p>
+		<code class="inline">libtracker.so</code> to draw an icon.</p>
 
 		<!-- bitmaps -->
 		<section class="entry" id="icon-bitmaps">
@@ -198,8 +197,7 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type, float button
 
 		<section class="entry" id="r5_icon_apply_overlay">
 			<div class="entry-header"><h2>r5_icon_apply_overlay</h2><span class="kind">function</span></div>
-			<p>Lays an icon over the lower right of another icon, the way Haiku puts the wrench on a preferences
-			icon. Use it to mark one item among others, such as the default printer.</p>
+			<p>Lays an icon over the lower right of another icon. Use it to mark one item among others, such as the default printer.</p>
 			<div class="member"><div class="sig">status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction);</div>
 				<p><code class="inline">data</code> is an HVIF icon. It is drawn at <code class="inline">fraction</code>
 				of the icon's side and blended into <code class="inline">icon</code> with its alpha. An overlay that
@@ -361,6 +359,16 @@ BBitmap* picture = r5_file_thumbnail_bitmap(path, 64);
 				<tr><td><code>R5_GLYPH_PENCIL</code></td><td>55</td><td>A pencil on the slant, point at the lower left (notes in Sudoku, 15 Dec 2026)</td></tr>
 				<tr><td><code>R5_GLYPH_LIGHT_BULB</code></td><td>56</td><td>A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026)</td></tr>
 				<tr><td><code>R5_GLYPH_CARD</code></td><td>57</td><td>An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_PEOPLE</code></td><td>58</td><td>Two people, one in front of the other (Switch user, 18 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_TV</code></td><td>59</td><td>A screen on a foot (a TV in &ldquo;Play on&rdquo;, 30 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_COMPUTER</code></td><td>60</td><td>A laptop (this computer in &ldquo;Play on&rdquo;, 30 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_SPEAKER</code></td><td>61</td><td>A speaker box (a device with sound only in &ldquo;Play on&rdquo;, 30 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_PLAY</code></td><td>62</td><td>A triangle to the right (play, 31 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_PAUSE</code></td><td>63</td><td>Two upright lines (pause, 31 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_PREVIOUS</code></td><td>64</td><td>A triangle to the left against a line (the previous song or film, 31 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_NEXT</code></td><td>65</td><td>A triangle to the right against a line (the next one, 31 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_FULL_SCREEN</code></td><td>66</td><td>Four corners to the outside (full screen, 31 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_LEAVE_FULL_SCREEN</code></td><td>67</td><td>Four corners to the middle (leave full screen, 31 Dec 2026)</td></tr>
 			</table>
 
 			<div class="member">

@@ -3,7 +3,9 @@
 
 # Virtualization: fixes from RenkuOS that R5 can take over (design, 20 Dec 2026)
 
-Desk research only. No code is ported until the owner says yes. Every claim names its source; where
+**Carried out** in #5720 (20 Dec 2026, `docs/changelog/2026-W51.md`); kept for the sources and licences.
+
+Desk research. Every claim names its source; where
 something was not checked it says "not yet known".
 
 ## 1. What RenkuOS issue #1706 is
@@ -29,7 +31,7 @@ into RenkuOS `main`** between 11 and 17 Dec 2026 that R5 does not have. They are
 
 ## 2. What R5 has today
 
-Source: `git ls-files` and `git show HEAD:` on `main` at `9e54dccd99`, compared file by file with
+Source: `git ls-files` and `git show HEAD:` on `main` at `02894e6ef0`, compared file by file with
 RenkuOS `main` at `5e6e94a9`.
 
 - R5 ships the NVMM driver: `nvmm@x86_64` in `distro/desktop/build/jam/packages/Haiku` line 243.
@@ -149,6 +151,6 @@ alone; it can ride on the next planned stick of each machine (memory rule "stick
 - RenkuOS/Source issue #1706 and PRs #1617, #1684, #1707, #1708, #1709 (`gh issue view`,
   `gh pr view`, 20 Dec 2026).
 - RenkuOS/Source `main` at `5e6e94a9`, NVMM history (`git log` of the driver, 11 to 17 Dec 2026).
-- R5 `main` at `9e54dccd99`: `haiku/src/add-ons/kernel/drivers/nvmm`, `distro/rest/.../nvmm_haiku.cpp`,
+- R5 `main` at `02894e6ef0`: `haiku/src/add-ons/kernel/drivers/nvmm`, `distro/rest/.../nvmm_haiku.cpp`,
   `distro/kernel/headers/private/kernel/vm/VMAddressSpace.h`, `distro/kernel/src/system/kernel/smp.cpp`,
   `THIRD_PARTY_NOTICES.md`, `tracker/bugfix-queue.tsv`.

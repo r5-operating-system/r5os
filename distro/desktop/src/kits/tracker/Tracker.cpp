@@ -802,7 +802,10 @@ TTracker::MessageReceived(BMessage* message)
 				if (window == NULL || window == closing
 					|| window->TargetModel() == NULL)
 					continue;
-				shown = window->TargetModel()->NodeRef()->device == device;
+				node_ref windowNode;
+				entry_ref windowRef;
+				window->PoseView()->GetTarget(&windowNode, &windowRef);
+				shown = windowNode.device == device;
 			}
 			if (!shown)
 				ReleaseArchiveVolume(device);
@@ -817,6 +820,24 @@ TTracker::MessageReceived(BMessage* message)
 		case kSelect:
 			SelectRefs(message);
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kSelectChildSoon:
+		{
+			entry_ref parent;
+			const node_ref* child;
+			ssize_t size;
+			if (message->FindRef("parent", &parent) == B_OK
+				&& message->FindData("child", B_RAW_TYPE,
+					(const void**)&child, &size) == B_OK
+				&& size == (ssize_t)sizeof(node_ref)) {
+				SelectChildInParentSoon(&parent, child);
+			}
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case kCloseWindowAndChildren:
 		{
@@ -1944,16 +1965,22 @@ TTracker::CloseWindowAndChildren(const node_ref* node)
 			fWindowList.ItemAt(index));
 		if (window && window->TargetModel()) {
 			BEntry wind_entry;
-			wind_entry.SetTo(window->TargetModel()->EntryRef());
-
-			if ((*window->TargetModel()->NodeRef() == *node)
-				|| dir.Contains(&wind_entry)) {
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			node_ref windowNode;
+			entry_ref windowRef;
+			window->PoseView()->GetTarget(&windowNode, &windowRef);
+			wind_entry.SetTo(&windowRef);
+			const bool inside = windowNode == *node
+				|| dir.Contains(&wind_entry);
+			if (inside) {
 				// ToDo:
 				// get rid of the Remove here, BContainerWindow::Quit does it
 				fWindowList.RemoveItemAt(index);
 				closeList.AddItem(window);
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -2162,10 +2189,21 @@ TTracker::SelectPoseAtLocationInParent(node_ref parent, BPoint pointInPose)
 {
 	AutoLock<WindowList> lock(&fWindowList);
 	BContainerWindow* parentWindow = FindContainerWindow(&parent);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// This runs with the lock of the task loop held, and a window that
+	// starts a task waits for that lock, for example a query's. So a task
+	// never waits for a window: when it is busy, the task runs again later.
 	if (parentWindow != NULL) {
-		AutoLock<BWindow> lock(parentWindow);
+		if (parentWindow->LockWithTimeout(0) != B_OK) {
+			SelectPoseAtLocationSoon(parent, pointInPose);
+			return;
+		}
 		parentWindow->PoseView()->SelectPoseAtLocation(pointInPose);
+		parentWindow->Unlock();
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -2189,11 +2227,17 @@ TTracker::CloseParentWaitingForChild(const entry_ref* child,
 		resolvedChild = *child;
 
 	BContainerWindow* window = FindContainerWindow(&resolvedChild);
-	if (window != NULL) {
-		AutoLock<BWindow> lock(window);
-		if (!window->IsHidden())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not a wait, see SelectPoseAtLocationInParent()
+	if (window != NULL && window->LockWithTimeout(0) == B_OK) {
+		bool hidden = window->IsHidden();
+		window->Unlock();
+		if (!hidden)
 			return CloseParentWindowCommon(parentWindow);
 	}
+// SPDX-SnippetEnd
 
 	return false;
 }
@@ -2249,18 +2293,22 @@ TTracker::SelectChildInParent(const entry_ref* parent, const node_ref* child)
 		return false;
 	}
 
-	AutoLock<BWindow> windowLock(window);
-	if (windowLock.IsLocked()) {
-		BPoseView* view = window->PoseView();
-		int32 index;
-		BPose* pose = view->FindPose(child, &index);
-		if (pose != NULL) {
-			view->SelectPose(pose, index);
-			return true;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not a wait, see SelectPoseAtLocationInParent()
+	if (window->LockWithTimeout(0) != B_OK)
+		return false;
 
-	return false;
+	BPoseView* view = window->PoseView();
+	int32 index;
+	BPose* pose = view->FindPose(child, &index);
+	if (pose != NULL)
+		view->SelectPose(pose, index);
+	window->Unlock();
+
+	return pose != NULL;
+// SPDX-SnippetEnd
 }
 
 
