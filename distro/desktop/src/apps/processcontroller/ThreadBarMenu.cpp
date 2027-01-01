@@ -127,6 +127,13 @@ ThreadBarMenu::Update()
 	for (k = 0; (item = (ThreadBarMenuItem*) ItemAt(k)) != NULL; k++) {
 		item->BarUpdate();
 		item->DrawBar(false);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// not while its own menu is open, see TeamBarMenu::Pulse()
+		if (item->fKernel < 0 && item->Submenu()->Window() != NULL)
+			item->fKernel = item->fUser = 0;
+		// SPDX-SnippetEnd
 		if (item->fKernel < 0) {
 			if (del < 0)
 				del = k;

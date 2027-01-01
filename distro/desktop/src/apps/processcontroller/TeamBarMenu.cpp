@@ -75,6 +75,14 @@ TeamBarMenu::Pulse()
 	double total = 0;
 	for (k = 1; (item = (TeamBarMenuItem*)ItemAt(k)) != NULL; k++) {
 		item->BarUpdate();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The item of a team that is gone stays as long as its menu is open: the
+		// thread that follows the mouse is still in there.
+		if (item->fKernel < 0 && item->Submenu()->Window() != NULL)
+			item->fKernel = item->fUser = 0;
+		// SPDX-SnippetEnd
 		if (item->fKernel < 0) {
 			if (lastRecycle == fRecycleCount) {
 				fRecycleCount += EXTRA;
@@ -101,6 +109,20 @@ TeamBarMenu::Pulse()
 		int	j = 0;
 		while (j < fTeamCount && infos.team_info.team != fTeamList[j])
 			j++;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (j == fTeamCount) {
+			team_id* list = (team_id*)realloc(fTeamList,
+				sizeof(team_id) * (fTeamCount + EXTRA));
+			if (list == NULL)
+				break;
+			fTeamList = list;
+			fTeamCount += EXTRA;
+			for (int i = j; i < fTeamCount; i++)
+				fTeamList[i] = -1;
+		}
+		// SPDX-SnippetEnd
 		if (infos.team_info.team != fTeamList[j]) {
 			// new team
 			team_info info;
