@@ -10,6 +10,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <math.h>
 #include <string.h>
 #include <syslog.h>
 
@@ -56,6 +57,11 @@ using BGraphicsKit::BVideoPicture;
 // How long the HDR label shows after a film started.
 static const bigtime_t kHDRLabelTime = 4000000;
 
+// In full screen the controls go this long after the last move of the mouse,
+// and after the longer time also when the mouse lies on them.
+static const bigtime_t kHide = 3000000;
+static const bigtime_t kHideAlways = 6000000;
+
 
 /*!	Whether the graphics card may show the video (docs/FFMPEG.md, "Show video
 	on the graphics card"). It is off until it worked on a real card. The file
@@ -96,7 +102,8 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 	fIsFullscreen(false),
 	fFullscreenControlsVisible(false),
 	fFirstPulseAfterFullscreen(false),
-	fSendHideCounter(0),
+	fHideStep(0),
+	fLastWake(0),
 	fLastMouseMove(system_time()),
 
 	fSubtitleBitmap(new SubtitleBitmap),
@@ -217,54 +224,85 @@ VideoView::MessageReceived(BMessage* message)
 /*!
 	Disables the screen saver, and hides the full screen controls.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::Pulse()
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	_UpdateHDRLabel();
-	// SPDX-SnippetEnd
 
 	if (!fIsFullscreen || !fIsPlaying)
 		return;
 
-	bigtime_t now = system_time();
-	if (now - fLastMouseMove > 1500000) {
-		fLastMouseMove = now;
-		BPoint where;
-		uint32 buttons;
-		GetMouse(&where, &buttons, false);
-		if (buttons == 0) {
-			// Hide the full screen controls (and the mouse pointer)
-			// after a while
-			if (fFullscreenControlsVisible || fFirstPulseAfterFullscreen) {
-				if (fSendHideCounter == 0 || fSendHideCounter == 3) {
-					// Send after 1.5s and after 4.5s
-					BMessage message(M_HIDE_FULL_SCREEN_CONTROLS);
-					message.AddPoint("where", where);
-					if (fSendHideCounter > 0)
-						message.AddBool("force", true);
-					Window()->PostMessage(&message, Window());
-				}
-				fSendHideCounter++;
-				fFirstPulseAfterFullscreen = false;
-			}
+	// The bar with the controls is a window of its own, so this view does not
+	// hear of the mouse there.
+	BPoint where;
+	uint32 buttons;
+	if (get_mouse(&where, &buttons) != B_OK)
+		return;
+	_MouseAt(where);
 
-			// Take care of disabling the screen saver
-			ConvertToScreen(&where);
-			set_mouse_position((int32)where.x, (int32)where.y);
+	const bigtime_t now = system_time();
+	if (buttons != 0) {
+		_RestartHiding();
+		return;
+	}
+
+	// Hide the full screen controls (and the mouse pointer) after a while
+	if (fFullscreenControlsVisible || fFirstPulseAfterFullscreen) {
+		const bigtime_t still = now - fLastMouseMove;
+		const uint8 step = still >= kHideAlways ? 2 : still >= kHide ? 1 : 0;
+		if (step > fHideStep) {
+			fHideStep = step;
+			BMessage message(M_HIDE_FULL_SCREEN_CONTROLS);
+			if (step == 2)
+				message.AddBool("force", true);
+			Window()->PostMessage(&message, Window());
+			fFirstPulseAfterFullscreen = false;
 		}
 	}
+
+	// Take care of disabling the screen saver
+	if (now - max_c(fLastMouseMove, fLastWake) > 1500000) {
+		fLastWake = now;
+		set_mouse_position((int32)where.x, (int32)where.y);
+	}
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::MouseMoved(BPoint where, uint32 transit,
 	const BMessage* dragMessage)
 {
-	fLastMouseMove = system_time();
+	_MouseAt(ConvertToScreen(where));
 }
+
+
+/*!	Pulse() puts the mouse on a whole number, and that comes back here as a
+	move. Less than one pixel is nobody's hand.
+*/
+void
+VideoView::_MouseAt(BPoint place)
+{
+	if (fabsf(place.x - fLastPlace.x) < 1 && fabsf(place.y - fLastPlace.y) < 1)
+		return;
+	fLastPlace = place;
+	_RestartHiding();
+}
+
+
+void
+VideoView::_RestartHiding()
+{
+	fLastMouseMove = system_time();
+	fHideStep = 0;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -498,22 +536,29 @@ VideoView::DisableOverlay()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 VideoView::SetPlaying(bool playing)
 {
+	// While it was paused the controls stayed, however long that was.
+	if (playing && !fIsPlaying)
+		_RestartHiding();
 	fIsPlaying = playing;
 }
+// SPDX-SnippetEnd
 
 
 void
 VideoView::SetFullscreen(bool fullScreen)
 {
 	fIsFullscreen = fullScreen;
-	fSendHideCounter = 0;
 	fFirstPulseAfterFullscreen = true;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	_RestartHiding();
 	_UpdateHDRLabel();
 	// SPDX-SnippetEnd
 }
@@ -523,10 +568,10 @@ void
 VideoView::SetFullscreenControlsVisible(bool visible)
 {
 	fFullscreenControlsVisible = visible;
-	fSendHideCounter = 0;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	_RestartHiding();
 	_UpdateHDRLabel();
 	// SPDX-SnippetEnd
 }

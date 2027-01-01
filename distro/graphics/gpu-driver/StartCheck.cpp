@@ -32,11 +32,14 @@ remove_file(const char* path)
 // #pragma mark -
 
 
-StartCheck::StartCheck(const char* driver, const char* folder,
+StartCheck::StartCheck(const char* driver, const char* folder, uint16 vendor,
+	uint16 device,
 	const char* const* firmware, int32 firmwareCount, const char* maker,
-	const char* version, int64 boot)
+	const char* version, int64 boot, const char* next)
 	:
 	fDriver(driver),
+	fVendor(vendor),
+	fDevice(device),
 	fFirmware(firmware),
 	fFirmwareCount(firmwareCount),
 	fMaker(maker),
@@ -59,6 +62,9 @@ StartCheck::StartCheck(const char* driver, const char* folder,
 {
 	snprintf(fTryFile, sizeof(fTryFile), "%s%s_start_try", folder, driver);
 	snprintf(fOffFile, sizeof(fOffFile), "%s%s_screen_start", folder, driver);
+	fNextFile[0] = '\0';
+	if (next != NULL)
+		snprintf(fNextFile, sizeof(fNextFile), "%s%s_start_try", folder, next);
 	fText[0] = '\0';
 }
 
@@ -67,7 +73,8 @@ status_t
 StartCheck::Begin(bool once)
 {
 	static_assert(sizeof(fText) == R5_START_MARK_SIZE, "one size for a mark");
-	r5_start_mark_text(fText, fVersion, fFirmware, fFirmwareCount, fMaker);
+	r5_start_mark_text(fText, fVersion, fVendor, fDevice, fFirmware, fFirmwareCount,
+		fMaker);
 
 	int64 boot = 0;
 	char why[128];
@@ -102,6 +109,8 @@ StartCheck::Begin(bool once)
 		remove_file(fOffFile);
 		return status;
 	}
+	if (fLastTry)
+		_CountForNext(true);
 	fBegan = true;
 	return B_OK;
 }
@@ -121,6 +130,8 @@ StartCheck::NothingTouched()
 {
 	if (!fBegan)
 		return;
+	if (fLastTry)
+		_CountForNext(false);
 	if (fOnce) {
 		remove_file(fTryFile);
 		fBegan = false;
@@ -148,12 +159,16 @@ StartCheck::Link(bool works)
 	fNoLink = !works;
 	if (!works) {
 		_Off("the built-in panel does not receive the signal");
+		if (fLastTry && !fWrong && !fHangs)
+			_CountForNext(false);
 		return;
 	}
 	dprintf("%s: start check: the built-in panel receives the signal now\n", fDriver);
 	if (fWrong)
 		return;
-	if (!fLastTry && !fOnce)
+	if (fLastTry)
+		_CountForNext(true);
+	else if (!fOnce)
 		remove_file(fOffFile);
 	_NoteReason(NULL);
 }
@@ -218,8 +233,11 @@ StartCheck::CardHangs()
 	fHangs = true;
 	dprintf("%s: start check: the card did not finish the test picture. The "
 		"processor renders until the next start\n", fDriver);
-	if (fBegan)
+	if (fBegan) {
 		_NoteReason("the card did not finish the test picture");
+		if (fLastTry)
+			_CountForNext(true);
+	}
 }
 
 
@@ -311,6 +329,8 @@ void
 StartCheck::_Pass(const char* why)
 {
 	status_t status = remove_file(fTryFile);
+	if (fLastTry)
+		_CountForNext(false);
 	// Always both, or a good card stays off.
 	status_t offStatus = fOnce ? B_OK : remove_file(fOffFile);
 	if (status == B_OK)
@@ -342,6 +362,23 @@ void
 StartCheck::_NoteReason(const char* why)
 {
 	_WriteTry(why);
+}
+
+
+/*!	In the file of the next driver this start is the one before its own. */
+void
+StartCheck::_CountForNext(bool count)
+{
+	if (fNextFile[0] == '\0')
+		return;
+	if (!count) {
+		remove_file(fNextFile);
+		return;
+	}
+	char text[R5_START_MARK_SIZE + 192];
+	snprintf(text, sizeof(text), "%s%s%" B_PRId64 "\n%sthe screens with the same core "
+		"failed twice\n", fText, kBoot, fBoot, kWhy);
+	r5_start_mark_write(fNextFile, text);
 }
 
 

@@ -18,9 +18,6 @@ resource app_version {
 	long_info = "R5 Settings. Existing preference programs stay separate."
 };
 
-// Unmodified Haiku MIT icon (data/artwork/icons/Overlay_prefs).
-resource(1, "prefs-overlay") #'VICN' import "overlay-prefs.hvif";
-
 // The application icon is the blue gear.
 // One gear standing upright on Haiku's floor axes, R5 blue, no wrench
 // (owner, 19 Dec 2026). Written by scripts/generate-settings-icon.py;

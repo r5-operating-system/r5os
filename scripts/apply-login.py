@@ -82,6 +82,7 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
+        "MachineFiles.h",
         "MimeDatabaseConversion.cpp",
         "MimeDatabaseConversion.h",
         "ShippedIcons.h",

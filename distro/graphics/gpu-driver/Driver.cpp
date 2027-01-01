@@ -6,9 +6,10 @@
 
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
 	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
-	the cards of r5_gpu_maker.h that say so. "gpu false" turns it off
-	everywhere. The engines for video stay off until they also say "gpu_maker_video
-	true", and after a start with them that did not end well (VideoStart.h).
+	the cards that r5_gpu_maker.h says. "gpu false" turns it off
+	everywhere. That file also says for which cards the engines for video are on;
+	"gpu_maker_video" decides otherwise. They stay off after a start with them that did
+	not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
 	firmware is gone once it starts. "gpu_maker_screen false" leaves the screens alone.
@@ -34,7 +35,6 @@
 #include <driver_settings.h>
 #include <KernelExport.h>
 #include <ksystem_info.h>
-#include <safemode.h>
 
 #include <r5_gpu_maker.h>
 #include <r5_shutdown.h>
@@ -59,6 +59,10 @@ using R5Shell::File;
 
 
 int32 api_version = B_CUR_DRIVER_API_VERSION;
+// For the kernel (legacy_drivers.cpp): an update in a running system does not put the
+// new file in the place of this one. It is for the kernel that comes with it, and
+// IntelScreen.cpp takes the card once in each start.
+int32 r5_driver_stays = 1;
 
 static gpu_driver_card sFound;
 static r5_core_card* sCore;
@@ -101,52 +105,6 @@ static char sVideoMark[B_PATH_NAME_LENGTH];
 // #pragma mark - settings
 
 
-/*!	The person asked for the simplest picture there is.
-*/
-static bool
-is_safe_mode()
-{
-	return get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
-		|| get_safemode_boolean(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE, false);
-}
-
-
-/*!	What the settings say about the core.
-*/
-enum Choice {
-	kOff,
-	kOn,
-	kByCard		// nothing: r5_gpu_maker.h knows
-};
-
-
-static Choice
-read_choice()
-{
-	if (is_safe_mode())
-		return kOff;
-	void* settings = load_driver_settings(kMaker.name);
-	if (settings == NULL)
-		return kByCard;
-	Choice choice = kByCard;
-	if (!get_driver_boolean_parameter(settings, "gpu", true, true))
-		choice = kOff;
-	else if (get_driver_boolean_parameter(settings, "gpu_maker_core", false, false))
-		choice = kOn;
-	unload_driver_settings(settings);
-	return choice;
-}
-
-
-static bool
-is_wanted()
-{
-	Choice choice = read_choice();
-	return choice == kOn
-		|| (choice == kByCard && gpu_driver_has_default_card());
-}
-
-
 static void
 read_settings(R5Shell::Settings& settings)
 {
@@ -164,7 +122,7 @@ read_settings(R5Shell::Settings& settings)
 	sScreenOnce = get_driver_boolean_parameter(handle, "gpu_maker_screen_once",
 		false, false);
 	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
-		"gpu_maker_screen", true, false);
+		"gpu_maker_screen", true, true);
 	sPointer = get_driver_boolean_parameter(handle, "hardware_cursor", true,
 		true);
 #ifdef R5_SCREEN_TEST
@@ -205,7 +163,7 @@ keep_result_thread(void* _status)
 }
 
 
-/*!	Settings, Display says from this why the processor draws.
+/*!	Settings, Display says from this why the processor renders.
 */
 static void
 keep_result(status_t status)
@@ -324,8 +282,8 @@ start_thread(void* /*data*/)
 
 	snprintf(sVideoMark, sizeof(sVideoMark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.marks);
-	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
-		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
+	VideoStart videoStart(kMaker.name, sVideoMark, sFound.vendor, sFound.device,
+		kFolders, B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
 	lx_haiku_stack_fill();
 	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);
@@ -575,11 +533,14 @@ start_card()
 status_t
 init_hardware()
 {
-	if (is_wanted())
+	if (gpu_driver_is_wanted())
 		return B_OK;
-	// what an earlier start left says nothing any more
-	keep_result(B_OK);
-	if (!is_safe_mode())
+	// What an earlier start left says nothing any more. An add-on with marks of its own
+	// is the second one for the card (intel_gpu_screen), and the first one, which gets
+	// the card then, has this file.
+	if (strcmp(kMaker.marks, kMaker.name) == 0)
+		keep_result(B_OK);
+	if (!gpu_driver_is_safe_mode())
 		start_watch_forget();
 	return B_NOT_ALLOWED;
 }
@@ -591,7 +552,7 @@ init_driver()
 	status_t status = kMaker.take(&sFound);
 	if (status == GPU_DRIVER_NOT_ITS_TURN)
 		return B_NOT_ALLOWED;
-	if (status == B_OK && read_choice() != kOn
+	if (status == B_OK && gpu_driver_read_choice() != GPU_DRIVER_ON
 		&& !r5_gpu_maker_is_default(sFound.vendor, sFound.device)) {
 		// another card of this computer is the one that is on
 		kMaker.give_back();
@@ -651,7 +612,7 @@ init_driver()
 #endif
 	sDevices[count] = NULL;
 	if (sDraws) {
-		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
+		dprintf("%s: the maker's core renders on %04x:%04x, /dev/%s\n",
 			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
 	} else {
 		dprintf("%s: the engines of %04x:%04x do not run, programs render in "

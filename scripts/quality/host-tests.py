@@ -194,7 +194,11 @@ HOST_TESTS = [
         "haiku/headers/private/graphics",
         "haiku/headers/os/add-ons/graphics",
         "haiku/headers/os/interface",
-        "haiku/headers/os/drivers"]),
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
+    ("scripts/test-fat-vcache.cpp", [
+        "scripts/fat-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-launch-job.cpp", [
         "scripts/launch-job-host",
         "haiku/src/servers/launch"]),
@@ -226,9 +230,33 @@ HOST_TESTS = [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
+    ("scripts/test-gpu-maker.cpp", [
+        "scripts/start-host",
+        "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-intel-one-driver.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/linux-layer/i915",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
+    ("scripts/test-gpu-second-card.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/gpu-shell",
+        "distro/graphics/headers/private/r5gpu",
+        "haiku/headers/os/drivers",
+        "haiku/headers/private/kernel"]),
     ("scripts/test-gpu-start-check.cpp", [
         "scripts/start-host",
         "distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-r5-mode-list.cpp", [
+        "scripts/start-host",
+        "distro/display/lib"]),
+    ("scripts/test-r5-screens.cpp", [
+        "scripts/screens-host",
+        "distro/display/lib",
+        "distro/graphics/headers/private/graphics"]),
     ("scripts/test-start-picture.cpp", ["distro/apps/vulkanteapot"]),
     ("scripts/test-r5-late-picture.cpp", ["distro/mesa/wsi"]),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
@@ -253,7 +281,7 @@ HOST_TESTS = [
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
-    ("scripts/test-tls-generation.cpp", [
+    ("scripts/test-tls-blocks.cpp", [
         "scripts/tls-host",
         "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),

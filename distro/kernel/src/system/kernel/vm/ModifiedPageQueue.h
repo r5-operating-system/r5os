@@ -30,6 +30,11 @@ public:
 			void				AddFailedPages(int32 count)
 									{ atomic_add(&fFailedPages, count); }
 			bool				HasTooManyFailedPages();
+
+			void				SetIsDiskImage()
+									{ fIsDiskImage = true; }
+									// before it gets pages, see
+									// PageWriteQuota::GlobalShare()
 	// SPDX-SnippetEnd
 
 			bool				IsOverQuota(page_num_t additionalPages = 0);
@@ -50,6 +55,7 @@ private:
 	// SPDX-License-Identifier: MIT
 			int32				fFailedPages = 0;
 									// pages in here with write_failed set
+			bool				fIsDiskImage = false;
 	// SPDX-SnippetEnd
 
 private:

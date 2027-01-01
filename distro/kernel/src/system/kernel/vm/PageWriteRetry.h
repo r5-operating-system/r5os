@@ -202,13 +202,26 @@ public:
 	static const bigtime_t kLocal = 3 * 1000 * 1000;
 	static const bigtime_t kGlobal = 5 * 1000 * 1000;
 		// target maximum time needed to write out all modified pages, in one
-		// queue and in all queues
+		// queue and in all queues that count for the others
+
+	/*!	What a queue adds to the time of all queues.
+		The queue of a disk image adds nothing. Its pages are written to a file
+		on another disk, and that write waits for the quota as well. It would
+		wait for the pages it has to write itself, or keep a lock of that disk
+		that their writer needs. So who writes to an image waits for the image
+		and for the disks, and who writes to a disk never waits for an image.
+	*/
+	static bigtime_t GlobalShare(uint64 writablePages,
+		bigtime_t averageDuration, bool isDiskImage)
+	{
+		return isDiskImage ? 0 : (bigtime_t)(writablePages * averageDuration);
+	}
 
 	/*!	\param writablePages The modified pages of the queue, without those
 			whose write failed.
 		\param averageDuration What writing one page of it takes.
 		\param additionalPages The pages a program wants to add.
-		\param globalDuration What writing the pages of all queues takes.
+		\param globalDuration The GlobalShare() of all queues.
 	*/
 	static bool IsOver(uint64 writablePages, bigtime_t averageDuration,
 		uint64 additionalPages, bigtime_t globalDuration)

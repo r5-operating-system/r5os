@@ -408,6 +408,16 @@ fs_read_vnode(fs_volume* _volume, ino_t vnodeID, fs_vnode* _node,
 	if ((newNode->flags & ISO_IS_DIR) == 0) {
 		newNode->cache = file_cache_create(volume->id, vnodeID,
 			newNode->dataLen[FS_DATA_FORMAT]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (newNode->cache == NULL) {
+			free(newNode->name);
+			free(newNode->attr.slName);
+			free(newNode);
+			return B_NO_MEMORY;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;

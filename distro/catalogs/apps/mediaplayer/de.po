@@ -174,11 +174,6 @@ msgctxt "MediaPlayer-SettingsWindow"
 msgid "Medium"
 msgstr "Mittel"
 
-#, fuzzy
-msgctxt "MediaPlayer-PlayOn"
-msgid "Play on"
-msgstr "Abspielen auf"
-
 msgctxt "MediaPlayer-SettingsWindow"
 msgid "Play mode"
 msgstr "Wiedergabe"
@@ -372,7 +367,6 @@ msgstr "unbekanntes Format"
 
 #. The '×' is the Unicode multiplication sign U+00D7
 #, fuzzy
-#| msgid "%lu × %lu"
 msgctxt "MediaPlayer-InfoWin"
 msgid "%u × %u"
 msgstr "%lu × %lu"
@@ -531,11 +525,6 @@ msgstr "Wiedergabe auf %device%"
 msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr "Einstellungen …"
-
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr "min"
 
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
@@ -708,11 +697,66 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr "400% Zoom"
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr "h"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr "OK"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Previous"
+msgstr "Zurück"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Next"
+msgstr "Weiter"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Rewind"
+msgstr "Zurückspulen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Forward"
+msgstr "Vorspulen"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play"
+msgstr "Wiedergabe"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Stop"
+msgstr "Stopp"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Full screen"
+msgstr "Vollbild"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Leave full screen"
+msgstr "Vollbild beenden"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Mute"
+msgstr "Ton aus"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Unmute"
+msgstr "Ton ein"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play on"
+msgstr "Abspielen auf"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Show peak meter"
+msgstr "Pegelanzeige einblenden"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "HDR, shown as an ordinary picture"
+msgstr "HDR, als normales Bild angezeigt"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"

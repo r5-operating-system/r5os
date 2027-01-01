@@ -27,6 +27,8 @@
 #include <edid.h>
 
 #include "AccelerantBuffer.h"
+#include "HDRScreen.h"
+#include "compose_period.h"
 #include <r5_monitor_key.h>
 #include "MallocBuffer.h"
 
@@ -94,6 +96,14 @@ r5_multi_screen_enabled()
 		true);
 	unload_driver_settings(handle);
 	return enabled;
+}
+
+
+bool
+r5_screen_hdr_stored(const char* key)
+{
+	char value[8];
+	return r5_settings_line("screen_hdr", key, value, sizeof(value));
 }
 
 
@@ -202,11 +212,15 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fHardware(false),
 	fIndex(0),
 	fGetOutput(NULL),
+	fGetHDR(NULL),
 	fSetOutputMode(NULL),
+	fSetHDR(NULL),
+	fSetHDRWhite(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
 	fLastGeneration(0),
 	fSettingsTime(0),
+	fPlace(),
 	fHardwareFront(NULL),
 	fRetiredFront(NULL),
 	fActive(false),
@@ -251,11 +265,15 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fHardware(true),
 	fIndex(index),
 	fGetOutput(NULL),
+	fGetHDR(NULL),
 	fSetOutputMode(NULL),
+	fSetHDR(NULL),
+	fSetHDRWhite(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
 	fLastGeneration(0),
 	fSettingsTime(0),
+	fPlace(),
 	fHardwareFront(NULL),
 	fRetiredFront(NULL),
 	fActive(false),
@@ -272,6 +290,12 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 		fFlip = (r5_display_flip_hook)main->R5AccelerantHook(R5_DISPLAY_FLIP);
 		fFlipPending = (r5_display_flip_pending_hook)main->R5AccelerantHook(
 			R5_DISPLAY_FLIP_PENDING);
+		fGetHDR = (r5_get_display_hdr_hook)main->R5AccelerantHook(
+			R5_GET_DISPLAY_HDR);
+		fSetHDR = (r5_set_display_hdr_hook)main->R5AccelerantHook(
+			R5_SET_DISPLAY_HDR);
+		fSetHDRWhite = (r5_set_display_hdr_white_hook)main->R5AccelerantHook(
+			R5_SET_DISPLAY_HDR_WHITE);
 		fGetOutput = (r5_get_display_output_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_OUTPUT);
 		fSetOutputMode = (r5_set_display_output_mode_hook)
@@ -290,6 +314,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 R5OutputHWInterface::~R5OutputHWInterface()
 {
 	Shutdown();
+	HDRScreen::Stop(this);
 	if (fHardware && fActive && fOutputOff != NULL)
 		fOutputOff(fIndex);
 	delete fHardwareFront;
@@ -351,6 +376,18 @@ R5OutputHWInterface::_ReadInfo()
 }
 
 
+/*!	Whether the accelerant still shows what SetMode() last put there. Not with
+	_ReadInfo(): _Poll() has to see a cable that was pulled out itself.
+*/
+bool
+R5OutputHWInterface::_StillShown() const
+{
+	r5_display_output_info info;
+	return fActive && fGetOutput != NULL && fGetOutput(fIndex, &info) == B_OK
+		&& info.connected && info.active;
+}
+
+
 bool
 R5OutputHWInterface::_IsListed(const display_mode& mode) const
 {
@@ -406,6 +443,47 @@ R5OutputHWInterface::R5BuiltIn() const
 }
 
 
+status_t
+R5OutputHWInterface::R5GetHDR(r5_display_hdr_info* info) const
+{
+	return fGetHDR != NULL ? fGetHDR(fIndex, info) : B_NOT_SUPPORTED;
+}
+
+
+bool
+R5OutputHWInterface::R5HasScanout() const
+{
+	BAutolock _(fInfoLock);
+	return fActive && fScanout.handle != 0;
+}
+
+
+status_t
+R5OutputHWInterface::R5StartHDR(float white, port_id desktop)
+{
+	HDRScreen::Setup setup = {};
+	{
+		BAutolock _(fInfoLock);
+		if (!fActive || fScanout.handle == 0)
+			return B_NOT_SUPPORTED;
+		if (!GPUCopy::ExportScanout(fScanout, setup.source))
+			return B_ERROR;
+		setup.output = fIndex;
+		setup.width = fScanout.width;
+		setup.height = fScanout.height;
+		setup.bytesPerRow = fScanout.bytesPerRow;
+		setup.period = compose_period(fMode.timing.pixel_clock,
+			fMode.timing.h_total, fMode.timing.v_total);
+		setup.ordinary = fScanout.displayOffset;
+	}
+	setup.setHDR = fSetHDR;
+	setup.setWhite = fSetHDRWhite;
+	setup.flip = fFlip;
+	setup.flipPending = fFlipPending;
+	return HDRScreen::Start(this, setup, white, desktop);
+}
+
+
 // Round 10: hot plug. The accelerant bumps its generation when an output
 // is plugged in, unplugged, started or stopped; the placement on the
 // Display page is in the settings file. Either one hands this screen to
@@ -422,6 +500,25 @@ R5OutputHWInterface::_PollThread(void* data)
 }
 
 
+/*!	What the Display page stored about places: that of this screen, and which one is
+	the main screen. Whether it is another than before.
+*/
+bool
+R5OutputHWInterface::_ReadPlace()
+{
+	char key[64];
+	R5MonitorKey(key, sizeof(key));
+	place_setting now;
+	memset(&now, 0, sizeof(now));
+	now.placed = r5_multi_screen_place(key, &now.x, &now.y);
+	r5_multi_screen_main(now.main, sizeof(now.main));
+	const bool changed = now.placed != fPlace.placed || now.x != fPlace.x
+		|| now.y != fPlace.y || strcmp(now.main, fPlace.main) != 0;
+	fPlace = now;
+	return changed;
+}
+
+
 void
 R5OutputHWInterface::_Poll()
 {
@@ -430,6 +527,10 @@ R5OutputHWInterface::_Poll()
 		uint32 generation = fGeneration();
 		if (generation != fLastGeneration) {
 			fLastGeneration = generation;
+			// The driver may have ended HDR on a screen where nothing changes, and
+			// only its next flip finds out.
+			if (HDRScreen::Any())
+				HDRScreen::DamageAll();
 			// Together with SetMode(), or a head that it starts right now
 			// would seem to be off.
 			BAutolock infoLocker(fInfoLock);
@@ -453,9 +554,10 @@ R5OutputHWInterface::_Poll()
 	}
 	bigtime_t settingsTime = r5_multi_screen_settings_time();
 	if (settingsTime != fSettingsTime) {
-		// A place the Display page stored (multi_screen_place).
+		// The file has more than places: HDR of one screen is stored there too, and
+		// that is no reason to set the mode of this one again.
 		fSettingsTime = settingsTime;
-		changed = true;
+		changed |= _ReadPlace();
 	}
 	// Haiku's own path for a screen that changed: the ScreenChangeListener
 	// ScreenManager put on this interface -> ScreenManager::ScreenChanged()
@@ -478,6 +580,7 @@ R5OutputHWInterface::Initialize()
 		fLastGeneration = fGeneration();
 		fSettingsTime = r5_multi_screen_settings_time();
 		_ReadInfo();
+		_ReadPlace();
 		fQuitSem = create_sem(0, "r5 output poll");
 		if (fQuitSem >= 0) {
 			fPollThread = spawn_thread(&_PollThread, "r5 output hot plug",
@@ -491,6 +594,7 @@ R5OutputHWInterface::Initialize()
 		return B_OK;
 	}
 	fSettingsTime = r5_multi_screen_settings_time();
+	_ReadPlace();
 	fFront = new(std::nothrow) MallocBuffer(fMode.virtual_width,
 		fMode.virtual_height);
 	if (fFront == NULL || fFront->InitCheck() != B_OK)
@@ -534,12 +638,21 @@ R5OutputHWInterface::Shutdown()
 status_t
 R5OutputHWInterface::SetMode(const display_mode& mode)
 {
+	// A new mode, and a screen that goes, has an ordinary picture. Before the lock:
+	// the thread of HDR asks this screen for its monitor.
+	HDRScreen::Stop(this);
+	const bool hdr = fHardware && HDRScreen::Wanted(this);
 	BAutolock infoLocker(fInfoLock);
 	if (fHardware) {
 		// Round 10: unplugged, or a mode the head cannot drive: the head
 		// goes off and the screen leaves the desktop (R5IsConnected()).
 		if (!fInfo.connected || !_IsListed(mode)) {
 			bool wasActive = fActive;
+			// A mode of nobody's list leaves a screen on that works. The off
+			// mode has no clock (r5_head_off_mode()).
+			if (fInfo.connected && fActive && mode.timing.pixel_clock != 0
+				&& _IsListed(fMode))
+				return B_BAD_VALUE;
 			if (fActive)
 				fOutputOff(fIndex);
 			fActive = false;
@@ -560,6 +673,14 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		r5_display_output_buffer buffer;
 		memset(&buffer, 0, sizeof(buffer));
 		status_t status = fSetOutputMode(fIndex, &mode, &buffer);
+		if (status != B_OK && _StillShown()) {
+			// Refused, and the old picture stays: so do fMode, the buffers
+			// and the place on the desktop. Retired scanouts wait for the
+			// next mode.
+			syslog(LOG_INFO, "app_server: screen %s: mode not set: %s, the old "
+				"one stays\n", fName, strerror(status));
+			return status;
+		}
 		if (status != B_OK || buffer.bits == NULL) {
 			fActive = false;
 			r5_head_off_mode(&fMode);
@@ -582,9 +703,10 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		GPUCopy::Scanout scan;
 		memset(&scan, 0, sizeof(scan));
 		scan.area = -1;
-		if (GPUCopy::MultiScanoutWanted() && fFlip != NULL
+		// HDR is converted from such a buffer (HDRScreen.h).
+		if ((GPUCopy::MultiScanoutWanted() || hdr) && fFlip != NULL
 			&& GPUCopy::NewScanout(buffer.width, buffer.height,
-				buffer.bytesPerRow, true, &scan)) {
+				buffer.bytesPerRow, true, &scan, false, hdr)) {
 			status_t flipped = fFlip(fIndex, scan.displayOffset, buffer.width,
 				buffer.height, buffer.bytesPerRow);
 			syslog(LOG_INFO, "app_server: screen %s: gpu scanout buffer "
@@ -651,13 +773,13 @@ R5OutputHWInterface::GetModeList(display_mode** _modeList, uint32* _count)
 {
 	if (_modeList == NULL || _count == NULL)
 		return B_BAD_VALUE;
-	// Callers free() the list.
+	// Callers delete[] the list, as AccelerantHWInterface's.
 	BAutolock _(fInfoLock);
 	uint32 count = fHardware ? fInfo.modeCount : 1;
 	if (fHardware && count == 0)
 		count = 1;
 		// the placeholder, so the screen keeps a mode while unplugged
-	display_mode* list = (display_mode*)malloc(sizeof(display_mode) * count);
+	display_mode* list = new(std::nothrow) display_mode[count];
 	if (list == NULL)
 		return B_NO_MEMORY;
 	if (fHardware && fInfo.modeCount > 0)

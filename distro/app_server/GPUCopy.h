@@ -58,7 +58,8 @@ public:
 	// (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW) in this file, shown with the
 	// accelerant's R5_DISPLAY_FLIP hook. bits is its CPU mapping when cpu
 	// was asked for, else NULL. False when the kernel refuses the size,
-	// the pitch or the VRAM.
+	// the pitch or the VRAM. deep: 10 bits a colour (R5_GPU_SCANOUT_RGB10).
+	// always: also on a card for which the copy here is not used.
 	struct Scanout {
 		uint32					handle;
 		uint32					width;
@@ -71,10 +72,15 @@ public:
 	};
 	static	bool				NewScanout(uint32 width, uint32 height,
 									uint32 bytesPerRow, bool cpu,
-									Scanout* scanout);
+									Scanout* scanout, bool deep = false,
+									bool always = false);
 	static	void				FreeScanout(Scanout* scanout);
 	static	bool				ExportScanout(const Scanout& scanout,
 									uint8 token[16]);
+	// The buffer that the main screen shows, for the conversion to HDR; also on a
+	// card for which the copy here is not used. False when it has another size.
+	static	bool				ExportFront(uint32 width, uint32 height,
+									uint32 bytesPerRow, uint8 token[16]);
 	// A3: as ExportForCompositor, for a back buffer that is the whole
 	// desktop of several screens: the main screen (mainWidth x mainHeight)
 	// may be smaller than it.
@@ -85,7 +91,8 @@ public:
 									uint32* generation);
 	// The copy here is not for this card, but the compositor may use the back
 	// buffer and the scanout: the maker's own driver has the card, and the
-	// settings say gpu_compositor_scanout true.
+	// settings say gpu_compositor_scanout true, or that driver has the screens of an
+	// Intel card (GPUNode::IsIntelWithScreens()).
 	static	bool				SharesOnly();
 	// The switches gpu_page_flip (A2) and gpu_multi_scanout (A3) in the
 	// render node's driver settings. Off by default.

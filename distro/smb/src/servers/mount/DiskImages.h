@@ -56,8 +56,9 @@ public:
 			// After a sign-in, a switch or a log out (owner's choice, 13 Dec
 			// 2026): the image of someone who is no longer signed in is
 			// unmounted and unregistered. While its owner is signed in but
-			// hidden it stays theirs, as a USB stick does.
-			void				KeepSignedIn(const uid_t* signedIn,
+			// hidden it stays theirs, as a USB stick does. True when one is
+			// still in use: ask again later.
+			bool				KeepSignedIn(const uid_t* signedIn,
 									int32 count);
 
 private:

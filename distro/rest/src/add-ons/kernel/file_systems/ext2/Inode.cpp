@@ -1170,19 +1170,21 @@ Inode::CreateFileCache()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Others may only see the two together.
-	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
-	if (cache == NULL) {
-		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
+	// The map comes first: the VFS keeps its own reference to a cache once it
+	// is created. Others may only see the two together.
+	void* map = file_map_create(fVolume->ID(), ID(), Size());
+	if (map == NULL) {
+		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
 		return B_ERROR;
 	}
 
-	fMap = file_map_create(fVolume->ID(), ID(), Size());
-	if (fMap == NULL) {
-		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
-		file_cache_delete(cache);
+	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
+	if (cache == NULL) {
+		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
+		file_map_delete(map);
 		return B_ERROR;
 	}
+	fMap = map;
 	fCache = cache;
 	// SPDX-SnippetEnd
 

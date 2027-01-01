@@ -56,7 +56,14 @@ struct core_output {
 	// The address of this output's own buffer (cpu); buffer.gpuAddress
 	// differs from it while app_server shows a GPU buffer there (flip_hook)
 	uint64				ownAddress;
+	// A larger buffer for a mode that the engine refused: for the next one
+	// that needs it, because memory is not given back
+	uint8*				spareCpu;
+	uint64				spareBytes;
+	uint64				spareAddress;
 	bool				flipLogged;
+	r5_display_colors	colors;		// R5_SET_DISPLAY_HDR
+	float				white;
 	// Where app_server put this output on the desktop (the hardware
 	// pointer, R5_DISPLAY_CURSOR_PLACES); placed false: no pointer on it
 	bool				placed;
@@ -125,6 +132,10 @@ uint32 r5_screens_modes(const core_output& output, r5_display_mode* modes,
 /* The driver's name of the connector, as "DP-2", or "": then the outputs of a kind get
  * numbers in the order of the list. */
 const char* r5_screens_name(const core_output& output);
+/* Whether the driver can send HDR to the screen on a connector. */
+bool r5_screens_can_hdr(uint32 connector);
+/* Bits for a colour that the last commit sends there; 0: unknown. */
+uint32 r5_screens_depth(uint32 connector);
 /* A picture for a flip ends before this offset. */
 uint64 r5_screens_memory_size();
 

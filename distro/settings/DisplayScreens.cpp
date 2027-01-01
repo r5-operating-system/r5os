@@ -18,6 +18,8 @@
 #include <OS.h>
 #include <Path.h>
 
+#include <AppServerLink.h>
+#include <R5ServerProtocol.h>
 #include <r5_monitor_key.h>
 
 #include <errno.h>
@@ -111,6 +113,57 @@ screen_name(const DisplayScreen& screen)
 			return name;
 	}
 	return BString(B_TRANSLATE("Screen"));
+}
+
+
+status_t
+display_screen_hdr(int32 screenId, DisplayHDR& hdr)
+{
+	memset(&hdr, 0, sizeof(hdr));
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GET_SCREEN_HDR);
+	link.Attach<int32>(screenId);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	if (status != B_OK || code != B_OK)
+		return status != B_OK ? status : code;
+	DisplayHDR read;
+	link.Read<bool>(&read.supported);
+	link.Read<bool>(&read.canSwitch);
+	link.Read<bool>(&read.on);
+	link.Read<int32>(&read.white);
+	link.Read<int32>(&read.chosenWhite);
+	status = link.Read<int32>(&read.mostWhite);
+	if (status == B_OK)
+		hdr = read;
+	return status;
+}
+
+
+status_t
+display_screen_set_hdr(int32 screenId, bool on)
+{
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SET_SCREEN_HDR);
+	link.Attach<int32>(screenId);
+	link.Attach<bool>(on);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	return status != B_OK ? status : code;
+}
+
+
+status_t
+display_screen_set_white(int32 screenId, int32 white, bool store)
+{
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SET_SCREEN_WHITE);
+	link.Attach<int32>(screenId);
+	link.Attach<int32>(white);
+	link.Attach<bool>(store);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	return status != B_OK ? status : code;
 }
 
 
@@ -275,6 +328,79 @@ display_screen_store_place(const char* key, int32 x, int32 y)
 }
 
 
+/*!	The lines of this setting in the computer's radeon_hd settings, without those
+	that are for one of these monitors.
+*/
+static BString
+display_other_lines(const char* setting, const char* const* keys, int32 count)
+{
+	BString text;
+	BFile in("/boot/system/settings/kernel/drivers/radeon_hd", B_READ_ONLY);
+	off_t size = 0;
+	if (in.InitCheck() == B_OK && in.GetSize(&size) == B_OK && size > 0
+		&& size < 65536) {
+		char* buffer = text.LockBuffer((int32)size + 1);
+		ssize_t got = buffer != NULL ? in.ReadAt(0, buffer, (size_t)size) : -1;
+		text.UnlockBuffer(got > 0 ? (int32)got : 0);
+	}
+	BString lines;
+	int32 start = 0;
+	while (start < text.Length()) {
+		int32 end = text.FindFirst('\n', start);
+		if (end < 0)
+			end = text.Length();
+		BString line;
+		text.CopyInto(line, start, end - start);
+		start = end + 1;
+		line.RemoveAll("\r");
+		BString prefix(setting);
+		prefix << " ";
+		if (!line.StartsWith(prefix))
+			continue;
+		bool drop = false;
+		for (int32 i = 0; i < count && !drop; i++) {
+			BString own(prefix);
+			own << keys[i];
+			drop = line == own || line.StartsWith(own << " ");
+		}
+		if (!drop)
+			lines << line << "\n";
+	}
+	return lines;
+}
+
+
+/*!	The computer's driver settings (home layout, 9 Dec 2026): only root writes
+	/boot/system/settings/kernel/drivers, so with the lock open the page asks Login
+	(r5_admin_set_driver_setting()).
+*/
+static status_t
+display_store_lines(const char** settingKeys, int32 keyCount,
+	const BString& lines)
+{
+	if (r5_driver_settings_writable()) {
+		return r5_driver_settings_write("radeon_hd", settingKeys, keyCount,
+			lines.String(), false);
+	}
+	BString error;
+	return r5_admin_set_driver_setting("radeon_hd", settingKeys, keyCount,
+		lines.String(), false, error);
+}
+
+
+status_t
+display_screen_store_hdr(const char* key, bool on)
+{
+	if (!display_key_valid(key))
+		return B_BAD_VALUE;
+	BString lines = display_other_lines("screen_hdr", &key, 1);
+	if (on)
+		lines << "screen_hdr " << key << "\n";
+	const char* settingKeys[] = { "screen_hdr" };
+	return display_store_lines(settingKeys, 1, lines);
+}
+
+
 /*!	One write of the radeon_hd settings: the places of these monitors
 	(any side of the main screen, owner 30 Nov 2026) and, with mainKey,
 	the main screen. Every other line stays as it is. app_server sees the
@@ -295,40 +421,8 @@ display_screen_store_layout(const char* mainKey, const char* const* keys,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The computer's driver settings (home layout, 9 Dec 2026): only root
-	// writes /boot/system/settings/kernel/drivers, so with the lock open the
-	// page asks Login (r5_admin_set_driver_setting()). Every place line is
-	// sent again, so the places of other monitors stay.
-	BString text;
-	BFile in("/boot/system/settings/kernel/drivers/radeon_hd", B_READ_ONLY);
-	off_t size = 0;
-	if (in.InitCheck() == B_OK && in.GetSize(&size) == B_OK && size > 0
-		&& size < 65536) {
-		char* buffer = text.LockBuffer((int32)size + 1);
-		ssize_t got = buffer != NULL ? in.ReadAt(0, buffer, (size_t)size) : -1;
-		text.UnlockBuffer(got > 0 ? (int32)got : 0);
-	}
-	BString lines;
-	int32 start = 0;
-	while (start < text.Length()) {
-		int32 end = text.FindFirst('\n', start);
-		if (end < 0)
-			end = text.Length();
-		BString line;
-		text.CopyInto(line, start, end - start);
-		start = end + 1;
-		line.RemoveAll("\r");
-		if (!line.StartsWith("multi_screen_place "))
-			continue;
-		bool drop = false;
-		for (int32 i = 0; i < count && !drop; i++) {
-			BString prefix("multi_screen_place ");
-			prefix << keys[i] << " ";
-			drop = line.StartsWith(prefix);
-		}
-		if (!drop)
-			lines << line << "\n";
-	}
+	// Every place line is sent again, so the places of other monitors stay.
+	BString lines = display_other_lines("multi_screen_place", keys, count);
 	for (int32 i = 0; i < count; i++)
 		lines << "multi_screen_place " << keys[i] << " " << x[i] << " " << y[i]
 			<< "\n";
@@ -337,12 +431,6 @@ display_screen_store_layout(const char* mainKey, const char* const* keys,
 
 	const char* settingKeys[] = { "multi_screen_place", "multi_screen_main" };
 	int32 keyCount = mainKey != NULL ? 2 : 1;
-	if (r5_driver_settings_writable()) {
-		return r5_driver_settings_write("radeon_hd", settingKeys, keyCount,
-			lines.String(), false);
-	}
-	BString error;
-	return r5_admin_set_driver_setting("radeon_hd", settingKeys, keyCount,
-		lines.String(), false, error);
+	return display_store_lines(settingKeys, keyCount, lines);
 	// SPDX-SnippetEnd
 }

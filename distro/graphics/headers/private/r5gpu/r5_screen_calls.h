@@ -19,7 +19,14 @@
 #include <stdint.h>
 
 
-#define R5_SCREEN_VERSION			5u
+#define R5_SCREEN_VERSION			7u
+
+/* The node of Intel's cards in /dev; "_" and the place on the bus follow. app_server
+ * looks for it too. */
+#define R5_SCREEN_NODE_INTEL		"graphics/intel_gpu"
+/* The file of the driver behind that node. "intel_gpu" is another driver, without the
+ * screens. */
+#define R5_SCREEN_DRIVER_INTEL		"intel_gpu_screen"
 
 /* B_DEVICE_OP_CODES_END (9999) + 0x6000; r5_gpu.h has the numbers from 0x5000 */
 #define R5_SCREEN_OP_BASE			34575u
@@ -41,7 +48,7 @@ enum {
 
 #define R5_SCREEN_MAX_CONNECTORS	16
 #define R5_SCREEN_MAX_OUTPUTS		4
-#define R5_SCREEN_MAX_MODES			64
+#define R5_SCREEN_MAX_MODES			128
 #define R5_SCREEN_MAX_EDID			512
 
 struct r5_screen_info {
@@ -59,7 +66,8 @@ struct r5_screen_info {
 #define R5_SCREEN_MODE_HSYNC_POSITIVE	0x1
 #define R5_SCREEN_MODE_VSYNC_POSITIVE	0x2
 
-/* As struct r5_display_mode. A commit takes only modes that DETECT gave. */
+/* As struct r5_display_mode. A commit takes only modes that DETECT gave. A built-in
+ * panel has smaller sizes too: the card makes them as large as the panel. */
 struct r5_screen_mode {
 	uint32_t	clock;				/* kHz */
 	uint16_t	h_active, h_sync_start, h_sync_end, h_total;
@@ -73,13 +81,20 @@ struct r5_screen_connector {
 	uint32_t	connected;
 	uint32_t	edid_size;
 	uint32_t	mode_count;			/* the one that the screen prefers is first */
+	uint32_t	hdr;				/* 1: a commit may ask for HDR here. The driver can
+									 * do it, and the screen says that it takes PQ. */
 	char		name[16];			/* "eDP-1" */
 	struct r5_screen_mode	modes[R5_SCREEN_MAX_MODES];
 	uint8_t		edid[R5_SCREEN_MAX_EDID];
 };
 
-/* A picture that a screen can show, in the memory of the caller. 32 bits per
- * pixel: B, G, R, and one byte that nobody looks at. */
+/* What a pixel of 32 bits is: B, G, R, and one byte that nobody looks at; or, from
+ * the lowest bit, 10 bits each of R, G and B, and two that nobody looks at. The
+ * second one is only for HDR. */
+#define R5_SCREEN_FORMAT_8		0u
+#define R5_SCREEN_FORMAT_10		1u
+
+/* A picture that a screen can show, in the memory of the caller. */
 struct r5_screen_buffer {
 	uint32_t	width;				/* in */
 	uint32_t	height;				/* in */
@@ -88,6 +103,20 @@ struct r5_screen_buffer {
 	uint64_t	bytes;
 	uint64_t	address;
 	int32_t		area;
+	uint32_t	format;				/* in: R5_SCREEN_FORMAT_* */
+};
+
+/* How the colours go to the screen (docs/design/HDR.md). All 0 is an ordinary
+ * picture: every commit says it anew, so nothing of HDR stays behind. */
+struct r5_screen_colors {
+	uint32_t	hdr;				/* 1: PQ, in the colours of BT.2020 */
+	/* of the picture, for the screen, in cd/m2; 0: not known */
+	uint32_t	brightest;
+	uint32_t	brightest_average;	/* of a whole picture */
+	uint32_t	darkest;			/* in 1/10000 cd/m2 */
+	/* out: bits for each colour on the cable. A driver takes fewer when 10 do not
+	 * fit, and does not refuse. 0: this driver does not say it. */
+	uint32_t	depth;
 	uint32_t	_pad;
 };
 
@@ -99,6 +128,7 @@ struct r5_screen_output {
 	uint32_t	height;
 	uint32_t	bytes_per_row;
 	struct r5_screen_mode	mode;
+	struct r5_screen_colors	colors;
 };
 
 /* CHANGES gives another number after a cable went in or out, or when a screen says

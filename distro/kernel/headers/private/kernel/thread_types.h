@@ -396,6 +396,8 @@ struct Thread : TeamThreadIteratorEntry<thread_id>, KernelReferenceable {
 	addr_t			kernel_stack_base;	// immutable after thread creation
 	addr_t			kernel_stack_top;	// immutable after thread creation
 	area_id			user_stack_area;	// protected by thread lock
+										// the area of the TLS space, if the
+										// program made the stack itself
 	addr_t			user_stack_base;	// protected by thread lock
 	size_t			user_stack_size;	// protected by thread lock
 

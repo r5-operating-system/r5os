@@ -37,7 +37,7 @@ def main() -> int:
     for name in ("Compositor.cpp", "Compositor.h", "CompositorPrivate.h",
             "CompositorVulkan.cpp", "CompositorEffects.cpp",
             "CompositorAnimations.cpp", "CompositorShare.cpp",
-            "CompositorScanout.cpp", "CompositorScanout.h",
+            "CompositorScanout.cpp", "CompositorScanout.h", "HDRScreen.cpp",
             "WindowBuffer.cpp", "WindowBuffer.h",
             "WindowHWInterface.cpp", "WindowHWInterface.h"):
         copy(name, local / name)
@@ -102,6 +102,8 @@ def main() -> int:
     # Display scaling: one shape can have masks of two sizes
     copy("drawing/AlphaMaskCache.cpp", app / "drawing" / "AlphaMaskCache.cpp")
     copy("skia/SkiaOffscreen.h", app / "drawing" / "SkiaOffscreen.h")
+    # A screen in HDR (docs/design/HDR.md); HWInterface tells it what changed.
+    copy("HDRScreen.h", app / "drawing" / "HDRScreen.h")
     return 0
 
 

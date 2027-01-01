@@ -36,6 +36,7 @@
 #include <R5ScreenPlaces.h>
 #include <R5UI.h>
 #include <Screen.h>
+#include <Slider.h>
 #include <ScreenArrangement.h>
 #include <SensorRoster.h>
 #include <Spinner.h>
@@ -52,6 +53,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -79,6 +81,9 @@ static const uint32 kMsgPlace = 'dplc';
 static const uint32 kMsgScreensPoll = 'dspl';
 static const uint32 kMsgMainScreen = 'dmai';
 static const uint32 kMsgScale = 'dscl';
+static const uint32 kMsgHDR = 'dhdr';
+static const uint32 kMsgWhite = 'dwht';
+static const uint32 kMsgWhiteMoves = 'dwhm';
 static const int32 kMaxScreens = 8;
 // room for r5_screen_scale_steps()
 static const int32 kMaxScales = 16;
@@ -88,7 +93,11 @@ static const float kArrangementHeight = 132.0f;
 static const float kRowSpacing = 5.0f;
 	// the mockup's (docs/design/scaling-mockup)
 static const int32 kMaxWorkspaces = 32;
+// cd/m2; app_server's least for ordinary white in HDR (HDRScreen.h)
+static const int32 kLeastWhite = 100;
 	// as app_server's
+static const float kSameRefresh = 0.05f;
+	// display_refresh_rate() rounds to 0.1 Hz; 59.9 and 60 are two choices
 
 
 struct DisplayChoice {
@@ -104,7 +113,7 @@ struct DisplayChoice {
 	{
 		return width == other.width && height == other.height
 			&& space == other.space
-			&& fabs(refresh - other.refresh) < 0.15f
+			&& fabs(refresh - other.refresh) < kSameRefresh
 			&& allWorkspaces == other.allWorkspaces
 			&& columns == other.columns && rows == other.rows;
 	}
@@ -141,11 +150,11 @@ sized_font(float size, bool bold)
 }
 
 
-//!	A line in the Graphics box. A long one is cut off, not the page made wider.
+//!	A line of text on a box. A long one is cut off, not the page made wider.
 static BStringView*
-graphics_line(const char* name)
+box_line(const char* name, const char* text = "")
 {
-	BStringView* view = new BStringView(name, "");
+	BStringView* view = new BStringView(name, text);
 	view->SetViewColor(network_box_fill());
 	view->SetLowColor(network_box_fill());
 	view->SetTruncation(B_TRUNCATE_END);
@@ -237,12 +246,15 @@ public:
 			// that is moved asks for the lock itself (_Placed()).
 			bool				IsPersonal(BView* view) const
 									{ return view == fScaleField
-										|| view == fScreens; }
+										|| view == fScreens || view == fWhite; }
 
 private:
 			void				_ApplySizes();
 			void				_FillGraphics();
 			void				_FillMenus();
+			void				_UpdateHDR();
+			void				_AskToKeep();
+			void				_ShowHDRError(bool on, status_t status);
 			void				_FillRefresh();
 			void				_FillScale();
 			void				_MarkChoice();
@@ -280,6 +292,12 @@ private:
 			BTextView*			fScaleHint;
 			BLayoutItem*		fColorsLabelItem;
 			BLayoutItem*		fColorsMenuItem;
+			BStringView*		fHDRLabel;
+			BStringView*		fHDRValue;
+			BGroupView*			fHDRGroup;
+			BCheckBox*			fHDRCheck;
+			BStringView*		fWhiteLabel;
+			BSlider*			fWhite;
 			BSpinner*			fColumns;
 			BSpinner*			fRows;
 			BTextView*			fWorkspaceLine;
@@ -363,7 +381,12 @@ public:
 			void				UserEdited(const DisplayChoice& choice,
 									bool workspaces);
 			status_t			Apply();
-			void				Settle(bool keep);
+			// An error: HDR was not kept, and would not go off.
+			status_t			Settle(bool keep);
+			// On waits for Settle(); off is stored at once.
+			status_t			SetHDR(bool on);
+			void				SetWhite(int32 white, bool store);
+			BString				ScreenKey(int32 id) const;
 			void				ClearView(DisplayView* view);
 			// Round 10: the screen the menus are for, and where a further
 			// screen goes.
@@ -393,7 +416,10 @@ private:
 				int32			y;
 				float			scale;
 					// the person's choice, 0 without one
+				DisplayHDR		hdr;
 			};
+			bool				_WhiteChanged() const;
+			bool				_HDRChanged() const;
 			void				_CaptureOpened();
 			void				_CaptureScreen(const DisplayScreen& screen);
 			void				_LoadScreen();
@@ -433,6 +459,8 @@ private:
 			int32				fScaleCount;
 			// the person's choice, 0 without one
 			float				fChosenScale;
+			// the screen whose HDR waits for Keep or Undo, by its key
+			BString				fTriedHDR;
 };
 
 
@@ -686,6 +714,7 @@ DisplayModule::_CaptureScreen(const DisplayScreen& screen)
 	opened.y = 0;
 	opened.scale = 0;
 	_ChosenScale(screen.id, opened.scale);
+	display_screen_hdr(screen.id, opened.hdr);
 	screen_id id = { screen.id };
 	BScreen opener(id);
 	opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
@@ -927,6 +956,8 @@ DisplayModule::IsPersonalControl(BView* view) const
 bool
 DisplayModule::IsPersonalModified() const
 {
+	if (_WhiteChanged())
+		return true;
 	if (fScaleCount == 0)
 		return false;
 	for (int32 i = 0; i < fOpenedCount; i++) {
@@ -945,6 +976,13 @@ DisplayModule::IsPersonalModified() const
 bool
 DisplayModule::CanApplyDefaults() const
 {
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		DisplayHDR hdr;
+		if (fOpenedScreens[i].id >= 0
+			&& display_screen_hdr(fOpenedScreens[i].id, hdr) == B_OK && hdr.on
+			&& hdr.chosenWhite != 0)
+			return true;
+	}
 	if (fScaleCount == 0)
 		return false;
 	for (int32 i = 0; i < fOpenedCount; i++) {
@@ -958,8 +996,8 @@ DisplayModule::CanApplyDefaults() const
 }
 
 
-/*!	Only the scale has a factory setup: on no screen a choice of the person's
-	own. The modes and the workspaces stay.
+/*!	Only the scale and the brightness in HDR have a factory setup: on no screen a
+	choice of the person's own. The modes, HDR and the workspaces stay.
 */
 status_t
 DisplayModule::ApplyDefaults(SettingsContext* context)
@@ -968,6 +1006,10 @@ DisplayModule::ApplyDefaults(SettingsContext* context)
 	status_t status = B_OK;
 	for (int32 i = 0; i < fOpenedCount; i++) {
 		int32 id = fOpenedScreens[i].id;
+		DisplayHDR hdr;
+		if (id >= 0 && display_screen_hdr(id, hdr) == B_OK
+			&& hdr.chosenWhite != 0)
+			display_screen_set_white(id, 0, true);
 		float scale;
 		if (id == fScreenId || !_ChosenScale(id, scale) || scale == 0)
 			continue;
@@ -985,7 +1027,7 @@ bool
 DisplayModule::SelectScreen(int32 id)
 {
 	// Not while a new mode waits for Keep or Undo.
-	if (fTiming || id == fScreenId)
+	if (fTiming || fTriedHDR.Length() > 0 || id == fScreenId)
 		return false;
 	screen_id screenId = { id };
 	if (!BScreen(screenId).IsValid())
@@ -1045,7 +1087,7 @@ DisplayModule::_OtherScreenChanged() const
 			|| mode.virtual_height != opened.mode.virtual_height
 			|| mode.space != opened.mode.space
 			|| fabs(display_refresh_rate(mode)
-				- display_refresh_rate(opened.mode)) >= 0.15f)
+				- display_refresh_rate(opened.mode)) >= kSameRefresh)
 			return true;
 	}
 	return false;
@@ -1066,10 +1108,17 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	(void)context;
 	if (fView != NULL)
 		fView->CancelConfirm();
-	Settle(false);
+	const status_t settled = Settle(false);
 	status_t scaleStatus = B_OK;
 	if (IsPersonalModified()) {
 		scaleStatus = _RestoreScales();
+		for (int32 i = 0; i < fOpenedCount; i++) {
+			DisplayHDR hdr;
+			const opened_screen& opened = fOpenedScreens[i];
+			if (opened.id >= 0 && display_screen_hdr(opened.id, hdr) == B_OK
+				&& hdr.chosenWhite != opened.hdr.chosenWhite)
+				display_screen_set_white(opened.id, opened.hdr.chosenWhite, true);
+		}
 		if (fView != NULL)
 			fView->ShowChoice(fSelected, false);
 		if (fContext != NULL)
@@ -1077,11 +1126,11 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	}
 	// The rest waits for the lock.
 	if (!Unlocked())
-		return scaleStatus;
+		return settled != B_OK ? settled : scaleStatus;
 	BPrivate::set_workspaces_layout(fOpenedColumns, fOpenedRows);
 	// Round 10: every screen back to its mode and its place from when the
 	// page was opened, not only the selected one.
-	status_t status = B_OK;
+	status_t status = settled;
 	for (int32 i = 0; i < fOpenedCount; i++) {
 		const opened_screen& opened = fOpenedScreens[i];
 		if (!opened.hasMode)
@@ -1098,6 +1147,21 @@ DisplayModule::RevertSettings(SettingsContext* context)
 			mode = opened.modes[j];
 			status_t result = screen.SetMode(j, &mode, true);
 			if (result != B_OK && opened.id == fScreenId)
+				status = result;
+		}
+	}
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		const opened_screen& opened = fOpenedScreens[i];
+		DisplayHDR hdr;
+		if (opened.id < 0 || display_screen_hdr(opened.id, hdr) != B_OK
+			|| !hdr.canSwitch || hdr.on == opened.hdr.on)
+			continue;
+		status_t result = display_screen_set_hdr(opened.id, opened.hdr.on);
+		if (result != B_OK)
+			status = result;
+		if (result == B_OK || !opened.hdr.on) {
+			result = display_screen_store_hdr(opened.key, opened.hdr.on);
+			if (result != B_OK)
 				status = result;
 		}
 	}
@@ -1140,7 +1204,7 @@ bool
 DisplayModule::IsModified() const
 {
 	return fSelected != fOpened || fPlaced || _OtherScreenChanged()
-		|| IsPersonalModified();
+		|| IsPersonalModified() || _HDRChanged();
 }
 
 
@@ -1148,6 +1212,10 @@ void
 DisplayModule::UserEdited(const DisplayChoice& choice, bool workspaces)
 {
 	fSelected = choice;
+	// another size may not have the rate of the last one: the nearest that it has
+	display_mode mode;
+	if (_Match(fSelected, mode))
+		fSelected.refresh = display_refresh_rate(mode);
 	if (workspaces && fContext != NULL && fContext->AdminChangeAllowed()) {
 		BPrivate::set_workspaces_layout(choice.columns, choice.rows);
 		uint32 columns = choice.columns;
@@ -1226,13 +1294,102 @@ DisplayModule::Apply()
 }
 
 
+status_t
+DisplayModule::SetHDR(bool on)
+{
+	if (fContext == NULL || !fContext->AdminChangeAllowed())
+		return B_PERMISSION_DENIED;
+	if (fTiming || fTriedHDR.Length() > 0)
+		return B_BUSY;
+	const BString key = ScreenKey(fScreenId);
+	if (key.Length() == 0)
+		return B_NOT_SUPPORTED;
+	status_t status = display_screen_set_hdr(fScreenId, on);
+	if (status == B_OK && on)
+		fTriedHDR = key;
+	else if (!on) {
+		// off for the next start in any case
+		status_t stored = display_screen_store_hdr(key, false);
+		if (status == B_OK)
+			status = stored;
+	}
+	fContext->NotifyChanged(Identifier());
+	return status;
+}
+
+
 void
+DisplayModule::SetWhite(int32 white, bool store)
+{
+	display_screen_set_white(fScreenId, white, store);
+	if (store && fContext != NULL)
+		fContext->NotifyChanged(Identifier());
+}
+
+
+BString
+DisplayModule::ScreenKey(int32 id) const
+{
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		if (fOpenedScreens[i].id == id)
+			return fOpenedScreens[i].key;
+	}
+	return BString();
+}
+
+
+bool
+DisplayModule::_WhiteChanged() const
+{
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		DisplayHDR hdr;
+		if (fOpenedScreens[i].id >= 0
+			&& display_screen_hdr(fOpenedScreens[i].id, hdr) == B_OK
+			&& hdr.chosenWhite != fOpenedScreens[i].hdr.chosenWhite)
+			return true;
+	}
+	return false;
+}
+
+
+bool
+DisplayModule::_HDRChanged() const
+{
+	for (int32 i = 0; i < fOpenedCount; i++) {
+		DisplayHDR hdr;
+		if (fOpenedScreens[i].id >= 0
+			&& display_screen_hdr(fOpenedScreens[i].id, hdr) == B_OK
+			&& hdr.canSwitch && hdr.on != fOpenedScreens[i].hdr.on)
+			return true;
+	}
+	return false;
+}
+
+
+status_t
 DisplayModule::Settle(bool keep)
 {
+	if (fTriedHDR.Length() > 0) {
+		const BString key = fTriedHDR;
+		fTriedHDR = "";
+		status_t status = B_OK;
+		// the monitor may have another id by now, or be gone
+		BObjectList<DisplayScreen, true> screens;
+		display_screens_get(screens);
+		for (int32 i = 0; i < screens.CountItems() && !keep; i++) {
+			if (screens.ItemAt(i)->key == key)
+				status = display_screen_set_hdr(screens.ItemAt(i)->id, false);
+		}
+		if (keep && display_screen_store_hdr(key, true) != B_OK)
+			syslog(LOG_WARNING, "Settings: HDR is not stored for the next start\n");
+		if (fContext != NULL)
+			fContext->NotifyChanged(Identifier());
+		return status;
+	}
 	if (!fTiming)
-		return;
+		return B_OK;
 	if (atomic_add(&fSettled, 1) != 0)
-		return;
+		return B_OK;
 	fTiming = false;
 	if (keep) {
 		display_mode mode;
@@ -1241,11 +1398,12 @@ DisplayModule::Settle(bool keep)
 		fActive = fSelected;
 		if (fContext != NULL)
 			fContext->NotifyChanged(Identifier());
-		return;
+		return B_OK;
 	}
 	_RestoreHardware();
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
+	return B_OK;
 }
 
 
@@ -1276,6 +1434,12 @@ DisplayView::DisplayView(DisplayModule* module)
 	fScaleHint(NULL),
 	fColorsLabelItem(NULL),
 	fColorsMenuItem(NULL),
+	fHDRLabel(NULL),
+	fHDRValue(NULL),
+	fHDRGroup(NULL),
+	fHDRCheck(NULL),
+	fWhiteLabel(NULL),
+	fWhite(NULL),
 	fColumns(NULL),
 	fRows(NULL),
 	fWorkspaceLine(NULL),
@@ -1370,6 +1534,44 @@ DisplayView::DisplayView(DisplayModule* module)
 	controls->GridLayout()->AddItem(fScopeField->CreateLabelLayoutItem(), 0, 5);
 	controls->GridLayout()->AddItem(
 		fScopeField->CreateMenuBarLayoutItem(), 1, 5);
+	// Only for a screen that can show it (owner, 31 Dec 2026)
+	fHDRLabel = new BStringView("hdr label", B_TRANSLATE("HDR:"));
+	fHDRLabel->SetViewColor(network_box_fill());
+	fHDRLabel->SetLowColor(network_box_fill());
+	fHDRValue = box_line("hdr", B_TRANSLATE_COMMENT("Supported",
+		"The screen can show HDR"));
+	controls->GridLayout()->AddView(fHDRLabel, 0, 6);
+	fHDRLabel->Hide();
+	// Where R5 can show it: a switch, and while it is on the light of ordinary
+	// things (owner, 31 Dec 2026).
+	fHDRCheck = new BCheckBox("hdr switch", B_TRANSLATE_COMMENT("On",
+		"Switches HDR of the screen on"), new BMessage(kMsgHDR));
+	fHDRCheck->SetViewColor(network_box_fill());
+	fHDRCheck->SetLowColor(network_box_fill());
+	fWhiteLabel = box_line("hdr brightness label", B_TRANSLATE("Brightness:"));
+	fWhite = new BSlider("hdr brightness", NULL, new BMessage(kMsgWhite), 0, 1,
+		B_HORIZONTAL);
+	fWhite->SetModificationMessage(new BMessage(kMsgWhiteMoves));
+	fWhite->SetExplicitMinSize(BSize(roundf(u * 90.0f), B_SIZE_UNSET));
+	fWhite->SetViewColor(network_box_fill());
+	fWhite->SetLowColor(network_box_fill());
+	fHDRGroup = new BGroupView(B_HORIZONTAL, 0);
+	fHDRGroup->SetViewColor(network_box_fill());
+	BLayoutBuilder::Group<>(fHDRGroup)
+		.Add(fHDRValue, 0.0f)
+		.Add(fHDRCheck, 0.0f)
+		.AddStrut(u * 24.0f)
+		.Add(fWhiteLabel, 0.0f)
+		.AddStrut(u * 8.0f)
+		.Add(fWhite);
+	fHDRGroup->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT,
+		B_ALIGN_VERTICAL_UNSET));
+	controls->GridLayout()->AddView(fHDRGroup, 1, 6);
+	fHDRGroup->Hide();
+	fHDRValue->Hide();
+	fHDRCheck->Hide();
+	fWhiteLabel->Hide();
+	fWhite->Hide();
 	// Weight 0: the note under Scale has no largest height, and in a large
 	// window the glue is to take the room, not the note.
 	BLayoutBuilder::Group<>(fScreenGroup)
@@ -1418,9 +1620,9 @@ DisplayView::DisplayView(DisplayModule* module)
 
 	BBox* graphicsBox = new FilledBox("graphics");
 	graphicsBox->SetLabel(new BoxTitle(B_TRANSLATE("Graphics")));
-	fCardName = graphics_line("card");
-	fCardDriver = graphics_line("driver");
-	fCardAccelerated = graphics_line("accelerated");
+	fCardName = box_line("card");
+	fCardDriver = box_line("driver");
+	fCardAccelerated = box_line("accelerated");
 	fGraphicsGroup = new BGroupView(B_VERTICAL, 0);
 	fGraphicsGroup->SetViewColor(network_box_fill());
 	graphicsBox->AddChild(fGraphicsGroup);
@@ -1487,6 +1689,11 @@ DisplayView::_ApplySizes()
 	fColorsField->SetFont(&label);
 	fScopeField->SetFont(&label);
 	fScaleField->SetFont(&label);
+	fHDRLabel->SetFont(&label);
+	fHDRValue->SetFont(&label);
+	fHDRCheck->SetFont(&label);
+	fWhiteLabel->SetFont(&label);
+	fWhite->SetFont(&label);
 	rgb_color quiet = quiet_color(140);
 	fScaleHint->SetFontAndColor(0, fScaleHint->TextLength(), &hint,
 		B_FONT_ALL, &quiet);
@@ -1991,6 +2198,8 @@ DisplayView::_UpdatePicture()
 			fMainCheck->Hide();
 	}
 
+	_UpdateHDR();
+
 	// With one screen the title has no number.
 	BString title;
 	if (screens.CountItems() == 1) {
@@ -2009,6 +2218,66 @@ DisplayView::_UpdatePicture()
 }
 
 
+static void
+show_if(BView* view, bool show)
+{
+	if (show != view->IsHidden(view))
+		return;
+	if (show)
+		view->Show();
+	else
+		view->Hide();
+}
+
+
+/*!	The HDR row of the selected screen: nothing, "Supported", or the switch with the
+	slider while it is on.
+*/
+void
+DisplayView::_UpdateHDR()
+{
+	if (fHDRCheck == NULL || fModule == NULL)
+		return;
+	DisplayHDR hdr;
+	display_screen_hdr(fModule->ScreenId(), hdr);
+	const bool can = hdr.supported && hdr.canSwitch
+		&& fModule->ScreenKey(fModule->ScreenId()).Length() > 0;
+	show_if(fHDRLabel, hdr.supported);
+	show_if(fHDRValue, hdr.supported && !can);
+	show_if(fHDRGroup, hdr.supported);
+	show_if(fHDRCheck, can);
+	show_if(fWhiteLabel, can && hdr.on);
+	show_if(fWhite, can && hdr.on);
+	if (!can)
+		return;
+	fHDRCheck->SetValue(hdr.on ? B_CONTROL_ON : B_CONTROL_OFF);
+	r5_admin_enable_locked(fHDRCheck, !fConfirming, fModule->Unlocked());
+	fWhite->SetLimits(kLeastWhite, max_c(hdr.mostWhite, kLeastWhite + 1));
+	fWhite->SetValue(hdr.white);
+	// the person's own: no lock (IsPersonalControl())
+	fWhite->SetEnabled(!fConfirming);
+}
+
+
+//!	The new picture is there; it goes back when nobody says that it is good.
+void
+DisplayView::_AskToKeep()
+{
+	fConfirming = true;
+	_UpdateApply();
+	delete fConfirmRunner;
+	fConfirmRunner = new BMessageRunner(BMessenger(this),
+		new BMessage(kMsgDisplayTimeout), 12000000, 1);
+	fAlert = new BAlert(B_TRANSLATE("Display"),
+		B_TRANSLATE("Do you wish to keep these settings?\n"
+		"The previous picture returns after 12 seconds."),
+		B_TRANSLATE("Undo"), B_TRANSLATE("Keep"), NULL, B_WIDTH_AS_USUAL,
+		B_WARNING_ALERT);
+	fAlert->SetFlags(fAlert->Flags() | B_CLOSE_ON_ESCAPE);
+	fAlert->Go(new BInvoker(new BMessage(kMsgDisplayChoice), this));
+}
+
+
 void
 DisplayView::_UpdateApply()
 {
@@ -2018,7 +2287,7 @@ DisplayView::_UpdateApply()
 		&& fModule->Selected().height == fModule->Active().height
 		&& fModule->Selected().space == fModule->Active().space
 		&& fabs(fModule->Selected().refresh - fModule->Active().refresh)
-			< 0.15f
+			< kSameRefresh
 		&& fModule->Selected().allWorkspaces
 			== fModule->Active().allWorkspaces;
 	bool unlocked = fModule->Unlocked();
@@ -2035,6 +2304,10 @@ DisplayView::_UpdateApply()
 	// the person's own: no lock (IsPersonalControl())
 	if (fScaleField != NULL)
 		fScaleField->SetEnabled(menus && fModule->CountScales() > 0);
+	if (fHDRCheck != NULL) {
+		r5_admin_enable_locked(fHDRCheck, menus, unlocked);
+		fWhite->SetEnabled(menus);
+	}
 }
 
 
@@ -2295,6 +2568,23 @@ DisplayView::MessageReceived(BMessage* message)
 			}
 			break;
 		}
+		case kMsgHDR:
+		{
+			if (fModule == NULL || fConfirming)
+				break;
+			const bool on = fHDRCheck->Value() == B_CONTROL_ON;
+			status_t status = fModule->SetHDR(on);
+			_UpdateHDR();
+			_ShowHDRError(on, status);
+			if (status == B_OK && on)
+				_AskToKeep();
+			break;
+		}
+		case kMsgWhite:
+		case kMsgWhiteMoves:
+			if (fModule != NULL)
+				fModule->SetWhite(fWhite->Value(), message->what == kMsgWhite);
+			break;
 		case kMsgColumns:
 		case kMsgRows:
 			_Edited(true);
@@ -2341,17 +2631,7 @@ DisplayView::MessageReceived(BMessage* message)
 				alert->Go();
 				break;
 			}
-			fConfirming = true;
-			_UpdateApply();
-			delete fConfirmRunner;
-			fConfirmRunner = new BMessageRunner(BMessenger(this),
-				new BMessage(kMsgDisplayTimeout), 12000000, 1);
-			fAlert = new BAlert(B_TRANSLATE("Display"),
-				B_TRANSLATE("Do you wish to keep these settings?\n"
-				"The previous picture returns after 12 seconds."),
-				B_TRANSLATE("Undo"), B_TRANSLATE("Keep"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			fAlert->SetFlags(fAlert->Flags() | B_CLOSE_ON_ESCAPE);
-			fAlert->Go(new BInvoker(new BMessage(kMsgDisplayChoice), this));
+			_AskToKeep();
 			break;
 		}
 		case kMsgDisplayChoice:
@@ -2372,7 +2652,7 @@ DisplayView::MessageReceived(BMessage* message)
 			fConfirmRunner = NULL;
 			fConfirming = false;
 			if (fModule != NULL)
-				fModule->Settle(keep);
+				_ShowHDRError(false, fModule->Settle(keep));
 			if (fModule != NULL)
 				ShowChoice(fModule->Selected(), true);
 			break;
@@ -2381,6 +2661,21 @@ DisplayView::MessageReceived(BMessage* message)
 			BGroupView::MessageReceived(message);
 			break;
 	}
+}
+
+
+void
+DisplayView::_ShowHDRError(bool on, status_t status)
+{
+	if (status == B_OK)
+		return;
+	BString text(on ? B_TRANSLATE("Couldn't turn on HDR.\n")
+		: B_TRANSLATE("Couldn't turn off HDR.\n"));
+	text << strerror(status);
+	BAlert* alert = new BAlert(B_TRANSLATE("Display"), text.String(),
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
 }
 
 

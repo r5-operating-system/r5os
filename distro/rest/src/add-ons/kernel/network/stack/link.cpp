@@ -206,6 +206,12 @@ LinkProtocol::Unbind()
 
 	unregister_device_handler(fBoundToDevice->device, fBoundType);
 	put_device_interface(fBoundToDevice);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBoundToDevice = NULL;
+		// the destructor calls this, too
+	// SPDX-SnippetEnd
 
 	socket->bound_to_device = 0;
 	socket->address.ss_len = 0;

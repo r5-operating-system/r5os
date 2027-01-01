@@ -46,16 +46,18 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			DurationView.cpp
 			LocationStringView.cpp
 			PeakView.cpp
-			PlayPauseButton.cpp
 			# SPDX-SnippetBegin
 			# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			# SPDX-License-Identifier: MIT
+			FullScreenBar.cpp
+			NowPlayingView.cpp
 			PlayOn.cpp
+			TransportButton.cpp
+			WrappedStringView.cpp
 			# SPDX-SnippetEnd
 			PositionToolTip.cpp
 			SeekSlider.cpp
 			SubtitleBitmap.cpp
-			SymbolButton.cpp
 			TransportControlGroup.cpp
 			VolumeSlider.cpp
 
@@ -120,6 +122,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			ColorSpaceToString.cpp
 			Command.cpp
 			CommandStack.cpp
+			# SPDX-SnippetBegin
+			# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			# SPDX-License-Identifier: MIT
+			CoverLoader.cpp
+			# SPDX-SnippetEnd
 			DurationToString.cpp
 			Event.cpp
 			EventQueue.cpp
@@ -172,7 +179,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			# SPDX-SnippetBegin
 			# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			# SPDX-License-Identifier: MIT
-			PlayOn.cpp
+			TransportControlGroup.cpp
 			# SPDX-SnippetEnd
 			PlaylistItem.cpp
 			PlaylistWindow.cpp

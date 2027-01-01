@@ -206,6 +206,17 @@ set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
 	}
 	desktop->UnlockAllWindows();
 }
+
+
+/*!	The interface of the screen with this id, or that of the main screen when there
+	is none. Called with the desktop's ScreenLocker() held.
+*/
+static HWInterface*
+screen_interface(Desktop* desktop, int32 id)
+{
+	Screen* screen = desktop->VirtualScreen().ScreenByExactID(id);
+	return screen != NULL ? screen->HWInterface() : desktop->HWInterface();
+}
 // SPDX-SnippetEnd
 
 
@@ -3843,8 +3854,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&target);
 			link.Read<display_mode>(&low);
 			link.Read<display_mode>(&high);
-			status_t status = fDesktop->HWInterface()->ProposeMode(&target,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->ProposeMode(&target, &low,
+					&high);
+			}
+// SPDX-SnippetEnd
 
 			// ProposeMode() returns B_BAD_VALUE to hint that the candidate is
 			// not within the given limits (but is supported)
@@ -3870,12 +3889,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (VirtualScreen::R5ClientScreenID(), its own inverse).
 			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
 // SPDX-SnippetEnd
-			// TODO: use this screen id
 
 			display_mode* modeList;
 			uint32 count;
-			status_t status = fDesktop->HWInterface()->GetModeList(&modeList,
-				&count);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetModeList(&modeList,
+					&count);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(count);
@@ -4113,8 +4139,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&mode);
 
 			uint32 low, high;
-			status_t status = fDesktop->HWInterface()->GetPixelClockLimits(&mode,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetPixelClockLimits(&mode,
+					&low, &high);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(low);
@@ -4806,6 +4840,55 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			status_t status = link.Read<int32>(&percent);
 			if (status == B_OK)
 				status = fDesktop->R5SetScale(id, percent);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// Settings > Display (docs/design/HDR.md)
+		case AS_R5_GET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			Desktop::screen_hdr hdr;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK)
+				status = fDesktop->R5GetHDR(id, hdr);
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<bool>(hdr.supported);
+				fLink.Attach<bool>(hdr.canSwitch);
+				fLink.Attach<bool>(hdr.on);
+				fLink.Attach<int32>(hdr.white);
+				fLink.Attach<int32>(hdr.chosenWhite);
+				fLink.Attach<int32>(hdr.mostWhite);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			bool on = false;
+			link.Read<int32>(&id);
+			status_t status = link.Read<bool>(&on);
+			if (status == B_OK)
+				status = fDesktop->R5SetHDR(id, on);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_WHITE:
+		{
+			int32 id = -1;
+			int32 white = 0;
+			bool store = false;
+			link.Read<int32>(&id);
+			link.Read<int32>(&white);
+			status_t status = link.Read<bool>(&store);
+			if (status == B_OK)
+				status = fDesktop->R5SetWhite(id, white, store);
 			fLink.StartMessage(status);
 			fLink.Flush();
 			break;

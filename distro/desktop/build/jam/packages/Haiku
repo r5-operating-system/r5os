@@ -247,6 +247,7 @@ AddDriversToPackage graphics
 # package, because they only work with the kernel of the same build.
 AddDriversToPackage graphics :
 	intel_gpu@x86_64
+	intel_gpu_screen@x86_64
 	amd_gpu@x86_64
 	;
 # SPDX-SnippetEnd

@@ -616,6 +616,17 @@ add_route(struct net_domain* _domain, const struct net_route* newRoute)
 
 	RecursiveLocker _(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever removes an interface or an address marks it first, and removes
+	// its routes after that, with this lock.
+	InterfaceAddress* address = (InterfaceAddress*)newRoute->interface_address;
+	if (address->IsDetached()
+		|| ((Interface*)address->interface)->IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+
+	// SPDX-SnippetEnd
 	net_route_private* route = find_route(domain, newRoute);
 	if (route != NULL)
 		return B_FILE_EXISTS;
@@ -810,7 +821,7 @@ invalidate_routes(InterfaceAddress* address)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		if (replacement != NULL
+		if (replacement != NULL && !replacement->IsDetached()
 			&& (route->flags & (RTF_GATEWAY | RTF_DEFAULT)) != 0
 			&& (route->flags & (RTF_LOCAL | RTF_HOST)) == 0) {
 			replacement->AcquireReference();
@@ -851,7 +862,13 @@ get_device_route(struct net_domain* domain, uint32 index, net_route** _route)
 	net_route_private* route
 		= &interface->DomainDatalink(domain->family)->direct_route;
 
-	atomic_add(&route->ref_count, 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route is a part of the interface: the reference to its address keeps
+	// the interface alive until put_route().
+	((InterfaceAddress*)route->interface_address)->AcquireReference();
+	// SPDX-SnippetEnd
 	*_route = route;
 
 	interface->ReleaseReference();
@@ -915,6 +932,17 @@ put_route(struct net_domain* _domain, net_route* route)
 
 	RecursiveLocker locker(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	InterfaceAddress* address = (InterfaceAddress*)route->interface_address;
+	if (address != NULL && (address->flags & IFAF_DIRECT_ADDRESS) != 0) {
+		// from get_device_route()
+		address->ReleaseReference();
+		return;
+	}
+
+	// SPDX-SnippetEnd
 	put_route_internal(domain, (net_route*)route);
 }
 

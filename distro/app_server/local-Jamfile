@@ -25,7 +25,7 @@ UseHeaders [ FDirName $(HAIKU_TOP) src servers app stackandtile ] ;
 UseBuildFeatureHeaders freetype ;
 Includes [ FGristFiles Compositor.cpp CompositorVulkan.cpp
 	CompositorEffects.cpp CompositorAnimations.cpp CompositorShare.cpp
-	CompositorScanout.cpp
+	CompositorScanout.cpp HDRScreen.cpp
 	WindowBuffer.cpp WindowHWInterface.cpp
 	SkiaGpu.cpp SkiaPainter.cpp SkiaText.cpp SkiaDrawingEngine.cpp
 	DrawCompare.cpp SkiaOffscreen.cpp SkiaStartCheck.cpp ]
@@ -35,7 +35,7 @@ Includes [ FGristFiles Compositor.cpp CompositorVulkan.cpp
 # headers are the R5 Vulkan headers on the build host, as for r5-wsi-test.
 ObjectC++Flags Compositor.cpp CompositorVulkan.cpp CompositorEffects.cpp
 	CompositorAnimations.cpp CompositorShare.cpp CompositorScanout.cpp
-	PipelineDump.cpp :
+	HDRScreen.cpp PipelineDump.cpp :
 	-O3
 	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
@@ -85,6 +85,7 @@ StaticLibrary libaslocal.a :
 	CompositorScanout.cpp
 	GPUCopy.cpp
 	GPUNode.cpp
+	HDRScreen.cpp
 	R5OutputHWInterface.cpp
 	WindowBuffer.cpp
 	WindowHWInterface.cpp

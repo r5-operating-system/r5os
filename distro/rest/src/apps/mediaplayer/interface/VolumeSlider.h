@@ -9,10 +9,17 @@
 #define VOLUME_SLIDER_H
 
 
-#include <Slider.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ThinSlider.h>
+// SPDX-SnippetEnd
 
 
-class VolumeSlider : public BSlider {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class VolumeSlider : public BAppearanceKit::BThinSlider {
 public:
 								VolumeSlider(const char* name,
 									int32 minValue, int32 maxValue,
@@ -20,33 +27,16 @@ public:
 
 	virtual						~VolumeSlider();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				DrawBar();
-// SPDX-SnippetEnd
 	// BSlider interface
 	virtual	void				MouseMoved(BPoint where, uint32 transit,
 									const BMessage* dragMessage);
 
-	virtual BRect				ThumbFrame() const;
-	virtual	void				DrawThumb();
-
-	virtual	BSize				MinSize();
-
 	// VolumeSlider
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 			bool				IsTracking() const
 									{ return BSlider::IsTracking(); }
-	// SPDX-SnippetEnd
 			void				SetMuted(bool mute);
 			bool				IsMuted() const
 									{ return fMuted; }
-
-			float				PreferredBarThickness() const;
 
 private:
 			float				_PointForValue(int32 value) const;
@@ -59,5 +49,6 @@ private:
 			float				fMinSnap;
 			float				fMaxSnap;
 };
+// SPDX-SnippetEnd
 
 #endif	// VOLUME_SLIDER_H

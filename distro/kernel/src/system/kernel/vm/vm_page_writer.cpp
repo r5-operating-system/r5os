@@ -1803,8 +1803,8 @@ ModifiedPageQueue::IsOverQuota(page_num_t additionalPages)
 	const page_num_t failedPages = FailedPages();
 	const page_num_t writablePages
 		= fCount > failedPages ? fCount - failedPages : 0;
-	bigtime_t estimatedWriteDuration
-		= writablePages * fLastAveragePageWriteDuration;
+	const bigtime_t estimatedWriteDuration = PageWriteQuota::GlobalShare(
+		writablePages, fLastAveragePageWriteDuration, fIsDiskImage);
 	// SPDX-SnippetEnd
 	if ((int64)fCount != fLastReportedModifiedCount
 			|| estimatedWriteDuration != fLastReportedEstimatedWriteDuration) {

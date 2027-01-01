@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <Shape.h>
 #include <SpaceLayoutItem.h>
 #include <String.h>
 #include <ToolTipManager.h>
@@ -23,16 +22,20 @@
 #include "DurationView.h"
 #include "PeakView.h"
 #include "PlaybackState.h"
+#include "PositionToolTip.h"
+#include "SeekSlider.h"
+#include "VolumeSlider.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include "PlayOn.h"
+#include <Catalog.h>
+
+#include "TransportButton.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "MediaPlayer-Controls"
 // SPDX-SnippetEnd
-#include "PlayPauseButton.h"
-#include "PositionToolTip.h"
-#include "SeekSlider.h"
-#include "SymbolButton.h"
-#include "VolumeSlider.h"
 
 enum {
 	MSG_SEEK				= 'seek',
@@ -58,7 +61,29 @@ enum {
 #define kVolumeFactor	100
 #define kPositionFactor	3000
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Sizes at font size 12 (docs/design/mediaplayer-mockup).
+static const float kTop = 8;
+static const float kSide = 12;
+static const float kGap = 6;
+static const float kSeekRow = 20;
+	// half the grip of BThinSlider: its line starts that far in
+static const float kGrip = 7;
+static const float kVolume = 84;
+static const float kVolumeSmall = 44;
+static const float kPeakSide = 8;
+// SPDX-SnippetEnd
 
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The place in the file above, and the buttons with the volume beside them
+	below. Every button has one size. What does not fit goes away: see
+	FrameResized().
+*/
 TransportControlGroup::TransportControlGroup(BRect frame, bool useSkipButtons,
 		bool usePeakView, bool useWindButtons)
 	:
@@ -68,6 +93,7 @@ TransportControlGroup::TransportControlGroup(BRect frame, bool useSkipButtons,
 	fPositionToolTip(NULL),
 	fPeakView(NULL),
 	fVolumeSlider(NULL),
+	fElapsedView(NULL),
 	fSkipBack(NULL),
 	fSkipForward(NULL),
 	fRewind(NULL),
@@ -75,80 +101,57 @@ TransportControlGroup::TransportControlGroup(BRect frame, bool useSkipButtons,
 	fPlayPause(NULL),
 	fStop(NULL),
 	fMute(NULL),
+	fPlayOn(NULL),
+	fFullScreen(NULL),
+	fShowPeakView(false),
+	fShowFullScreen(false),
+	fIsFullScreen(false),
 	fSymbolScale(1.0f),
 	fLastEnabledButtons(0)
 {
-	// Pick a symbol size based on the current system font size, but make
-	// sure the size is uneven, so the pointy shapes have their middle on
-	// a pixel instead of between two pixels.
-	float symbolHeight = int(be_plain_font->Size() / 1.33) | 1;
+	(void)frame;
+	SetFlags(Flags() | B_FRAME_EVENTS);
 
-	BGroupView* seekGroup = new BGroupView(B_HORIZONTAL, 0);
-	fSeekLayout = seekGroup->GroupLayout();
-	GroupLayout()->AddView(seekGroup);
+	// The place in the file
 
-	// Seek slider
+	fElapsedView = new DurationView("elapsed view",
+		DurationView::kTimeElapsed);
+
 	fSeekSlider = new SeekSlider("seek slider", new BMessage(MSG_SEEK),
 		new BMessage(MSG_SEEK_HOVER), 0, kPositionFactor);
-	fSeekLayout->AddView(fSeekSlider);
 
 	fPositionToolTip = new PositionToolTip();
 	fPositionToolTip->SetAlignment(BAlignment(B_ALIGN_CENTER, B_ALIGN_TOP));
 	fPositionToolTip->SetMouseRelativeLocation(BPoint(0, 0));
 	fSeekSlider->SetToolTip(fPositionToolTip);
 
-	// Duration view
-	fDurationView = new DurationView("duration view");
-	fSeekLayout->AddView(fDurationView);
+	fDurationView = new DurationView("duration view",
+		DurationView::kTimeToFinish);
 
 	// Buttons
 
-	uint32 topBottomBorder = BControlLook::B_TOP_BORDER
-		| BControlLook::B_BOTTOM_BORDER;
-
 	if (useSkipButtons) {
-		// Skip Back
-		fSkipBack = new SymbolButton(B_EMPTY_STRING,
-			_CreateSkipBackwardsShape(symbolHeight),
-			new BMessage(MSG_SKIP_BACKWARDS),
-			BControlLook::B_LEFT_BORDER | topBottomBorder);
-		// Skip Foward
-		fSkipForward = new SymbolButton(B_EMPTY_STRING,
-			_CreateSkipForwardShape(symbolHeight),
-			new BMessage(MSG_SKIP_FORWARD),
-			BControlLook::B_RIGHT_BORDER | topBottomBorder);
+		fSkipBack = new TransportButton("previous", R5_GLYPH_PREVIOUS,
+			B_TRANSLATE("Previous"), new BMessage(MSG_SKIP_BACKWARDS));
+		fSkipForward = new TransportButton("next", R5_GLYPH_NEXT,
+			B_TRANSLATE("Next"), new BMessage(MSG_SKIP_FORWARD));
 	}
-
 	if (useWindButtons) {
-		// Rewind
-		fRewind = new SymbolButton(B_EMPTY_STRING,
-			_CreateRewindShape(symbolHeight), new BMessage(MSG_REWIND),
-			useSkipButtons ? topBottomBorder
-				: BControlLook::B_LEFT_BORDER | topBottomBorder);
-		// Forward
-		fForward = new SymbolButton(B_EMPTY_STRING,
-			_CreateForwardShape(symbolHeight), new BMessage(MSG_FORWARD),
-			useSkipButtons ? topBottomBorder
-				: BControlLook::B_RIGHT_BORDER | topBottomBorder);
+		fRewind = new TransportButton("rewind", R5_GLYPH_BACK,
+			B_TRANSLATE("Rewind"), new BMessage(MSG_REWIND));
+		fForward = new TransportButton("forward", R5_GLYPH_FORWARD,
+			B_TRANSLATE("Forward"), new BMessage(MSG_FORWARD));
 	}
-
-	// Play Pause
-	fPlayPause = new PlayPauseButton(B_EMPTY_STRING,
-		_CreatePlayShape(symbolHeight), _CreatePauseShape(symbolHeight),
-		new BMessage(MSG_PLAY), useWindButtons || useSkipButtons
-			? topBottomBorder
-			: topBottomBorder | BControlLook::B_LEFT_BORDER);
-
-	// Stop
-	fStop = new SymbolButton(B_EMPTY_STRING,
-		_CreateStopShape(symbolHeight), new BMessage(MSG_STOP),
-		useWindButtons || useSkipButtons ? topBottomBorder
-			: topBottomBorder | BControlLook::B_RIGHT_BORDER);
-
-	// Mute
-	fMute = new SymbolButton(B_EMPTY_STRING,
-		_CreateSpeakerShape(floorf(symbolHeight * 0.9)),
-		new BMessage(MSG_SET_MUTE), 0);
+	fPlayPause = new TransportButton("play", R5_GLYPH_PLAY,
+		B_TRANSLATE("Play"), new BMessage(MSG_PLAY));
+	fStop = new TransportButton("stop", R5_GLYPH_SQUARE, B_TRANSLATE("Stop"),
+		new BMessage(MSG_STOP));
+	fFullScreen = new TransportButton("full screen", R5_GLYPH_FULL_SCREEN,
+		B_TRANSLATE("Full screen"), new BMessage(M_FULL_SCREEN));
+	fMute = new TransportButton("mute", R5_GLYPH_VOLUME, B_TRANSLATE("Mute"),
+		new BMessage(MSG_SET_MUTE), false);
+	fPlayOn = new TransportButton("play on", R5_GLYPH_AIRPLAY,
+		B_TRANSLATE("Play on"), new BMessage(M_PLAY_ON));
 
 	// Volume Slider
 	fVolumeSlider = new VolumeSlider("volume slider",
@@ -158,65 +161,55 @@ TransportControlGroup::TransportControlGroup(BRect frame, bool useSkipButtons,
 	fVolumeSlider->SetValue(_DbToGain(_ExponentialToLinear(0.0))
 		* kVolumeFactor);
 
-	// Peak view
 	if (usePeakView)
-		fPeakView = new PeakView("peak view", false, false);
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fPlayOn = new PlayOnButton(new BMessage(M_PLAY_ON));
-	// SPDX-SnippetEnd
+		fPeakView = new PeakView("peak view", false);
 
 	// Layout the controls
 
-	BGroupView* buttonGroup = new BGroupView(B_HORIZONTAL, 0);
-	BGroupLayout* buttonLayout = buttonGroup->GroupLayout();
-
-	if (fSkipBack != NULL)
-		buttonLayout->AddView(fSkipBack);
-	if (fRewind != NULL)
-		buttonLayout->AddView(fRewind);
-	buttonLayout->AddView(fPlayPause);
-	buttonLayout->AddView(fStop);
-	if (fForward != NULL)
-		buttonLayout->AddView(fForward);
-	if (fSkipForward != NULL)
-		buttonLayout->AddView(fSkipForward);
+	BGroupView* seekGroup = new BGroupView(B_HORIZONTAL, 0);
+	fSeekLayout = seekGroup->GroupLayout();
+	fSeekLayout->AddView(fElapsedView, 0);
+	fSeekLayout->AddView(fSeekSlider);
+	fSeekLayout->AddView(fDurationView, 0);
+	GroupLayout()->AddView(seekGroup, 0);
 
 	BGroupView* controlGroup = new BGroupView(B_HORIZONTAL, 0);
-	GroupLayout()->AddView(controlGroup);
 	fControlLayout = controlGroup->GroupLayout();
-	fControlLayout->AddView(buttonGroup, 0.6f);
-	fControlLayout->AddItem(BSpaceLayoutItem::CreateHorizontalStrut(5));
-	fControlLayout->AddView(fMute);
-	fControlLayout->AddView(fVolumeSlider);
-	if (fPeakView != NULL)
-		fControlLayout->AddView(fPeakView, 0.6f);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fControlLayout->AddItem(BSpaceLayoutItem::CreateHorizontalStrut(5));
-	fControlLayout->AddView(fPlayOn);
-	// SPDX-SnippetEnd
+	if (fSkipBack != NULL)
+		fControlLayout->AddView(fSkipBack, 0);
+	if (fRewind != NULL)
+		fControlLayout->AddView(fRewind, 0);
+	fControlLayout->AddView(fPlayPause, 0);
+	if (fForward != NULL)
+		fControlLayout->AddView(fForward, 0);
+	if (fSkipForward != NULL)
+		fControlLayout->AddView(fSkipForward, 0);
+	fStopItem = fControlLayout->AddView(fStop, 0);
+	fFullScreenItem = fControlLayout->AddView(fFullScreen, 0);
+	fFullScreenItem->SetVisible(false);
+	fControlLayout->AddItem(BSpaceLayoutItem::CreateGlue());
 
-	// Figure out the visual insets of the slider bounds towards the slider
-	// bar, and use that as insets for the rest of the layout.
-	float inset = fSeekSlider->BarFrame().left;
-	float hInset = inset - fSeekSlider->BarFrame().top;
-	if (hInset < 0.0f)
-		hInset = 0.0f;
+	BGroupView* volumeGroup = new BGroupView(B_HORIZONTAL, 0);
+	fVolumeLayout = volumeGroup->GroupLayout();
+	fVolumeLayout->AddView(fMute, 0);
+	fVolumeLayout->AddView(fVolumeSlider, 0);
+	fControlLayout->AddView(volumeGroup, 0);
+	if (fPeakView != NULL) {
+		BGroupView* peakGroup = new BGroupView(B_HORIZONTAL, 0);
+		fPeakLayout = peakGroup->GroupLayout();
+		fPeakLayout->AddView(fPeakView, 0);
+		fPeakItem = fControlLayout->AddView(peakGroup, 0);
+		fPeakItem->SetVisible(false);
+	} else {
+		fPeakLayout = NULL;
+		fPeakItem = NULL;
+	}
+	fControlLayout->AddView(fPlayOn, 0);
+	GroupLayout()->AddView(controlGroup, 0);
 
-	fSeekLayout->SetInsets(0, hInset, 5, 0);
-	fControlLayout->SetInsets(inset, hInset, inset, inset);
-
-	BSize size = fControlLayout->MinSize();
-	size.width *= 3;
-	size.height = B_SIZE_UNSET;
-	fControlLayout->SetExplicitMaxSize(size);
-	fControlLayout->SetExplicitAlignment(BAlignment(B_ALIGN_CENTER,
-		B_ALIGN_TOP));
+	_UpdateMeasures();
 }
+// SPDX-SnippetEnd
 
 
 TransportControlGroup::~TransportControlGroup()
@@ -249,19 +242,40 @@ TransportControlGroup::AttachedToWindow()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fPlayOn->SetTarget(this);
+	fFullScreen->SetTarget(this);
 	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The smallest width, with everything that may go away gone. */
 void
 TransportControlGroup::GetPreferredSize(float* _width, float* _height)
 {
-	BSize size = GroupLayout()->MinSize();
 	if (_width != NULL)
-		*_width = size.width;
-	if (_height != NULL)
-		*_height = size.height;
+		*_width = _WidthWith(false, true, false) - 1;
+	if (_height != NULL) {
+		*_height = player_pixels(kTop, fSymbolScale)
+			+ player_pixels(kSeekRow, fSymbolScale)
+			+ player_pixels(kGap, fSymbolScale)
+			+ player_pixels(TransportButton::kHeight, fSymbolScale)
+			+ player_pixels(kSide, fSymbolScale) - 1;
+	}
 }
+
+
+/*!	In a narrow window the peak meter goes first, then the volume gets
+	shorter, then Stop goes. The place in the file and Play always stay.
+*/
+void
+TransportControlGroup::FrameResized(float width, float height)
+{
+	BGroupView::FrameResized(width, height);
+	_FitWidth(width + 1);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -280,6 +294,9 @@ TransportControlGroup::MessageReceived(BMessage* message)
 		// SPDX-License-Identifier: MIT
 		case M_PLAY_ON:
 			PlayOn();
+			break;
+		case M_FULL_SCREEN:
+			ToggleFullScreen();
 			break;
 		// SPDX-SnippetEnd
 
@@ -352,6 +369,7 @@ void TransportControlGroup::Stop() {}
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void TransportControlGroup::PlayOn() {}
+void TransportControlGroup::ToggleFullScreen() {}
 // SPDX-SnippetEnd
 void TransportControlGroup::Rewind() {}
 void TransportControlGroup::Forward() {}
@@ -450,6 +468,7 @@ TransportControlGroup::SetEnabled(uint32 buttons)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fPlayOn->SetEnabled((buttons & PLAY_ON_ENABLED) != 0);
+	fFullScreen->SetEnabled((buttons & FULL_SCREEN_ENABLED) != 0);
 	// SPDX-SnippetEnd
 
 	UnlockLooper();
@@ -465,17 +484,14 @@ TransportControlGroup::SetPlaybackState(uint32 state)
 	if (!LockLooper())
 		return;
 
-	switch (state) {
-		case PLAYBACK_STATE_PLAYING:
-			fPlayPause->SetPlaying();
-			break;
-		case PLAYBACK_STATE_PAUSED:
-			fPlayPause->SetPaused();
-			break;
-		case PLAYBACK_STATE_STOPPED:
-			fPlayPause->SetStopped();
-			break;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool playing = state == PLAYBACK_STATE_PLAYING;
+	fPlayPause->SetGlyph(playing ? R5_GLYPH_PAUSE : R5_GLYPH_PLAY);
+	fPlayPause->SetToolTip(playing ? B_TRANSLATE("Pause")
+		: B_TRANSLATE("Play"));
+	// SPDX-SnippetEnd
 
 	UnlockLooper();
 }
@@ -518,7 +534,11 @@ TransportControlGroup::SetMuted(bool mute)
 	if (!LockLooper())
 		return;
 
-	fVolumeSlider->SetMuted(mute);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ShowMuted(mute);
+	// SPDX-SnippetEnd
 
 	UnlockLooper();
 }
@@ -533,7 +553,7 @@ TransportControlGroup::SetPlaysElsewhere(bool elsewhere)
 	if (!LockLooper())
 		return;
 
-	fPlayOn->SetPlaysElsewhere(elsewhere);
+	fPlayOn->SetOn(elsewhere);
 
 	UnlockLooper();
 }
@@ -564,20 +584,30 @@ TransportControlGroup::SetVolume(float value)
 void
 TransportControlGroup::SetAudioChannelCount(int32 count)
 {
-	fPeakView->SetChannelCount(count);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPeakView != NULL)
+		fPeakView->SetChannelCount(count);
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
-TransportControlGroup::SetPosition(float value, bigtime_t position,
-	bigtime_t duration)
+TransportControlGroup::SetPosition(bigtime_t position, bigtime_t duration)
 {
 	fDurationView->Update(position, duration);
+	fElapsedView->Update(position, duration);
 
 	if (fSeekSlider->IsTracking())
 		return;
-	fSeekSlider->SetPosition(value);
+	// The line and the times come from the same number, so they agree.
+	fSeekSlider->SetPosition(duration > 0 ? (float)position / duration : 0);
 }
+// SPDX-SnippetEnd
 
 
 float
@@ -587,13 +617,10 @@ TransportControlGroup::Position() const
 }
 
 
-void
-TransportControlGroup::SetDisabledString(const char* string)
-{
-	fSeekSlider->SetDisabledString(string);
-}
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Larger controls, for full screen. */
 void
 TransportControlGroup::SetSymbolScale(float scale)
 {
@@ -601,55 +628,69 @@ TransportControlGroup::SetSymbolScale(float scale)
 		return;
 
 	fSymbolScale = scale;
-
-	if (fSeekSlider != NULL)
-		fSeekSlider->SetSymbolScale(scale);
-	if (fVolumeSlider != NULL) {
-		fVolumeSlider->SetBarThickness(fVolumeSlider->PreferredBarThickness()
-			* scale);
-	}
-	if (fDurationView != NULL)
-		fDurationView->SetSymbolScale(scale);
-
-	float symbolHeight = int(scale * be_plain_font->Size() / 1.33) | 1;
-
-	if (fSkipBack != NULL)
-		fSkipBack->SetSymbol(_CreateSkipBackwardsShape(symbolHeight));
-	if (fSkipForward != NULL)
-		fSkipForward->SetSymbol(_CreateSkipForwardShape(symbolHeight));
-	if (fRewind != NULL)
-		fRewind->SetSymbol(_CreateRewindShape(symbolHeight));
-	if (fForward != NULL)
-		fForward->SetSymbol(_CreateForwardShape(symbolHeight));
-	if (fPlayPause != NULL) {
-		fPlayPause->SetSymbols(_CreatePlayShape(symbolHeight),
-			_CreatePauseShape(symbolHeight));
-	}
-	if (fStop != NULL)
-		fStop->SetSymbol(_CreateStopShape(symbolHeight));
-	if (fMute != NULL)
-		fMute->SetSymbol(_CreateSpeakerShape(floorf(symbolHeight * 0.9)));
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fPlayOn->SetScale(scale);
-	// SPDX-SnippetEnd
-
-	// Figure out the visual insets of the slider bounds towards the slider
-	// bar, and use that as insets for the rest of the layout.
-	float barInset = fSeekSlider->BarFrame().left;
-	float inset = barInset * scale;
-	float hInset = inset - fSeekSlider->BarFrame().top;
-	if (hInset < 0.0f)
-		hInset = 0.0f;
-
-	fSeekLayout->SetInsets(inset - barInset, hInset, inset, 0);
-	fSeekLayout->SetSpacing(inset - barInset);
-	fControlLayout->SetInsets(inset, hInset, inset, inset);
-	fControlLayout->SetSpacing(inset - barInset);
-
-	ResizeTo(Bounds().Width(), GroupLayout()->MinSize().height);
+	_UpdateMeasures();
 }
+
+
+/*!	For the bar over a film, which is dark in every theme. Call it when the
+	view is in its window.
+*/
+void
+TransportControlGroup::SetDark()
+{
+	TransportButton* buttons[] = { fSkipBack, fRewind, fPlayPause, fForward,
+		fSkipForward, fStop, fFullScreen, fMute, fPlayOn };
+	for (size_t i = 0; i < B_COUNT_OF(buttons); i++) {
+		if (buttons[i] != NULL)
+			buttons[i]->SetDark(true);
+	}
+}
+
+
+/*!	The peak meter beside the volume; what does not fit stays away. */
+void
+TransportControlGroup::SetPeakViewShown(bool shown)
+{
+	if (fPeakView == NULL || fShowPeakView == shown)
+		return;
+	fShowPeakView = shown;
+	_FitWidth(Bounds().Width() + 1);
+}
+
+
+/*!	With a film there is a button for full screen after Stop. In full screen
+	it is the one that leaves it, the last on the right.
+*/
+void
+TransportControlGroup::SetFullScreenButton(bool shown, bool isFullScreen)
+{
+	if (isFullScreen != fIsFullScreen) {
+		fIsFullScreen = isFullScreen;
+		fFullScreen->SetGlyph(isFullScreen ? R5_GLYPH_LEAVE_FULL_SCREEN
+			: R5_GLYPH_FULL_SCREEN);
+		fFullScreen->SetToolTip(isFullScreen
+			? B_TRANSLATE("Leave full screen") : B_TRANSLATE("Full screen"));
+		fControlLayout->RemoveItem(fFullScreenItem);
+		int32 index = fControlLayout->CountItems();
+		if (!isFullScreen)
+			index = fControlLayout->IndexOfItem(fStopItem) + 1;
+		fControlLayout->AddItem(index, fFullScreenItem, 0);
+	}
+	if (fShowFullScreen != shown) {
+		fShowFullScreen = shown;
+		fFullScreenItem->SetVisible(shown);
+	}
+	_FitWidth(Bounds().Width() + 1);
+}
+
+
+bool
+TransportControlGroup::IsMuted() const
+{
+	return fVolumeSlider->IsMuted();
+}
+// SPDX-SnippetEnd
+
 
 // #pragma mark -
 
@@ -664,7 +705,11 @@ TransportControlGroup::_TogglePlaying()
 void
 TransportControlGroup::_Stop()
 {
-	fPlayPause->SetStopped();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetPlaybackState(PLAYBACK_STATE_STOPPED);
+	// SPDX-SnippetEnd
 	Stop();
 }
 
@@ -710,7 +755,11 @@ TransportControlGroup::_UpdateVolume()
 void
 TransportControlGroup::_ToggleMute()
 {
-	fVolumeSlider->SetMuted(!fVolumeSlider->IsMuted());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ShowMuted(!fVolumeSlider->IsMuted());
+	// SPDX-SnippetEnd
 	ToggleMute();
 }
 
@@ -725,221 +774,100 @@ TransportControlGroup::_UpdatePosition()
 }
 
 
-// #pragma mark -
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - layout
 
 
-BShape*
-TransportControlGroup::_CreateSkipBackwardsShape(float height) const
+void
+TransportControlGroup::_ShowMuted(bool muted)
 {
-	BShape* shape = new BShape();
-
-	float stopWidth = ceilf(height / 6);
-
-	shape->MoveTo(BPoint(-stopWidth, height));
-	shape->LineTo(BPoint(0, height));
-	shape->LineTo(BPoint(0, 0));
-	shape->LineTo(BPoint(-stopWidth, 0));
-	shape->Close();
-
-	shape->MoveTo(BPoint(0, height / 2));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->Close();
-
-	shape->MoveTo(BPoint(height, height / 2));
-	shape->LineTo(BPoint(height * 2, height));
-	shape->LineTo(BPoint(height * 2, 0));
-	shape->Close();
-
-	return shape;
+	fVolumeSlider->SetMuted(muted);
+	fMute->SetGlyph(muted ? R5_GLYPH_VOLUME_OFF : R5_GLYPH_VOLUME);
+	fMute->SetToolTip(muted ? B_TRANSLATE("Unmute") : B_TRANSLATE("Mute"));
 }
 
 
-BShape*
-TransportControlGroup::_CreateSkipForwardShape(float height) const
+void
+TransportControlGroup::_UpdateMeasures()
 {
-	BShape* shape = new BShape();
+	const float scale = fSymbolScale;
+	const float side = player_pixels(kSide, scale);
+	const float gap = player_pixels(kGap, scale);
 
-	shape->MoveTo(BPoint(height, height / 2));
-	shape->LineTo(BPoint(0, height));
-	shape->LineTo(BPoint(0, 0));
-	shape->Close();
+	TransportButton* buttons[] = { fSkipBack, fRewind, fPlayPause, fForward,
+		fSkipForward, fStop, fFullScreen, fMute, fPlayOn };
+	for (size_t i = 0; i < B_COUNT_OF(buttons); i++) {
+		if (buttons[i] != NULL)
+			buttons[i]->SetScale(scale);
+	}
+	fSeekSlider->SetScale(scale);
+	fVolumeSlider->SetScale(scale);
+	fElapsedView->SetSymbolScale(scale);
+	fDurationView->SetSymbolScale(scale);
 
-	shape->MoveTo(BPoint(height * 2, height / 2));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->Close();
-
-	float stopWidth = ceilf(height / 6);
-
-	shape->MoveTo(BPoint(height * 2, height));
-	shape->LineTo(BPoint(height * 2 + stopWidth, height));
-	shape->LineTo(BPoint(height * 2 + stopWidth, 0));
-	shape->LineTo(BPoint(height * 2, 0));
-	shape->Close();
-
-	return shape;
+	GroupLayout()->SetInsets(side, player_pixels(kTop, scale), side, side);
+	GroupLayout()->SetSpacing(gap);
+	const float row = player_pixels(kSeekRow, scale) - 1;
+	fSeekLayout->SetExplicitMinSize(BSize(B_SIZE_UNSET, row));
+	fSeekLayout->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, row));
+	// 10 from the time to the line itself
+	fSeekLayout->SetSpacing(player_pixels(10 - kGrip, scale));
+	fControlLayout->SetSpacing(gap);
+	fVolumeLayout->SetInsets(0, 0, player_pixels(1, scale), 0);
+	if (fPeakView != NULL) {
+		fPeakView->SetScale(scale);
+		fPeakLayout->SetInsets(0, 0,
+			player_pixels(kPeakSide, scale), 0);
+	}
+	_FitWidth(Bounds().Width() + 1);
 }
 
 
-BShape*
-TransportControlGroup::_CreateRewindShape(float height) const
+/*!	The width of the row of buttons with these parts, and the sides. */
+float
+TransportControlGroup::_WidthWith(bool stop, bool smallVolume, bool peak)
 {
-	BShape* shape = new BShape();
-
-	shape->MoveTo(BPoint(0, height / 2));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->Close();
-
-	shape->MoveTo(BPoint(height, height / 2));
-	shape->LineTo(BPoint(height * 2, height));
-	shape->LineTo(BPoint(height * 2, 0));
-	shape->Close();
-
-	return shape;
+	const float scale = fSymbolScale;
+	int32 buttons = 2 + (stop ? 1 : 0) + (fShowFullScreen ? 1 : 0);
+		// Play and Play on
+	if (fSkipBack != NULL)
+		buttons += 2;
+	if (fRewind != NULL)
+		buttons += 2;
+	const float gap = player_pixels(kGap, scale);
+	float width = 2 * player_pixels(kSide, scale)
+		+ buttons * (player_pixels(TransportButton::kWidth, scale) + gap)
+		+ player_pixels(TransportButton::kFlatWidth, scale)
+		+ player_pixels(2 * kGrip + (smallVolume ? kVolumeSmall : kVolume),
+			scale)
+		+ player_pixels(1, scale);
+	if (peak) {
+		width += fPeakView->PreferredSize().width + 1
+			+ player_pixels(kPeakSide, scale) + gap;
+	}
+	return width;
 }
 
 
-BShape*
-TransportControlGroup::_CreateForwardShape(float height) const
+void
+TransportControlGroup::_FitWidth(float width)
 {
-	BShape* shape = new BShape();
+	const bool peak = fShowPeakView && width >= _WidthWith(true, false, true);
+	const bool smallVolume = width < _WidthWith(true, false, false);
+	const bool stop = width >= _WidthWith(true, true, false);
 
-	shape->MoveTo(BPoint(height, height / 2));
-	shape->LineTo(BPoint(0, height));
-	shape->LineTo(BPoint(0, 0));
-	shape->Close();
-
-	shape->MoveTo(BPoint(height * 2, height / 2));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->Close();
-
-	return shape;
+	if (fPeakItem != NULL && fPeakItem->IsVisible() != peak)
+		fPeakItem->SetVisible(peak);
+	if (fStopItem->IsVisible() != stop)
+		fStopItem->SetVisible(stop);
+	const BSize size(player_pixels(
+		2 * kGrip + (smallVolume ? kVolumeSmall : kVolume), fSymbolScale) - 1,
+		B_SIZE_UNSET);
+	if (fVolumeSlider->ExplicitMinSize().width != size.width) {
+		fVolumeSlider->SetExplicitMinSize(size);
+		fVolumeSlider->SetExplicitMaxSize(size);
+	}
 }
-
-
-BShape*
-TransportControlGroup::_CreatePlayShape(float height) const
-{
-	BShape* shape = new BShape();
-
-	float step = floorf(height / 8);
-
-	shape->MoveTo(BPoint(height + step, height / 2));
-	shape->LineTo(BPoint(-step, height + step));
-	shape->LineTo(BPoint(-step, 0 - step));
-	shape->Close();
-
-	return shape;
-}
-
-
-BShape*
-TransportControlGroup::_CreatePauseShape(float height) const
-{
-	BShape* shape = new BShape();
-
-	float stemWidth = floorf(height / 3);
-
-	shape->MoveTo(BPoint(0, height));
-	shape->LineTo(BPoint(stemWidth, height));
-	shape->LineTo(BPoint(stemWidth, 0));
-	shape->LineTo(BPoint(0, 0));
-	shape->Close();
-
-	shape->MoveTo(BPoint(height - stemWidth, height));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->LineTo(BPoint(height - stemWidth, 0));
-	shape->Close();
-
-	return shape;
-}
-
-
-BShape*
-TransportControlGroup::_CreateStopShape(float height) const
-{
-	BShape* shape = new BShape();
-
-	shape->MoveTo(BPoint(0, height));
-	shape->LineTo(BPoint(height, height));
-	shape->LineTo(BPoint(height, 0));
-	shape->LineTo(BPoint(0, 0));
-	shape->Close();
-
-	return shape;
-}
-
-
-static void
-add_bow(BShape* shape, float offset, float size, float height, float step)
-{
-	float width = floorf(size * 2 / 3);
-	float outerControlHeight = size * 2 / 3;
-	float outerControlWidth = size / 4;
-	float innerControlHeight = size / 2;
-	float innerControlWidth = size / 5;
-	// left/bottom
-	shape->MoveTo(BPoint(offset, height / 2 + size));
-	// outer bow, to middle
-	shape->BezierTo(
-		BPoint(offset + outerControlWidth, height / 2 + size),
-		BPoint(offset + width, height / 2 + outerControlHeight),
-		BPoint(offset + width, height / 2)
-	);
-	// outer bow, to left/top
-	shape->BezierTo(
-		BPoint(offset + width, height / 2 - outerControlHeight),
-		BPoint(offset + outerControlWidth, height / 2 - size),
-		BPoint(offset, height / 2 - size)
-	);
-	// inner bow, to middle
-	shape->BezierTo(
-		BPoint(offset + innerControlWidth, height / 2 - size),
-		BPoint(offset + width - step, height / 2 - innerControlHeight),
-		BPoint(offset + width - step, height / 2)
-	);
-	// inner bow, back to left/bottom
-	shape->BezierTo(
-		BPoint(offset + width - step, height / 2 + innerControlHeight),
-		BPoint(offset + innerControlWidth, height / 2 + size),
-		BPoint(offset, height / 2 + size)
-	);
-	shape->Close();
-}
-
-
-BShape*
-TransportControlGroup::_CreateSpeakerShape(float height) const
-{
-	BShape* shape = new BShape();
-
-	float step = floorf(height / 8);
-	float magnetWidth = floorf(height / 5);
-	float chassieWidth = floorf(height / 1.5);
-	float chassieHeight = floorf(height / 4);
-
-	shape->MoveTo(BPoint(0, height - step));
-	shape->LineTo(BPoint(magnetWidth, height - step));
-	shape->LineTo(BPoint(magnetWidth, height / 2 + chassieHeight));
-	shape->LineTo(BPoint(magnetWidth + chassieWidth - step, height + step));
-	shape->LineTo(BPoint(magnetWidth + chassieWidth, height + step));
-	shape->LineTo(BPoint(magnetWidth + chassieWidth, -step));
-	shape->LineTo(BPoint(magnetWidth + chassieWidth - step, -step));
-	shape->LineTo(BPoint(magnetWidth, height / 2 - chassieHeight));
-	shape->LineTo(BPoint(magnetWidth, step));
-	shape->LineTo(BPoint(0, step));
-	shape->Close();
-
-	float offset = magnetWidth + chassieWidth + step * 2;
-	add_bow(shape, offset, 3 * step, height, step * 2);
-	offset += step * 2;
-	add_bow(shape, offset, 5 * step, height, step * 2);
-	offset += step * 2;
-	add_bow(shape, offset, 7 * step, height, step * 2);
-
-	return shape;
-}
+// SPDX-SnippetEnd

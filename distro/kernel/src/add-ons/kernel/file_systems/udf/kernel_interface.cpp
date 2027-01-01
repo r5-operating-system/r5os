@@ -227,6 +227,15 @@ udf_get_vnode(fs_volume *_volume, ino_t id, fs_vnode *node, int *_type,
 	if (icb == NULL)
 		return B_NO_MEMORY;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (icb->InitCheck() == B_OK && icb->IsFile()
+		&& (icb->FileCache() == NULL || icb->FileMap() == NULL)) {
+		delete icb;
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 	if (icb->InitCheck() == B_OK) {
 		node->private_node = icb;
 		node->ops = &gUDFVnodeOps;

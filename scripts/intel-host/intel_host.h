@@ -47,6 +47,9 @@ typedef uintptr_t addr_t;
 typedef uint64 phys_addr_t;
 typedef uint64 phys_size_t;
 
+// for the headers of the kernel
+#define _PRINTFLIKE(format, arguments)
+
 #define B_PRId32 "d"
 #define B_PRIu32 "u"
 #define B_PRIx32 "x"
@@ -71,6 +74,7 @@ enum {
 	B_BUSY,
 	B_NO_INIT,
 	B_ENTRY_NOT_FOUND,
+	B_NAME_IN_USE,
 	B_BAD_SEM_ID,
 	B_DEV_INVALID_IOCTL
 };

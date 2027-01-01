@@ -40,6 +40,11 @@
 #define kMsgStartWatchingServices	'WSsv'
 #define kMsgStopWatchingServices	'WXsv'
 #define kMsgServicesChanged			'CHsv'
+
+// Turns the network card "device" on or off ("up", a bool), on the admin port.
+// The kernel lets only root do that. On, it also takes "disabled" out of the
+// settings of the card and sets it up as they say. The reply has "status".
+#define kMsgSetInterfaceUp			'UPif'
 // SPDX-SnippetEnd
 
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Put R5's drivers with the makers' own core, intel_gpu and amd_gpu, in the build of
-the system.
+"""Put R5's drivers with the makers' own core, intel_gpu, intel_gpu_screen and amd_gpu,
+in the build of the system.
 
     apply-gpu-maker.py HAIKU_TREE
 
@@ -17,6 +17,9 @@ src/add-ons/kernel/drivers/graphics/<driver> in the Haiku tree. The Jamfile ther
 builds it with check-linux-layer-haiku.sh (MakerDriver.jam). The file "inputs"
 there has a checksum of everything that is compiled, so jam compiles the driver
 again when one of them changed. It links it again when the kernel changed.
+
+It also checks that r5_gpu_cards.h, by which every driver knows for which cards these
+are, is what this release of Linux says (gpu-cards.py).
 """
 import hashlib
 import os
@@ -37,15 +40,19 @@ RULE = "distro/graphics/" + GRAPHICS + "/MakerDriver.jam"
 
 
 def list_of(core):
+	if core == "i915_screen":
+		return "docs/design/gpu-linux-core/i915-%s-screen.tsv" % VERSION
 	return "docs/design/gpu-linux-core/%s-%s.tsv" % (core, VERSION)
 
 
 class Driver:
-	def __init__(self, name, core, notices, others, left_out):
+	def __init__(self, name, core, notices, others, left_out, notices_of=None):
 		self.name = name
 		self.core = core
 		self.list = list_of(core)
 		self.notices = notices
+		# The text has the files of this list. The driver's own list is in it.
+		self.notices_of = notices_of or core
 		# files of others in R5's part
 		self.others = others
 		self.left_out = left_out
@@ -57,16 +64,26 @@ DRIVERS = (
 		("distro/third_party/linux-layer",),
 		("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
 			"distro/third_party/umr/", "distro/graphics/gpu-driver/Amd.cpp",
-			"distro/graphics/gpu-driver/Screen.", list_of("amdgpu"))),
+			"distro/graphics/gpu-driver/IntelScreen.cpp",
+			"distro/graphics/gpu-driver/Screen.", "distro/graphics/linux-layer/i915_screen/",
+			list_of("amdgpu"), list_of("i915_screen")), "i915_screen"),
+	Driver("intel_gpu_screen", "i915_screen", "LICENSES/Linux-graphics-core-Intel.txt",
+		("distro/third_party/linux-layer",),
+		("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
+			"distro/third_party/umr/", "distro/graphics/gpu-driver/Amd.cpp",
+			"distro/graphics/gpu-driver/Intel.cpp", list_of("amdgpu"))),
 	Driver("amd_gpu", "amdgpu", "LICENSES/Linux-graphics-core-AMD.txt",
 		("distro/third_party/linux-layer", "distro/third_party/umr"),
 		("distro/graphics/linux-layer/i915/", "distro/graphics/linux-layer/xe/",
-			"distro/graphics/gpu-driver/Intel.cpp")),
+			"distro/graphics/linux-layer/i915_screen/",
+			"distro/graphics/gpu-driver/Intel.cpp",
+			"distro/graphics/gpu-driver/IntelScreen.cpp", list_of("i915_screen"))),
 )
 # what check-linux-layer-haiku.sh reads for them
 INPUTS = (
 	# amd_gpu too: which files of Linux are in the layer is on Intel's list
 	list_of("i915"),
+	list_of("i915_screen"),
 	list_of("amdgpu"),
 	"distro/gpu-firmware/firmware.tsv",
 	"distro/gpu-firmware/make-table.py",
@@ -82,9 +99,8 @@ INPUTS = (
 	"scripts/linux-layer-files.sh",
 )
 LEFT_OUT = ("distro/graphics/gpu-driver/test/", "distro/graphics/gpu-driver/Xe.cpp",
-	# intel_gpu_screen is only on a test stick
-	"distro/graphics/gpu-driver/IntelScreen.cpp", "distro/graphics/gpu-driver/ScreenTest.",
-	"distro/graphics/linux-layer/i915_screen/")
+	# only in the intel_gpu_screen of a test stick
+	"distro/graphics/gpu-driver/ScreenTest.")
 # The headers of the Haiku tree that a kernel add-on reads.
 HEADERS = ("headers/os", "headers/posix", "headers/private/kernel",
 	"headers/private/libroot", "headers/private/shared", "headers/private/system",
@@ -211,11 +227,21 @@ def hook_jam(haiku, driver):
 	path.write_text(text.replace(anchor, anchor + line), encoding="utf-8")
 
 
+def check_notices(driver, trees):
+	"""The licence texts go with the driver."""
+	covering = next(one for one in DRIVERS if one.core == driver.notices_of)
+	missing = set(wanted_files(driver)) - set(wanted_files(covering))
+	if missing:
+		raise SystemExit("%s has files that %s is not about: %s" % (driver.name,
+			driver.notices, sorted(missing)))
+	if covering is driver:
+		subprocess.run([sys.executable, "scripts/linux-core.py", "notices", "--check",
+			str(trees[driver.core]), driver.list, driver.notices, *driver.others],
+			check=True, cwd=ROOT)
+
+
 def put_in(haiku, driver, headers):
 	tree, inputs = linux_source(driver)
-	# the licence texts go with the driver
-	subprocess.run([sys.executable, "scripts/linux-core.py", "notices", "--check",
-		str(tree), driver.list, driver.notices, *driver.others], check=True, cwd=ROOT)
 	destination = haiku / driver.folder
 	listed = destination / "inputs"
 	before = (listed.read_text(encoding="utf-8"), listed.stat().st_mtime_ns) \
@@ -236,6 +262,7 @@ def put_in(haiku, driver, headers):
 			path.read_bytes().replace(b"\r\n", b"\n"))
 	hook_jam(haiku, driver)
 	print("%s: %d inputs in %s" % (driver.name, inputs.count("\n"), driver.folder))
+	return tree
 
 
 def main():
@@ -243,8 +270,11 @@ def main():
 		raise SystemExit("usage: apply-gpu-maker.py HAIKU_TREE")
 	haiku = pathlib.Path(sys.argv[1]).resolve()
 	headers = headers_of(haiku)
+	trees = {driver.core: put_in(haiku, driver, headers) for driver in DRIVERS}
 	for driver in DRIVERS:
-		put_in(haiku, driver, headers)
+		check_notices(driver, trees)
+	subprocess.run([sys.executable, str(ROOT / "scripts/gpu-cards.py"), "check",
+		str(trees["amdgpu"]), str(trees["i915"])], check=True)
 
 
 if __name__ == "__main__":

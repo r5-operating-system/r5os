@@ -1187,12 +1187,21 @@ assign_inode_and_get(mount* bsdVolume, daddr_t cluster, u_long offset, vnode** b
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	ino_t ino = DETOI(fatVolume, cluster, offset);
 	status_t status = assign_inode(bsdVolume, &ino);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// not B_ENTRY_NOT_FOUND: the file is there, we have no memory for it
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	fs_volume* fsVolume = bsdVolume->mnt_fsvolume;
 	status = get_vnode(fsVolume, ino, reinterpret_cast<void**>(bsdNode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
-		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
