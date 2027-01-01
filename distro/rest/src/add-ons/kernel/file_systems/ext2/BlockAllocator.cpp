@@ -66,6 +66,13 @@ public:
 			fsblock_t	LargestStart() const;
 			uint32		LargestLength() const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void		GetMetadataBlocks(fsblock_t* starts,
+							uint32* lengths);
+			// SPDX-SnippetEnd
+
 			// TransactionListener implementation
 			void		TransactionDone(bool success);
 			void		RemovedFromTransaction();
@@ -601,20 +608,36 @@ AllocationBlockGroup::_NumDescriptorBlocks()
 }
 
 
+/*!	The blocks that the file system itself has for this group: kMetadataRanges
+	of them. The bitmaps and the inode table may be in another group.
+*/
+void
+AllocationBlockGroup::GetMetadataBlocks(fsblock_t* starts, uint32* lengths)
+{
+	const bool has64bits = fVolume->Has64bitFeature();
+	const uint32 inodesPerBlock = fVolume->BlockSize() / fVolume->InodeSize();
+
+	starts[0] = fStart;
+	lengths[0] = (_HasSuperBlockCopy() ? 1 : 0) + _NumDescriptorBlocks();
+	starts[1] = fBitmapBlock;
+	lengths[1] = 1;
+	starts[2] = fGroupDescriptor->InodeBitmap(has64bits);
+	lengths[2] = 1;
+	starts[3] = fGroupDescriptor->InodeTable(has64bits);
+	lengths[3]
+		= (fVolume->InodesPerGroup() + inodesPerBlock - 1) / inodesPerBlock;
+}
+
+
 /*!	Where the file system itself uses blocks of this group, when nothing else
 	does yet. A range can be empty.
 */
 void
 AllocationBlockGroup::_GetMetadata(block_range* ranges)
 {
-	const bool has64bits = fVolume->Has64bitFeature();
-	const uint32 inodesPerBlock = fVolume->BlockSize() / fVolume->InodeSize();
-	const fsblock_t starts[kMetadataRanges] = { fStart, fBitmapBlock,
-		fGroupDescriptor->InodeBitmap(has64bits),
-		fGroupDescriptor->InodeTable(has64bits) };
-	const uint32 lengths[kMetadataRanges] = {
-		(_HasSuperBlockCopy() ? 1 : 0) + _NumDescriptorBlocks(), 1, 1,
-		(fVolume->InodesPerGroup() + inodesPerBlock - 1) / inodesPerBlock };
+	fsblock_t starts[kMetadataRanges];
+	uint32 lengths[kMetadataRanges];
+	GetMetadataBlocks(starts, lengths);
 
 	const fsblock_t groupEnd = fStart + fNumBits;
 	for (int32 i = 0; i < kMetadataRanges; i++) {
@@ -734,6 +757,13 @@ BlockAllocator::BlockAllocator(Volume* volume)
 	fNumGroups(0),
 	fFirstBlock(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSystemRanges = NULL;
+	fSystemRangeCount = 0;
+	fSystemRangeMax = 0;
+	// SPDX-SnippetEnd
 	mutex_init(&fLock, "ext2 block allocator");
 }
 
@@ -744,6 +774,11 @@ BlockAllocator::~BlockAllocator()
 
 	if (fGroups != NULL)
 		delete [] fGroups;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	free(fSystemRanges);
+	// SPDX-SnippetEnd
 }
 
 
@@ -780,9 +815,140 @@ BlockAllocator::Initialize()
 
 	return resume_thread(id);
 #else
-	return _Initialize(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = _Initialize(this);
+	if (status == B_OK)
+		status = _FindSystemBlocks();
+	return status;
+	// SPDX-SnippetEnd
 #endif
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Collects where the file system keeps its own things, the journal included.
+	A damaged file can have such a number. Writing to that file, or giving its
+	blocks back, would spoil the rest of the volume.
+*/
+status_t
+BlockAllocator::_FindSystemBlocks()
+{
+	for (uint32 i = 0; i < fNumGroups; i++) {
+		fsblock_t starts[kMetadataRanges];
+		uint32 lengths[kMetadataRanges];
+		fGroups[i].GetMetadataBlocks(starts, lengths);
+
+		for (int32 j = 0; j < kMetadataRanges; j++) {
+			status_t status = _AddSystemBlocks(starts[j], lengths[j]);
+			if (status != B_OK)
+				return status;
+		}
+	}
+
+	Inode* journal = fVolume->JournalInode();
+	const off_t journalSize = journal != NULL ? journal->Size() : 0;
+	off_t offset = 0;
+	while (offset < journalSize) {
+		fsblock_t block;
+		uint32 count = 1;
+		status_t status = journal->FindBlock(offset, block, &count);
+		if (status != B_OK)
+			return status;
+		if (count == 0)
+			return B_BAD_DATA;
+		if (block != 0) {
+			status = _AddSystemBlocks(block, count);
+			if (status != B_OK)
+				return status;
+		}
+		offset += (off_t)count << fVolume->BlockShift();
+	}
+
+	qsort(fSystemRanges, fSystemRangeCount, sizeof(system_range),
+		&_CompareRanges);
+
+	uint32 last = 0;
+	for (uint32 i = 1; i < fSystemRangeCount; i++) {
+		if (fSystemRanges[i].start <= fSystemRanges[last].end) {
+			fSystemRanges[last].end
+				= max_c(fSystemRanges[last].end, fSystemRanges[i].end);
+		} else
+			fSystemRanges[++last] = fSystemRanges[i];
+	}
+	fSystemRangeCount = last + 1;
+
+	// most volumes have all of this in a few places
+	system_range* ranges = (system_range*)realloc(fSystemRanges,
+		fSystemRangeCount * sizeof(system_range));
+	if (ranges != NULL)
+		fSystemRanges = ranges;
+	return B_OK;
+}
+
+
+status_t
+BlockAllocator::_AddSystemBlocks(fsblock_t start, uint32 length)
+{
+	if (length == 0)
+		return B_OK;
+
+	// the next part of the same thing, as the inode tables of many groups are
+	if (fSystemRangeCount > 0
+		&& fSystemRanges[fSystemRangeCount - 1].end == start) {
+		fSystemRanges[fSystemRangeCount - 1].end += length;
+		return B_OK;
+	}
+
+	if (fSystemRangeCount == fSystemRangeMax) {
+		const uint32 newMax = max_c(fSystemRangeMax * 2, (uint32)64);
+		system_range* ranges = (system_range*)realloc(fSystemRanges,
+			newMax * sizeof(system_range));
+		if (ranges == NULL)
+			return B_NO_MEMORY;
+		fSystemRanges = ranges;
+		fSystemRangeMax = newMax;
+	}
+
+	fSystemRanges[fSystemRangeCount].start = start;
+	fSystemRanges[fSystemRangeCount].end = start + length;
+	fSystemRangeCount++;
+	return B_OK;
+}
+
+
+/*static*/ int
+BlockAllocator::_CompareRanges(const void* _a, const void* _b)
+{
+	const system_range* a = (const system_range*)_a;
+	const system_range* b = (const system_range*)_b;
+	if (a->start == b->start)
+		return 0;
+	return a->start < b->start ? -1 : 1;
+}
+
+
+/*!	Whether one of these blocks belongs to the file system itself. */
+bool
+BlockAllocator::IsSystemBlock(fsblock_t start, uint32 length) const
+{
+	// the first range that ends behind the start
+	uint32 low = 0;
+	uint32 high = fSystemRangeCount;
+	while (low < high) {
+		const uint32 middle = low + (high - low) / 2;
+		if (fSystemRanges[middle].end > start)
+			high = middle;
+		else
+			low = middle + 1;
+	}
+	return low < fSystemRangeCount
+		&& fSystemRanges[low].start < start + length;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -967,6 +1133,12 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 		|| length > fNumBlocks - start) {
 		ERROR("BlockAllocator::Free(): the blocks from %" B_PRIu64 " on, %"
 			B_PRIu32 " of them, are not all on the volume\n", start, length);
+		return B_BAD_DATA;
+	}
+	if (IsSystemBlock(start, length)) {
+		ERROR("BlockAllocator::Free(): the blocks from %" B_PRIu64 " on, %"
+			B_PRIu32 " of them, belong to the file system itself\n", start,
+			length);
 		return B_BAD_DATA;
 	}
 	// SPDX-SnippetEnd

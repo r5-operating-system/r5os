@@ -535,6 +535,12 @@ DataStream::_AddBlocks(Transaction& transaction, uint32* block, off_t start,
 	status_t status = _PrepareBlock(transaction, block, blockNum, clear);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fVolume->IsSystemBlock(blockNum))
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(fVolume);	
 	uint32* childBlock = (uint32*)cached.SetToWritable(transaction, blockNum,
@@ -758,6 +764,8 @@ DataStream::_FreeBlocks(Transaction& transaction, uint32* block, off_t start,
 		fRemovedBlocks += end - start;
 		return B_OK;
 	}
+	if (fVolume->IsSystemBlock(blockNum))
+		return B_BAD_DATA;
 	// SPDX-SnippetEnd
 
 	if (freeParent) {

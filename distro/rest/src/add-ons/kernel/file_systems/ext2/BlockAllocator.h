@@ -37,9 +37,21 @@ public:
 							uint32 length);
 
 			uint32		FreeBlocks();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool		IsSystemBlock(fsblock_t start,
+							uint32 length = 1) const;
+			// SPDX-SnippetEnd
 
 protected:
 	static	status_t	_Initialize(BlockAllocator* allocator);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	_FindSystemBlocks();
+			status_t	_AddSystemBlocks(fsblock_t start, uint32 length);
+			// SPDX-SnippetEnd
 
 
 			Volume*		fVolume;
@@ -50,6 +62,22 @@ protected:
 			fsblock_t	fNumBlocks;
 			uint32		fNumGroups;
 			fsblock_t	fFirstBlock;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+
+			struct system_range {
+				fsblock_t	start;
+				fsblock_t	end;
+			};
+
+	static	int			_CompareRanges(const void* a, const void* b);
+
+			// sorted and apart; they do not change after Initialize()
+			system_range* fSystemRanges;
+			uint32		fSystemRangeCount;
+			uint32		fSystemRangeMax;
+			// SPDX-SnippetEnd
 };
 
 #endif	// BLOCKALLOCATOR_H
