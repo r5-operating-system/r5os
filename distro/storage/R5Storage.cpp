@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <pwd.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -17,6 +18,7 @@
 #include <Directory.h>
 #include <DiskDevice.h>
 #include <Entry.h>
+#include <File.h>
 #include <FindDirectory.h>
 #include <fs_info.h>
 #include <Path.h>
@@ -279,4 +281,69 @@ r5_install_file(const char* sourcePath, const char* targetDirectory,
 	}
 
 	return B_OK;
+}
+
+
+status_t
+r5_save_file(const char* path, const void* data, size_t size, mode_t mode)
+{
+	if (path == NULL || path[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+
+	BEntry entry(path, true);
+	BPath target;
+	status_t status = entry.GetPath(&target);
+	if (status != B_OK)
+		return status;
+	BPath folder;
+	status = target.GetParent(&folder);
+	if (status != B_OK)
+		return status;
+
+	struct stat st;
+	const bool replaces = stat(target.Path(), &st) == 0;
+	if (replaces) {
+		if (!S_ISREG(st.st_mode))
+			return B_BAD_VALUE;
+		mode = st.st_mode & 07777;
+	}
+
+	// mkstemp() gives a file that only this program has, mode 0600
+	BString temporary;
+	temporary.SetToFormat("%s/.%s.XXXXXX", folder.Path(), target.Leaf());
+	char* name = temporary.LockBuffer(temporary.Length() + 1);
+	if (name == NULL)
+		return B_NO_MEMORY;
+	const int fd = mkstemp(name);
+	const int error = errno;
+	temporary.UnlockBuffer();
+	if (fd < 0)
+		return error;
+
+	const uint8* bytes = static_cast<const uint8*>(data);
+	size_t left = size;
+	while (status == B_OK && left > 0) {
+		const ssize_t written = write(fd, bytes, left);
+		if (written > 0) {
+			bytes += written;
+			left -= written;
+		} else if (written == 0)
+			status = B_IO_ERROR;
+		else if (errno != EINTR)
+			status = errno;
+	}
+	// A service that saves somebody's file leaves it theirs. Another program
+	// may not give a file away; then it is the caller's, as a new file is.
+	if (status == B_OK && replaces)
+		(void)fchown(fd, st.st_uid, st.st_gid);
+	if (status == B_OK && fchmod(fd, mode) != 0)
+		status = errno;
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	close(fd);
+	if (status == B_OK && rename(temporary.String(), target.Path()) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temporary.String());
+	return status;
 }

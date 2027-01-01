@@ -37,6 +37,7 @@
 #include <OS.h>
 #include <Path.h>
 #include <PathFinder.h>
+#include <R5Storage.h>
 #include <Shape.h>
 #include <String.h>
 #include <StringList.h>
@@ -230,13 +231,10 @@ write_personal(const std::set<std::string>& words)
 			it != words.end(); it++) {
 		text << it->c_str() << "\n";
 	}
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status_t status = file.InitCheck();
+	// The words that were there stay when this fails.
+	status_t status = r5_save_file(path.Path(), text.String(), text.Length());
 	if (status != B_OK)
 		return status;
-	ssize_t written = file.Write(text.String(), text.Length());
-	if (written != text.Length())
-		return written < 0 ? (status_t)written : B_IO_ERROR;
 	// Read it again on the next check, also within the same second.
 	sPersonalChecked = -1;
 	sPersonalTime = -1;
