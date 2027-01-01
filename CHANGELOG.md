@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - libroot - a character can be read in parts from a copied state (#3739)
+
+**Problem.** `mbrtowc()` can read a character that arrives in parts and keeps what it has in an `mbstate_t`. A program may copy that state and go on with the copy. In R5 the copy forgot the first bytes, and the character was lost.
+
+**What changed.** The first bytes of an unfinished character are kept in the state itself, in the last 8 bytes of its data. A copy gives them to its own converter. The size of `mbstate_t` stays the same.
+
+**Tested.** In QEMU, characters of 2, 3 and 4 bytes, cut at every place, with a copied state for each part, and one byte at a time. All gave the right character.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
