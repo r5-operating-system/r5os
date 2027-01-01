@@ -335,6 +335,13 @@ private:
 			UIDSet				fSynchronizedUIDsSet;
 			UIDToFlagsMap		fPendingFlagsMap;
 			MessengerMap		fPendingBodies;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// UID to the folder that a mail rule named, for a message that is
+			// not complete yet
+			std::map<uint32, ino_t> fRuleTargets;
+			// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT

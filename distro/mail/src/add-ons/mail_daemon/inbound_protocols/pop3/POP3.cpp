@@ -342,6 +342,13 @@ POP3Protocol::SyncMessages()
 		entry_ref ref;
 		entry.GetRef(&ref);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const entry_ref storedRef = ref;
+		BMailFilterAction action = B_NO_MAIL_ACTION;
+		// SPDX-SnippetEnd
+
 		int32 size = MessageSize(toRetrieve);
 		if (fFetchBodyLimit < 0 || size <= fFetchBodyLimit) {
 			error = mailIO.Seek(0, SEEK_END);
@@ -361,7 +368,11 @@ POP3Protocol::SyncMessages()
 				break;
 			}
 // SPDX-SnippetEnd
-			ProcessMessageFetched(ref, file, attributes);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			action = ProcessMessageFetched(ref, file, attributes);
+			// SPDX-SnippetEnd
 
 			if (!leaveOnServer)
 				Delete(toRetrieve);
@@ -372,7 +383,11 @@ POP3Protocol::SyncMessages()
 				printf("POP3: Failed to download header %s\n ", uid);
 				break;
 			}
-			ProcessHeaderFetched(ref, file, attributes);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			action = ProcessHeaderFetched(ref, file, attributes);
+			// SPDX-SnippetEnd
 		}
 		ReportProgress(1, 0);
 
@@ -381,7 +396,24 @@ POP3Protocol::SyncMessages()
 			error = B_ERROR;
 
 		file.WriteAttr("MAIL:size", B_INT32_TYPE, 0, &size, sizeof(int32));
-		write_read_attr(file, B_UNREAD);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A rule may have marked it as read, or named another folder.
+		if (attributes.GetInt32(B_MAIL_ATTR_READ, B_UNREAD) != B_READ)
+			write_read_attr(file, B_UNREAD);
+		if (action == B_MOVE_MAIL_ACTION
+			&& ref.directory != storedRef.directory) {
+			entry_ref movedRef(storedRef.device, storedRef.directory, ref.name);
+			if (!BEntry(&movedRef).Exists())
+				movedRef = storedRef;
+			status_t status = move_mail(movedRef, ref.directory);
+			if (status != B_OK) {
+				printf("POP3: Could not move %s: %s\n", movedRef.name,
+					strerror(status));
+			}
+		}
+		// SPDX-SnippetEnd
 
 		// save manifest in case we get disturbed
 		fManifest.Add(uid);
