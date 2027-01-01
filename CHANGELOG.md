@@ -15,8 +15,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-31 - What's new: build 10135
 
 - **For users:** the new MediaPlayer (#6612), search in the Deskbar menu from the first letter (#6597) and a resolution for each screen (#6603).
-- **Limits:** HDR (#6624) is not named, because it is off by default and has not been on a real screen yet. The sizes of a second screen with the makers' own drivers were not tried on a real screen either.
-- **Tested:** text only. The changes were tested in their own pull requests.
+- **Limits:** HDR (#6624) is not named, because it is off by default and has not been on a real screen yet.
+- **Tested:** the changes in their own pull requests. Another size on a second screen with AMD's own driver also on a real computer with two screens (1 Jan 2027): 1280 x 720, back to 1920 x 1080, and again.
 
 ## 2026-12-31 - Programs that use thread-local data no longer crash when there is no room behind the stack (#6615)
 
