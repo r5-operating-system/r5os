@@ -483,8 +483,10 @@ SMTPProtocol::HandleSendMessages(const BMessage& message, off_t totalBytes)
 			// SPDX-License-Identifier: MIT
 			// A message the server refuses must not keep the ones after it in
 			// the outbox: RSET makes the server forget it (RFC 5321, 4.1.1.5).
-			// When that fails too, the connection is gone.
-			if (SendCommand("RSET" CRLF) != B_OK)
+			// Not after another error: the connection can be gone then, or
+			// stand in the middle of the message's text.
+			if ((status != B_ERROR && status != B_BAD_VALUE)
+				|| SendCommand("RSET" CRLF) != B_OK)
 				break;
 			// SPDX-SnippetEnd
 		}
