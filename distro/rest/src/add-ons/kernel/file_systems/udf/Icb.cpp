@@ -65,6 +65,15 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 		// then, based on the information therein, read in the variable
 		// length tail portion as well.
 		status = Parent()->Read(offset, entry, &entryLength, &block);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The checksum is over a length the disk gives: not past what was read.
+		if (status == B_OK && entryLength >= sizeof(descriptor_tag)
+			&& entry->tag().crc_length() > entryLength - sizeof(descriptor_tag)) {
+			status = B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 		if (!status && entryLength >= sizeof(file_id_descriptor)
 			&& entry->tag().init_check(block) == B_OK) {
 			// SPDX-SnippetBegin
@@ -112,6 +121,13 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 			}
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// No valid entry here: say so, or the caller asks for it forever.
+		if (status == B_OK && offset == fPosition)
+			status = B_BAD_DATA;
+		// SPDX-SnippetEnd
 		if (!status)
 			fPosition = offset;
 	}
@@ -397,8 +413,14 @@ Icb::Read(off_t pos, void *buffer, size_t *length, uint32 *block)
 		case ICB_DESCRIPTOR_TYPE_EMBEDDED:
 		{
 			TRACE(("Icb::Read: descriptor type: embedded\n"));
-			RETURN(B_ERROR);
-			break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the block that the tags in this directory are checked against
+			if (block != NULL)
+				*block = to_long_address(fId, fVolume->BlockSize()).block();
+			RETURN(ReadEmbedded(pos, buffer, length));
+			// SPDX-SnippetEnd
 		}
 
 		default:
@@ -408,6 +430,40 @@ Icb::Read(off_t pos, void *buffer, size_t *length, uint32 *block)
 			break;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Copies data that is stored in the ICB's own block. The two lengths come from
+	the disk, so they are checked against the block here.
+*/
+status_t
+Icb::ReadEmbedded(off_t pos, void* buffer, size_t* length)
+{
+	size_t descriptorSize = _Tag().id() == TAGID_EXTENDED_FILE_ENTRY
+		? sizeof(extended_file_icb_entry) : sizeof(file_icb_entry);
+	uint64 start = descriptorSize
+		+ (uint64)(_Tag().id() == TAGID_EXTENDED_FILE_ENTRY
+			? _ExtendedEntry()->extended_attributes_length()
+			: _FileEntry()->extended_attributes_length());
+	uint64 size = AllocationDescriptorsSize();
+	if (start + size > fVolume->BlockSize() || Length() > size)
+		return B_BAD_DATA;
+
+	if (pos < 0)
+		return B_BAD_VALUE;
+	if ((uint64)pos >= Length()) {
+		*length = 0;
+		return B_OK;
+	}
+
+	if (*length > Length() - pos)
+		*length = Length() - pos;
+	memcpy(buffer, fData.Block() + start + pos, *length);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*! \brief Does the dirty work of reading using the given DescriptorList object

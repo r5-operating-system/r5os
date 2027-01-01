@@ -454,6 +454,33 @@ udf_io(fs_volume *volume, fs_vnode *vnode, void *cookie, io_request *request)
 		return B_BAD_VALUE;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (icb->IsEmbedded()) {
+		// The data isn't in blocks of its own: copy it, and clear the rest.
+		static const uint8 kZeros[512] = {};
+		uint8 data[512];
+		off_t offset = io_request_offset(request);
+		off_t end = offset + io_request_length(request);
+		status_t status = B_OK;
+		while (status == B_OK && offset < end) {
+			size_t length = min_c(end - offset, (off_t)sizeof(data));
+			size_t dataLength = length;
+			status = icb->ReadEmbedded(offset, data, &dataLength);
+			if (status == B_OK && dataLength > 0)
+				status = write_to_io_request(request, data, dataLength);
+			if (status == B_OK && dataLength < length) {
+				status = write_to_io_request(request, kZeros,
+					length - dataLength);
+			}
+			offset += length;
+		}
+		notify_io_request(request, status);
+		return status;
+	}
+	// SPDX-SnippetEnd
+
 	return do_iterative_fd_io(((Volume *)volume->private_volume)->Device(),
 		request, iterative_io_get_vecs_hook, iterative_io_finished_hook, icb);
 }
