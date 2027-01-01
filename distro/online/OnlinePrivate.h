@@ -36,6 +36,9 @@ struct provider_info {
 
 const provider_info*	provider_for(const char* id);
 
+// A new, random account ID; empty when there is no random data.
+BString		new_account_id();
+
 // The key store: keyring "Online accounts", one key per account and kind
 // ("refresh", "access", "password"), the account id as the identifier.
 status_t	store_secret(const char* accountID, const char* kind,
