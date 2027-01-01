@@ -241,7 +241,7 @@ The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a progra
 
 **The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery. For tests, `gpu_hdr_desktop true` in the settings of the graphics driver shows it.
 
-**H3 as it is written.** It has not run in R5 yet.
+**H3 as it is written.** It ran on a real computer on 1 January 2027: AMD graphics, the built-in HDR screen at 1920 x 1080 with 10 bits, and a second screen without HDR. HDR stayed on for 40 seconds and after the screens had been off for 5 seconds, came back by itself after a restart, and went off again with the ordinary picture back. The battery, the light and the colours were not measured.
 
 - **The last step is apart from the compositor** (`HDRScreen.cpp` and `compositor/hdr.comp` in `distro/app_server`). app_server makes its ordinary picture as always, by the card or the processor. For each screen in HDR a thread reads what changed in it, converts that with a Vulkan device of its own into one of two 10-bit buffers, and shows that one at the next refresh. So it works the same for every way in which the ordinary picture is made, and for one screen or more.
 - **Without a screen in HDR** app_server only looks at one number after each copy to the screen. A further screen with HDR uses a buffer as `gpu_multi_scanout` makes it, also while that setting is off.
