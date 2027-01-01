@@ -679,7 +679,7 @@ ExtentStream::_GetChild(CachedBlock& cached, const ext2_extent_stream* parent,
 	const uint16 depth = parent->extent_header.Depth();
 	const fsblock_t block = parent->extent_index[index].PhysicalBlock();
 	ext2_extent_stream* child = NULL;
-	if (block < fVolume->NumBlocks()) {
+	if (block < fVolume->NumBlocks() && !fVolume->IsSystemBlock(block)) {
 		child = (ext2_extent_stream*)cached.SetTo(block);
 		if (child == NULL)
 			return B_IO_ERROR;

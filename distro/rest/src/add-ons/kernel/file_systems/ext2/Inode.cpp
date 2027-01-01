@@ -385,6 +385,14 @@ Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 			block, offset, numBlocks);
 		return B_BAD_DATA;
 	}
+	// the journal is read and written through its own inode
+	if (this != fVolume->JournalInode()
+		&& fVolume->IsSystemBlock(block, _count != NULL ? *_count : 1)) {
+		ERROR("Inode::FindBlock(): inode %" B_PRIdINO " has block %" B_PRIu64
+			" for offset %" B_PRIdOFF ", which belongs to the file system\n",
+			fID, block, offset);
+		return B_BAD_DATA;
+	}
 	return B_OK;
 	// SPDX-SnippetEnd
 }
@@ -822,6 +830,7 @@ Inode::FreeAttributesBlock(Transaction& transaction)
 
 	CachedBlock cached(fVolume);
 	const ext2_xattr_header* header = block < (uint64)fVolume->NumBlocks()
+			&& !fVolume->IsSystemBlock(block)
 		? (const ext2_xattr_header*)cached.SetTo(block) : NULL;
 	if (header == NULL || !header->IsValid() || header->refcount == 0) {
 		ERROR("Inode::FreeAttributesBlock(): inode %" B_PRIdINO " has block %"
@@ -879,10 +888,16 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		HTree htree(volume, parent);
 
 		status_t status = htree.Lookup(name, &entries);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status == B_ENTRY_NOT_FOUND) {
-			panic("We need to add the first node.\n");
-			return B_ERROR;
+			// Every folder has a block, for "." and "..": this one is damaged.
+			ERROR("Inode::Create(): folder %" B_PRIdINO " has no entries\n",
+				parent->ID());
+			return B_BAD_DATA;
 		}
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 		entriesDeleter.SetTo(entries);

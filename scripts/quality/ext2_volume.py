@@ -79,6 +79,8 @@ WRAPPED_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h
     kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
     util/kernel_cpp.h""".split()
 
+# What a file is not made of.
+SYSTEM_PLACES = ("bitmap", "inode-bitmap", "inode-table", "journal", "copy")
 BIG = [f"a_rather_long_file_name_{i:04d}" for i in range(400)]
 # Three of these fill a block of 1 KB.
 WIDE = [f"{i:04d}" + "w" * 246 for i in range(366)]
@@ -628,6 +630,32 @@ CASES = {
     **{f"free-{fault}": ([("truncate /myfs/f 0", ANY_ERROR)],
         {},
         []) for fault in ("low", "far", "uninit")},
+    # Blocks where the file system keeps its own things. Nothing may go there,
+    # and they may not become free: e2fsck looks at that.
+    **{f"system-{place}": ([("write /myfs/f 0 1024", ANY_ERROR),
+            ("truncate /myfs/f 0", ANY_ERROR),
+            ("create /myfs/n", 0)],
+        {"n": ""},
+        []) for place in SYSTEM_PLACES},
+    "system-indirect": ([("write /myfs/f 81920 1024", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": "", "f": "f"},
+        []),
+    "system-indirect-read": ([("cp /myfs/hole-mid :@case@/copy", ANY_ERROR)],
+        {"hole-mid": None},
+        []),
+    # The only block that is free, says the bitmap, is one of the inode table.
+    "system-free": ([("create /myfs/n", 0),
+        ("write /myfs/n 0 1024", ANY_ERROR),
+        ("mkdir /myfs/d", ANY_ERROR)],
+        {"n": "", "f": "f"},
+        ["d"]),
+    # Every folder has a block, and this one says that it has none.
+    "folder-no-size": ([("create /myfs/empty/n", ANY_ERROR),
+        ("mkdir /myfs/empty/d", ANY_ERROR),
+        ("create /myfs/n", 0)],
+        {"n": ""},
+        []),
     # The driver does not trust the group, and so writes nothing at all.
     "group-checksum": ([("create /myfs/new", errno.EROFS)],
         {},
@@ -639,7 +667,13 @@ CASES = {
 }
 # The files of last-block that are written as whole pages.
 PAGED = ("first", "later")
-ONLY_ON = {"create-never-used": ["ext4", "ext4-small-blocks",
+ONLY_ON = {"system-journal": ["ext3", *EXTENTS],
+    "system-copy": ["ext4-backups"],
+    "folder-no-size": ["ext4", "ext4-long"],
+    "system-indirect": ["ext2", "ext3"],
+    "system-indirect-read": ["ext2", "ext3"],
+    "system-free": ["ext2", "ext3"],
+    "create-never-used": ["ext4", "ext4-small-blocks",
         "ext4-2k-blocks", "ext4-32-bit"],
     "link-too-long": [volume for volume, options in VOLUMES.items()
         if "1024" in options],
@@ -674,6 +708,7 @@ DAMAGE = {
     "link-limit": ["set_inode_field p2 links_count 65000"],
     "link-many": ["set_inode_field p1 links_count 1"],
     "link-too-high": ["set_inode_field empty links_count 5"],
+    "folder-no-size": ["set_inode_field empty size 0"],
     "times": [f"set_inode_field {folder} {field} 20200101"
         for folder in ("/", "p1", "p2", "full", "a")
         for field in ("mtime", "ctime")],
@@ -685,6 +720,7 @@ REPAIR = {
     "link-limit": ["set_inode_field p2 links_count 3"],
     "link-many": ["set_inode_field p1 links_count 2"],
     "hole-most": ["rm huge"],
+    "folder-no-size": ["set_inode_field empty size 4096"],
 }
 
 
@@ -1297,6 +1333,84 @@ def move_first_block(image: pathlib.Path, fault: str) -> tuple[dict, list]:
     return {}, []
 
 
+def point_to_system(image: pathlib.Path, place: str) -> tuple[dict, list]:
+    """A block of f, which has only one, is one of the file system itself."""
+    node = Node(image, "f")
+    old = node.stream()
+    new = list(old)
+    stats = debugfs(image, ["stats"])
+    if place == "journal":
+        number = int(debugfs(image, ["bmap <8> 5"]).split()[-1])
+    elif place == "copy":
+        number = node.first_block + node.per_group
+    else:
+        name = {"inode-bitmap": "inode bitmap", "inode-table": "inode table"} \
+            .get(place, "block bitmap")
+        number = int(re.search(rf"Group +0:.*?{name} at (\d+)", stats,
+            re.S)[1])
+        if place == "inode-table":
+            # not the first one: it has the root folder
+            number += 2
+    if place == "indirect":
+        # The file is too short to have this one yet.
+        assert not node.flags & 0x80000 and old[12] == 0
+        new[12] = number
+    else:
+        new[5 if node.flags & 0x80000 else 0] = number
+    node.set_stream(new)
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
+def point_indirect_to_system(image: pathlib.Path) -> tuple[dict, list]:
+    """The block with more numbers of hole-mid is one of the inode table."""
+    add_sparse(image)
+    node = Node(image, "hole-mid")
+    old = node.stream()
+    assert old[12] != 0
+    table = int(re.search(r"Group +0:.*?inode table at (\d+)",
+        debugfs(image, ["stats"]), re.S)[1])
+    node.set_stream([*old[:12], table + 2, *old[13:]])
+    UNDO[image] = lambda: node.set_stream(old)
+    return {}, []
+
+
+def free_only_system(image: pathlib.Path) -> tuple[dict, list]:
+    """Only for volumes with groups of 32 bytes and without checksums."""
+    node = Node(image, "f")
+    groups = (node.block_count - node.first_block + node.per_group - 1) \
+        // node.per_group
+    # (place, what is there now, what goes there)
+    changes = [(1024 + 12, 4, 1)]
+    for group in range(groups):
+        place = (node.first_block + 1) * node.block_size + group * 32
+        with open(image, "rb") as file:
+            file.seek(place)
+            bitmap, _, table = struct.unpack("<3I", file.read(12))
+        bits = bytearray(b"\xff" * node.block_size)
+        if group == 0:
+            bit = table + 2 - node.first_block
+            bits[bit // 8] &= ~(1 << bit % 8)
+        changes += [(place + 12, 2, 1 if group == 0 else 0),
+            (bitmap * node.block_size, node.block_size,
+                int.from_bytes(bits, "little"))]
+    old = []
+    with open(image, "r+b") as file:
+        for place, length, value in changes:
+            file.seek(place)
+            old.append((place, file.read(length)))
+            file.seek(place)
+            file.write(value.to_bytes(length, "little"))
+
+    def undo() -> None:
+        with open(image, "r+b") as file:
+            for place, data in old:
+                file.seek(place)
+                file.write(data)
+    UNDO[image] = undo
+    return {}, []
+
+
 def add_most(image: pathlib.Path) -> tuple[dict, list]:
     add_huge(image)
     debugfs(image, [f"set_inode_field huge size {1 << 42}"], write=True)
@@ -1350,6 +1464,10 @@ PREPARE = {
     "block-outside": functools.partial(move_first_block, fault="outside"),
     **{f"free-{fault}": functools.partial(move_first_block, fault=fault)
         for fault in ("low", "far", "uninit")},
+    **{f"system-{place}": functools.partial(point_to_system, place=place)
+        for place in (*SYSTEM_PLACES, "indirect")},
+    "system-indirect-read": point_indirect_to_system,
+    "system-free": free_only_system,
     "hollow": lambda image: hollow_out(image, None),
     **{f"hollow-{fault}": functools.partial(hollow_out, fault=fault)
         for fault in ("zero-length", "too-long", "no-name", "hole")},
