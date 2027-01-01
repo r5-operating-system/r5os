@@ -409,6 +409,14 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		FATAL("could not recover journal!\n");
 		return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool sameVolume = true;
+	status = _LoadAfterRecovery(sameVolume);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	TRACE("Volume::Mount(): Restart journal log\n");
 	status = fJournal->StartLog();
@@ -416,6 +424,16 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		FATAL("could not initialize start journal!\n");
 		return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!sameVolume) {
+		// Linux made the volume larger just before it stopped, for example. The
+		// log is empty now, so that the next try starts with the right size.
+		FATAL("the log changed the layout of the volume, mount it again\n");
+		return B_BUSY;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1191,6 +1209,91 @@ Volume::TransactionDone(bool success)
 	if (status != B_OK) {
 		Fail(status, "could not go back to the state before a failed change");
 	}
+}
+
+
+/*!	The log can have a newer super block and newer group descriptors than we read
+	to find the log. Nobody has pointers to them yet.
+*/
+status_t
+Volume::_LoadAfterRecovery(bool& sameVolume)
+{
+	sameVolume = true;
+	if (IsReadOnly() || !HasJournalFeature())
+		return B_OK;
+
+	const ext2_super_block old = fSuperBlock;
+	status_t status = LoadSuperBlock();
+	if (status != B_OK)
+		return status;
+	if (!fSuperBlock.IsMagicValid() || !fSuperBlock.IsValid()
+		|| !_VerifySuperBlock())
+		return B_BAD_DATA;
+	if ((fSuperBlock.State() & EXT2_FS_STATE_VALID) == 0
+		|| (fSuperBlock.State() & EXT2_FS_STATE_ERROR) != 0) {
+		FATAL("Volume::Mount(): can't mount R/W, volume not clean\n");
+		return B_NOT_ALLOWED;
+	}
+
+	const uint32 blockCount = ((uint64)fNumGroups + fGroupsPerBlock - 1)
+		/ fGroupsPerBlock;
+
+	MutexLocker locker(fLock);
+	for (uint32 i = 0; i < blockCount; i++) {
+		free(fGroupBlocks[i]);
+		fGroupBlocks[i] = NULL;
+	}
+	memset(fGroupIsBad, 0, fNumGroups * sizeof(bool));
+	locker.Unlock();
+
+	sameVolume = _IsSameVolume(old);
+	if (!sameVolume || ((old.IncompatibleFeatures()
+			| fSuperBlock.IncompatibleFeatures())
+			& EXT2_INCOMPATIBLE_FEATURE_RECOVER) == 0)
+		return B_OK;
+
+	// While Linux has the volume mounted, the numbers in the super block are
+	// behind. Those of the groups are right.
+	off_t freeBlocks = 0;
+	uint32 freeInodes = 0;
+	for (uint32 i = 0; i < fNumGroups; i++) {
+		ext2_block_group* group;
+		status = GetBlockGroup(i, &group);
+		if (status == B_BAD_DATA) {
+			// Nothing is taken from this volume later, so it does not matter.
+			return B_OK;
+		}
+		if (status != B_OK)
+			return status;
+		freeBlocks += group->FreeBlocks(Has64bitFeature());
+		freeInodes += group->FreeInodes(Has64bitFeature());
+	}
+	fFreeBlocks = freeBlocks;
+	fFreeInodes = freeInodes;
+	return B_OK;
+}
+
+
+/*!	Whether what Mount() took from the super block is still right. */
+bool
+Volume::_IsSameVolume(const ext2_super_block& other) const
+{
+	const uint32 ignored = EXT2_INCOMPATIBLE_FEATURE_RECOVER;
+	// Linux sets these when it makes the first file or folder that needs them.
+	const uint32 readOnlyIgnored = EXT2_READ_ONLY_FEATURE_LARGE_FILE
+		| EXT2_READ_ONLY_FEATURE_HUGE_FILE | EXT2_READ_ONLY_FEATURE_DIR_NLINK;
+	return fSuperBlock.NumBlocks(Has64bitFeature())
+			== other.NumBlocks(Has64bitFeature())
+		&& fSuperBlock.NumInodes() == other.NumInodes()
+		&& fSuperBlock.BlockShift() == other.BlockShift()
+		&& fSuperBlock.FirstDataBlock() == other.FirstDataBlock()
+		&& fSuperBlock.BlocksPerGroup() == other.BlocksPerGroup()
+		&& fSuperBlock.InodesPerGroup() == other.InodesPerGroup()
+		&& fSuperBlock.InodeSize() == other.InodeSize()
+		&& ((fSuperBlock.ReadOnlyFeatures() ^ other.ReadOnlyFeatures())
+			& ~readOnlyIgnored) == 0
+		&& ((fSuperBlock.IncompatibleFeatures() ^ other.IncompatibleFeatures())
+			& ~ignored) == 0;
 }
 
 

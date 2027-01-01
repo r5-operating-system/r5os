@@ -671,6 +671,18 @@ CASES = {
     "group-checksum": ([("create /myfs/new", errno.EROFS)],
         {},
         ["new"]),
+    # Linux stopped with changes in its log. The first thing we do after that has
+    # to see them, and not what the volume looked like before.
+    **{name: ([("create /myfs/new", 0), ("mkdir /myfs/newer", 0),
+            ("mkdir /myfs/later/in", 0)],
+        {"new": "", "newer": None, "later/in": None, "later/file": "after",
+            "g": "g"},
+        ["f"]) for name in ("log", "log-counts", "log-large-file", "log-half",
+            "log-checksum-2")},
+    # An older R5 did not update the checksum of the log's super block.
+    "log-old": ([("create /myfs/new", 0)],
+        {"new": "", "f": "f"},
+        ["later"]),
     # A hole of 2^32 blocks.
     "hole-most": ([("zeros /myfs/huge 0 65536", 0)],
         {},
@@ -678,6 +690,7 @@ CASES = {
 }
 # The files of last-block that are written as whole pages.
 PAGED = ("first", "later")
+WITH_LOG = [volume for volume in VOLUMES if volume != "ext2"]
 ONLY_ON = {"accents": ["ext4-signed", "ext4-unsigned"],
     "system-journal": ["ext3", *EXTENTS],
     "system-copy": ["ext4-backups"],
@@ -708,6 +721,9 @@ ONLY_ON = {"accents": ["ext4-signed", "ext4-unsigned"],
     "free-far": ["ext4-no-checksums", "ext4-small-blocks"],
     "free-uninit": ["ext4-backups"],
     "group-checksum": ["ext4-small-blocks", "ext4-32-bit"],
+    "log": WITH_LOG, "log-counts": WITH_LOG, "log-large-file": WITH_LOG,
+    "log-half": WITH_LOG, "log-old": ["ext4", "ext4-small-blocks"],
+    "log-checksum-2": ["ext4", "ext4-small-blocks"],
     "hole-most": ["ext4-no-checksums", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
@@ -1119,6 +1135,76 @@ def spoil_group(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+# A block that starts like a block of the log is changed there.
+LIKE_LOG = b"\xc0\x3b\x39\x98" + b"data" * 20
+
+
+def log_blocks(image: pathlib.Path) -> list[int]:
+    """The first blocks of the log, as positions in the volume."""
+    size = Node(image, "g").block_size
+    output = debugfs(image, [f"bmap <8> {i}" for i in range(200)])
+    return [int(number) * size
+        for number in re.findall(r"^(\d+)$", output, re.MULTILINE)]
+
+
+def start_old_log(image: pathlib.Path) -> tuple[dict, list]:
+    with open(image, "r+b") as file:
+        file.seek(log_blocks(image)[0] + 28)
+        file.write(struct.pack(">I", 1))
+    return {}, []
+
+
+def fill_log(image: pathlib.Path, version: int = 3, requests: tuple = (),
+        half: bool = False) -> tuple[dict, list]:
+    """Makes changes, but only in the log."""
+    after = image.with_name("after.img")
+    shutil.copyfile(image, after)
+    data = image.with_name("data")
+    data.write_text("after")
+    like_log = image.with_name("like-log")
+    like_log.write_bytes(LIKE_LOG)
+    debugfs(after, ["mkdir later", f"write {data} later/file",
+        f"write {like_log} later/like-log", "rm f", *requests], write=True)
+
+    node = Node(image, "g")
+    size = node.block_size
+    old, new = image.read_bytes(), after.read_bytes()
+    blocks = [i for i in range(len(old) // size)
+        if old[i * size:(i + 1) * size] != new[i * size:(i + 1) * size]]
+    data.write_bytes(b"".join(new[i * size:(i + 1) * size] for i in blocks))
+    # The block of g was something else before, and says so in the log.
+    used = re.search(r"\(0\):(\d+)", node.stat)[1]
+    other = image.with_name("other")
+    other.write_bytes(b"?" * size)
+    checksum = f" -c -v {version}" if node.checksums else ""
+    debugfs(image, [f"journal_open{checksum}",
+        f"journal_write -b {used} {other}", f"journal_write -r {used}",
+        f"journal_write -b {','.join(map(str, blocks))} {data}",
+        "journal_close"], write=True)
+    if half:
+        # One more transaction, without the block that ends it.
+        debugfs(image, [f"journal_open{checksum}",
+            f"journal_write -b {used} {other}", "journal_close"], write=True)
+        last = None
+        with open(image, "r+b") as file:
+            for position in log_blocks(image):
+                file.seek(position)
+                # the type of block that ends a transaction
+                if file.read(8) == LIKE_LOG[:4] + bytes([0, 0, 0, 2]):
+                    last = position
+            file.seek(last)
+            file.write(bytes(size))
+    for path in (after, data, like_log, other):
+        path.unlink()
+    return {}, []
+
+
+def check_log(files: pathlib.Path) -> list[str]:
+    path = files / "later/like-log"
+    return [] if path.exists() and path.read_bytes() == LIKE_LOG \
+        else ["like-log has other content"]
+
+
 def damage_folder(image: pathlib.Path) -> tuple[dict, list]:
     node = Node(image, "few")
     old = node.stream()
@@ -1441,6 +1527,16 @@ def add_long_links(image: pathlib.Path) -> tuple[dict, list]:
 
 PREPARE = {
     "group-checksum": spoil_group,
+    "log": fill_log,
+    # Linux does not keep these up to date while the volume is mounted.
+    "log-counts": functools.partial(fill_log, requests=(
+        "set_super_value free_blocks_count 5",
+        "set_super_value free_inodes_count 7")),
+    "log-large-file": functools.partial(fill_log, requests=(
+        "feature -large_file", "feature large_file")),
+    "log-half": functools.partial(fill_log, half=True),
+    "log-old": start_old_log,
+    "log-checksum-2": functools.partial(fill_log, version=2),
     "link-long": add_long_links,
     "dead-first": lambda image: remove_first_entries(image, False),
     "dead-first-no-name": lambda image: remove_first_entries(image, True),
@@ -1694,6 +1790,8 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
 
     subprocess.run(["debugfs", "-R", f"rdump / {files}", str(image)],
         capture_output=True, timeout=TIMEOUT)
+    if name.startswith("log") and name != "log-old":
+        problems += check_log(files)
     # (the files of these cases have a damaged map)
     if not name.startswith(("hollow", "extents-")):
         problems += check_last_blocks(image, files,
