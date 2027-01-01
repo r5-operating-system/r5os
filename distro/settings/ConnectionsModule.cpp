@@ -1361,7 +1361,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 
 	// IPv4 and IPv6 are built as InterfaceAddressView of the Network
 	// program builds them: the labels right-aligned through the layout
-	// builder, Apply in its own row under the grid.
+	// builder, Apply in its own row under the grid. The rows stand as close
+	// as in the card above, so the page fits 1030 by 610 with Apply (#5921).
 	float minimumWidth = be_control_look->DefaultItemSpacing() * 15;
 
 	// IPv4
@@ -1380,7 +1381,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply4->AddInt32("family", AF_INET);
 	fApply4 = new BButton("apply4", B_TRANSLATE("Apply"), apply4);
 	BLayoutBuilder::Group<>(group4)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode4, 0, 0, B_ALIGN_RIGHT)
 			.AddTextControl(fAddress4, 0, 1, B_ALIGN_RIGHT)
 			.AddTextControl(fMask4, 0, 2, B_ALIGN_RIGHT)
@@ -1414,7 +1415,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	apply6->AddInt32("family", AF_INET6);
 	fApply6 = new BButton("apply6", B_TRANSLATE("Apply"), apply6);
 	BLayoutBuilder::Group<>(group6)
-		.AddGrid()
+		.AddGrid(u * 12, u * 6)
 			.AddMenuField(fMode6, 0, 0, B_ALIGN_RIGHT)
 			.Add(fAddressesLabel, 0, 1)
 			.Add(fAddresses6, 1, 1)
