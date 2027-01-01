@@ -13,6 +13,8 @@ UsePrivateHeaders app net shared storage libroot ;
 # <syscalls.h>: AutoconfigLooper asks the ARP module to probe a link-local
 # address through _kern_generic_syscall(), as the arp command does.
 UsePrivateSystemHeaders ;
+# AirPlayMessages.h: MdnsService shows AirPlay only while it can be reached.
+UseHeaders [ FDirName $(HAIKU_TOP) src servers airplay ] : false ;
 # SPDX-SnippetEnd
 
 UseHeaders [ FDirName $(HAIKU_TOP) src libs compat ] : true ;
