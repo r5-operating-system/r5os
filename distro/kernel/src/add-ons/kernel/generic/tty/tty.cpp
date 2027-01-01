@@ -488,6 +488,21 @@ RequestOwner::NotifyError(Request* request, status_t error)
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether (some) characters that are typed are also written back: all with
+	ECHO, and the newline with ECHONL in canonical mode, also without ECHO.
+*/
+static inline bool
+echoes_input(const termios& termios)
+{
+	return (termios.c_lflag & ECHO) != 0
+		|| (termios.c_lflag & (ICANON | ECHONL)) == (ICANON | ECHONL);
+}
+// SPDX-SnippetEnd
+
+
 WriterLocker::WriterLocker(tty_cookie* sourceCookie)
 	:
 	AbstractLocker(sourceCookie),
@@ -507,8 +522,11 @@ WriterLocker::WriterLocker(tty_cookie* sourceCookie)
 		// tty_close_cookie() pseudo request).
 
 		// get the echo mode
-		fEcho = (fSource->is_master
-			&& fSource->settings->termios.c_lflag & ECHO) != 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fEcho = fSource->is_master && echoes_input(fSource->settings->termios);
+		// SPDX-SnippetEnd
 
 		// enqueue ourselves in the respective request queues
 		RecursiveLocker locker(gTTYRequestLock);
@@ -1038,11 +1056,6 @@ process_output_char(struct tty* tty, char c, char* buffer,
 			*_bytesWritten = 0;
 			return;
 		} else if (c == '\n') {
-			if (echoed && !(termios.c_lflag & ECHONL)) {
-				// don't echo NL
-				*_bytesWritten = 0;
-				return;
-			}
 			if (flags & ONLCR) {			// NL -> CR-NL
 				buffer[0] = '\r';
 				buffer[1] = '\n';
@@ -1094,7 +1107,11 @@ tty_write_to_tty_master_unsafe(tty_cookie* sourceCookie, const char* data,
 	if (target->open_count <= 0)
 		return B_FILE_ERROR;
 
-	bool echo = (source->settings->termios.c_lflag & ECHO) != 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool echo = echoes_input(source->settings->termios);
+	// SPDX-SnippetEnd
 
 	TRACE(("tty_write_to_tty_master(source = %p, target = %p, "
 		"length = %lu%s)\n", source, target, length,
@@ -1125,11 +1142,16 @@ tty_write_to_tty_master_unsafe(tty_cookie* sourceCookie, const char* data,
 		// the needed bytes count.
 		char echoBuffer[3];
 		size_t echoBytes = 0;
-		if (echo) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if ((source->settings->termios.c_lflag & ECHO) != 0
+			|| (echo && c == '\n')) {
 			process_output_char(source, c, echoBuffer, &echoBytes, true);
 			if (echoBytes > bytesNeeded)
 				bytesNeeded = echoBytes;
 		}
+		// SPDX-SnippetEnd
 
 		// If there's not enough space to write what we have, we need to wait
 		// until it is available.
@@ -2045,8 +2067,11 @@ tty_select(tty_cookie* cookie, uint8 event, uint32 ref, selectsync* sync)
 
 			// In case input is echoed, we have to check, whether we can
 			// currently can write to our TTY as well.
-			bool echo = (tty->is_master
-				&& tty->settings->termios.c_lflag & ECHO);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool echo = tty->is_master && echoes_input(tty->settings->termios);
+			// SPDX-SnippetEnd
 
 			if (otherTTY->writer_queue.IsEmpty()
 				&& line_buffer_writable(otherTTY->input_buffer) > 0) {

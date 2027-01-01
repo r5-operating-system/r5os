@@ -334,7 +334,12 @@ initialize_termios(struct termios &tio)
 	/*
 	 * enable signals, canonical processing (erase, kill, etc), echo.
 	*/
-	tio.c_lflag |= ISIG|ICANON|ECHO|ECHOE|ECHONL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (Not ECHONL: that also shows the newline when a program turned ECHO off.)
+	tio.c_lflag |= ISIG | ICANON | ECHO | ECHOE;
+	// SPDX-SnippetEnd
 	tio.c_lflag &= ~(ECHOK | IEXTEN);
 
 	/* set control characters. */
