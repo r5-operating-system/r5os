@@ -126,7 +126,8 @@ public:
 		BView(name, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
 		fIcon(NULL),
 		fMessage(NULL),
-		fFirst(false)
+		fFirst(false),
+		fIsNumber(false)
 	{
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
 	}
@@ -152,6 +153,13 @@ public:
 	{
 		delete fMessage;
 		fMessage = message;
+	}
+
+	//! The rating, the version and the size: not cut before the others.
+	void SetIsNumber(bool isNumber)
+	{
+		fIsNumber = isNumber;
+		InvalidateLayout();
 	}
 
 	virtual void AttachedToWindow()
@@ -215,7 +223,9 @@ public:
 
 	virtual BSize MinSize()
 	{
-		return _Size(roundf(36 * unit()));
+		// A number has to stay whole; a category or a license is words, and is
+		// on the Information card too (#6010).
+		return _Size(roundf((fIsNumber ? 80 : 36) * unit()));
 	}
 
 	virtual BSize MaxSize()
@@ -253,6 +263,7 @@ private:
 	BString		fCaption;
 	BMessage*	fMessage;
 	bool		fFirst;
+	bool		fIsNumber;
 };
 
 
@@ -971,6 +982,7 @@ AppPage::_FillHeading(const StoreApp& app)
 			star = store_copy_bitmap(blueStar->Bitmap());
 		fFacts[fact]->Set(star, text.String(),
 			rating_count_text(summary->RatingCount()).String(), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -980,6 +992,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!version.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.haiku-package", side),
 			version.String(), B_TRANSLATE("Version"), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -989,6 +1002,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!size.IsEmpty()) {
 		fFacts[fact]->Set(r5_vector_icon_bitmap(kR5NVMeDriveIcon, sizeof(kR5NVMeDriveIcon),
 			side), size.String(), B_TRANSLATE("Size"), fact == 0);
+		fFacts[fact]->SetIsNumber(true);
 		fFacts[fact]->SetMessage(new BMessage(MSG_STORE_OTHER_VERSIONS));
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -998,6 +1012,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (!category.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.Be-directory", side),
 			category.String(), B_TRANSLATE("Category"), fact == 0);
+		fFacts[fact]->SetIsNumber(false);
 		BMessage* message = new BMessage(MSG_STORE_SHOW_CATEGORY);
 		message->AddString(STORE_KEY_CODE, category_code(app.package));
 		fFacts[fact]->SetMessage(message);
@@ -1018,6 +1033,7 @@ AppPage::_FillHeading(const StoreApp& app)
 		license = B_TRANSLATE("Not listed");
 	fFacts[fact]->Set(r5_mime_icon_bitmap("text/plain", side), license.String(),
 		B_TRANSLATE("License"), fact == 0);
+	fFacts[fact]->SetIsNumber(false);
 	fFacts[fact]->SetMessage(NULL);
 	set_view_shown(fFacts[fact++], true);
 
