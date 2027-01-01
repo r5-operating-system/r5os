@@ -46,6 +46,7 @@ Inode::Inode()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fWriteLimit = UINT64_MAX;
+	mutex_init(&fAppendLock, "nfs4 Inode::fAppendLock");
 
 	mutex_init(&fCommitLock, "nfs4 Inode::fCommitLock");
 	mutex_init(&fUnstableLock, "nfs4 Inode::fUnstableLock");
@@ -217,6 +218,7 @@ Inode::~Inode()
 	_KeepUnstable();
 
 	rw_lock_destroy(&fWriteLock);
+	mutex_destroy(&fAppendLock);
 	mutex_destroy(&fCommitLock);
 	mutex_destroy(&fUnstableLock);
 	mutex_destroy(&fUserLock);
@@ -241,6 +243,13 @@ Inode::RevalidateFileCache()
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A write() can have made the file longer, with its data not in the cache
+	// yet. The server does not know of that.
+	MutexLocker appendLocker(fAppendLock);
+	// SPDX-SnippetEnd
 	MutexLocker _(fFileCacheLock);
 	if (change == fChange)
 		return B_OK;
@@ -847,6 +856,12 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 		i++;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// until the cache has the new size too
+	MutexLocker appendLocker(fAppendLock, false, setFileSize);
+	// SPDX-SnippetEnd
 	ReadLocker delegationLocker(fDelegationLock);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -889,6 +904,7 @@ Inode::WriteStat(const struct stat* st, uint32 mask, OpenAttrCookie* cookie)
 	// This can wait for pages that are being written, and that takes the locks.
 	if (setFileSize && result == B_OK)
 		file_cache_set_size(fFileCache, st->st_size);
+	appendLocker.Unlock();
 	// SPDX-SnippetEnd
 
 	fMetaCache.InvalidateStat();
