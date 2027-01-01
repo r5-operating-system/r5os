@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - PowerStatus - one message for a low battery, not one every time (#3443)
+
+**Problem.** The message "Battery low" came back again and again. R5 also looks at the time that is left, and that goes up and down with what the computer does.
+
+**What changed.** There is one message for the charge and one for the time. After that it is quiet until the battery charges again. A time that is not known no longer counts as low.
+
+**Tested.** It compiles. It was not tried on a laptop.
+
 ## 2027-01-01 - Kernel - the system cannot be unmounted, not even by force (#3696)
 
 **Problem.** `unmount -f /boot/system` took the running system away. After that not even `ls` worked, and R5 could not shut down the normal way.
