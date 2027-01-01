@@ -13,6 +13,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Ethernet cards get their own PHY driver (#6501)
+
+- **Problem:** the PHY is the chip that handles the cable. When more than one FreeBSD driver fits it, R5 chose the one that fits worst, so a chip with a driver of its own got the generic one (`ukphy`).
+- **Cause:** R5's header has FreeBSD's values without the minus sign, so the lowest value is the best. `__haiku_probe_drivers()` took the highest. `BUS_PROBE_LOW_PRIORITY` was also better than `BUS_PROBE_DEFAULT`, and is worse in FreeBSD.
+- **What changed:** the lowest value wins, and `BUS_PROBE_LOW_PRIORITY` is 40, as in FreeBSD. Where a card has two drivers (`de` and `dc`, `le` and `pcn`), the same one is chosen as before.
+- **Limits:** not tried on a real Ethernet card. A card that used the generic driver until now gets another one.
+
 ## 2027-01-01 - Network: a secure connection to an address with a port or in brackets works (#6489)
 
 - **Cause 1:** `BNetworkAddress("192.0.2.1:465", ...)` connected, as the resolver takes the port off, but `HostName()` still had the port. `BSecureSocket` checks the certificate against that name and refused it. `HostName()` is now the host alone.
