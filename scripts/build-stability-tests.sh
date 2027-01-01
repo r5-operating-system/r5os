@@ -50,6 +50,9 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   mapped_shrink_test FILE SECONDS
+#                                  a file that gets shorter while threads
+#                                  read it through mmap()
 #   shared_fd_unmount_test MOUNT   a file that programs share, while its file
 #                                  system is forced off (GitHub #6341; root)
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
@@ -338,6 +341,8 @@ tls_room_lib user -DDATA_SIZE=90000 -DSHARED_DATA=2 -DINITIAL_EXEC \
 	-I"$HAIKU/headers/private/system/arch/x86_64" \
 	-o "$OUT/shared_fd_unmount_test" \
 	"$WIN/distro/tests/kernel/shared_fd_unmount_test.cpp" -lbe
+"$CXX" -O2 -Wall -o "$OUT/mapped_shrink_test" \
+	"$WIN/distro/tests/kernel/mapped_shrink_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
 	-I"$WIN/distro/rest/headers/os/interface" \
 	"$WIN/distro/tests/interface/touch_view_test.cpp" \
