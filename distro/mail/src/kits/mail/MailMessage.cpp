@@ -469,10 +469,15 @@ BEmailMessage::GetAccountName(BString& accountName) const
 		return B_ERROR;
 
 	int32 accountID;
-	size_t read = file->ReadAttr(B_MAIL_ATTR_ACCOUNT, B_INT32_TYPE, 0,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (B_MAIL_ATTR_ACCOUNT is the name, a string, #3526)
+	ssize_t read = file->ReadAttr(B_MAIL_ATTR_ACCOUNT_ID, B_INT32_TYPE, 0,
 		&accountID, sizeof(int32));
-	if (read < sizeof(int32))
+	if (read < (ssize_t)sizeof(int32))
 		return B_ERROR;
+	// SPDX-SnippetEnd
 
 	BMailAccounts accounts;
 	BMailAccountSettings* account =  accounts.AccountByID(accountID);
@@ -858,8 +863,16 @@ BEmailMessage::RenderToRFC822(BPositionIO* file)
 		attr = "1.0";
 		attributed->WriteAttrString(B_MAIL_ATTR_MIME, &attr);
 
-		attributed->WriteAttr(B_MAIL_ATTR_ACCOUNT, B_INT32_TYPE, 0,
-			&fAccountID, sizeof(int32));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		BMailAccounts accounts;
+		BMailAccountSettings* account = accounts.AccountByID(fAccountID);
+		if (account != NULL) {
+			BString name = account->Name();
+			attributed->WriteAttrString(B_MAIL_ATTR_ACCOUNT, &name);
+		}
+		// SPDX-SnippetEnd
 
 		attributed->WriteAttr(B_MAIL_ATTR_WHEN, B_TIME_TYPE, 0, &creationTime,
 			sizeof(int32));
