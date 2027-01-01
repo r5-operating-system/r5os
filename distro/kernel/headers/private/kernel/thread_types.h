@@ -168,12 +168,14 @@ struct team_watcher {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#define MAX_DEAD_CHILDREN	32768
+#define MAX_DEAD_CHILDREN	4096
 	// The limit for the number of child death entries in a team; the oldest
 	// goes when it is reached, and the exit status of that child with it.
 	// wait() has to give every one of them, so this is only for a program that
 	// never asks. (The limit was 32 once: a program that started more at the
 	// same time lost the rest.)
+#define MAX_DEAD_ORPHANS	32
+	// the same for the children whose parent is gone; nobody waits for those
 // SPDX-SnippetEnd
 
 

@@ -2356,7 +2356,15 @@ thread_exit(void)
 				// team_set_job_control_state() already moved our entry
 				// into the parent's list. We just check the soft limit of
 				// death entries.
-				if (parent->dead_children.count > MAX_DEAD_CHILDREN) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Nobody waits for the children of the kernel team, which are
+				// those whose parent is gone: a few are enough.
+				const uint32 maxDeadChildren = parent == kernelTeam
+					? MAX_DEAD_ORPHANS : MAX_DEAD_CHILDREN;
+				// SPDX-SnippetEnd
+				if (parent->dead_children.count > maxDeadChildren) {
 					death = parent->dead_children.entries.RemoveHead();
 					parent->dead_children.count--;
 				} else
