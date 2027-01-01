@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel - a child that ends no longer interrupts other work (#3900)
+
+**Problem.** When a program started another one and that ended, a `read()`, `poll()` or `sleep()` in the first program could stop with "interrupted", although it did not ask for the signal. POSIX says that an ignored signal does not do that, and SIGCHLD is ignored by default.
+
+**What changed.** The kernel only sends SIGCHLD when the parent can notice it: with a handler, when the signal is blocked (so for `sigwait()` too), or under a debugger. `wait()` and `waitpid()` do not need the signal; they have a condition variable of their own.
+
+**Limits.** When one thread of a program blocks SIGCHLD, the signal still goes to the program as before, and another thread can be interrupted by it.
+
+**Tested.** In QEMU, a test program for each case: `read()`, `poll()`, `waitpid()`, `sigtimedwait()` before and after the child ended, a handler that does interrupt, `sigsuspend()`, and a child that is stopped and goes on. All passed. An independent review of the code found nothing that has to change; the limit above comes from it.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
