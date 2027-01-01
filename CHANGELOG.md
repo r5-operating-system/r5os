@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - windows with thousands of parts open fast (#3451)
+
+**Problem.** Every new view in a window made the window server go over all the views that were already there. With 4,000 of them that took 27 seconds.
+
+**What changed.** A new view only takes its own place out of its parent's. The rest is not looked at again.
+
+**Tested.** In QEMU with a test program that adds views to one parent: 1,000 take 8 ms instead of 1 s, 4,000 take 51 ms instead of 27 s, and 8,000 take 206 ms.
+
 ## 2027-01-01 - Kernel - no branch predictor barrier on bad early microcode (#6581)
 
 **Problem.** In January 2018 Intel brought out microcode with a new barrier against Spectre. On some processors it could restart the computer, and Intel took it back. R5 would use the barrier on a computer that still has that version.
