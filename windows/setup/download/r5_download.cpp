@@ -58,8 +58,8 @@ usage(const char* name)
 {
 	fprintf(stderr, "Usage: %s release [<folder>]\n"
 		"       %s get <folder>\n"
-		"       %s verify <folder> <file> [<work folder>]\n", name, name,
-		name);
+		"       %s verify <folder> <file> [<work folder>]\n"
+		"       %s size <file>\n", name, name, name, name);
 	return 2;
 }
 
@@ -98,6 +98,15 @@ main(int argc, char** argv)
 		}
 		print_info(info);
 		printf("R5_IMAGE=%s\n", image.c_str());
+		return 0;
+	}
+	if (strcmp(argv[1], "size") == 0 && argc == 3) {
+		int64_t imageBytes;
+		if (r5_file_image_bytes(argv[2], imageBytes, error) != 0) {
+			fprintf(stderr, "%s\n", error.c_str());
+			return 1;
+		}
+		printf("R5_IMAGE_BYTES=%lld\n", (long long)imageBytes);
 		return 0;
 	}
 	if (strcmp(argv[1], "verify") == 0 && (argc == 4 || argc == 5)) {
