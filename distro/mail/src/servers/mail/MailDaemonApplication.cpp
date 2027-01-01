@@ -490,6 +490,41 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 					}
 					break;
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				case B_ENTRY_MOVED:
+				{
+					// Not a new message: it only counts when it goes to the
+					// trash, or comes back from there.
+					entry_ref from;
+					entry_ref to;
+					const char* name;
+					if (msg->FindInt32("device", &from.device) != B_OK
+						|| msg->FindInt64("from directory", &from.directory)
+							!= B_OK
+						|| msg->FindInt64("to directory", &to.directory) != B_OK
+						|| msg->FindString("name", &name) != B_OK)
+						return;
+					to.device = from.device;
+					from.set_name(name);
+					to.set_name(name);
+
+					BNode node(&to);
+					if (!is_own_mail(node))
+						return;
+
+					BEntry fromEntry(&from);
+					BEntry toEntry(&to);
+					if (_IsEntryInTrash(fromEntry))
+						fNewMessages++;
+					if (_IsEntryInTrash(toEntry))
+						fNewMessages--;
+					previousCount = fNewMessages;
+						// never announced
+					break;
+				}
+				// SPDX-SnippetEnd
 				default:
 					return;
 			}
@@ -962,6 +997,13 @@ MailDaemonApplication::_InitNewMessagesCount()
 		BQuery* query = new BQuery;
 
 		query->SetTarget(this);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// with this, a moved message comes as B_ENTRY_MOVED, and not as one that
+		// is gone and a new one (#3725)
+		query->SetFlags(B_QUERY_WATCH_ALL);
+		// SPDX-SnippetEnd
 		query->SetVolume(&volume);
 		query->PushAttr(B_MAIL_ATTR_STATUS);
 		query->PushString("New");
