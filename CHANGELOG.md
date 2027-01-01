@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel - no branch predictor barrier on bad early microcode (#6581)
+
+**Problem.** In January 2018 Intel brought out microcode with a new barrier against Spectre. On some processors it could restart the computer, and Intel took it back. R5 would use the barrier on a computer that still has that version.
+
+**What changed.** At the start, R5 compares the processor and its microcode with the list that Linux uses, 20 kinds from Sandy Bridge to Coffee Lake, and leaves the barrier off for those versions. A line in the log says so. With newer microcode nothing changes. This was the last open point of the issue.
+
+**Limits.** On such a computer there is less protection against Spectre, until its firmware is updated. A virtual machine does not show the real version, so the check is skipped there.
+
+**Tested.** It compiles, and R5 starts in QEMU as before. The list itself could not be tried: that needs a processor with the bad version. The numbers were compared with `arch/x86/kernel/cpu/intel.c` of Linux 6.12.
+
 ## 2027-01-01 - The installer: nobody can mount Windows' partition while it gets smaller
 
 - **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup, of that partition and of the partition table it is in.
