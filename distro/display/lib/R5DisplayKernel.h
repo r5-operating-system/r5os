@@ -67,6 +67,10 @@ int r5_display_kernel_get_brightness(int node, uint32_t connector,
 int r5_display_kernel_set_brightness(int node, uint32_t connector,
 	float brightness);
 
+/* The PCI numbers of the card, 0 when nothing is open. */
+void r5_display_kernel_card(struct r5_display* display, uint16_t* _vendor,
+	uint16_t* _device);
+
 #ifdef __cplusplus
 }
 #endif
