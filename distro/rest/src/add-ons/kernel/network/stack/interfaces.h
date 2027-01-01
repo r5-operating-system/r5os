@@ -176,19 +176,28 @@ public:
 			domain_datalink*	DomainDatalink(net_domain* domain)
 									{ return DomainDatalink(domain->family); }
 
-	inline	void				SetBusy(bool busy) { atomic_set(&fBusy, busy ? 1 : 0); }
-	inline	bool				IsBusy() const { return atomic_get((int32*)&fBusy) == 1 ; }
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	inline	void				SetBusy(bool busy)
+									{ atomic_set(&fBusy,
+										busy ? find_thread(NULL) : 0); }
+	inline	bool				IsBusy() const
+									{ return atomic_get((int32*)&fBusy) != 0; }
+
 			// An interface is removed once, and never comes back. Set with the
 			// interface list locked.
 			void				SetRemoved() { atomic_set(&fRemoved, 1); }
 			bool				IsRemoved() const
 									{ return atomic_get((int32*)&fRemoved) != 0; }
+			// A protocol that is told to go up or down can still use the
+			// interface, to join or leave a group for example.
 			bool				IsUsable() const
-									{ return !IsBusy() && !IsRemoved(); }
+									{ const int32 busy
+											= atomic_get((int32*)&fBusy);
+										return (busy == 0
+												|| busy == find_thread(NULL))
+											&& !IsRemoved(); }
 
 			void				RemoveAllRoutes();
 
@@ -212,10 +221,11 @@ private:
 
 private:
 			recursive_lock		fLock;
-			int32				fBusy;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// the thread that takes it up or down, or 0
+			int32				fBusy;
 			int32				fRemoved;
 // SPDX-SnippetEnd
 			net_device_interface* fDeviceInterface;
