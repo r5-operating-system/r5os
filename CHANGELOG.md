@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Discs - small files and folders on UDF discs open (#3897)
+
+**Problem.** On a UDF disc, a very small file or folder can be kept inside its own description instead of in a block of its own. R5 could not read those: such files gave an error and such folders looked empty.
+
+**What changed.**
+
+- The UDF add-on reads data that is kept in the description, for files and for folders. The lengths come from the disc, so they are checked against the block first.
+- A damaged folder gives an error now. Before this, R5 could keep asking for the same entry without an end. A checksum length from the disc that goes past what was read is refused too.
+
+**Limits.** UDF stays read-only. Tried with disk images that our own script made, not with a real disc.
+
+**Tested.** In QEMU, with two test images (the older and the newer kind of description). Files of 0, 19, 1832 and 1872 bytes had the same checksum as on the PC, read at once and in pieces, and a file in a small folder opened too. An image with a damaged folder gave an error and R5 went on. An independent review of the code found the two points about damaged folders.
+
 ## 2027-01-01 - Packages - a failed download stops instead of repeating forever (#3506)
 
 **Problem.** A package download that failed with a server error or a broken line was started again at once, without an end. And when a server ignores the request for the rest of a file, the whole file was written after the part that was there, so the checksum never matched.
