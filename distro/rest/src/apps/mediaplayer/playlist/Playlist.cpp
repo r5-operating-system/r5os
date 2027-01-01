@@ -22,6 +22,11 @@
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MediaFile.h>
+// SPDX-SnippetEnd
 #include <Message.h>
 #include <Mime.h>
 #include <NodeInfo.h>
@@ -34,6 +39,11 @@
 #include "FilePlaylistItem.h"
 #include "FileReadWrite.h"
 #include "MainApp.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MediaFileTrackSupplier.h"
+// SPDX-SnippetEnd
 
 using std::nothrow;
 
@@ -49,6 +59,37 @@ void Playlist::Listener::ImportFailed() {}
 
 
 // #pragma mark -
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the two files are the sound and the silent picture of one film. Any
+	other pair with the same name is two things to play: a song and its video
+	clip, or the same song in two formats (#3936).
+*/
+static bool
+belong_together(const entry_ref& first, const entry_ref& second)
+{
+	const entry_ref* refs[2] = { &first, &second };
+	bool hasAudio[2];
+	bool hasVideo[2];
+
+	for (int32 i = 0; i < 2; i++) {
+		MediaFileTrackSupplier supplier;
+		BMediaFile* mediaFile = new(nothrow) BMediaFile(refs[i]);
+		if (mediaFile == NULL || supplier.AddMediaFile(mediaFile) != B_OK) {
+			delete mediaFile;
+			return false;
+		}
+
+		hasAudio[i] = supplier.CountAudioTracks() > 0;
+		hasVideo[i] = supplier.CountVideoTracks() > 0;
+	}
+
+	return hasAudio[0] != hasAudio[1] && hasVideo[0] != hasVideo[1];
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -633,9 +674,16 @@ Playlist::_ExtraMediaExists(Playlist* playlist, const entry_ref& ref)
 		FilePlaylistItem* compare = dynamic_cast<FilePlaylistItem*>(playlist->ItemAt(i));
 		if (compare == NULL)
 			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (compare->Ref() != ref
-				&& _GetExceptExtension(BPath(&compare->Ref()).Path()) == exceptExtension )
+			&& _GetExceptExtension(BPath(&compare->Ref()).Path())
+				== exceptExtension
+			&& belong_together(compare->Ref(), ref)) {
 			return true;
+		}
+		// SPDX-SnippetEnd
 	}
 	return false;
 }
@@ -809,7 +857,12 @@ Playlist::_BindExtraMedia(FilePlaylistItem* fileItem, const BEntry& entry)
 	entry.GetRef(&ref);
 	BString mimeString = _MIMEString(&ref);
 	if (_IsMediaFile(mimeString, ref)) {
-		fileItem->AddRef(ref);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (belong_together(fileItem->Ref(), ref))
+			fileItem->AddRef(ref);
+		// SPDX-SnippetEnd
 	} else if (_IsImageFile(mimeString)) {
 		fileItem->AddImageRef(ref);
 	}
