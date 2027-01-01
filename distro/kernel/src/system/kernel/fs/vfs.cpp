@@ -37,6 +37,11 @@
 #include <StorageDefs.h>
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <boot_device.h>
+// SPDX-SnippetEnd
 #include <AutoDeleterDrivers.h>
 #include <block_cache.h>
 #include <boot/kernel_args.h>
@@ -9232,6 +9237,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 		pathVnode.Unset();
 		if (!isMountPoint)
 			return B_BAD_VALUE;
+
+		// R5 itself runs from these, and no force makes that work without them
+		// (#3696). A boot disk that was pulled out comes here without a path.
+		if (mountID == sRoot->device || mountID == gBootDevice
+			|| mountID == gSystemPackagesDevice) {
+			return B_BUSY;
+		}
 	}
 	// SPDX-SnippetEnd
 

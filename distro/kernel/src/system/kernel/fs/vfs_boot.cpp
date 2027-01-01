@@ -68,6 +68,11 @@ static struct {
 // This can be used by other code to see if there is a boot file system already
 dev_t gBootDevice = -1;
 bool gReadOnlyBootDevice = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+dev_t gSystemPackagesDevice = -1;
+// SPDX-SnippetEnd
 
 
 /*!	No image was chosen - prefer disks with names like "Haiku", or "System"
@@ -639,6 +644,12 @@ vfs_mount_boot_file_system(kernel_args* args)
 			panic("Failed to mount system packagefs: %s",
 				strerror(packageMount));
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		gSystemPackagesDevice = packageMount;
+		// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
