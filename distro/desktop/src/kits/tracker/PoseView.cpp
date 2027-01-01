@@ -9719,11 +9719,20 @@ BPoseView::MouseIdle(const BMessage* message)
 	if (buttons == 0 || !IsDragging())
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fDropTarget != NULL) {
-		FrameForPose(fDropTarget, true, &fStartFrame);
-		ShowContextMenu(where);
+		// The pointer may be in the menu of the folder by now. It stays the drop
+		// target then, but this is not the place for another menu (#3641).
+		int32 index;
+		if (FindPoseInRow(where, &index, false) == fDropTarget) {
+			FrameForPose(fDropTarget, true, &fStartFrame);
+			ShowContextMenu(where);
+		}
 	} else
 		Window()->Activate();
+	// SPDX-SnippetEnd
 }
 
 
