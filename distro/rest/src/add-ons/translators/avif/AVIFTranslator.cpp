@@ -96,6 +96,9 @@ static const translation_format sOutputFormats[] = {
 	},
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // Default settings for the Translator
 static const TranSetting sDefaultSettings[] = {
 	{ B_TRANSLATOR_EXT_HEADER_ONLY, TRAN_SETTING_BOOL, false },
@@ -103,17 +106,14 @@ static const TranSetting sDefaultSettings[] = {
 	{ AVIF_SETTING_LOSSLESS, TRAN_SETTING_BOOL, false },
 	{ AVIF_SETTING_PIXEL_FORMAT, TRAN_SETTING_INT32,
 		AVIF_PIXEL_FORMAT_YUV444 },
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// A quantizer: 0 is the best, 63 the worst. 25 is what libavif makes of its
 	// own standard quality, 60 out of 100.
 	{ AVIF_SETTING_QUALITY, TRAN_SETTING_INT32, 25 },
-	// SPDX-SnippetEnd
 	{ AVIF_SETTING_SPEED, TRAN_SETTING_INT32, -1 },
 	{ AVIF_SETTING_TILES_HORIZONTAL, TRAN_SETTING_INT32, 1 },
 	{ AVIF_SETTING_TILES_VERTICAL, TRAN_SETTING_INT32, 1 },
 };
+// SPDX-SnippetEnd
 
 const uint32 kNumInputFormats = sizeof(sInputFormats) /
 	sizeof(translation_format);
@@ -315,7 +315,6 @@ AVIFTranslator::_TranslateFromBits(BPositionIO* stream, BMessage* ioExtension,
 		|| bitsHeader.rowBytes < (uint32)width * bytesPerPixel) {
 		return B_BAD_VALUE;
 	}
-	// SPDX-SnippetEnd
 
 	if (isRGB) {
 		image->yuvRange = AVIF_RANGE_FULL;
@@ -340,9 +339,6 @@ AVIFTranslator::_TranslateFromBits(BPositionIO* stream, BMessage* ioExtension,
 		free(rgb.pixels);
 		if (conversionResult != AVIF_RESULT_OK)
 			return B_ERROR;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 	} else {
 		// Y'CbCr with all colors, or gray: the planes go in as they are.
 		image->yuvFormat = bytesPerPixel == 3

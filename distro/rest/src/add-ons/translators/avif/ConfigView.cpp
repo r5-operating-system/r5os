@@ -229,12 +229,12 @@ ConfigView::MessageReceived(BMessage* message)
 			{
 				bool boolValue = value;
 				fSettings->SetGetBool(maps[i].name, &boolValue);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (maps[i].what == kMsgLossless)
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-					// SPDX-License-Identifier: MIT
 					fQualitySlider->SetEnabled(!boolValue);
-					// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 				break;
 			}
 			case TRAN_SETTING_INT32:
