@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - a reply can use the account the message came to (#3526)
+
+**Problem.** Mail has the setting "Account from mail" for replies. It never worked: Mail read the name of the account as if it was a number, and then took the default account.
+
+**What changed.**
+
+- Mail reads the number of the account, which R5 stores with every message.
+- A sent message shows the name of its account.
+- A mail rule that answers with a certain account is followed again.
+
+**Limits.** The setting itself does not change: a reply uses the default account until you choose otherwise.
+
+**Tested.** In QEMU with two accounts and the setting on: a reply to a message of the first account is from the first, and a reply to a message of the second is from the second. The rule that chooses an account only compiles.
+
 ## 2027-01-02 - Mail - moving an unread message no longer says new mail (#3725)
 
 **Problem.** Dragging an unread message to another folder gave the notice of a new message. The mail service saw the message leave one folder and come into another, and took it for a new one.

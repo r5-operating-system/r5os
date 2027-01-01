@@ -2381,9 +2381,15 @@ TMailWindow::Reply(entry_ref* ref, TMailWindow* window, uint32 type)
 
 	int32 accountID;
 	BFile file(window->fRef, B_READ_ONLY);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the account that a mail rule chose
 	if (file.ReadAttr("MAIL:reply_with", B_INT32_TYPE, 0, &accountID,
-		sizeof(int32)) != B_OK)
+			sizeof(int32)) != (ssize_t)sizeof(int32)) {
 		accountID = -1;
+	}
+	// SPDX-SnippetEnd
 
 	// set mail account
 
