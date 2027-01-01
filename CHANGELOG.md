@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Kernel: making a mapped file shorter no longer stands still
+
+**Problem (point 1 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** One program reads a file through `mmap()`, another makes it shorter. Overwriting a program while it runs is enough. Making it shorter has the lock of the file, and waited for a page that was on its way from the disk. Reading that page needed the same lock. Both waited forever, with the journal of BFS locked, so nothing on that disk could be written any more. ext2 takes its locks in the same order.
+
+**What changed.** `fault_get_page()` marks the page it reads with `busy_io`, as the file cache already does. Who makes the file shorter takes the page out of the cache and does not wait, and the page fault frees it when it is done. Only for caches of files: memory and swap have no such locks, and `find_page_being_read()` keeps waiting for those.
+
+This is the part of #6096 that was not in `main` yet. The rest of it came with #6291, #6171, #6142 and #6181.
+
+**Limits.** `read()` of a file into memory that is the same file mapped, while another thread cuts it, can still wait (#6093).
+
+**Tested.** `scripts/mapped-shrink-guest.sh` in QEMU (2 processors, 2 GB) on BFS: six threads read a file through `mmap()` while it gets shorter, and every round starts with an empty cache. Without the change R5 stood still in the first round. With it, 2835 rounds in 30 seconds ended with the right contents in every page that was read. A first form of the test passed without the change too, because `mmap()` and `ftruncate()` fill the cache by themselves.
+
+An independent review found that the first form of this change could crash the kernel: a file that is unmapped and deleted during the read was freed too early. The page fault now holds the file while it reads (`AcquireStoreRef()`), and that was reviewed again. **Not tested:** that case itself, ext2, and a real computer.
+
 ## 2027-01-01 - Disks: USB sticks open without a question, and Windows and Linux disks say why R5 asks (#4667)
 
 - **Problem:** R5 asked "mount read-only?" for every disk that is not BFS, with one general sentence. That included FAT and exFAT, so nearly every USB stick.
