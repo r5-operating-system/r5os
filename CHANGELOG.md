@@ -13,6 +13,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - ext4: a disk that Linux left in the middle of something is read correctly (#5980, part)
+
+- **Problem:** when Linux stops without unmounting, the last changes are only in the log of the volume, and the next system that mounts it puts them in their place. R5 did that wrong. With the format that `mke2fs` has used for years (64-bit block numbers, checksums of version 3) it read the block numbers from the wrong place. In the host test the mount failed for five kinds of ext4 volume, and for one without checksums it read past the end of a buffer.
+- **This could destroy the volume.** The block numbers came out as 0, so blocks from the log went over the start of the disk, with the super block. In QEMU, an ext4 disk with such a log had no file system left after R5 had tried to mount it for writing. Haiku has the same code.
+- R5 also kept what it had read before the log was put back: the super block, the first block of the group descriptors and the first inodes. Later it could write those old blocks over the new ones.
+- **Changed:** `Journal.cpp` reads the block tags in all sizes that Linux writes, checks their checksums (version 2 and 3), and reads the records of freed blocks with their real length. The blocks go through the block cache, so there is one copy of each. After that `Volume::Mount()` reads the super block and the group descriptors again. A last transaction that was written only partly is the end of the log, and no error. The first number of the new log is not in the old one.
+- R5 writes its own log with short tags and without checksums, so it takes those features out of the super block of the log. Linux turns them on again when it mounts the volume.
+- While Linux has a volume mounted, the numbers of free blocks and inodes in the super block are behind. R5 took them over, and then refused to write to the volume. After such a mount it now counts them from the block groups.
+- A log that changed the size of the volume is put back, and the next mount has the right size. That part is not tested.
+- **Not done:** the log that R5 writes itself is still not replayed after a power cut (#5946).
+
 ## 2027-01-01 - Network: an IPv6 address stays reachable when another one goes (#6622, part)
 
 - **Problem 1:** another computer finds an IPv6 address by asking a group that is made from its last 24 bits. The address that a computer makes for itself often ends the same as its link-local one, so both share a group. Removing one left the group for both, and nobody found the other one any more.

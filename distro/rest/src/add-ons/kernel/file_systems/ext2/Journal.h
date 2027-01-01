@@ -32,9 +32,14 @@
 #define JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3		0x10
 
 #define JOURNAL_KNOWN_READ_ONLY_COMPATIBLE_FEATURES	0
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define JOURNAL_KNOWN_INCOMPATIBLE_FEATURES			\
 	(JOURNAL_FEATURE_INCOMPATIBLE_REVOKE | JOURNAL_FEATURE_INCOMPATIBLE_64BIT \
+		| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V2 \
 		| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3)
+// SPDX-SnippetEnd
 
 #define JOURNAL_CHECKSUM_TYPE_CRC32					0x1
 #define JOURNAL_CHECKSUM_TYPE_MD5					0x2
@@ -211,11 +216,36 @@ struct JournalSuperBlock {
 		{ log_start = B_HOST_TO_BENDIAN_INT32(logStart); }
 	void			SetFirstCommitID(uint32 firstCommitID)
 		{ first_commit_id = B_HOST_TO_BENDIAN_INT32(firstCommitID); }
-	void			SetChecksum(uint32 checksum)
-		{ log_start = B_HOST_TO_BENDIAN_INT32(checksum); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void			ClearTagFeatures()
+		{
+			incompatible_features &= ~B_HOST_TO_BENDIAN_INT32(
+				JOURNAL_FEATURE_INCOMPATIBLE_64BIT
+					| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V2
+					| JOURNAL_FEATURE_INCOMPATIBLE_CSUM_V3);
+			compatible_features &= ~B_HOST_TO_BENDIAN_INT32(
+				JOURNAL_FEATURE_COMPATIBLE_CHECKSUM);
+			checksum_type = 0;
+			checksum = 0;
+		}
+	// SPDX-SnippetEnd
 
 
 } _PACKED;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// a tag of any of the sizes
+struct LogTag {
+	uint64			block;
+	uint32			flags;
+	uint32			checksum;
+};
+// SPDX-SnippetEnd
+
 
 class LogEntry;
 class Transaction;
@@ -328,8 +358,21 @@ private:
 			uint32				_Checksum(JournalSuperBlock* superblock);
 			bool				_Checksum(uint8 *block, bool set = false);
 
-			uint32				_CountTags(JournalHeader *descriptorBlock);
-			size_t				_TagSize();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_NextTag(const JournalHeader* descriptorBlock,
+									size_t& offset, LogTag& tag) const;
+			uint32				_CountTags(
+									const JournalHeader* descriptorBlock) const;
+			size_t				_TagSize() const;
+			bool				_CheckTag(const LogTag& tag, const uint8* data,
+									uint32 commitID) const;
+			status_t			_ScanRevokeBlock(const JournalHeader* header,
+									uint32 commitID);
+			bool				_CheckCommit(const JournalHeader* header) const;
+			status_t			_ReplayBlock(const LogTag& tag, uint8* data);
+			// SPDX-SnippetEnd
 			status_t			_RecoverPassScan(uint32& lastCommitID);
 			status_t			_RecoverPassRevoke(uint32 lastCommitID);
 			status_t			_RecoverPassReplay(uint32 lastCommitID);
