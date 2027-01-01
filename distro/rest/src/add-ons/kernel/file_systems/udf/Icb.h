@@ -110,6 +110,17 @@ public:
 	status_t					Read(off_t pos, void *buffer, size_t *length,
 									uint32 *block = NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A small file or directory can be stored in the ICB's own block, in the
+	// place of the allocation descriptors.
+	bool						IsEmbedded() { return _IcbTag().descriptor_flags()
+									== ICB_DESCRIPTOR_TYPE_EMBEDDED; }
+	status_t					ReadEmbedded(off_t pos, void *buffer,
+									size_t *length);
+	// SPDX-SnippetEnd
+
 	void *						FileCache() { return fFileCache; }
 	void *						FileMap() { return fFileMap; }
 
