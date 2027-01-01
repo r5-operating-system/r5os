@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - pkgman - no question on screen with -y (#3751)
+
+**Problem.** `pkgman install -y` answers every question with yes, but still showed "Continue? [yes/no]" with the answer after it. In a script's log that looks as if somebody typed it.
+
+**What changed.** With `-y` the question is not written. What will change is still listed.
+
+**Tested.** In QEMU, `pkgman install -y` and `pkgman uninstall -y` with five small packages: no question in the output, and the packages were installed.
+
 ## 2027-01-01 - Color control - keeps its size when the screen's colors change (#3918)
 
 **Problem.** The color picker in programs got larger each time the number of colors of the screen changed, or when a program saved and restored it. Its size was made larger for the font each time, also when that was done already.
