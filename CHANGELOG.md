@@ -13,6 +13,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-01 - Appsolutely: the version and size of an app stay whole in a narrow window (#6010)
+
+- **Problem:** the facts under the name of an app were cut to the same width. In a narrow window Koder showed "0.6…" and "494…".
+- **What changed:** the rating, the version and the size keep more room than the category and the license. Those two are words, and they are on the Information card as well.
+
 ## 2027-01-01 - fatfixname starts (#5949)
 
 - **Problem:** the tool that repairs wrongly encoded file names on a FAT disk needed `libkernelland_emu.so`. That is a library for Haiku's kernel tests and it is not in the image, so the tool did not start.
