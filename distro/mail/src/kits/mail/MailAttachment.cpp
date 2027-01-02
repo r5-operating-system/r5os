@@ -176,7 +176,7 @@ BSimpleMailAttachment::FileName(char *text)
 	// SPDX-License-Identifier: MIT
 	// The sender chose this name. Use only what comes after the last folder,
 	// so that a file cannot end up somewhere else, and only what fits.
-	const char *slash = strrchr(fileName, '/');
+	const char* slash = strrchr(fileName, '/');
 	BString leaf(slash != NULL ? slash + 1 : fileName);
 	if (leaf.Length() >= B_FILE_NAME_LENGTH) {
 		int32 length = B_FILE_NAME_LENGTH - 1;
