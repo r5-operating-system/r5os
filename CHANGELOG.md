@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Network - a program that stops watching no longer hangs (#3348)
+
+**Problem.** The kernel module that reports network changes was unloaded as soon as the last program stopped listening. If a change was being reported in that moment, the two waited for each other and the network stood still. This is Haiku ticket 18991.
+
+**What changed.** The module stays loaded once it has been used.
+
+**Limits.** The hang itself was never seen here; it was found by reading the code.
+
+**Tested.** Built and run in QEMU (AMD64). A test program starts and stops listening 2000 times as the only listener: no errors, and the slowest round takes 37 microseconds.
+
 ## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
 
 **Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
