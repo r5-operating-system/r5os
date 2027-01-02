@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MediaPlayer - turning off "always on top" keeps one workspace (#6830)
+
+**Problem.** "Always on top" shows the MediaPlayer window in every workspace. When you turned it off again, the window stayed in all of them.
+
+**What changed.** The window goes back to the workspace you are in.
+
+**Tested.** Built and run in QEMU (AMD64). With Workspaces open, Alt+A shows the window in all four workspaces and a second Alt+A leaves it in the first one only. `hey` reports the same.
+
 ## 2027-01-02 - app_server - a computer without a screen starts (#3003)
 
 **Problem.** On a computer without a graphics card or screen app_server found no output, stopped and was started again, without end. Every program that needs the desktop ended up in the debugger. This is Haiku ticket 18165.
