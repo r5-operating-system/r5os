@@ -529,8 +529,8 @@ Icb::ReadEmbedded(off_t pos, void* buffer, size_t* length)
 
 	if (*length > Length() - pos)
 		*length = Length() - pos;
-	memcpy(buffer, fData.Block() + start + pos, *length);
-	return B_OK;
+	// the buffer can be one of a program
+	return user_memcpy(buffer, fData.Block() + start + pos, *length);
 }
 // SPDX-SnippetEnd
 
@@ -616,7 +616,14 @@ Icb::_Read(DescriptorList &list, off_t pos, void *_buffer, size_t *length, uint3
 		if (isEmpty) {
 			TRACE(("Icb::_Read: reading %ld empty bytes as zeros\n",
 				readLength));
-			memset(buffer, 0, readLength);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the buffer can be one of a program
+			status = user_memset(buffer, 0, readLength);
+			if (status != B_OK)
+				break;
+			// SPDX-SnippetEnd
 		} else {
 			off_t diskBlock;
 			status = volume->MapBlock(extent, &diskBlock);
@@ -632,8 +639,14 @@ Icb::_Read(DescriptorList &list, off_t pos, void *_buffer, size_t *length, uint3
 				diskBlock, (const void**)&data);
 			if (status != B_OK)
 				break;
-			memcpy(buffer, data + blockOffset, readLength);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = user_memcpy(buffer, data + blockOffset, readLength);
 			block_cache_put(volume->BlockCache(), diskBlock);
+			if (status != B_OK)
+				break;
+			// SPDX-SnippetEnd
 		}
 
 		bytesLeft -= readLength;
