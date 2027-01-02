@@ -155,6 +155,19 @@ cleanup:
 			"appears to be acquired by someone else than us!");
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// nobody plays these sounds any more
+	while (playing_sound* item = fPlayingSounds) {
+		fPlayingSounds = item->next;
+		if (item->wait_sem >= 0)
+			delete_sem(item->wait_sem);
+		item->sound->ReleaseRef();
+		free(item);
+	}
+	// SPDX-SnippetEnd
+
 	// do not delete fVolumeSlider, it belongs to the parameter web
 	delete fParameterWeb;
 }
@@ -459,6 +472,12 @@ BSoundPlayer::StartPlaying(BSound* sound, bigtime_t atTime, float withVolume)
 	item->delta = 0;
 	item->rate = 0;
 	item->volume = withVolume;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// StopPlaying() released a semaphore with the number that was here
+	item->wait_sem = -1;
+	// SPDX-SnippetEnd
 
 	if (!fLocker.Lock()) {
 		free(item);
@@ -539,8 +558,13 @@ BSoundPlayer::StopPlaying(play_id id)
 			fLocker.Unlock();
 
 			_NotifySoundDone(id, true);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// wakes everybody who waits
 			if (waitSem >= 0)
-				release_sem(waitSem);
+				delete_sem(waitSem);
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}
@@ -569,7 +593,19 @@ BSoundPlayer::WaitForSound(play_id id)
 				waitSem = item->wait_sem = create_sem(0, "wait for sound");
 
 			fLocker.Unlock();
-			return acquire_sem(waitSem);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (waitSem < 0)
+				return waitSem;
+
+			status_t status;
+			do {
+				status = acquire_sem(waitSem);
+			} while (status == B_INTERRUPTED);
+
+			return status == B_BAD_SEM_ID ? B_OK : status;
+			// SPDX-SnippetEnd
 		}
 
 		item = item->next;

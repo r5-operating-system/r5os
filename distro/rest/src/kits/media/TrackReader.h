@@ -27,6 +27,11 @@ public:
 	int32 		FrameSize(void);
 	status_t 	ReadFrames(void *in_buffer, int32 frame_count);
 	status_t 	SeekToFrame(int64 *in_out_frame);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int64		CurrentFrame(void);
+	// SPDX-SnippetEnd
 
 	BMediaTrack * 					Track(void);
 	const media_raw_audio_format & 	Format(void) const;

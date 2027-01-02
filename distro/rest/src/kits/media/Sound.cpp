@@ -139,6 +139,16 @@ BSound::Duration() const
 	if (frameRate == 0.0)
 		return 0;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Size() is the size of the file
+	if (fTrackReader != NULL) {
+		return (bigtime_t)ceil(1000000.0 * fTrackReader->CountFrames()
+			/ frameRate);
+	}
+	// SPDX-SnippetEnd
+
 	uint32 bytesPerSample = fFormat.format &
 		media_raw_audio_format::B_AUDIO_SIZE_MASK;
 	int64 frameCount = Size() / (fFormat.channel_count * bytesPerSample);
@@ -182,6 +192,14 @@ BSound::GetDataAt(off_t offset, void* intoBuffer, size_t bufferSize,
 		return false;
 
 	if (fData != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// without this the sound never ends
+		if (offset < 0 || (size_t)offset >= fDataSize)
+			return false;
+
+		// SPDX-SnippetEnd
 		size_t copySize = MIN(bufferSize, fDataSize - offset);
 		memcpy(intoBuffer, (uint8*)fData + offset, copySize);
 		if (outUsed != NULL)
@@ -190,49 +208,46 @@ BSound::GetDataAt(off_t offset, void* intoBuffer, size_t bufferSize,
 	}
 
 	if (fTrackReader != NULL) {
-		int32 frameSize = fTrackReader->FrameSize();
-		int64 frameCount = fTrackReader->CountFrames();
-		int64 startFrame = offset / frameSize;
-		if (startFrame > frameCount)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const int32 frameSize = fTrackReader->FrameSize();
+		if (frameSize <= 0 || offset < 0 || offset % frameSize != 0)
 			return false;
 
-		if (fTrackReader->SeekToFrame(&startFrame) != B_OK)
+		const int64 frameCount = fTrackReader->CountFrames();
+		const int64 firstFrame = offset / frameSize;
+		const int64 bufferFrames = bufferSize / frameSize;
+		if (bufferFrames == 0 || firstFrame >= frameCount)
 			return false;
 
-		off_t bufferOffset = offset - startFrame * frameSize;
-		int64 directStartFrame = (offset + frameSize - 1) / frameSize;
-		int64 directFrameCount = (offset + bufferSize - directStartFrame
-			* frameSize) / frameSize;
-
-		if (bufferOffset != 0) {
-			int64 indirectFrameCount = directStartFrame - startFrame;
-			size_t indirectSize = indirectFrameCount * frameSize;
-			void* buffer = malloc(indirectSize);
-			if (buffer == NULL)
+		// Only seek when needed: a compressed file has to start again at an
+		// earlier frame, which can be heard.
+		if (fTrackReader->CurrentFrame() != firstFrame) {
+			int64 frame = firstFrame;
+			if (fTrackReader->SeekToFrame(&frame) != B_OK || frame > firstFrame)
 				return false;
 
-			if (fTrackReader->ReadFrames(buffer, indirectFrameCount) != B_OK) {
-				free(buffer);
-				return false;
+			while (frame < firstFrame) {
+				int64 skip = min_c(firstFrame - frame, bufferFrames);
+				if (fTrackReader->ReadFrames(intoBuffer, skip) != B_OK)
+					return false;
+				frame += skip;
 			}
+		}
 
-			memcpy(intoBuffer, (uint8*)buffer + bufferOffset,
-				indirectSize - bufferOffset);
-			if (outUsed != NULL)
-				*outUsed = indirectSize - bufferOffset;
-
-			free(buffer);
-		} else if (outUsed != NULL)
-			*outUsed = 0;
-
-		if (fTrackReader->ReadFrames((uint8*)intoBuffer + bufferOffset,
-			directFrameCount) != B_OK)
+		// The end of the sound can be shorter than the buffer. What is missing
+		// in the file is silence.
+		int64 frames = min_c(frameCount - firstFrame, bufferFrames);
+		status_t status = fTrackReader->ReadFrames(intoBuffer, frames);
+		if (status != B_OK && status != B_LAST_BUFFER_ERROR)
 			return false;
 
 		if (outUsed != NULL)
-			*outUsed += directFrameCount * frameSize;
+			*outUsed = frames * frameSize;
 
 		return true;
+		// SPDX-SnippetEnd
 	}
 
 	return false;

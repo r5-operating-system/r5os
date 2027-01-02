@@ -259,6 +259,20 @@ BTrackReader::SeekToFrame(int64* in_out_frame)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The frame that ReadFrames() gives next. */
+int64
+BTrackReader::CurrentFrame(void)
+{
+	if (fMediaTrack == NULL || fFrameSize == 0)
+		return 0;
+	return fMediaTrack->CurrentFrame() - fBufferUsedSize / fFrameSize;
+}
+// SPDX-SnippetEnd
+
+
 BMediaTrack* 
 BTrackReader::Track(void)
 {
