@@ -1353,6 +1353,30 @@ IconView::_SetIcon(entry_ref* ref)
 	// try vector/PNG icon first
 	uint8* data = NULL;
 	size_t size = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a file that is an icon itself, as Icon-O-Matic exports it
+	off_t fileSize;
+	char magic[4];
+	if (file.ReadAt(0, magic, sizeof(magic)) == (ssize_t)sizeof(magic)
+		&& memcmp(magic, "ncif", sizeof(magic)) == 0
+		&& file.GetSize(&fileSize) == B_OK && fileSize <= 1024 * 1024) {
+		size = fileSize;
+		data = (uint8*)malloc(size);
+		BBitmap bitmap(BRect(0, 0, 31, 31), B_RGBA32);
+		if (data != NULL && file.ReadAt(0, data, size) == (ssize_t)size
+			&& BIconUtils::GetVectorIcon(data, size, &bitmap) == B_OK) {
+			_SetIcon(NULL, NULL, data, size);
+			free(data);
+			return;
+		}
+		free(data);
+		data = NULL;
+		size = 0;
+	}
+	// SPDX-SnippetEnd
+
 	if (info.GetIcon(&data, &size) == B_OK) {
 		_SetIcon(NULL, NULL, data, size);
 		free(data);
