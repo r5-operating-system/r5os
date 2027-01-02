@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Desktop - a tab in a text is a blank space again (#6729)
+
+**Problem.** A tab in the text of a button or a list showed as a small gray block, for instance in the list of accounts in the E-mail settings. The font has no picture for a tab, and R5 rendered the block for a missing letter.
+
+**What changed.** A letter that is blank by nature stays blank when no font has it: a tab, a line feed or a space without width.
+
+**Limits.** A real letter that no font has still shows the block.
+
+**Tested.** In QEMU with a test window: a tab, a line feed, a thin space and a space without width are blank, and an emoji still shows the block.
+
 ## 2027-01-02 - Mail - keep every letter in the mail you send (#3606)
 
 **Problem.** Letters such as the Japanese ones were lost in a message from Mail. The subject went out in a Western European encoding, and the text did not say which encoding it was in. "Encoding" in the settings was empty too. The number that R5 uses for Unicode also means "nothing chosen" in Mail.
