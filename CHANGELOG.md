@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Windows - resize twice without moving the mouse (#2716)
+
+**Problem.** You can resize a window by holding Ctrl and Alt and dragging with the right mouse button. Doing that a second time from the same spot did not know which border was near, so it resized in the wrong direction.
+
+**What changed.** The second drag looks for the nearest border again, like the first one.
+
+**Tested.** In QEMU: dragged the right border, let go, pressed again without moving the mouse, and dragged further. The right border follows both times.
+
 ## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#3085)
 
 **Problem.** Event sounds and games use the Game Kit. Deleting a sound that played, or had just ended, took away what its thread was still using. A file that could not be opened crashed the program that asked for its volume.
