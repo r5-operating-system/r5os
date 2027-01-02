@@ -818,6 +818,25 @@ BrowserWindow::DispatchMessage(BMessage* message, BHandler* target)
 		_CheckAutoHideInterface();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 pressed;
+	if (message->what == B_MOUSE_DOWN && CurrentWebView() != NULL
+		&& target == CurrentWebView()
+		&& message->FindInt32("buttons", &pressed) == B_OK) {
+		// the two buttons at the side of many mice, as in BTabView
+		if (pressed == (int32)B_MOUSE_BUTTON(4)) {
+			PostMessage(GO_BACK);
+			return;
+		}
+		if (pressed == (int32)B_MOUSE_BUTTON(5)) {
+			PostMessage(GO_FORWARD);
+			return;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	if (message->what == B_MOUSE_WHEEL_CHANGED) {
 		BPoint where;
 		uint32 buttons;
