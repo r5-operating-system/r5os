@@ -80,6 +80,14 @@ BMidiStore::BMidiStore()
 
 BMidiStore::~BMidiStore()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Run() uses the events.
+	Stop();
+	_WaitForThread();
+	// SPDX-SnippetEnd
+
 	for (int32 t = 0; t < fEvents->CountItems(); ++t) {
 		delete EventAt(t);
 	}

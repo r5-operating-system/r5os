@@ -101,12 +101,22 @@ protected:
 private:
 
 	friend status_t _run_thread(void* data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	friend class BMidiStore;
+// SPDX-SnippetEnd
 
 	virtual void _ReservedMidi1();
 	virtual void _ReservedMidi2();
 	virtual void _ReservedMidi3();
 
 	virtual void Run();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void _WaitForThread();
+// SPDX-SnippetEnd
 
 	BMidiLocalProducer* fProducer;
 	BMidiLocalConsumer* fConsumer;
@@ -115,7 +125,14 @@ private:
 	volatile thread_id fThreadId;
 	volatile bool fIsRunning;
 
-	uint32 _reserved2[5];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// fThreadId is -1 as soon as the thread is asked to stop.
+	thread_id fRunThread;
+
+	uint32 _reserved2[4];
+// SPDX-SnippetEnd
 };
 
 #endif // _MIDI_H

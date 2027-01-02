@@ -39,6 +39,11 @@ BMidi::BMidi()
 	fConnections = new BList;
 	fThreadId    = -1;
 	fIsRunning   = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRunThread   = -1;
+	// SPDX-SnippetEnd
 
 	fProducer = new BMidiLocalProducer("MidiGlue(out)");
 	fConsumer = new BMidiGlue(this, "MidiGlue(in)");
@@ -49,8 +54,11 @@ BMidi::~BMidi()
 {
 	Stop();
 
-	status_t result;
-	wait_for_thread(fThreadId, &result);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_WaitForThread();
+	// SPDX-SnippetEnd
 
 	fProducer->Release();
 	fConsumer->Release();
@@ -167,6 +175,11 @@ BMidi::Start()
 
 	fThreadId  = err;
 	fIsRunning = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRunThread = err;
+	// SPDX-SnippetEnd
 
 	err = resume_thread(fThreadId);
 	if (err != B_OK) {
@@ -238,6 +251,24 @@ BMidi::SnoozeUntil(uint32 time) const
 {
 	snooze_until(MAKE_BIGTIME(time), B_SYSTEM_TIMEBASE);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BMidi::_WaitForThread()
+{
+	// The thread itself can be the one that deletes this object, in its hook.
+	if (fRunThread < 0 || fRunThread == find_thread(NULL))
+		return;
+
+	status_t result;
+	while (wait_for_thread(fRunThread, &result) == B_INTERRUPTED)
+		;
+	fRunThread = -1;
+}
+// SPDX-SnippetEnd
 
 
 bool 
