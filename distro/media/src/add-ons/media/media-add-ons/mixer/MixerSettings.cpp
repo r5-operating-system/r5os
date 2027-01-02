@@ -307,7 +307,13 @@ MixerSettings::SaveConnectionSettings(MixerInput *input)
 	TRACE("SaveConnectionSettings: using entry %d\n", index);
 
 	fInputSetting[index].MakeEmpty();
-	fInputSetting[index].AddInt64("lru", system_time());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// system_time() starts again with the computer, and then the newest entry
+	// looked like the oldest one, which makes room for the next.
+	fInputSetting[index].AddInt64("lru", real_time_clock_usecs());
+	// SPDX-SnippetEnd
 	fInputSetting[index].AddString("name", input->MediaInput().name);
 
 	int count = input->GetInputChannelCount();
@@ -352,7 +358,11 @@ MixerSettings::LoadConnectionSettings(MixerInput *input)
 
 	// XXX should load channel destinations and mixer channels
 
-	fInputSetting[index].ReplaceInt64("lru", system_time());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInputSetting[index].ReplaceInt64("lru", real_time_clock_usecs());
+	// SPDX-SnippetEnd
 	fLocker->Unlock();
 	StartDeferredSave();
 }
