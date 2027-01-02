@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - a mail link opens Mail (#3613)
+
+**Problem.** The web engine took a link to `someone@example.com` for the web site example.com and went there.
+
+**What changed.** A mail link opens Mail with the address and the subject filled in, and a phone link goes to the program for it. The page you were on stays.
+
+**Limits.** Links to other kinds of programs are not handed on from a page, as in Aomi.
+
+**Tested.** In QEMU: clicked a mail link with a subject. Mail opens with both, and the page is still there. There is no program for phone links in the image, so I did not try one.
+
 ## 2027-01-02 - ShowImage - says what is wrong with a picture (#3504)
 
 **Problem.** A damaged picture gave "General system error". Stepping to a damaged picture in a folder gave no message at all: the window did not know which file the answer was about.
