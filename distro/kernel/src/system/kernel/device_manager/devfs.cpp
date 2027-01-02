@@ -1855,7 +1855,7 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
 				// The driver always fills in the whole structure. Callers that
-				// give no length, like programs for BeOS, get its first part.
+				// give no length get its first part.
 				if (buffer == NULL || length > sizeof(device_geometry))
 					return B_BAD_VALUE;
 				if (length == 0)
