@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Tracker - a search is named in your own date and time format (#3172)
+
+**Problem.** A search in Tracker gets the date and time in its name, always as "Jan 02, 01:21:58 PM", whatever you chose in Locale. This is Haiku ticket 18543.
+
+**What changed.** The name uses your own date and time format from Locale. It also has the year now.
+
+**Limits.** Searches that were saved earlier keep their name.
+
+**Tested.** Built and run in QEMU (AMD64). A search for "locked" opens as "Name = locked - Jan 2, 2027, 1:21:58 PM" and is saved under that name. Only English was tried. A slash in the date of another language becomes an underscore in the file name, as Tracker already did.
+
 ## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
 
 **Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
