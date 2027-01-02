@@ -395,6 +395,11 @@ Keymap::operator=(const Keymap& other)
 
 	delete[] fChars;
 	delete fModificationMessage;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fModificationMessage = NULL;
+	// SPDX-SnippetEnd
 
 	fChars = new(std::nothrow) char[other.fCharsSize];
 	if (fChars != NULL) {
