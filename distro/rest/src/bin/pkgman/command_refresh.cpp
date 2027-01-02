@@ -89,6 +89,11 @@ RefreshCommand::Execute(int argc, const char* const* argv)
 	BContext context(decisionProvider, listener);
 
 	status_t result;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool failed = false;
+	// SPDX-SnippetEnd
 	for (int i = 0; i < repositoryNames.CountStrings(); ++i) {
 		const BString& repoName = repositoryNames.StringAt(i);
 		BRepositoryConfig repoConfig;
@@ -102,11 +107,21 @@ RefreshCommand::Execute(int argc, const char* const* argv)
 
 		BRefreshRepositoryRequest refreshRequest(context, repoConfig);
 		result = refreshRequest.Process();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (result != B_OK) {
-			DIE(result, "request for refreshing repository \"%s\" failed",
+			// the others can still be refreshed
+			WARN(result, "request for refreshing repository \"%s\" failed",
 				repoName.String());
+			failed = true;
 		}
+		// SPDX-SnippetEnd
 	}
 
-	return 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return failed ? 1 : 0;
+	// SPDX-SnippetEnd
 }
