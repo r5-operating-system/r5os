@@ -142,7 +142,13 @@ WorkspacesView::_WindowFrame(const BRect& workspaceFrame,
 	BPoint windowPosition)
 {
 	BRect frame = windowFrame;
-	frame.OffsetTo(windowPosition);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The desktop starts at a negative place when a screen is left of or
+	// above the first one.
+	frame.OffsetTo(windowPosition - screenFrame.LeftTop());
+	// SPDX-SnippetEnd
 
 	// scale down the rect
 	float factor = workspaceFrame.Width() / screenFrame.Width();
@@ -549,6 +555,14 @@ WorkspacesView::MouseMoved(BMessage* message, BPoint where)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Outside the view there is no workspace to move the window to.
+	if (index < 0)
+		return;
+	// SPDX-SnippetEnd
+
 	workspaceFrame.InsetBy(1, 1);
 
 	if (index != fSelectedWorkspace) {
@@ -564,10 +578,14 @@ WorkspacesView::MouseMoved(BMessage* message, BPoint where)
 	}
 
 	BRect screenFrame = _ScreenFrame(index);
-	float left = rintf((where.x - workspaceFrame.left - fLeftTopOffset.x)
-		* screenFrame.Width() / workspaceFrame.Width());
-	float top = rintf((where.y - workspaceFrame.top - fLeftTopOffset.y)
-		* screenFrame.Height() / workspaceFrame.Height());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	float left = screenFrame.left + rintf((where.x - workspaceFrame.left
+		- fLeftTopOffset.x) * screenFrame.Width() / workspaceFrame.Width());
+	float top = screenFrame.top + rintf((where.y - workspaceFrame.top
+		- fLeftTopOffset.y) * screenFrame.Height() / workspaceFrame.Height());
+	// SPDX-SnippetEnd
 
 	BPoint leftTop;
 	if (fSelectedWorkspace == Window()->Desktop()->CurrentWorkspace())
