@@ -181,9 +181,10 @@ ServerApp::ServerApp(status_t& error)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The registrar only knows teams with a BApplication.
-	BMessenger::Private messenger(BMessenger(this, this));
-	__start_watching_system(-1, B_WATCH_SYSTEM_TEAM_DELETION, messenger.Port(),
-		messenger.Token());
+	BMessenger target(this, this);
+	BMessenger::Private messengerPrivate(target);
+	__start_watching_system(-1, B_WATCH_SYSTEM_TEAM_DELETION,
+		messengerPrivate.Port(), messengerPrivate.Token());
 	// SPDX-SnippetEnd
 }
 
