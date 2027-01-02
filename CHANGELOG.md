@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - the cookie manager shows your cookies (#2992)
+
+**Problem.** The cookie manager was always empty, and said so, while sites did keep cookies.
+
+**What changed.**
+
+- It lists the cookies that WebPositive uses.
+- Delete removes them, and the site no longer gets them.
+
+**Limits.** Cookies of an address without a dot, like `localhost`, are not listed.
+
+**Tested.** In QEMU with a small web server: a page sets two cookies, and both are in the window. One is deleted. The next page only gets the other.
+
 ## 2027-01-02 - Translators - the system's own stay with user add-ons off (#2847)
 
 **Problem.** Start R5 with "Disable user add-ons" and programs could not open pictures anymore. The option also skipped the translators of R5 itself.
