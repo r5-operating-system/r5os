@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - TextSearch - results are no longer mixed up (#2372)
+
+**Problem.** TextSearch runs several searches at once. Their output came through in pieces, so now and then half a line of one file ended up in the line of another, and names or text in the list were wrong. This is Haiku ticket 16360.
+
+**What changed.** Every search now hands over whole lines, and the file name is separated in a way that also works for a name with a colon. Very long lines are cut off in the list.
+
+**Tested.** Built and run in QEMU (AMD64). Several searches at once write 90000 lines. The old way damaged between 27 and 43 of them per run, the new way none. In TextSearch itself, 1200 hits in three files with a colon in the name are listed under the right file.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
