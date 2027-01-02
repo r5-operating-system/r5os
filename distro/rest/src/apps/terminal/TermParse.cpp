@@ -1647,9 +1647,9 @@ TermParse::_ptyreader_thread(void *data)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*static*/ int32
-TermParse::_ptywriter_thread(void *data)
+TermParse::_ptywriter_thread(void* data)
 {
-	return reinterpret_cast<TermParse *>(data)->PtyWriter();
+	return reinterpret_cast<TermParse*>(data)->PtyWriter();
 }
 // SPDX-SnippetEnd
 
@@ -2263,20 +2263,16 @@ TermParse::_ProcessOperatingSystemControls(uchar* params)
 }
 
 
-void
-TermParse::_WriteReply(BString &reply)
-{
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	_WriteReply(reply.String());
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+void
+TermParse::_WriteReply(BString& reply)
+{
+	_WriteReply(reply.String());
+}
+
+
 /*!	Hands the reply to the PtyWriter thread. When the program does not read its
 	replies, new ones are dropped.
 */

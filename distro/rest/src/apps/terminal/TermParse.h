@@ -81,7 +81,7 @@ private:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	static int32 _ptywriter_thread(void *);
+	static int32 _ptywriter_thread(void*);
 	// SPDX-SnippetEnd
 	static int32 _escparse_thread(void *);
 
