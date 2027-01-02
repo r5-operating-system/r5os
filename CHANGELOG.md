@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - tabs keep their address without a network (#2818)
+
+**Problem.** WebPositive opens the tabs of last time. Without a network every tab was called "New tab" and had no address, and after closing WebPositive the pages were lost.
+
+**What changed.**
+
+- A tab that cannot load shows the address it was asked for.
+- That address is saved, so the page is there again the next time.
+
+**Limits.** Each tab still shows its own error window.
+
+**Tested.** In QEMU with a small web server and four tabs: WebPositive started without the server, closed, and started again with it. The addresses were there, and the four pages came back.
+
 ## 2027-01-02 - Applications - a script gets an answer about a hidden window (#2346)
 
 **Problem.** A script that asked an application about a window that was never shown waited for ever. The message went round inside the application.
