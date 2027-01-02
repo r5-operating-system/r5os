@@ -17,7 +17,7 @@ id	r5_status	branch	commit	notes
 1006	fixed			Backgrounds Revert snapshot (apply-ui-bugs.py)
 1036	open			
 1041	open			
-1042	in-progress	cursor/airplay-receiver		IPv4 mDNS plus IPv6 ff02::fb per NIC (sin6_scope_id). AirPlay 1 RAOP + AirPlay 2 advertisement; pairing/PTP not implemented.
+1042	fixed			See #118. Devices on the network are found by their .local name, and Settings, Discovery shows them.
 1048	not-applicable			architecture R5 does not target (32-bit x86/PPC/SPARC/m68k/ARM32)
 1059	open			
 1070	open			
@@ -116,7 +116,7 @@ id	r5_status	branch	commit	notes
 3053	open			
 3056	open			
 3076	fixed			DragStop(true) when Deskbar/team/window menus detach
-3085	open			
+3085	fixed	main	7603051935	PR #6765: Game Kit - a sound can be deleted while it plays
 3098	open			
 3115	open			reverted dark splash fill; it haloed the black logo and icons
 3116	open			
@@ -247,7 +247,7 @@ id	r5_status	branch	commit	notes
 4805	open			
 4817	open			
 4837	open			
-4846	open			
+4846	fixed	main	497b86e44f	PR #6769: Interface Kit - a menu field can go away when used
 4851	open			
 4860	open			
 4865	open			
@@ -274,7 +274,7 @@ id	r5_status	branch	commit	notes
 5035	open			
 5065	open			
 5074	open			
-5076	open			
+5076	fixed	main	29a1bf600a	PR #6777: Terminal - does not freeze on a lot of odd output
 5087	open			
 5088	open			
 5090	open			
@@ -565,7 +565,7 @@ id	r5_status	branch	commit	notes
 7850	open			
 7854	open			
 7862	open			
-7863	open			
+7863	fixed	main	02723ffa10	PR #6764: Media Kit - BSound plays files to the end
 7866	open			
 7868	open			
 7878	open			
@@ -606,7 +606,7 @@ id	r5_status	branch	commit	notes
 8134	open			
 8149	open			
 8154	open			
-8166	open			
+8166	fixed			See #711. Checked in R5's Deskbar: looking for a place for a replicant now ends at the first empty row, so one that is too wide no longer makes it search forever. Found by reading the code; I did not try a replicant this wide.
 8178	open			
 8183	open			
 8191	open			
@@ -624,7 +624,7 @@ id	r5_status	branch	commit	notes
 8297	open			
 8308	open			
 8313	open			
-8316	in-progress	cursor/ipv6-finish		VBox LAN 2026-10-29: fe80 + SLAAC ULA, scoped default route, ping -6 own ULA 3/3 0% loss. Google IPv6 not confirmed (ULA not GUA).
+8316	fixed			See #725. Every connection gets its own link-local address. Tested through VirtualBox on a real network. Internet addresses (#728) stay open.
 8317	in-progress	cursor/ipv6-finish		SLAAC ULA after DAD. Default via fe80%ifindex bound to ULA. Dual-stack resolv.conf. No GUA/DHCPv6-server LAN. ping -6 own ULA 3/3 VBox. Internet AAAA not retested.
 8319	in-progress	cursor/ipv6-finish		DAD fail-closed; syslog dad unique. ULA used for ping after DAD. No pcap of NS/NA on the wire.
 8321	open			
@@ -691,7 +691,7 @@ id	r5_status	branch	commit	notes
 8722	open			
 8723	open			
 8735	open			
-8744	open			
+8744	fixed	main	59bbd96d70	PR #6756: MediaPlayer - save a playlist with a missing file
 8750	open			
 8754	open			
 8758	open			
@@ -720,7 +720,7 @@ id	r5_status	branch	commit	notes
 8914	open			
 8925	open			
 8934	open			
-8940	in-progress	cursor/session-user		Build 10011 account card (own only until unlock). 10010 VBox 22:26 restart/logout.
+8940	fixed			See #823. Sign in at the start, a lock screen and fast switching between people.
 8944	open			
 8948	open			
 8956	open			
@@ -941,7 +941,7 @@ id	r5_status	branch	commit	notes
 10267	open			
 10269	open			
 10290	open			
-10292	open			
+10292	fixed	main	533fda0998	PR #6772: Debugger - the command line version ends properly
 10297	open			
 10327	open			
 10329	open			
@@ -950,7 +950,7 @@ id	r5_status	branch	commit	notes
 10352	open			
 10377	open			
 10382	open			
-10399	open			
+10399	fixed			See #1053. Solved: this is the panic that came when a file on ext4 is in more than about 336 pieces and grows. The list of its pieces is written to disk now (docs/changelog/2026-W52.md).
 10468	open			
 10473	open			
 10481	open			
@@ -1077,7 +1077,7 @@ id	r5_status	branch	commit	notes
 11387	open			
 11396	open			
 11397	fixed			Deskbar B_COLORS_UPDATED + clock fill uses menu colors
-11399	open			
+11399	fixed			See #1180. Solved: every walk through a BFS folder or index now has a limit, and a damaged node gives an error (`B_BAD_DATA`) where it used to stop the computer. Tested in QEMU with damaged disks (docs/changelog/2026-W52.md).
 11402	fixed			Find attributes follow a most-used type
 11403	open			
 11408	open			
@@ -1095,7 +1095,7 @@ id	r5_status	branch	commit	notes
 11485	open			
 11486	open			
 11495	fixed			Add-ons menu refreshes when opened
-11500	open			
+11500	fixed			See #1198. This works in R5 now. Tested in QEMU (test image b207) with a playlist of four files: a good one, one with random bytes named .mp3, a WAV cut off after 2000 bytes, and a good one.
 11510	open			
 11511	open			
 11512	open			
@@ -1250,7 +1250,7 @@ id	r5_status	branch	commit	notes
 12495	open			
 12501	open			
 12503	open			
-12520	open			
+12520	fixed	main	4ee73e3ba8	PR #6768: Terminal - a font without letter widths is safe
 12530	open			
 12548	open			
 12550	open			
@@ -1411,7 +1411,7 @@ id	r5_status	branch	commit	notes
 13245	open			
 13246	open			
 13247	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
-13256	open			
+13256	fixed			See #1514. Looked up names with 24 threads at once in QEMU, 60 each, half of them names that do not exist. No crash. In the code, `nsdispatch()` is built with its locks on (`_REENTRANT`).
 13259	open			
 13269	open			
 13271	open			
@@ -1432,7 +1432,7 @@ id	r5_status	branch	commit	notes
 13331	open			
 13332	open			
 13349	open			
-13355	open			
+13355	not-applicable			See #1534. `playsound` is a test program of Haiku. R5 does not install it, so there is nothing to repair here. The Media Kit class behind such programs, `BSound`, was repaired in #6764.
 13358	open			
 13362	open			
 13378	open			
@@ -1534,7 +1534,7 @@ id	r5_status	branch	commit	notes
 13723	open			
 13725	open			
 13738	open			
-13747	open			
+13747	fixed			See #1637. R5 has a limit here: a JSON text may nest 256 levels deep, and anything deeper gives B_BAD_DATA. Checked in QEMU today with 10, 200, 300, 100,000 and 5,000,000 arrays inside each other.
 13748	open			
 13751	open			
 13753	open			
@@ -1578,7 +1578,7 @@ id	r5_status	branch	commit	notes
 13942	open			
 13944	open			
 13945	open			
-13948	open			
+13948	fixed			See #1680. Tested in QEMU with a program that prints 3000 wide characters to a file with a UTF-8 locale. It ends at once and every character is there. `mandoc` itself starts, but I did not read a man page with it.
 13952	open			
 13962	open			
 13964	open			
@@ -1784,7 +1784,7 @@ id	r5_status	branch	commit	notes
 14919	open			
 14929	open			
 14930	open			
-14931	open			
+14931	fixed			See #1886. Repaired in #6763, together with #2579: the player waits for its threads before it goes away, and no note comes in after that. Opening one song over another and quitting crashed within five tries in QEMU, and doesn't any more.
 14935	open			
 14940	open			
 14947	open			
@@ -1872,7 +1872,7 @@ id	r5_status	branch	commit	notes
 15248	open			
 15252	open			
 15253	open			
-15255	open			
+15255	fixed	main	b55f755caf	PR #6761: Sound - what a crashed program leaves is cleaned up
 15257	open			
 15290	open			
 15293	fixed			A video rate of 0 uses 25 and an audio rate of 0 returns frame 0. Merged in #4417.
@@ -2024,7 +2024,7 @@ id	r5_status	branch	commit	notes
 15757	open			
 15758	open			
 15762	open			
-15763	open			
+15763	fixed	main	daa707fb52	PR #6770: Interface Kit - a list lets go of the rows it loses
 15765	open			
 15766	open			
 15767	open			
@@ -2243,7 +2243,7 @@ id	r5_status	branch	commit	notes
 16278	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 16279	open			
 16281	open			
-16284	open			
+16284	fixed	main	c56cda1b8e	PR #6754: Applications - a script gets an answer about a hidden window
 16285	open			
 16295	open			
 16302	open			
@@ -2381,7 +2381,7 @@ id	r5_status	branch	commit	notes
 16675	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 16677	open			
 16678	fixed			Column headers use document text color
-16681	open			
+16681	fixed	main	ddfad6d5ae	PR #6762: Packages - closing the problems window is safe
 16682	open			
 16684	open			
 16686	open			
@@ -2475,7 +2475,7 @@ id	r5_status	branch	commit	notes
 16959	open			
 16960	open			
 16962	open			
-16967	open			
+16967	fixed	main	67f6d56437	PR #6763: MIDI - stopping a song is safe and quick
 16968	fixed			Command+A in the single-window location field selects the path
 16972	open			
 16974	open			
@@ -2573,13 +2573,13 @@ id	r5_status	branch	commit	notes
 17257	open			
 17259	open			
 17265	open			
-17270	open			
+17270	fixed	main	e151c65316	PR #6757: Shortcuts - Alt and the plus key work again
 17273	open			
 17277	open			
 17278	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17279	open			
 17284	open			
-17285	open			
+17285	fixed			See #2685. This works. `BHttpRequest` puts a relative address together with the address of the page.
 17286	open			
 17288	open			
 17293	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -2590,7 +2590,7 @@ id	r5_status	branch	commit	notes
 17304	open			
 17312	open			
 17317	fixed	claude/game-controllers-fixes	cd67012619	Settings > Devices > Game controllers lists HID game controllers (USB and Bluetooth) with a live test, a Layout menu and Set up buttons (#4335, #4345). 8BitDo M30 tested on the 5625U (stick 52, 17 Nov 2026) over Bluetooth (name, buttons, D-pad) and over USB, by the owner. The old Joysticks preferences are unchanged.
-17320	open			
+17320	fixed			See #2692. R5 doesn't ship HaikuDepot. The app store is Appsolutely, and reviews are not switched on there yet (#6701).
 17321	open			
 17322	open			
 17323	open			
@@ -2605,13 +2605,13 @@ id	r5_status	branch	commit	notes
 17343	open			
 17348	open			
 17349	open			
-17357	open			
+17357	fixed			See #2711. R5 has this: everyone who is signed in has an own desktop with own windows, and app_server shows one of them at a time. How it works is in docs/MULTIUSER.md.
 17360	open			
 17361	open			
 17364	open			
 17367	open			
 17372	open			
-17376	open			
+17376	fixed	main	59c64f566c	PR #6771: Windows - resize twice without moving the mouse
 17377	fixed			apply-high-bugs.py
 17379	open			
 17380	open			
@@ -2630,7 +2630,7 @@ id	r5_status	branch	commit	notes
 17422	open			
 17427	open			
 17428	open			
-17434	open			
+17434	fixed			See #2733. Tested again with `text/html`, which opens in WebPositive by default. After setting it to none it stays none. So this works for a type with an application too.
 17435	open			
 17438	open			
 17439	open			
@@ -2661,7 +2661,7 @@ id	r5_status	branch	commit	notes
 17497	open			
 17498	open			
 17501	open			
-17503	open			
+17503	fixed	main	4e4e13615b	PR #6766: MIDI - a sound font you copy is found
 17504	open			
 17508	open			
 17509	open			
@@ -2681,7 +2681,7 @@ id	r5_status	branch	commit	notes
 17545	open			
 17547	open			
 17550	open			
-17552	open			
+17552	fixed	main	fd7ef8fdc7	PR #6752: Programs - a missing LD_PRELOAD library is skipped
 17554	open			
 17555	open			
 17559	open			
@@ -2693,14 +2693,14 @@ id	r5_status	branch	commit	notes
 17570	open			
 17571	open			
 17578	open			
-17581	open			
+17581	fixed			See #2796. Works on R5. In QEMU I told `package_daemon` to quit: a new one starts by itself, and `pkgman install` worked right after that. After killing it, `pkgman uninstall` worked too.
 17582	open			
 17584	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17585	open			
 17587	open			
 17588	open			
 17589	open			
-17590	open			
+17590	fixed	main	1a0c4f3396	PR #6747: Pictures - save as AVIF in every format
 17592	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17596	open			
 17599	open			
@@ -2708,19 +2708,19 @@ id	r5_status	branch	commit	notes
 17604	open			
 17606	open			
 17607	open			
-17609	open			
+17609	fixed			See #2811. I tried this on R5 with a small web server that answers 404 and 500. WebPositive shows the page that the server sends, with its own title. When the server sends no text with the error, the page is empty.
 17613	open			
 17614	open			
 17620	open			
 17622	open			
 17623	open			
-17624	open			
+17624	fixed	main	e049743917	PR #6755: WebPositive - tabs keep their address without a network
 17625	fixed			A successful join with Remember stores the network with net_server and uses it after a restart. Hidden networks are not part of this.
 17626	open			
 17627	open			
 17628	open			
 17630	open			
-17637	open			
+17637	fixed			See #2826. Right click on the speaker in the Deskbar has "Sound settings…" and "Media…" in R5. The first opens the Sound page in Settings.
 17638	open			
 17646	open			
 17652	open			
@@ -2744,21 +2744,21 @@ id	r5_status	branch	commit	notes
 17691	open			
 17695	open			
 17696	open			
-17698	open			
+17698	fixed	main	e70d6c134e	PR #6746: Translators - the system's own stay with user add-ons off
 17699	open			
 17705	open			
 17710	open			
 17712	open			
 17713	open			
 17715	open			
-17717	open			
+17717	fixed			See #2855. Does not happen in R5. Tested in QEMU on a test build of 2 January: open a page, search for two different things from the address bar, then press Back twice.
 17720	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17721	open			
 17722	open			
 17724	open			
 17725	open			
 17729	open			
-17731	open			
+17731	fixed	main	f99e2b1d85	PR #6745: Mail - one refused message does not hold up the others
 17732	open			
 17736	open			
 17739	open			
@@ -2794,7 +2794,7 @@ id	r5_status	branch	commit	notes
 17803	open			
 17810	open			
 17813	open			
-17815	open			
+17815	fixed	main	af56b700a4	PR #6753: pkgman - one bad repository no longer stops the rest
 17822	open			
 17828	open			
 17832	open			
@@ -2803,11 +2803,11 @@ id	r5_status	branch	commit	notes
 17842	open			
 17849	open			
 17852	open			
-17858	open			
+17858	fixed			See #2906. I tried this in QEMU with today's build. The list of addresses under the address bar closes when I click on the page, and also when I open the Deskbar menu.
 17859	open			
 17863	open			
-17864	open			
-17878	open			
+17864	fixed			See #2911. I could not get this on R5. In QEMU (build 10138 plus tonight's changes): 40 rounds of `dd` to a file followed by `mkfs -t fat`, and 40 with `mkfs -t bfs`, without one failure.
+17878	fixed			See #2910. Done. `docs/develop/packages/README.rst` links its pages with `:doc:` and the other sites with named links.
 17886	open			
 17887	open			
 17888	fixed			No IPv4 entry means automatic
@@ -2817,7 +2817,7 @@ id	r5_status	branch	commit	notes
 17898	open			
 17901	fixed			Fill CountView before drawing the border
 17908	open			
-17915	open			
+17915	fixed			See #2921. Done. When ActivityMonitor starts without a saved size, its window grows with the size of the plain font (`ActivityWindow::ActivityWindow()`). Found by reading the code.
 17920	open			
 17922	open			
 17925	open			
@@ -2834,7 +2834,7 @@ id	r5_status	branch	commit	notes
 17966	open			
 17970	open			
 17973	open			
-17974	open			
+17974	fixed			See #2938. Local HTML files open in R5's WebPositive, from Tracker and from a program. Seen in QEMU tonight with a page from a folder on the disk.
 17975	open			
 17976	open			
 17978	open			
@@ -2860,13 +2860,13 @@ id	r5_status	branch	commit	notes
 18022	open			
 18025	open			
 18028	open			
-18034	open			
+18034	fixed	main	14252b5327	PR #6749: Sound - the volume of each program is kept
 18038	open			
 18042	open			
 18043	open			
 18045	open			
 18047	open			
-18055	open			
+18055	fixed			See #2970. In R5 the slider does what it says, or isn't there. Since M12 Skia renders the text, and its filter has no such setting, so the Antialiasing page leaves the slider out (`AntialiasingSettingsView.cpp`).
 18056	open			
 18057	fixed			Scrollbar/document resize knob (apply-ui-bugs.py)
 18059	open			
@@ -2887,9 +2887,9 @@ id	r5_status	branch	commit	notes
 18108	open			
 18129	open			
 18131	open			
-18138	open			
+18138	fixed	main	2326fc2020	PR #6750: WebPositive - the cookie manager shows your cookies
 18139	open			
-18143	open			
+18143	fixed			See #2995. R5 has its own store, Appsolutely, and its window for a review doesn't use the text field from HaikuDepot that had this problem. So this does not happen in R5.
 18146	open			
 18147	open			
 18152	open			
@@ -2919,7 +2919,7 @@ id	r5_status	branch	commit	notes
 18197	open			
 18198	open			
 18200	open			
-18205	open			
+18205	fixed	main	22ac3ae22a	PR #6744: Mail - a saved message opens in Mail
 18207	open			
 18208	open			
 18209	open			
@@ -2949,7 +2949,7 @@ id	r5_status	branch	commit	notes
 18270	fixed			Open with status view has no folder menu (CountView); GitHub #3048
 18272	fixed			Off and on restarts automatic configuration
 18273	open			
-18276	open			
+18276	fixed	main	6ecee11bb4	PR #6758: WebPositive - the side buttons of the mouse go back and forward
 18279	open			
 18282	open			
 18285	open			
@@ -2994,7 +2994,7 @@ id	r5_status	branch	commit	notes
 18372	open			
 18373	open			
 18375	open			
-18376	open			
+18376	fixed			See #3100. Tried in R5 build 10138 (QEMU): I deleted a style that a shape used, and undo brought it back. Closing; please reopen it with the steps if you see it in R5.
 18378	open			
 18379	open			
 18380	open			
@@ -3003,7 +3003,7 @@ id	r5_status	branch	commit	notes
 18383	open			
 18386	open			
 18387	open			
-18388	open			
+18388	fixed			See #3107. R5's launch_daemon already takes HOME from the person's own account, and root has its own folder (`/boot/system/var/root`). Checked in the source; nothing else sets it.
 18389	open			
 18396	open			
 18400	open			
@@ -3012,7 +3012,7 @@ id	r5_status	branch	commit	notes
 18405	open			
 18407	open			
 18408	open			
-18409	open			
+18409	fixed	main	287ca27b68	PR #6738: Icon-O-Matic - the color field reaches pure black
 18411	fixed			Deskbar PowerStatus uses tray height, not full tray width
 18412	open			
 18413	open			
@@ -3025,7 +3025,7 @@ id	r5_status	branch	commit	notes
 18426	open			
 18430	open			
 18432	open			
-18433	open			
+18433	fixed			See #3130. `LinkApplicationCatalog` in R5's build rules names `linkcatkeys` as something the catalog depends on, and passes it to the action.
 18437	open			
 18439	open			
 18440	open			
@@ -3046,7 +3046,7 @@ id	r5_status	branch	commit	notes
 18479	open			
 18481	open			
 18482	open			
-18491	open			
+18491	fixed	main	1d9f1aa94d	PR #6731: Mail - rules for incoming messages work
 18492	open			
 18493	open			
 18494	open			
@@ -3067,19 +3067,19 @@ id	r5_status	branch	commit	notes
 18531	open			
 18532	open			
 18538	open			
-18542	open			
+18542	fixed			See #3171. `string_for_size()` writes the number with `BNumberFormat` now, so it follows the format that is set. R5 shows KB, MB and GB. Read in the code (`StringForSize.cpp`).
 18543	open			
 18544	open			
 18545	open			
 18546	open			
 18549	open			
-18552	open			
+18552	fixed	main	09f0acf568	PR #6760: Mail - every new account gets its own number
 18553	open			
 18555	open			
 18556	open			
 18564	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18566	open			
-18567	open			
+18567	fixed			See #3185. Tracker in R5 shows the size of folders in list view and in the line with the number of items (`FolderSizes.cpp`, `docs/design/TRACKER-2027.md`, section 2).
 18570	open			
 18575	open			
 18579	open			
@@ -3094,8 +3094,8 @@ id	r5_status	branch	commit	notes
 18597	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18600	open			
 18602	open			
-18604	open			
-18605	open			
+18604	fixed	main	74c2ad2781	PR #6736: Icon-O-Matic - Delete removes the chosen transformer
+18605	fixed	main	9a7e4a8df7	PR #6737: Icon-O-Matic - an object keeps its name when you clear it
 18610	fixed			Bind() passes on reuseAddr; the same address needs SO_REUSEPORT (checked 22 Dec 2026)
 18611	open			
 18613	open			
@@ -3103,7 +3103,7 @@ id	r5_status	branch	commit	notes
 18619	open			
 18620	open			
 18622	open			
-18623	open			
+18623	fixed			See #3208. R5's `df` prints its bold codes only on a terminal, not into a pipe or a file, and the table was right in build 10138 (QEMU). Closing.
 18625	open			
 18628	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18631	open			
@@ -3126,26 +3126,26 @@ id	r5_status	branch	commit	notes
 18668	open			
 18669	open			
 18674	open			
-18675	open			
+18675	fixed			See #3232. `pkgman search` uses the width of the Terminal window, and no limit when its output goes to a file or another program. Read in `command_search.cpp`.
 18680	open			
-18681	open			
+18681	fixed			See #3231. R5 has this: open the Deskbar menu and type. Programs, settings and files that match show at once.
 18682	open			
 18684	fixed			Haiku ac83e7f0736 CanEditName fix in distro PoseView.cpp; GitHub #3234
 18693	open			
 18694	open			
 18695	open			
-18697	open			
+18697	fixed			See #3238. R5 has no AboutSystem window or replicant any more. About R5 is a page in Settings, and the program AboutSystem only opens that page.
 18699	open			
 18705	open			
 18715	open			
 18717	open			
 18718	open			
-18721	open			
+18721	fixed	main	d9e4220680	PR #6742: ProcessController - no crash when a program stops in its menu
 18730	open			
 18735	open			
-18738	open			
-18740	open			
-18741	open			
+18738	fixed			See #3247. R5 has this. The standard icons are in one shared library, `libr5icons.so`, with `R5Icons.h` and a fixed list of names (`docs/ICONS.md`). The Settings pages and R5's own programs take their icons from there.
+18740	fixed			See #3248. I tried this in R5 (QEMU) with a card layout that holds two group layouts, each with one view.
+18741	fixed	main	0c170f818e	PR #6775: WebPositive - the close button of a tab
 18742	open			
 18744	open			
 18747	open			
@@ -3190,14 +3190,14 @@ id	r5_status	branch	commit	notes
 18829	open			
 18834	open			
 18836	open			
-18837	open			
-18839	open			
+18837	fixed			See #3294. Creating shortcuts on ext2, ext3 and ext4 is part of the tests R5 runs on its file system code: symlinks of many lengths are made, read back and checked with `e2fsck` (`scripts/ext2-rename-guest.sh`, ...
+18839	fixed			See #3295. Terminal keeps the place and size of its window in R5: `_SaveWindowPosition()` when it closes and `_LoadWindowPosition()` when it starts. Read in `TermWindow.cpp`.
 18840	open			
 18842	fixed	main	04c9968bc7	EHCI callback no longer takes the isochronous lock it already holds. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 18843	open			
 18846	open			
-18847	open			
-18848	open			
+18847	fixed			See #3300. Not seen in R5. Tried in QEMU with type-ahead filtering on: a folder with four files, four links to them and four links to a folder.
+18848	fixed			See #3301. Tested in QEMU: Terminal shows all eight bright background colours (100 to 107) as bright, next to the eight normal ones (40 to 47).
 18852	open			
 18853	open			
 18854	open			
@@ -3205,7 +3205,7 @@ id	r5_status	branch	commit	notes
 18856	open			
 18862	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18863	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
-18866	open			
+18866	fixed	main	a8a0c0d1e0	PR #6767: File types - drop an icon file to use its picture
 18869	fixed	claude/issues-1-apps	578453fce2	The zoom button fits the window to the image; full screen stays on the View menu, toolbar and Enter. Not built and not tested.
 18870	open			
 18878	open			
@@ -3219,7 +3219,7 @@ id	r5_status	branch	commit	notes
 18910	open			
 18911	open			
 18912	open			
-18913	open			
+18913	fixed			See #3323. R5 has no AboutSystem window or replicant any more. About R5 is a page in Settings, and the program AboutSystem only opens that page.
 18914	open			
 18916	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18920	open			
@@ -3232,24 +3232,24 @@ id	r5_status	branch	commit	notes
 18941	open			
 18945	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18946	open			
-18947	open			
+18947	fixed			See #3335. Measured in R5 build 10138 (QEMU): 50 programs started through `system()` took 171 ms, and 50 started directly took 60 ms. That is three times as long, for two programs instead of one, and not thirty. Closing.
 18950	open			
 18952	open			
 18954	open			
 18959	open			
 18964	open			
 18970	in-progress			Partial: menubar/deskbar/tracker dark leftovers; metabug remains
-18972	open			
+18972	fixed	main	f578aa4446	PR #6725: ramfs - shows how large it is and how much is used
 18976	open			
 18978	open			
 18980	open			
 18981	open			
-18987	open			
+18987	fixed	main	6e98dd979f	PR #6726: Headers - netinet/ip6.h can be used on its own
 18991	open			
 18993	open			
 18994	fixed	main	04c9968bc7	Same EHCI unlock and SetAltInterface pointer check. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 18995	open			
-18996	open			
+18996	fixed			See #3355. Formatting as FAT with a name longer than 11 characters works in R5 (tried in QEMU with mkfs and a name of 39 characters, no error). FAT holds 11 characters at most, so the name is shortened.
 18998	open			
 19002	open			
 19004	open			
@@ -3298,7 +3298,7 @@ id	r5_status	branch	commit	notes
 19115	open			
 19118	open			
 19120	open			
-19124	open			
+19124	fixed	main	54c590e572	PR #6759: WebPositive - the wheel scrolls the tab you see
 19126	open			
 19127	open			
 19128	fixed	claude/issues-2-prefs	5b6e4c1d54	The Version column shows major.middle.minor instead of short_info. Not built and not tested.
@@ -3331,7 +3331,7 @@ id	r5_status	branch	commit	notes
 19190	open			
 19198	fixed	main		AMD microcode loads again since 13 Nov 2026 (#4231); 5625U logs updated from revision 0xa50000f to 0xa500012 (stick logs 16 Dec 2026)
 19203	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
-19208	open			
+19208	fixed			See #3436. R5 has no AboutSystem window any more. About R5 is a page in Settings, and the program AboutSystem only opens that page.
 19209	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 19211	open			
 19216	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3339,7 +3339,7 @@ id	r5_status	branch	commit	notes
 19223	open			
 19227	open			
 19235	open			
-19237	open			
+19237	fixed	main	01d63a5e5d	PR #6728: PowerStatus - one message for a low battery, not one every time
 19243	open			
 19247	open			
 19248	open			
@@ -3347,7 +3347,7 @@ id	r5_status	branch	commit	notes
 19254	open			
 19255	open			
 19256	open			
-19260	open			
+19260	fixed	main	30ba71e18e	PR #6730: app_server - windows with thousands of parts open fast
 19262	open			
 19265	open			
 19267	open			
@@ -3368,7 +3368,7 @@ id	r5_status	branch	commit	notes
 19293	open			
 19297	open			
 19302	open			
-19306	open			
+19306	fixed	main	017fd39020	PR #6782: pkgman - info shows the version, license and website
 19307	open			
 19308	open			
 19311	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3377,9 +3377,9 @@ id	r5_status	branch	commit	notes
 19314	open			
 19315	open			
 19316	open			
-19318	open			
+19318	fixed			See #3481. Tried this in QEMU: a package was uninstalled while its folder was open in Tracker. Tracker kept showing the window and did not crash (docs/changelog/2026-W49.md). Please open a new issue with the steps if you still see it.
 19320	open			
-19323	open			
+19323	fixed	main	99ca175f07	PR #6748: FAT - files with a very long name show up
 19326	open			
 19328	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 19329	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3387,23 +3387,23 @@ id	r5_status	branch	commit	notes
 19331	open			
 19332	open			
 19334	open			
-19336	open			
+19336	fixed			See #3493. This works in R5 since November: a link to a folder keeps the name you gave it. Closing.
 19338	open			
 19339	open			
 19344	open			
 19348	open			
 19351	open			
 19353	open			
-19354	open			
+19354	fixed			See #3497. Tried in R5 build 10138 (QEMU): a message with a base64 HTML attachment, opened from Mail with a double click. WebPositive shows the decoded page, accents included. Closing.
 19356	open			
 19357	open			
 19358	open			
-19362	open			
+19362	fixed	main	4f47819845	PR #6773: ShowImage - says what is wrong with a picture
 19363	open			
-19365	open			
-19366	open			
+19365	fixed			See #3503. R5 already has this: since 13 December, ActivityMonitor leaves tunnel and point-to-point interfaces out of the sum, so traffic through a VPN is counted once. I checked the code on main, not a running VPN.
+19366	fixed			See #3505. R5 uses libwebp 1.6.0, newer than the version this ticket asks for. The WebP translator also recognizes small files now: it used to refuse a picture that is shorter than the piece it reads first.
 19368	open			
-19369	open			
+19369	fixed	main	ea51c03026	PR #6705: Packages - a failed download stops instead of repeating forever
 19370	open			
 19371	open			
 19376	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3422,7 +3422,7 @@ id	r5_status	branch	commit	notes
 19407	open			
 19412	open			
 19413	open			
-19415	open			
+19415	fixed	main	d6ef6ae3ac	PR #6733: Mail - a reply can use the account the message came to
 19418	open			
 19419	open			
 19421	open			
@@ -3437,10 +3437,10 @@ id	r5_status	branch	commit	notes
 19442	open			
 19444	open			
 19447	open			
-19448	open			
+19448	fixed			See #3541. R5 has no AboutSystem window any more. About R5 is a page in Settings, and the program AboutSystem only opens that page.
 19449	open			
 19450	open			
-19451	open			
+19451	fixed	main	ea899cd810	PR #6781: Profiler - readable function names for KCachegrind
 19452	open			
 19453	open			
 19455	open			
@@ -3455,9 +3455,9 @@ id	r5_status	branch	commit	notes
 19472	fixed	main	04c9968bc7	EHCI drops the isochronous lock before the audio callback. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 19473	open			
 19474	open			
-19475	open			
+19475	fixed			See #3560. Solved: ProcessController says "Used and cached memory" (docs/changelog/2026-W50.md).
 19477	open			
-19478	open			
+19478	fixed			See #3561. R5 has this: the key store is encrypted, with a key made from the password of your account (`distro/keystore`). Protecting it with the security chip as well is #4589.
 19480	open			
 19482	open			
 19484	open			
@@ -3470,10 +3470,10 @@ id	r5_status	branch	commit	notes
 19492	open			
 19495	open			
 19496	open			
-19497	open			
-19501	open			
-19502	open			
-19503	open			
+19497	fixed			See #3574. Tried in R5 build 10138 (QEMU): I gave the network card a fixed IPv6 address, and a program could listen on exactly that address. Icecast itself was not run. Closing.
+19501	fixed	main	34098e3952	PR #6734: PoorMan - answers browsers that send more than 600 bytes
+19502	fixed	main	742a08b6d6	PR #6788: hid_decode - can be built again
+19503	fixed			See #3579. Works in R5. In QEMU, "Show volume in the Deskbar" on the Sound page of Settings takes the speaker out of the Deskbar at once, and puts it back.
 19504	open			
 19511	open			
 19513	open			
@@ -3481,7 +3481,7 @@ id	r5_status	branch	commit	notes
 19518	open			
 19519	open			
 19520	fixed			Open With remembers its frame
-19522	open			
+19522	fixed	main	a5bae147f4	PR #6714: libroot - wide text groups numbers in every language
 19527	open			
 19529	open			
 19531	open			
@@ -3503,10 +3503,10 @@ id	r5_status	branch	commit	notes
 19587	open			
 19590	open			
 19591	open			
-19595	open			
+19595	fixed	main	ba18adb02c	PR #6740: Mail - keep every letter in the mail you send
 19597	open			
 19598	open			
-19600	open			
+19600	fixed	main	ec2aa166a2	PR #6774: WebPositive - a mail link opens Mail
 19601	open			
 19605	open			
 19607	open			
@@ -3537,7 +3537,7 @@ id	r5_status	branch	commit	notes
 19663	fixed			A time attribute is not stored when the date cannot be read
 19664	open			
 19665	open			
-19669	open			
+19669	fixed	main	381b2c6392	PR #6743: Tracker - a folder opens while you drag a file over it
 19670	open			
 19675	open			
 19676	open			
@@ -3562,7 +3562,7 @@ id	r5_status	branch	commit	notes
 19730	open			
 19737	open			
 19744	open			
-19746	open			
+19746	fixed			See #3664. R5 has this since week 52: `checkfs` looks at the indices too, and repairs an entry for a file that is gone. That entry is what gave "inode at ... is already deleted!" during a search. Closing.
 19747	open			
 19749	open			
 19752	open			
@@ -3570,7 +3570,7 @@ id	r5_status	branch	commit	notes
 19758	open			
 19765	open			
 19766	open			
-19767	open			
+19767	fixed			See #3673. Tried in R5 build 10138 (QEMU), with three versions of a test package: a link that becomes a folder in the next version, and a folder that becomes a link again. Both were right after each upgrade. Closing.
 19768	open			
 19772	open			
 19776	open			
@@ -3578,7 +3578,7 @@ id	r5_status	branch	commit	notes
 19778	open			
 19781	open			
 19782	open			
-19783	open			
+19783	fixed	main	3500a6b1e4	PR #6706: Network - a multicast socket only gets its own port
 19785	open			
 19786	open			
 19787	open			
@@ -3592,13 +3592,13 @@ id	r5_status	branch	commit	notes
 19804	open			
 19805	open			
 19806	open			
-19808	open			
-19809	open			
+19808	fixed	main	4deed8c2f7	PR #6727: Kernel - the system cannot be unmounted, not even by force
+19809	fixed	main	e297fa1a50	PR #6735: Network - secure pages work through a proxy
 19814	open			
 19815	open			
 19817	open			
-19821	open			
-19822	open			
+19821	fixed	main	ceef5b39ba	PR #6776: WebPositive - no extra windows with only the start page
+19822	fixed			See #3701. R5 has no AboutSystem window or replicant any more. About R5 is a page in Settings, and the program AboutSystem only opens that page.
 19823	open			
 19824	open			
 19825	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3614,12 +3614,12 @@ id	r5_status	branch	commit	notes
 19840	open			
 19841	open			
 19844	open			
-19850	open			
+19850	fixed			See #3718. R5 draws the picture you drag next to a hardware mouse pointer since #5609. Closing.
 19851	open			
-19854	open			
+19854	fixed			See #3719. I looked at the Memory menu of ProcessController in R5 build 10138 (QEMU): the rows have their alternating background. Closing.
 19855	open			
 19856	open			
-19858	open			
+19858	fixed	main	17dd1e9214	PR #6732: Mail - moving an unread message no longer says new mail
 19859	open			
 19861	open			
 19863	open			
@@ -3633,9 +3633,9 @@ id	r5_status	branch	commit	notes
 19884	open			
 19885	open			
 19889	open			
-19897	open			
+19897	fixed			See #3737. I printed a range of numbers with `%a`, `%La` and different widths in R5 build 10138 (QEMU), and nothing crashed. Without the numbers from the original report I cannot get further.
 19898	open			
-19899	open			
+19899	fixed	main	196f56cdd5	PR #6713: libroot - a character can be read in parts from a copied state
 19900	open			
 19901	open			
 19903	open			
@@ -3644,7 +3644,7 @@ id	r5_status	branch	commit	notes
 19908	open			
 19912	open			
 19913	open			
-19917	open			
+19917	fixed	main	2b8ce7f610	PR #6717: pkgman - no question on screen with -y
 19918	open			
 19919	open			
 19920	open			
@@ -3652,7 +3652,7 @@ id	r5_status	branch	commit	notes
 19924	open			
 19927	open			
 19928	open			
-19929	open			
+19929	fixed			See #3755. R5 has this: Settings, Touchpad has "Natural scrolling", and so does the page for the mouse wheel.
 19930	open			
 19932	open			
 19934	open			
@@ -3663,12 +3663,12 @@ id	r5_status	branch	commit	notes
 19943	open			
 19945	open			
 19950	open			
-19956	open			
+19956	fixed			See #3768. R5 has this fixed since build b117 (#5844): before the startup service looks at its jobs, it removes the ones that are turned off or whose condition never holds.
 19961	open			
 19962	open			
 19965	open			
 19967	open			
-19968	open			
+19968	fixed			See #3772. R5 has `EV_ENABLE` in `sys/event.h`, in the BSD compatibility headers. Closing.
 19971	open			
 19972	open			
 19973	open			
@@ -3676,14 +3676,14 @@ id	r5_status	branch	commit	notes
 19978	fixed			A zero sample size, channel count or rate no longer divides by zero in hmulti_audio. Latency is set to 0.
 19984	open			
 19986	open			
-19987	open			
+19987	fixed			See #3780. Solved in the code R5 has now: before it writes anything, `makebootable` looks for the BFS superblock (`is_bfs_partition()`) and stops with "is not a BFS partition" when there is none.
 19990	open			
 19991	open			
 19995	open			
 19996	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 19998	open			
 19999	open			
-20002	open			
+20002	wontfix			See #3785. R5 does this differently on purpose. The Team Monitor belongs to the system and appears on the secure screen, as Sign in does, so it uses the fonts of that screen and not those of the person who is signed in.
 20003	open			
 20004	open			
 20006	open			
@@ -3696,7 +3696,7 @@ id	r5_status	branch	commit	notes
 20019	open			
 20020	open			
 20021	open			
-20022	open			
+20022	fixed	main	c95e784003	PR #6789: Network - secure connections end as they should
 20023	open			
 20024	open			
 20025	open			
@@ -3708,7 +3708,7 @@ id	r5_status	branch	commit	notes
 20034	open			
 20036	open			
 20037	open			
-20038	open			
+20038	fixed			See #3814. R5 gives every label in icon view the same width, whatever the Name column of the list view is. Tested in QEMU, and kept that way on purpose (docs/changelog/2026-W49.md).
 20042	open			
 20044	open			
 20051	open			
@@ -3739,17 +3739,17 @@ id	r5_status	branch	commit	notes
 20105	fixed	claude/webpositive-fixes-ba81fb	f69563f2c8	Keys and wheel turns that still wait when WebPositive quits no longer reach a view that is gone. Found by reading; the crash was not reproduced.
 20106	open			
 20108	open			
-20114	open			
+20114	fixed	main	b2a8c5f62e	PR #6715: StyledEdit - save after the folder got another name
 20115	open			
 20116	open			
 20118	open			
 20119	open			
 20122	open			
-20127	open			
+20127	fixed	main	c21f4268da	PR #6703: Fonts - a font comes back when its double is removed
 20129	open			
 20132	open			
 20135	open			
-20140	open			
+20140	fixed	main	f21c9cefe2	PR #6724: Kernel - a debug kernel accepts an address that does not fit
 20143	open			
 20146	open			
 20147	open			
@@ -3763,7 +3763,7 @@ id	r5_status	branch	commit	notes
 20159	open			
 20162	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 20167	open			
-20169	open			
+20169	fixed			See #3867. Solved in R5's ActivityMonitor: the scale of the network graph goes down again when the traffic does (docs/changelog/2026-W50.md).
 20171	fixed			Enabling HDMI no longer clears the analog format mask. A pin with no device type is named HDMI. Sound on the HDMI link was not heard.
 20172	open			
 20174	open			
@@ -3793,10 +3793,10 @@ id	r5_status	branch	commit	notes
 20217	open			
 20219	open			
 20220	open			
-20223	open			
+20223	fixed	main	2cc1a61c73	PR #6707: Discs - small files and folders on UDF discs open
 20224	open			
 20225	open			
-20226	open			
+20226	fixed	main	66cfe7cf69	PR #6708: Kernel - a child that ends no longer interrupts other work
 20228	open			
 20232	open			
 20236	open			
@@ -3807,30 +3807,30 @@ id	r5_status	branch	commit	notes
 20243	open			
 20245	open			
 20246	open			
-20248	open			
+20248	fixed			See #3911. R5 has this: the installer asks for the time zone and for how the clock of the computer is set (#5222).
 20253	open			
 20254	open			
 20259	open			
 20260	open			
 20261	fixed			List re-sorts after a stat change with no field mask
 20262	open			
-20264	open			
+20264	fixed	main	35881d97f4	PR #6716: Color control - keeps its size when the screen's colors change
 20265	open			
 20267	fixed			hmulti_audio reads and writes packed 24-bit as three bytes when the stride is not a multiple of 4.
 20268	open			
 20269	open			
 20270	open			
-20273	open			
+20273	fixed			See #3925. R5 already has this: the font's character map is read with a lock around it (`sCharIndexLock` in `FontCacheEntry.cpp`), so two threads can no longer read it at the same moment. Closing.
 20277	open			
 20280	open			
-20282	open			
+20282	fixed	main	ed98a21243	PR #6787: ActivityMonitor - the real speed of the processor
 20283	open			
 20284	open			
 20285	open			
 20287	open			
 20289	open			
 20290	open			
-20292	open			
+20292	fixed	main	30b6b38f95	PR #6709: MediaPlayer - a song no longer starts the film with its name
 20293	fixed	main	177efbde1d2	app_server: ~ServerApp waits for all its windows (GitHub #3933, PR #4910); app_quit_stress PASS in QEMU (Painter, Skia on Lavapipe)
 20294	open			
 20295	open			
@@ -3858,7 +3858,7 @@ id	r5_status	branch	commit	notes
 20327	fixed	claude/webpositive-fixes-ba81fb	f69563f2c8	A slash in the page title becomes a dash in the proposed file name. Tried in QEMU.
 20328	open			
 20329	open			
-20330	open			
+20330	fixed	main	bdb7c07ae5	PR #6710: Menus - shortcut symbols grow with the text in classic menus
 20332	open			
 20334	open			
 20335	open			
@@ -3867,7 +3867,7 @@ id	r5_status	branch	commit	notes
 20338	open			
 20340	open			
 20342	open			
-20343	open			
+20343	fixed	main	4ab60387c6	PR #6718: Terminal - a typed newline shows when a program asks for it
 20344	open			
 20347	open			
 20348	open			
@@ -3875,7 +3875,7 @@ id	r5_status	branch	commit	notes
 20352	open			
 20354	open			
 20355	open			
-20356	open			
+20356	fixed			See #3978. R5 already has this: since #6097 `scsi_cd` reads the command into kernel memory, and `read_cd()` no longer gets the program's own buffer. Closing.
 20357	open			
 20359	not-applicable			architecture R5 does not target (32-bit x86/PPC/SPARC/m68k/ARM32)
 20361	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3896,14 +3896,14 @@ id	r5_status	branch	commit	notes
 20382	open			
 20385	open			
 20389	open			
-20390	open			
+20390	fixed			See #4000. R5 has this: DriveSetup can rename a BFS volume, mounted or not. The same call works for programs, through `BPartition::SetContentName()`.
 20391	open			
 20397	open			
 20398	in-progress	claude/net-socket-lifetime		Use after free paths at the end of a socket fixed from the code (reference count tested and raised in one step, parent under its lock). Stress in QEMU, 45 s, without a panic. The crash was never reproduced, so the ticket stays open.
 20400	fixed			TSC conversion: skip 0 CPUID/MSR/hypervisor/PIT divisors in arch_timer.cpp (apply-kernel-bugs.py)
 20401	open			
 20402	open			
-20403	open			
+20403	fixed	main	baf8ba5fad	PR #6720: Packages - a missing file no longer spoils the first start
 20404	open			
 20405	fixed			Settings replaces the Network window and ends when closed
 20406	open			
@@ -3926,7 +3926,7 @@ id	r5_status	branch	commit	notes
 20435	open			
 20436	fixed	cursor/http-timeout	20d543f812	SetTimeout stores the value and applies it when the HTTP socket is created, before connect. jam -q libnetservices.a exited 0 on 3 Nov 2026. No timed request was run.
 20438	open			
-20439	open			
+20439	fixed	main	25cbcae23e	PR #6779: ShowImage - a clean background beside the picture
 20440	fixed	cursor/mail-ut-date	729923d966	A trailing UT zone is rewritten to GMT before parsedate. jam -q libmail.so exited 0 on 3 Nov 2026. The date string was not parsed in a running mail daemon.
 20442	open			
 20443	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image

@@ -4,31 +4,31 @@ Gegenereerd door `scripts/tracker-report.py`. Niet met de hand bewerken.
 
 | R5-status | Aantal |
 |---|---|
-| open | 3641 |
-| in-progress | 11 |
-| fixed | 174 |
-| wontfix | 0 |
-| not-applicable | 110 |
+| open | 3501 |
+| in-progress | 8 |
+| fixed | 315 |
+| wontfix | 1 |
+| not-applicable | 111 |
 | **totaal in tracker** | **3936** |
 | open bij Haiku (laatste import) | 3936 |
 
-Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 open/bezig).
+Nog open in R5OS: **2239** bugs, **1220** enhancements, rest overig (van 3509 open/bezig).
 
 ## Type
 
 | Type | Aantal |
 |---|---|
-| bug | 2357 |
-| enhancement | 1243 |
-| task | 52 |
+| bug | 2239 |
+| enhancement | 1220 |
+| task | 50 |
 
 ## Priority
 
 | Priority | Aantal |
 |---|---|
-| normal | 3377 |
-| low | 245 |
-| high | 28 |
+| normal | 3243 |
+| low | 237 |
+| high | 27 |
 | critical | 1 |
 | blocker | 1 |
 
@@ -36,48 +36,45 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 
 | Milestone | Aantal |
 |---|---|
-| Unscheduled | 2890 |
-| R1 | 414 |
-| R1.1 | 296 |
-| R1/beta7 | 25 |
-| R2 | 16 |
+| Unscheduled | 2759 |
+| R1 | 406 |
+| R1.1 | 295 |
+| R1/beta7 | 23 |
+| R2 | 15 |
 | — | 11 |
 
 ## Component (top 20)
 
 | Component | Aantal |
 |---|---|
-| Applications/Tracker | 168 |
-| Servers/app_server | 160 |
-| Kits/Interface Kit | 152 |
-| System/Kernel | 148 |
-| Applications/WebPositive | 129 |
-| Kits/Web Kit | 126 |
-| Applications/MediaPlayer | 93 |
-| - General | 86 |
+| Applications/Tracker | 162 |
+| Servers/app_server | 155 |
+| Kits/Interface Kit | 147 |
+| System/Kernel | 146 |
+| Kits/Web Kit | 125 |
+| Applications/WebPositive | 117 |
+| Applications/MediaPlayer | 90 |
 | User Interface | 85 |
+| - General | 84 |
 | Drivers/Graphics/radeon_hd | 77 |
-| Applications/HaikuDepot | 68 |
-| Build System | 60 |
-| Applications/Command Line Tools | 52 |
-| Applications/Debugger | 45 |
-| System/POSIX | 43 |
-| Applications/Deskbar | 41 |
-| Kits/Package Kit | 40 |
-| Documentation | 38 |
-| Applications/Icon-O-Matic | 37 |
+| Applications/HaikuDepot | 66 |
+| Build System | 59 |
+| Applications/Debugger | 44 |
+| Applications/Command Line Tools | 43 |
+| Applications/Deskbar | 39 |
+| System/POSIX | 38 |
+| Documentation | 37 |
+| Kits/Package Kit | 37 |
 | System | 36 |
+| Applications/Icon-O-Matic | 33 |
 
 ## Bezig
 
 | Ticket | Haiku | Component | Samenvatting | Branch |
 |---|---|---|---|---|
-| [#1042](https://dev.haiku-os.org/ticket/1042) | assigned | Network & Internet | implement ZeroConf/Bonjour support | cursor/airplay-receiver |
 | [#6795](https://dev.haiku-os.org/ticket/6795) | assigned | Printing | Mechanism to detect and identify network printer and offer setup wizard | cursor/zeroconf-1042 |
-| [#8316](https://dev.haiku-os.org/ticket/8316) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 link scope Auto Configuration | cursor/ipv6-finish |
 | [#8317](https://dev.haiku-os.org/ticket/8317) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 global scope Auto Configuration | cursor/ipv6-finish |
 | [#8319](https://dev.haiku-os.org/ticket/8319) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 Duplicate Address Detection | cursor/ipv6-finish |
-| [#8940](https://dev.haiku-os.org/ticket/8940) | new | Preferences | optional user login (screen) similar to BeLogin but homegrown supported | cursor/session-user |
 | [#16318](https://dev.haiku-os.org/ticket/16318) | new | Printing | IPP-Everywhere and AirPrint - Print support the XXIst century way | cursor/zeroconf-1042 |
 | [#17058](https://dev.haiku-os.org/ticket/17058) | reopened | Network & Internet/TCP | [tcp] crashes in EndpointManager::Unbind on power off | claude/net-socket-lifetime |
 | [#18970](https://dev.haiku-os.org/ticket/18970) | assigned | User Interface | Various dark mode problems (easy) |  |
@@ -89,12 +86,14 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 | Ticket | Haiku | Component | Samenvatting | Branch |
 |---|---|---|---|---|
 | [#1006](https://dev.haiku-os.org/ticket/1006) | assigned | Preferences/Backgrounds | inconsistent behavior of Revert button in Backgrounds preflet (easy) |  |
+| [#1042](https://dev.haiku-os.org/ticket/1042) | assigned | Network & Internet | implement ZeroConf/Bonjour support |  |
 | [#2136](https://dev.haiku-os.org/ticket/2136) | reopened | Applications/Deskbar | Deskbar doesn't have the 'show the desktop' feature |  |
 | [#2372](https://dev.haiku-os.org/ticket/2372) | new | Applications/Tracker | [Tracker] unneeded offset in icon mode |  |
 | [#2542](https://dev.haiku-os.org/ticket/2542) | new | User Interface | force quit for stubborn apps |  |
 | [#2701](https://dev.haiku-os.org/ticket/2701) | new | User Interface | Changing mouse pointer |  |
 | [#2864](https://dev.haiku-os.org/ticket/2864) | assigned | Applications/Tracker | after mounting, disk icons overlap on desktop |  |
 | [#3076](https://dev.haiku-os.org/ticket/3076) | assigned | Applications/Deskbar | [Deskbar] disabled menu items after dropping some file on a leaf |  |
+| [#3085](https://dev.haiku-os.org/ticket/3085) | assigned | Preferences/Sounds | [Sounds] crashes after playing the event sounds consecutively. | main |
 | [#3171](https://dev.haiku-os.org/ticket/3171) | assigned | Applications/Tracker | Better prompting in Tracker file operations |  |
 | [#3291](https://dev.haiku-os.org/ticket/3291) | assigned | Applications/Tracker | Deskbar overlaps icons |  |
 | [#3505](https://dev.haiku-os.org/ticket/3505) | assigned | Servers/app_server | Reposition windows on resolution change if they lie completely outside of the bounds of the new resolution |  |
@@ -107,7 +106,9 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 | [#4276](https://dev.haiku-os.org/ticket/4276) | assigned | Applications/Deskbar | [Deskbar] hide application expander if there are no windows |  |
 | [#4626](https://dev.haiku-os.org/ticket/4626) | new | Applications/Deskbar | Context menu for Deskbar application entries |  |
 | [#4793](https://dev.haiku-os.org/ticket/4793) | new | Applications/Tracker | Selectable/Copyable text in file Info Panels |  |
+| [#4846](https://dev.haiku-os.org/ticket/4846) | assigned | Kits/Interface Kit/BMenu | thread deadlock in BMenuField | main |
 | [#5000](https://dev.haiku-os.org/ticket/5000) | assigned | Applications/Deskbar | Additional Deskbar click behaviour |  |
+| [#5076](https://dev.haiku-os.org/ticket/5076) | new | Drivers/TTY | cat /dev/urandom hangs the terminal after a while | main |
 | [#5338](https://dev.haiku-os.org/ticket/5338) | assigned | Applications/Tracker | Long name not fit in Tracker status window |  |
 | [#5930](https://dev.haiku-os.org/ticket/5930) | assigned | Applications/Tracker | Add "Favorites" to standard Tracker Menu |  |
 | [#6846](https://dev.haiku-os.org/ticket/6846) | assigned | Applications/Deskbar | [Deskbar] crashed in BView::Window while closing apps using VDG |  |
@@ -115,11 +116,16 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 | [#6891](https://dev.haiku-os.org/ticket/6891) | assigned | Network & Internet/Bluetooth | Implement Bluetooth HID support |  |
 | [#7328](https://dev.haiku-os.org/ticket/7328) | assigned | Applications/Deskbar | Deskbar - Empty Recent applications expands outside of screen |  |
 | [#7644](https://dev.haiku-os.org/ticket/7644) | assigned | Applications/Deskbar | [Deskbar] Rename "Show replicants" to "Show replicants handle" |  |
+| [#7863](https://dev.haiku-os.org/ticket/7863) | assigned | Kits/Media Kit | [BSound] audio garbled, sometimes crashes, on files other than WAV | main |
+| [#8166](https://dev.haiku-os.org/ticket/8166) | assigned | Applications/Deskbar | Deskbar crashes when a replicant wider than 129px is being added to it in vertical mode |  |
 | [#8246](https://dev.haiku-os.org/ticket/8246) | assigned | Applications/Tracker | New folders are created on top of each other on the desktop |  |
+| [#8316](https://dev.haiku-os.org/ticket/8316) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 link scope Auto Configuration |  |
 | [#8543](https://dev.haiku-os.org/ticket/8543) | assigned | Applications/Tracker | [Tracker] path tooltip in Info Window appears on all workspaces |  |
 | [#8544](https://dev.haiku-os.org/ticket/8544) | reopened | Applications/Tracker | [Tracker] InfoWindow doesn't update file icon after identification |  |
 | [#8551](https://dev.haiku-os.org/ticket/8551) | assigned | Applications/Tracker | "Open with" shows uppercase words in Relation column |  |
+| [#8744](https://dev.haiku-os.org/ticket/8744) | new | Applications/MediaPlayer | MediaPlayer created a corrupt playlist that loads but cannot be saved again. | main |
 | [#8772](https://dev.haiku-os.org/ticket/8772) | new | Applications/Tracker | [Tracker] columns move on second OpenWithWindow invocation |  |
+| [#8940](https://dev.haiku-os.org/ticket/8940) | new | Preferences | optional user login (screen) similar to BeLogin but homegrown supported |  |
 | [#9216](https://dev.haiku-os.org/ticket/9216) | assigned | Applications/Tracker | Clearing selection not possible with keyboard only |  |
 | [#9383](https://dev.haiku-os.org/ticket/9383) | assigned | Applications/Tracker | [Tracker] doesn't show a warning when renaming system folder in InfoWindow |  |
 | [#9434](https://dev.haiku-os.org/ticket/9434) | assigned | Applications/Tracker | [Tracker] wrong column display + crash in BBitmap::Lock() |  |
@@ -127,48 +133,39 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 | [#9974](https://dev.haiku-os.org/ticket/9974) | assigned | Applications/Tracker | [Tracker] add Ctrl+up/down shortcuts to be able to select first/last entrie on a laptop keyboard |  |
 | [#10162](https://dev.haiku-os.org/ticket/10162) | assigned | Servers/net_server | WIFI doesn't automatically connect |  |
 | [#10208](https://dev.haiku-os.org/ticket/10208) | new | Partitioning Systems | Drivesetup creating partition size errors |  |
+| [#10292](https://dev.haiku-os.org/ticket/10292) | new | Applications/Debugger | Debugger cli freezes when debugged team exits | main |
+| [#10399](https://dev.haiku-os.org/ticket/10399) | assigned | File Systems/ext2 | KDL Copying on ext4: sparse write attempt: vnode 0xe0056b60 |  |
 | [#11029](https://dev.haiku-os.org/ticket/11029) | assigned | Applications/Tracker | [Tracker] selection is lost when opening parent directory |  |
 | [#11031](https://dev.haiku-os.org/ticket/11031) | assigned | Applications/Tracker | [Tracker] crashes in BPoseView::SelectPosesListMode |  |
 | [#11138](https://dev.haiku-os.org/ticket/11138) | assigned | Kits/Interface Kit | Alert _text field archived but never instantiated (easy) |  |
 | [#11176](https://dev.haiku-os.org/ticket/11176) | reopened | Applications/Tracker | [Tracker] status window displays Dec 13, 1901 as finish time |  |
 | [#11397](https://dev.haiku-os.org/ticket/11397) | assigned | Applications/Deskbar | Deskbar seems that doesn't follow color scheme based on "Appearance" colors |  |
+| [#11399](https://dev.haiku-os.org/ticket/11399) | new | File Systems/BFS | [BFS] Panic in BPlusTree::Find() |  |
 | [#11402](https://dev.haiku-os.org/ticket/11402) | assigned | Applications/Tracker | Tracker's find panel doesn't update the attribute list when changing file type. |  |
 | [#11495](https://dev.haiku-os.org/ticket/11495) | assigned | Applications/Tracker | The content of submenu "Add-ons" doesn't update automatically |  |
+| [#11500](https://dev.haiku-os.org/ticket/11500) | new | Applications/MediaPlayer | MediaPlayer - make playlist more resilient to errors or corrupt files in the same directory |  |
 | [#11625](https://dev.haiku-os.org/ticket/11625) | assigned | Kits/Interface Kit | BBox with layout cuts title at big font sizes |  |
 | [#11735](https://dev.haiku-os.org/ticket/11735) | assigned | Kits/Interface Kit | [BTextControl] Sends a Modification Message when the text is set with a SetText() |  |
 | [#12050](https://dev.haiku-os.org/ticket/12050) | new | Applications/Tracker | Tracker deadlock between FS unmount and DoPeriodicUpdate |  |
 | [#12335](https://dev.haiku-os.org/ticket/12335) | assigned | Applications/Tracker | Replace dialog doesn't use preferred date/time format |  |
+| [#12520](https://dev.haiku-os.org/ticket/12520) | new | Applications/Terminal | Terminal Crashes when selecting a certain user-installed font | main |
 | [#12776](https://dev.haiku-os.org/ticket/12776) | assigned | Servers/media_server | media_server can't properly disconnect/reconnect from outputs |  |
 | [#12777](https://dev.haiku-os.org/ticket/12777) | assigned | Servers/media_server | media_server doesn't find new outputs until after a restart |  |
 | [#12859](https://dev.haiku-os.org/ticket/12859) | new | Add-Ons/Tracker | "Mark as read" and "Mark as..." Tracker's addons, mistakenly appear under the "Open With..." context menu. |  |
 | [#12884](https://dev.haiku-os.org/ticket/12884) | new | User Interface | Deskbar forgets settings |  |
+| [#13256](https://dev.haiku-os.org/ticket/13256) | new | Kits/Network Kit | [Network Kit] crash in nsdispatch |  |
 | [#13431](https://dev.haiku-os.org/ticket/13431) | assigned | Applications/Deskbar | Deskbar menu screen edge margin |  |
 | [#13596](https://dev.haiku-os.org/ticket/13596) | assigned | Applications/Terminal | [Terminal] doesn't linkify folders with plus sign | claude/issues-1-apps |
 | [#13659](https://dev.haiku-os.org/ticket/13659) | new | Network & Internet/Bluetooth | Implement audio over bluetooth protocols (enhancement) |  |
 | [#13680](https://dev.haiku-os.org/ticket/13680) | new | Kits/Interface Kit | BSlider missing message on second click |  |
+| [#13747](https://dev.haiku-os.org/ticket/13747) | new | Kits | JSON parser crashes on very highly nested arrays |  |
 | [#13754](https://dev.haiku-os.org/ticket/13754) | new | Servers/input_server | Mouse + keyboard input non-functional after install |  |
+| [#13948](https://dev.haiku-os.org/ticket/13948) | new | System/libroot.so | mandoc hangs upon printing unicode character |  |
 | [#14033](https://dev.haiku-os.org/ticket/14033) | new | System/Kernel | Support AMD Topology CPU information from 8000001E leaf |  |
 | [#14180](https://dev.haiku-os.org/ticket/14180) | new | File Systems/BFS | KDL on corrupt BFS - B+tree header size doesn't fit |  |
 | [#14390](https://dev.haiku-os.org/ticket/14390) | assigned | Applications/Tracker | Tracker crash on context menu (Looper must be locked) |  |
 | [#14441](https://dev.haiku-os.org/ticket/14441) | new | Servers/mail_daemon | [mail_daemon] high CPU usage (POP3Protocol::SendCommand Bug! Had to flush 0 bytes:) | cursor/pop3-flush |
-| [#14485](https://dev.haiku-os.org/ticket/14485) | new | Applications/TextSearch | TextSearch crash | cursor/textsearch-line |
-| [#14846](https://dev.haiku-os.org/ticket/14846) | new | Applications/Deskbar | Deskbar display of weekday clipped |  |
-| [#14900](https://dev.haiku-os.org/ticket/14900) | new | Applications/Tracker | Revert secondary sort order when shift-click |  |
-| [#14991](https://dev.haiku-os.org/ticket/14991) | new | User Interface | Several apps don't obey changing system colors on the fly |  |
-| [#15293](https://dev.haiku-os.org/ticket/15293) | new | Applications/MediaPlayer | MediaPlayer crashes in StreamBase::FrameRate |  |
-| [#15432](https://dev.haiku-os.org/ticket/15432) | new | System/runtime_loader | runtime_loader doesn't support R_X86_64_TPOFF64 relocation | cursor/tls-initial-exec-477a |
-| [#15444](https://dev.haiku-os.org/ticket/15444) | new | Applications/Tracker | [tracker] List view name size column directly affects icon mode |  |
-| [#15527](https://dev.haiku-os.org/ticket/15527) | new | Applications/Tracker | 'system' directory is available as a translateable string, but it does not apply |  |
-| [#15541](https://dev.haiku-os.org/ticket/15541) | new | User Interface | Text colour in Tracker (and a few more places) is not changeable |  |
-| [#15690](https://dev.haiku-os.org/ticket/15690) | new | Applications/SoftwareUpdater | [SoftwareUpdater] layout issue (easy) |  |
-| [#15792](https://dev.haiku-os.org/ticket/15792) | assigned | Applications/Deskbar | [Deskbar] mini-mode confused state |  |
-| [#15843](https://dev.haiku-os.org/ticket/15843) | assigned | Applications/Deskbar | [Deskbar] left dotted grip in mini-mode |  |
-| [#15910](https://dev.haiku-os.org/ticket/15910) | new | Applications/Deskbar | Deskbar: bottom scroll arrow is not displayed sometimes |  |
-| [#15975](https://dev.haiku-os.org/ticket/15975) | new | Applications/Deskbar | Sane minimum size for Deskbar |  |
-| [#16002](https://dev.haiku-os.org/ticket/16002) | new | Applications/Mail | Mail: Untranslated strings | claude/issues-2-prefs |
-| [#16057](https://dev.haiku-os.org/ticket/16057) | new | Servers/media_addon_server | "multi_audio audio output" occupies whole CPU indefinitely |  |
-| [#16103](https://dev.haiku-os.org/ticket/16103) | new | Preferences/Printers | [Printers] Make default changes "No pending jobs" text | claude/issues-2-prefs |
-| … | | | *94 meer in r5-status.tsv* | |
+| … | | | *235 meer in r5-status.tsv* | |
 
 ## Nog open (eerste 80)
 
@@ -254,5 +251,5 @@ Nog open in R5OS: **2357** bugs, **1243** enhancements, rest overig (van 3652 op
 | [#2532](https://dev.haiku-os.org/ticket/2532) | assigned | Drivers/Graphics/NeoMagic | broken Video/Audio on Dell Latitude LS [NeoMagic chipset] |  |
 | [#2551](https://dev.haiku-os.org/ticket/2551) | assigned | Applications/Tracker | [Tracker]: Copy To shows wrong content of Desktop directory when selecting a bfs volume on a usb stick |  |
 | [#2615](https://dev.haiku-os.org/ticket/2615) | assigned | Kits/Interface Kit | Improved keyboard navigation with triggers |  |
-| … | | | *3561 meer in r5-status.tsv* | |
+| … | | | *3421 meer in r5-status.tsv* | |
 
