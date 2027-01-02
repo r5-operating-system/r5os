@@ -31,6 +31,11 @@ local sources =
 	BrowserWindow.cpp
 	BrowsingHistory.cpp
 	ConsoleWindow.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	CookieStore.cpp
+# SPDX-SnippetEnd
 	CookieWindow.cpp
 	CredentialsStorage.cpp
 	DownloadProgressView.cpp
@@ -78,6 +83,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			:
 			bnetapi [ MultiArchDefaultGristFiles libnetservices.a libcolumnlistview.a ]
 			[ BuildFeatureAttribute webkit : libraries ]
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+			[ BuildFeatureAttribute sqlite : library ]
+# SPDX-SnippetEnd
 			[ TargetLibstdc++ ] localestub shared
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
