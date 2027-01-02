@@ -166,15 +166,22 @@ notifications_std_ops(int32 op, ...)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The module stays loaded. LastRemoved() can give up the last reference inside
+// net_notifications_control(). Unloading then waits until that system call is no
+// longer in use, which is the very call that is waiting (Haiku ticket 18991).
 net_notifications_module_info sNotificationsModule = {
 	{
 		NET_NOTIFICATIONS_MODULE_NAME,
-		0,
+		B_KEEP_LOADED,
 		notifications_std_ops
 	},
 
 	send_notification
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sNotificationsModule,
