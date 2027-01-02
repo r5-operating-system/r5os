@@ -156,6 +156,11 @@ BSecureSocket::Private::InitCheck()
 status_t
 BSecureSocket::Private::ErrorCode(int returnValue)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const int systemError = errno;
+	// SPDX-SnippetEnd
 	int error = SSL_get_error(fSSL, returnValue);
 	switch (error) {
 		case SSL_ERROR_NONE:
@@ -165,6 +170,21 @@ BSecureSocket::Private::ErrorCode(int returnValue)
 			// Socket is closed
 			return B_IO_ERROR;
 		case SSL_ERROR_SSL:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			const unsigned long reason = ERR_peek_error();
+			ERR_clear_error();
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+			// OpenSSL 3: the other side went away without saying goodbye
+			if (ERR_GET_LIB(reason) == ERR_LIB_SSL
+				&& ERR_GET_REASON(reason) == SSL_R_UNEXPECTED_EOF_WHILE_READING) {
+				return ECONNRESET;
+			}
+#endif
+		}
+		// SPDX-SnippetEnd
 			// Probably no certificate
 			return B_NOT_ALLOWED;
 
@@ -182,12 +202,20 @@ BSecureSocket::Private::ErrorCode(int returnValue)
 			if (returnValue == 0) {
 				// unexpected EOF, the remote host closed the socket without
 				// telling us why.
-				return ECONNREFUSED;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				return ECONNRESET;
+				// SPDX-SnippetEnd
 			}
 
 			if (returnValue == -1) {
 				fprintf(stderr, "SSL rv -1 %s\n", ERR_error_string(error, NULL));
-				return errno;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				return systemError != 0 ? systemError : B_IO_ERROR;
+				// SPDX-SnippetEnd
 			}
 
 			fprintf(stderr, "SSL rv other %s\n", ERR_error_string(error, NULL));
@@ -556,9 +584,23 @@ BSecureSocket::Read(void* buffer, size_t size)
 	int bytesRead;
 	int retry;
 	do {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// What is left from another connection in this thread would be taken
+		// for an error of this one.
+		ERR_clear_error();
+		// SPDX-SnippetEnd
 		bytesRead = SSL_read(fPrivate->fSSL, buffer, size);
 		if (bytesRead > 0)
 			return bytesRead;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The other side said that this was all, as 0 does for BSocket.
+		if (SSL_get_error(fPrivate->fSSL, bytesRead) == SSL_ERROR_ZERO_RETURN)
+			return 0;
+		// SPDX-SnippetEnd
 
 		if (errno != EINTR) {
 			// Don't retry in cases of "no data available" for non-blocking
@@ -588,6 +630,11 @@ BSecureSocket::Write(const void* buffer, size_t size)
 	int bytesWritten;
 	int retry;
 	do {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ERR_clear_error();
+		// SPDX-SnippetEnd
 		bytesWritten = SSL_write(fPrivate->fSSL, buffer, size);
 		if (bytesWritten >= 0)
 			return bytesWritten;
@@ -677,6 +724,11 @@ BSecureSocket::_SetupConnect(const char* host)
 	int result;
 	int retry;
 	do {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ERR_clear_error();
+		// SPDX-SnippetEnd
 		result = SSL_connect(fPrivate->fSSL);
 		if (result >= 0)
 			break;
@@ -686,8 +738,14 @@ BSecureSocket::_SetupConnect(const char* host)
 
 	if (result <= 0) {
 		TRACE("SSLConnection can't connect\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Disconnect() can change errno.
+		error = fPrivate->ErrorCode(result);
 		BSocket::Disconnect();
-		return fPrivate->ErrorCode(result);
+		return error;
+		// SPDX-SnippetEnd
 	}
 
 #ifdef TRACE_SESSION_KEY
@@ -709,11 +767,21 @@ BSecureSocket::_SetupAccept()
 	if (error != B_OK)
 		return error;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ERR_clear_error();
+	// SPDX-SnippetEnd
 	int returnValue = SSL_accept(fPrivate->fSSL);
 	if (returnValue <= 0) {
 		TRACE("SSLConnection can't accept\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		error = fPrivate->ErrorCode(returnValue);
 		BSocket::Disconnect();
-		return fPrivate->ErrorCode(returnValue);
+		return error;
+		// SPDX-SnippetEnd
 	}
 
 	return B_OK;
