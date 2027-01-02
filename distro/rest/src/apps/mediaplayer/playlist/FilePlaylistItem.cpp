@@ -104,22 +104,18 @@ FilePlaylistItem::Archive(BMessage* into, bool deep) const
 	status_t ret = BArchivable::Archive(into, deep);
 	if (ret != B_OK)
 		return ret;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	for (vector<entry_ref>::size_type i = 0; i < fRefs.size(); i++) {
 		BPath path(&fRefs[i]);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// one file that is gone must not stop the others
 		if (path.InitCheck() != B_OK)
 			continue;
-		// SPDX-SnippetEnd
 		ret = into->AddString(kPathKey, path.Path());
 		if (ret != B_OK)
 			return ret;
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	for (vector<BString>::size_type i = 0; i < fLostPaths.size(); i++) {
 		ret = into->AddString(kPathKey, fLostPaths[i]);
 		if (ret != B_OK)
