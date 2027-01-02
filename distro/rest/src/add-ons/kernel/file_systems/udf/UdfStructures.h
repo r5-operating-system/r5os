@@ -572,6 +572,11 @@ public:
 	void dump() const;	
 
 	status_t init_check(uint32 block, bool calculateCrc = true);	
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t init_check_sized(uint32 block, uint32 size);
+	// SPDX-SnippetEnd
 
 	uint16 id() const { return B_LENDIAN_TO_HOST_INT16(_id); }
 	uint16 version() const { return B_LENDIAN_TO_HOST_INT16(_version); }

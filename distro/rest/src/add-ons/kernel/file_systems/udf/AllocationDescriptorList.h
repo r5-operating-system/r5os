@@ -52,6 +52,15 @@ private:
 	status_t				_MoveToNextDescriptor();
 	void					_Rewind();
 	void					_WalkContinuationChain(Descriptor *descriptor);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	off_t					_BlockCount(Descriptor& descriptor) const;
+	uint32					_AdditionalDescriptorsSize() const;
+
+	// Far more than a file in pieces of one block needs.
+	static const uint32		kMaxContinuations = 65536;
+	// SPDX-SnippetEnd
 
 	Accessor 				fAccessor;
 	CachedBlock				fAdditionalDescriptors;
@@ -63,6 +72,11 @@ private:
 	int32					fIcbDescriptorsSize;
 	bool					fReadFromIcb;
 	Volume					*fVolume;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32					fContinuations;
+	// SPDX-SnippetEnd
 };
 
 
@@ -82,6 +96,11 @@ AllocationDescriptorList<Accessor>::AllocationDescriptorList(Icb *icb,
 		fVolume(icb->GetVolume())
 {
 	TRACE(("AllocationDescriptorList<>::AllocationDescriptorList\n"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fContinuations = 0;
+	// SPDX-SnippetEnd
 	_WalkContinuationChain(_CurrentDescriptor());
 }
 
@@ -116,8 +135,11 @@ AllocationDescriptorList<Accessor>::FindExtent(off_t start,
 	while (true) {
 		Descriptor *descriptor = _CurrentDescriptor();
 		if (descriptor) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (_BlockIndex() <= startBlock && startBlock
-				< _BlockIndex() + fAccessor.GetLength(*descriptor)) {
+				< _BlockIndex() + _BlockCount(*descriptor)) {
 				// The start block is somewhere in this extent, so return
 				// the applicable tail end portion.
 				off_t offset = startBlock - _BlockIndex();
@@ -130,6 +152,7 @@ AllocationDescriptorList<Accessor>::FindExtent(off_t start,
 			} else {
 				_MoveToNextDescriptor();
 			}
+			// SPDX-SnippetEnd
 		} else {
 			TRACE_ERROR(("AllocationDescriptorList<>::FindExtent: "
 				"Descriptor #%" B_PRId32 " found NULL\n",
@@ -174,7 +197,11 @@ AllocationDescriptorList<Accessor>::_MoveToNextDescriptor()
 
 	// Increment our indices and get the next descriptor
 	// from this extent.
-	fBlockIndex += fAccessor.GetLength(*descriptor);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockIndex += _BlockCount(*descriptor);
+	// SPDX-SnippetEnd
 	fDescriptorIndex++;
 	fDescriptorNumber++;
 	descriptor = _CurrentDescriptor();
@@ -200,21 +227,60 @@ AllocationDescriptorList<Accessor>::_WalkContinuationChain(Descriptor *descripto
 {
 	TRACE(("AllocationDescriptorList<>::_WalkContinuationChain: descriptor = %p\n",
 		descriptor));
-	if (descriptor
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The first descriptor in an extent can be another continuation. That
+	// would be stupid, but not technically illegal.
+	while (descriptor != NULL
 		&& fAccessor.GetType(*descriptor) == EXTENT_TYPE_CONTINUATION) {
 		// Load the new block, make sure we're not trying
 		// to read from the icb descriptors anymore, and
 		// reset the descriptor index.
-		fAdditionalDescriptors.SetTo(fAccessor, *descriptor);
+		if (++fContinuations > kMaxContinuations
+			|| fAdditionalDescriptors.SetTo(fAccessor, *descriptor) != B_OK) {
+			// The chain is broken, or goes round: there are no more.
+			fAdditionalDescriptors.Unset();
+		}
 		fReadFromIcb = false;
 		fDescriptorIndex = 0;
-
-		// Make sure that the first descriptor in this extent isn't
-		// another continuation. That would be stupid, but not
-		// technically illegal.
-		_WalkContinuationChain(_CurrentDescriptor());
+		descriptor = _CurrentDescriptor();
 	}
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The length of an extent is in bytes, its place in the file is counted in
+	blocks.
+*/
+template<class Accessor>
+off_t
+AllocationDescriptorList<Accessor>::_BlockCount(Descriptor& descriptor) const
+{
+	return ((off_t)fAccessor.GetLength(descriptor) + fVolume->BlockSize() - 1)
+		>> fVolume->BlockShift();
+}
+
+
+template<class Accessor>
+uint32
+AllocationDescriptorList<Accessor>::_AdditionalDescriptorsSize() const
+{
+	const allocation_extent_descriptor* extent
+		= (const allocation_extent_descriptor*)fAdditionalDescriptors.Block();
+	if (extent == NULL)
+		return 0;
+
+	// The length comes from the disk.
+	return min_c(
+		(uint32)B_LENDIAN_TO_HOST_INT32(extent->length_of_allocation_descriptors),
+		fAdditionalDescriptors.BlockSize()
+			- (uint32)sizeof(allocation_extent_descriptor));
+}
+// SPDX-SnippetEnd
 
 
 template<class Accessor>
@@ -224,6 +290,13 @@ AllocationDescriptorList<Accessor>::_Rewind()
 	fDescriptorIndex = 0;
 	fDescriptorNumber = 0;
 	fReadFromIcb = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBlockIndex = 0;
+	fContinuations = 0;
+	_WalkContinuationChain(_CurrentDescriptor());
+	// SPDX-SnippetEnd
 }
 
 
@@ -231,9 +304,18 @@ template<class Accessor>
 typename AllocationDescriptorList<Accessor>::Descriptor*
 AllocationDescriptorList<Accessor>::_DescriptorArray() const
 {
-	return fReadFromIcb ? fIcbDescriptors
-		: (typename AllocationDescriptorList<Accessor>::Descriptor *)
-			fAdditionalDescriptors.Block();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fReadFromIcb)
+		return fIcbDescriptors;
+	if (fAdditionalDescriptors.Block() == NULL)
+		return NULL;
+
+	// They come after the header of the extent.
+	return (Descriptor*)(fAdditionalDescriptors.Block()
+		+ sizeof(allocation_extent_descriptor));
+	// SPDX-SnippetEnd
 }
 
 
@@ -241,8 +323,11 @@ template<class Accessor>
 size_t
 AllocationDescriptorList<Accessor>::_DescriptorArraySize() const
 {
-	return fReadFromIcb ? fIcbDescriptorsSize
-		: fAdditionalDescriptors.BlockSize();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fReadFromIcb ? fIcbDescriptorsSize : _AdditionalDescriptorsSize();
+	// SPDX-SnippetEnd
 }
 
 

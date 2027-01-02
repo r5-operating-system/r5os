@@ -104,8 +104,24 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 		fBlockCache = block_cache_create(device, (offset + length) >> blockShift,
 			blockSize, IsReadOnly());
 		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// From here on _Unset() cleans up. The metadata partition below already
+		// reads blocks.
+		fDevice = device;
+		fOffset = offset;
+		fLength = length;
+		fBlockSize = blockSize;
+		fBlockShift = blockShift;
+		// SPDX-SnippetEnd
 	} else {
 		TRACE_ERROR(("Volume::Mount: failed to recognize partition\n"));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		close(device);
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -120,6 +136,8 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	off_t mapOffset = 0;
+	if (logicalVolumeDescriptor.partition_map_count() > UDF_MAX_PARTITION_MAPS)
+		status = B_BAD_DATA;
 	for (uint8 i = 0; i < logicalVolumeDescriptor.partition_map_count()
 	     && !status; i++)
 	{
@@ -210,6 +228,7 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 						if (status == B_OK)
 							metadataCount++;
 					} else {
+						delete partition;
 						TRACE_ERROR(("Volume::Mount: metadata partition "
 							"creation failed! 0x%" B_PRIx32 "\n", status));
 					}
@@ -227,6 +246,11 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 			status = B_ERROR;
 		}			    
 		mapOffset += header->length();
+		if (mapOffset > UDF_MAX_PARTITION_MAP_SIZE
+			&& i + 1U < logicalVolumeDescriptor.partition_map_count()) {
+			// The next one would be outside of the descriptor.
+			status = B_BAD_DATA;
+		}
 	}
 	// SPDX-SnippetEnd
 
@@ -264,7 +288,12 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 	// set descriptor pointed to by the logical volume descriptor.
 	if (!status) {
 		TRACE(("Volume::Mount: Partition has been set up\n"));
-		MemoryChunk chunk(logicalVolumeDescriptor.file_set_address().length());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// One block is read below.
+		MemoryChunk chunk(blockSize);
+		// SPDX-SnippetEnd
 	
 		status = chunk.InitCheck();
 
@@ -292,14 +321,29 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 				PDUMP(fileSet);
 				status = fileSet->tag().id() == TAGID_FILE_SET_DESCRIPTOR
 				        ? B_OK : B_ERROR;
-				if (!status) 
-					status = fileSet->tag().init_check(
-					        logicalVolumeDescriptor.file_set_address().block());
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (!status) {
+					status = fileSet->tag().init_check_sized(
+						logicalVolumeDescriptor.file_set_address().block(),
+						blockSize);
+				}
+				// SPDX-SnippetEnd
 				if (!status) {
 					PDUMP(fileSet);
 					fRootIcb = new(nothrow) Icb(this, fileSet->root_directory_icb());
-					if (fRootIcb == NULL || fRootIcb->InitCheck() != B_OK)
-						return B_NO_MEMORY;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					status = fRootIcb == NULL ? B_NO_MEMORY : fRootIcb->InitCheck();
+					if (status == B_OK && !fRootIcb->IsDirectory())
+						status = B_BAD_DATA;
+					if (status != B_OK) {
+						delete fRootIcb;
+						fRootIcb = NULL;
+					}
+					// SPDX-SnippetEnd
 				}
 
 				TRACE(("Volume::Mount: Root Node id = %" B_PRIdINO "\n",

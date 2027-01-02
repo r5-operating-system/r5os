@@ -196,9 +196,24 @@ Icb::Icb(Volume *volume, long_address address)
 			} else {
 				PDUMP(header);
 			}
-			status = header->tag().init_check(address.block());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = header->tag().init_check_sized(address.block(),
+				fData.BlockSize());
+			// SPDX-SnippetEnd
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		// There may be no block to look at.
+		fInitStatus = status;
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	if (IsFile()) {
 		// SPDX-SnippetBegin
@@ -288,10 +303,30 @@ Icb::GetModificationTime(struct timespec &timespec) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The length comes from the disk. What does not fit in the block that was read
+	is not there.
+*/
+uint32
+Icb::AllocationDescriptorsSize()
+{
+	const uint64 start = AllocationDescriptors() - fData.Block();
+	const uint64 size = _AbstractEntry()->AllocationDescriptorsLength();
+	return start + size > fData.BlockSize() ? 0 : size;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Icb::FindBlock(uint32 logicalBlock, off_t &block, bool &recorded)
 {
-	off_t pos = logicalBlock << fVolume->BlockShift();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	off_t pos = (off_t)logicalBlock << fVolume->BlockShift();
+	// SPDX-SnippetEnd
 	if (uint64(pos) >= Length()) {
 		block = -1;
 		return B_ERROR;
@@ -640,22 +675,34 @@ Icb::_GetFileMap(DescriptorList &list, off_t offset, size_t size,
 			vecs[index].offset = -1;
 		else {
 			off_t diskBlock;
-			fVolume->MapBlock(extent, &diskBlock);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = fVolume->MapBlock(extent, &diskBlock);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 			vecs[index].offset = diskBlock << fVolume->BlockShift();
 		}
 
 		off_t length = extent.length();
 		vecs[index].length = length;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The size asked for can be larger than off_t holds.
+		const bool isLast = size <= (uint64)length
+			|| offset + length >= (off_t)Length();
 		offset += length;
 		size -= length;
 		index++;
 
-		if (index >= max || (off_t)size <= vecs[index - 1].length
-			|| offset >= (off_t)Length()) {
+		if (isLast || index >= max) {
 			*count = index;
-			return index >= max ? B_BUFFER_OVERFLOW : B_OK;
+			return isLast ? B_OK : B_BUFFER_OVERFLOW;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// can never get here

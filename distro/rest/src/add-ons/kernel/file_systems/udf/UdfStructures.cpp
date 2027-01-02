@@ -579,6 +579,24 @@ descriptor_tag::init_check(uint32 block, bool calculateCrc)
 	RETURN(error);	
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Like init_check(), for a descriptor of which \a size bytes were read. The
+	disk gives the length of the checksummed part: it must not go past that.
+*/
+status_t
+descriptor_tag::init_check_sized(uint32 block, uint32 size)
+{
+	if (size < sizeof(descriptor_tag)
+		|| crc_length() > size - sizeof(descriptor_tag)) {
+		return B_BAD_DATA;
+	}
+
+	return init_check(block);
+}
+// SPDX-SnippetEnd
+
 //----------------------------------------------------------------------
 // primary_volume_descriptor
 //----------------------------------------------------------------------

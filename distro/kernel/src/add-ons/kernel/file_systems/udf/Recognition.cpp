@@ -47,6 +47,13 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 	uint32 sequenceNumber = 0);
 	// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMaxSequenceBlocks = 1024;
+static const uint32 kMaxSequenceExtents = 16;
+// SPDX-SnippetEnd
+
 //------------------------------------------------------------------------------
 // externally visible functions
 //------------------------------------------------------------------------------
@@ -218,7 +225,7 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 		}
 		if (!anchorErr) {
 			anchor = reinterpret_cast<anchor_volume_descriptor*>(chunk.Data());
-			anchorErr = anchor->tag().init_check(block);
+			anchorErr = anchor->tag().init_check_sized(block, blockSize);
 			if (anchorErr != B_OK) {
 				PRINT(("block %" B_PRIdOFF ": invalid anchor\n", block));
 			} else {
@@ -355,6 +362,12 @@ walk_volume_descriptor_sequence(extent_address descriptorSequence,
 			"descriptorSequence.len:%" PRIu32,
 		descriptorSequence.location(), descriptorSequence.length()));
 	uint32 count = descriptorSequence.length() >> blockShift;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The length comes from the disk; a real sequence has some tens of blocks.
+	count = min_c(count, kMaxSequenceBlocks);
+	// SPDX-SnippetEnd
 
 	bool foundLogicalVolumeDescriptor = false;
 	bool foundUnallocatedSpaceDescriptor = false;
@@ -369,7 +382,13 @@ walk_volume_descriptor_sequence(extent_address descriptorSequence,
 		// SPDX-License-Identifier: MIT
 		off_t address = offset + (block << blockShift);
 		// SPDX-SnippetEnd
-		MemoryChunk chunk(blockSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The largest descriptor does not fit in a block of 512 bytes.
+		MemoryChunk chunk(max_c(blockSize,
+			(uint32)sizeof(logical_volume_descriptor)));
+		// SPDX-SnippetEnd
 		descriptor_tag  *tag = NULL;
 
 		PRINT(("descriptor #%" PRIu32 " (block %" B_PRIdOFF "):\n", i, block));
@@ -387,7 +406,11 @@ walk_volume_descriptor_sequence(extent_address descriptorSequence,
 		}
 		if (!loopError) {
 			tag = reinterpret_cast<descriptor_tag *>(chunk.Data());
-			loopError = tag->init_check(block);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			loopError = tag->init_check_sized(block, blockSize);
+			// SPDX-SnippetEnd
 		}
 		if (!loopError) {
 			// Now decide what type of descriptor we have
@@ -521,6 +544,15 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 		"descriptorSequence.len:%" B_PRIu32 ,
 		descriptorSequence.location(), descriptorSequence.length()));
 	uint32 count = descriptorSequence.length() >> blockShift;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The length comes from the disk, and so does the next extent: a sequence
+	// that goes round ends here.
+	count = min_c(count, kMaxSequenceBlocks);
+	if (sequenceNumber > kMaxSequenceExtents)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	bool lastDescriptorWasClosed = false;
 	uint16 highestMinimumUDFReadRevision = 0x0000;
@@ -532,7 +564,12 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 		// SPDX-License-Identifier: MIT
 		off_t address = offset + (block << blockShift);
 		// SPDX-SnippetEnd
-		MemoryChunk chunk(blockSize);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		MemoryChunk chunk(max_c(blockSize,
+			(uint32)sizeof(logical_volume_integrity_descriptor)));
+		// SPDX-SnippetEnd
 		descriptor_tag *tag = NULL;
 
 		PRINT(("integrity descriptor #%" B_PRIu32 ":%" B_PRIu32
@@ -551,7 +588,11 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 		}
 		if (!loopError) {
 			tag = reinterpret_cast<descriptor_tag *>(chunk.Data());
-			loopError = tag->init_check(block);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			loopError = tag->init_check_sized(block, blockSize);
+			// SPDX-SnippetEnd
 		}
 		if (!loopError) {
 			// Check the descriptor type and see if it's closed.
