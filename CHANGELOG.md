@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - changing the window frame no longer crashes (#2423)
+
+**Problem.** Changing the window frame could stop app_server, and with it the desktop. A window that is just being opened or closed at that moment still used the old frame, whose code was already gone. This is Haiku ticket 16508.
+
+**What changed.** The code of a window frame stays loaded until the computer stops. There are only a few, and each is loaded once, also when its path is written in another way.
+
+**Limits.** A window that opens at the very moment of the change can keep the old frame until the next change.
+
+**Tested.** Built and run in QEMU (AMD64). A test opens and closes windows while the frame changes 550 times between five frames. Before, app_server crashed within seconds. Now it keeps running, and a window opened after that has the right frame.
+
 ## 2027-01-02 - Kernel - start messages on the screen no longer wait for a key (#377)
 
 **Problem.** With "Enable on screen debug output" on, the start stopped after every page until somebody pressed a key. A USB keyboard does not work that early, so a computer without another keyboard never got past the first page. This is Haiku ticket 5087.
