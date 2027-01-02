@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Media Kit - BSound plays files to the end (#666)
+
+**Problem.** `BSound` reads a sound file for `BSoundPlayer`. It could write past the buffer it was given, left out the last piece of a file, and gave a wrong length. A sound from memory never ended. Waiting for a sound failed at once.
+
+**What changed.**
+
+- Reads stay inside the buffer, and the last piece is played.
+- It only seeks when it has to, which could be heard with compressed files.
+- The length comes from the sound and not from the size of the file.
+- `WaitForSound()` waits until the sound is done. `StopPlaying()` wakes everyone who waits.
+- Sounds that still play are released together with the player.
+
+**Limits.** `BSoundPlayer` still plays one sound at a time.
+
+**Tested.** In QEMU with a test program and guarded memory. A WAV file of 882000 bytes gave 880640 bytes before and all of them now. Waiting for a sound of 453 ms came back after 1 ms with an error before, and after 471 ms without one now. Only WAV files were tried.
+
 ## 2027-01-02 - MIDI - stopping a song is safe and quick (#2579)
 
 **Problem.** Closing MidiPlayer while a song played could end in a crash, because the player was deleted while notes still came in. Stopping also took up to 8 seconds: the song was sent far ahead, and Stop waited for all of it.
