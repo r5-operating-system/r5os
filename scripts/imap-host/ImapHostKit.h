@@ -747,6 +747,11 @@ public:
 		*value = found->second[index];
 		return B_OK;
 	}
+	int32 GetInt32(const char* name, int32 defaultValue) const
+	{
+		int32 value;
+		return FindInt32(name, 0, &value) == B_OK ? value : defaultValue;
+	}
 	status_t FindString(const char* name, int32 index,
 		const char** value) const
 	{
