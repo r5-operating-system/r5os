@@ -130,16 +130,24 @@ void
 r5_i915_sound_wake_codec(int on)
 {
 	lx_task_enter_wait();
+	mutex_lock(&sPowerLock);
 	sSound.base.ops->codec_wake_override(sSound.base.dev, on != 0);
+	mutex_unlock(&sPowerLock);
 }
 
 
 int
 r5_i915_sound_set_rate(unsigned int output, unsigned int rate)
 {
+	int status;
+
+	if (output >= MAX_PORTS)
+		return R5_CORE_FAILED;
 	lx_task_enter_wait();
-	return output < MAX_PORTS && sSound.base.ops->sync_audio_rate(
-		sSound.base.dev, output, -1, rate) == 0 ? R5_CORE_OK : R5_CORE_FAILED;
+	mutex_lock(&sPowerLock);
+	status = sSound.base.ops->sync_audio_rate(sSound.base.dev, output, -1, rate);
+	mutex_unlock(&sPowerLock);
+	return status == 0 ? R5_CORE_OK : R5_CORE_FAILED;
 }
 
 

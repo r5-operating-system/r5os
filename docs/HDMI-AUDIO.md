@@ -55,13 +55,17 @@ An interface that shipped does not change: a new call goes at the end, and each 
 - Each time a screen starts to play: for each pin what the codec sees there, and then the output of the card with the pin, converter, stream, rate and format it got.
 - A screen that came or went.
 
-Which pin belongs to which output is a rule (the first pin is for output 1), checked against the pin where the codec sees a screen. The log shows whether the two agree.
+Which pin belongs to which output is known only for a codec with the pins 5, 6 and 7 of Intel's manual: they are the ports B, C and D. On any other codec, and when the two do not agree, the pin is one where the codec sees a screen. With one screen that is always right. With two on a newer card it goes by their order, which is a guess, and the log says "is a guess". A pin without a screen is not used while another has one.
+
+A screen that does not start is tried ten times in half a minute, and again when something about it changes.
 
 ## Limits
 
 - Stereo only. Surround sound is a part of #4665.
 - No sound for a screen behind a dock or a hub of DisplayPort, or on its fastest link ([#6796](https://github.com/r5-operating-system/r5os/issues/6796)). The log has a line for it.
 - AMD's cards do not register with the module yet.
+- With two screens with sound on Intel graphics from Tiger Lake on, the sound can come from the other screen, until the order of their pins is known.
+- Haswell and Broadwell are off in R5. Their separate sound controller also needs the clock of the card (`get_cdclk_freq`), which nothing asks for yet.
 
 ## Names and formats of ordinary codecs
 

@@ -214,25 +214,46 @@ test_parts()
 		pins[i].input_count = 3;
 		memcpy(pins[i].inputs, converters, sizeof(converters));
 	}
-	// nobody is seen: by the order; the built-in panel and a fourth have none
-	CHECK(r5_hda_choose_pin(pins, 3, 1) == 0);
-	CHECK(r5_hda_choose_pin(pins, 3, 3) == 2);
-	CHECK(r5_hda_choose_pin(pins, 3, 0) == -1);
-	CHECK(r5_hda_choose_pin(pins, 3, 4) == -1);
-	// seen somewhere else, also for an output with a high number
-	pins[1].present = true;
-	CHECK(r5_hda_choose_pin(pins, 3, 2) == 1);
-	CHECK(r5_hda_choose_pin(pins, 3, 1) == 1);
-	CHECK(r5_hda_choose_pin(pins, 3, 5) == 1);
-	// two are seen: the order decides, or nothing does
-	pins[2].present = true;
-	CHECK(r5_hda_choose_pin(pins, 3, 1) == 0);
-	CHECK(r5_hda_choose_pin(pins, 3, 5) == -1);
-	// the first of two plays already
-	pins[1].used = true;
-	CHECK(r5_hda_choose_pin(pins, 3, 2) == 2);
+	bool sure;
+	const auto choose = [&](uint32 output, uint32 rank) {
+		return r5_hda_choose_pin(pins, 3, output, rank, &sure);
+	};
+	// the codec of the manual. Nobody is seen: by the order, and a guess
+	CHECK(choose(1, 0) == 0 && !sure);
+	CHECK(choose(3, 0) == 2 && !sure);
+	CHECK(choose(0, 0) == -1);
+	CHECK(choose(4, 0) == -1);
+	// two are seen, each on its own pin; then one of them plays
+	pins[0].present = pins[2].present = true;
+	CHECK(choose(1, 0) == 0 && sure);
+	CHECK(choose(3, 1) == 2 && sure);
+	pins[0].used = true;
+	CHECK(choose(3, 1) == 2 && sure);
+	// its own pin is taken: what is left is a guess; nothing is left
+	CHECK(choose(1, 0) == 2 && !sure);
 	pins[2].used = true;
-	CHECK(r5_hda_choose_pin(pins, 3, 2) == -1);
+	CHECK(choose(2, 1) == -1);
+	// never a pin without a screen while another has one
+	pins[0].used = pins[2].used = false;
+	for (uint32 output = 0; output < 9; output++) {
+		const int32 pin = choose(output, 0);
+		CHECK(pin >= 0 && pins[pin].present);
+	}
+
+	// A newer one, where output 0 can be a screen and the numbers have holes.
+	pins[0].node = 4;
+	pins[1].node = 6;
+	pins[2].node = 8;
+	CHECK(choose(0, 0) == 0 && !sure);
+	CHECK(choose(7, 1) == 2 && !sure);
+	pins[0].used = true;
+	CHECK(choose(7, 1) == 2 && sure);
+	pins[0].used = pins[0].present = false;
+	// one screen: wherever it is seen
+	for (uint32 output = 0; output < 9; output++)
+		CHECK(choose(output, 0) == 2 && sure);
+	pins[2].present = false;
+	CHECK(choose(3, 0) == -1);
 
 	uint32 input = 9;
 	CHECK(r5_hda_choose_converter(pins[0], converters, 3, 0, &input) == 0

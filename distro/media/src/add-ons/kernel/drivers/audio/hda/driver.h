@@ -82,6 +82,18 @@ struct hda_multi;
 	for use by the codecs contained, and the messaging queue
 	(verb/response) buffers for communication.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Memory that a stream of the controller may still use.
+struct hda_left_buffers {
+	area_id			area;
+	phys_addr_t		address;
+	area_id			descriptors_area;
+	phys_addr_t		descriptors_address;
+};
+// SPDX-SnippetEnd
+
 struct hda_controller {
 	struct pci_info	pci_info;
 	int32			opened;
@@ -155,6 +167,8 @@ struct hda_controller {
 		// the speakers' device was closed while a screen was open
 	uint32			used_descriptors;
 		// by screens; counted from the first one for playing
+	hda_left_buffers left_buffers[HDA_MAX_STREAMS];
+		// of streams that did not stop; 0: none
 // SPDX-SnippetEnd
 
 	uint8 Read8(uint32 reg)
@@ -497,6 +511,7 @@ status_t multi_audio_group_control(hda_audio_group* audioGroup, uint32 op,
 	void* arg, size_t length);
 status_t hda_group_suspend(hda_audio_group* audioGroup);
 void hda_group_resume(hda_audio_group* audioGroup);
+void hda_amp_codec_closing(hda_codec* codec);
 // SPDX-SnippetEnd
 
 /* hda_controller.c: Basic controller support */
@@ -534,6 +549,8 @@ status_t hda_stream_stop(hda_controller* controller, hda_stream* stream);
 void hda_stream_free_buffers(hda_stream* stream);
 //! Resets the stream and tells the controller about its buffers.
 status_t hda_stream_prepare(hda_stream* stream);
+status_t hda_stream_halt(hda_stream* stream);
+void hda_stream_leave_buffers(hda_stream* stream);
 // SPDX-SnippetEnd
 
 #endif	/* _HDA_H_ */

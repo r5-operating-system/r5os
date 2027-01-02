@@ -57,6 +57,10 @@ static const uint32 kMaxPublished = 16;
 // 1 and 2 are the speakers and the microphone
 static const uint32 kFirstStreamId = 3;
 static const uint32 kFirstDescriptor = 1;
+// A start that fails is tried again after 0.1 s, then 0.2 s and so on up to 5 s.
+static const uint32 kMaxFailures = 10;
+static const bigtime_t kFirstRetry = 100000;
+static const bigtime_t kLastRetry = 5000000;
 
 
 struct hda_screen {
@@ -80,6 +84,8 @@ struct hda_screen {
 	uint32				converter;
 		// places in hda_screens_codec
 	uint32				descriptor;
+	uint32				failures;
+	bigtime_t			retry_time;
 	hda_audio_group		group;
 	hda_stream			stream;
 };
@@ -258,10 +264,15 @@ read_parts(hda_codec* codec)
 			&& parts.converter_count < kMaxScreenConverters) {
 			const uint32 place = parts.converter_count++;
 			parts.converters[place] = node;
-			hda_get_stream_support(codec,
+			status_t status = hda_get_stream_support(codec,
 				(capabilities & AUDIO_CAP_FORMAT_OVERRIDE) != 0
 					? node : parts.group_node,
 				&parts.formats[place], &parts.rates[place]);
+			if (status != B_OK) {
+				LOG("converter %" B_PRIu32 " does not say what it plays: %s\n",
+					node, strerror(status));
+				return status;
+			}
 			LOG("converter %" B_PRIu32 ": capabilities %#" B_PRIx32 ", formats "
 				"%#" B_PRIx32 ", rates %#" B_PRIx32 "\n", node, capabilities,
 				parts.formats[place], parts.rates[place]);
@@ -395,8 +406,15 @@ stop_screen(hda_screen* screen)
 	if (!screen->started)
 		return;
 	hda_controller* controller = screen->controller;
+	bool stopped = true;
 	if (atomic_get(&controller->power) == HDA_AWAKE) {
-		hda_stream_stop(controller, &screen->stream);
+		if (hda_stream_halt(&screen->stream) != B_OK) {
+			// The controller may still read them, and this place is lost until it
+			// is set up again.
+			LOG("\"%s\" does not stop\n", screen->offer.name);
+			hda_stream_leave_buffers(&screen->stream);
+			stopped = false;
+		}
 		hda_codec* codec = screen->group.codec;
 		hda_screens_codec& parts = *codec->screens;
 		const uint32 converter = parts.converters[screen->converter];
@@ -405,13 +423,13 @@ stop_screen(hda_screen* screen)
 		send(codec, converter, VID_SET_POWER_STATE, 3);
 		send(codec, pin, VID_SET_POWER_STATE, 3);
 	}
-	// (one that did not stop is stopped by the next reset)
 	screen->stream.running = false;
 	set_controller_stream(screen, NULL);
 	screen->group.codec->screens->pins[screen->pin].used = false;
 	screen->group.codec->screens->used_converters
 		&= ~(1u << screen->converter);
-	controller->used_descriptors &= ~(1u << screen->descriptor);
+	if (stopped)
+		controller->used_descriptors &= ~(1u << screen->descriptor);
 	screen->started = false;
 	sModule->put_power(screen->card);
 	release_waiting(screen);
@@ -437,11 +455,27 @@ choose_parts(hda_screen* screen, uint32* _input)
 			pin.used ? ", plays already" : "");
 	}
 
+	uint32 rank = 0;
+	{
+		MutexLocker locker(sScreensLock);
+		for (hda_screen* other = sScreens; other != NULL; other = other->next) {
+			if (other->card == screen->card && other->output < screen->output
+				&& !other->quiet) {
+				rank++;
+			}
+		}
+	}
+	bool sure;
 	const int32 pin = r5_hda_choose_pin(parts.pins, parts.pin_count,
-		screen->output);
+		screen->output, rank, &sure);
 	if (pin < 0) {
 		LOG("no pin for output %" B_PRIu32 "\n", screen->output);
 		return B_BUSY;
+	}
+	if (!sure) {
+		LOG("pin %" B_PRIu32 " for output %" B_PRIu32 " is a guess: the codec "
+			"does not tell which one it is\n", parts.pins[pin].node,
+			screen->output);
 	}
 	const int32 converter = r5_hda_choose_converter(parts.pins[pin],
 		parts.converters, parts.converter_count, parts.used_converters, _input);
@@ -592,6 +626,43 @@ start_screen(hda_screen* screen)
 }
 
 
+//! Something is different now: a start can work that failed before.
+static void
+forget_failures(hda_screen* screen)
+{
+	screen->failures = 0;
+	screen->retry_time = 0;
+}
+
+
+/*!	Media asks 50 times a second. One that fails gets more time in between, and
+	then waits until something changes. The caller holds open_lock.
+*/
+static status_t
+try_to_start(hda_screen* screen)
+{
+	if (!screen->started && (screen->failures >= kMaxFailures
+			|| system_time() < screen->retry_time)) {
+		return B_DEV_NOT_READY;
+	}
+	const bool resting = screen->gone || screen->quiet
+		|| atomic_get(&screen->controller->power) != HDA_AWAKE;
+	status_t status = start_screen(screen);
+	if (status == B_OK) {
+		forget_failures(screen);
+	} else if (!resting) {
+		const bigtime_t wait = kFirstRetry << screen->failures;
+		screen->retry_time = system_time()
+			+ (wait < kLastRetry ? wait : kLastRetry);
+		if (++screen->failures == kMaxFailures) {
+			LOG("\"%s\" does not start: %s. Not tried again until something "
+				"changes\n", screen->offer.name, strerror(status));
+		}
+	}
+	return status;
+}
+
+
 //! As buffer_exchange() of the speakers, with a screen that can go away.
 static status_t
 exchange(hda_screen* screen, multi_buffer_info* data)
@@ -605,7 +676,7 @@ exchange(hda_screen* screen, multi_buffer_info* data)
 	hda_stream& stream = screen->stream;
 	{
 		MutexLocker locker(screen->controller->open_lock);
-		status_t status = start_screen(screen);
+		status_t status = try_to_start(screen);
 		if (status != B_OK)
 			return status;
 	}
@@ -708,6 +779,7 @@ screen_control(void* cookie, uint32 op, void* arg, size_t length)
 		case B_MULTI_SET_GLOBAL_FORMAT:
 		case B_MULTI_GET_BUFFERS:
 			stop_screen(screen);
+			forget_failures(screen);
 			break;
 	}
 	return multi_audio_group_control(&screen->group, op, arg, length);
@@ -876,6 +948,7 @@ set_quiet(int32 card, uint32 output, bool quiet)
 		MutexLocker locker(screen->controller->open_lock);
 		// (also when it comes back: what played before is not connected now)
 		stop_screen(screen);
+		forget_failures(screen);
 		screen->quiet = quiet;
 	}
 	put_screen(screen);
@@ -908,9 +981,12 @@ remove_screen(int32 card, uint32 output)
 }
 
 
-//! Returns whether devices came or went.
+/*!	Returns whether devices came or went. \a _again is set for a screen that could
+	not be added now.
+*/
 static bool
-look_at_output(int32 card, const display_audio_card* info, uint32 output)
+look_at_output(int32 card, const display_audio_card* info, uint32 output,
+	bool* _again)
 {
 	hda_screen_report report;
 	memset(&report, 0, sizeof(report));
@@ -943,11 +1019,15 @@ look_at_output(int32 card, const display_audio_card* info, uint32 output)
 			remove_screen(card, output);
 			// supposed to fall through
 		case HDA_SCREEN_APPEARS:
-			if (add_screen(card, *info, output, eld) != B_OK) {
-				// the next change tries again
+		{
+			status_t status = add_screen(card, *info, output, eld);
+			if (status != B_OK) {
 				place.state = HDA_SCREEN_ABSENT;
+				if (status != B_NOT_SUPPORTED)
+					*_again = true;
 			}
 			return true;
+		}
 
 		case HDA_SCREEN_RESTS:
 			set_quiet(card, output, true);
@@ -969,7 +1049,22 @@ look_at_output(int32 card, const display_audio_card* info, uint32 output)
 static status_t
 worker(void* /*data*/)
 {
-	while (acquire_sem(sChangeSem) == B_OK && atomic_get(&sQuit) == 0) {
+	bool again = false;
+	uint32 retries = 0;
+	while (atomic_get(&sQuit) == 0) {
+		// After a change, a screen that cannot be added gets five more tries.
+		const bool retry = again && retries < 5;
+		status_t status = acquire_sem_etc(sChangeSem, 1,
+			retry ? B_RELATIVE_TIMEOUT : 0, 1000000);
+		if (status == B_OK)
+			retries = 0;
+		else if (retry && status == B_TIMED_OUT)
+			retries++;
+		else if (status != B_INTERRUPTED)
+			break;
+		if (atomic_get(&sQuit) != 0)
+			break;
+		again = false;
 		// What changed before this is seen now.
 		while (acquire_sem_etc(sChangeSem, 1, B_RELATIVE_TIMEOUT, 0) == B_OK) {
 		}
@@ -988,7 +1083,7 @@ worker(void* /*data*/)
 		for (int32 card = 0; card < kMaxGraphicsCards; card++) {
 			for (uint32 output = 0; output < kMaxOutputs; output++) {
 				if (look_at_output(card, there[card] ? &infos[card] : NULL,
-						output)) {
+						output, &again)) {
 					changed = true;
 				}
 			}
@@ -1020,6 +1115,7 @@ stop_screens(hda_controller* controller, int32 card)
 		if (screen->controller == controller
 			&& (card < 0 || screen->card == card)) {
 			stop_screen(screen);
+			forget_failures(screen);
 		}
 	}
 }

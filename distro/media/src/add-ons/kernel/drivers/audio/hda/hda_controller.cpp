@@ -1158,6 +1158,54 @@ program_stream(hda_stream* stream)
 }
 
 
+/*!	Stops a stream for certain, with a reset when it has to be. After an error the
+	controller may still use its buffers.
+*/
+status_t
+hda_stream_halt(hda_stream* stream)
+{
+	if (hda_stream_stop(stream->controller, stream) == B_OK)
+		return B_OK;
+	status_t status = hda_stream_reset(stream);
+	if (status == B_OK)
+		stream->running = false;
+	return status;
+}
+
+
+/*!	The stream goes away, but the controller may still use its buffers: they stay
+	until it was reset (hda_hw_uninit()).
+*/
+void
+hda_stream_leave_buffers(hda_stream* stream)
+{
+	hda_left_buffers& left
+		= stream->controller->left_buffers[stream->offset / HDAC_STREAM_SIZE];
+	left.area = stream->buffer_area;
+	left.address = stream->physical_buffers[0];
+	left.descriptors_area = stream->buffer_descriptors_area;
+	left.descriptors_address = stream->physical_buffer_descriptors;
+	stream->buffer_area = B_ERROR;
+	stream->buffer_descriptors_area = B_ERROR;
+}
+
+
+//! The controller was reset.
+static void
+free_left_buffers(hda_controller* controller)
+{
+	for (hda_left_buffers& left : controller->left_buffers) {
+		if (left.area > 0)
+			hda_dma_delete_area(controller, left.area, left.address);
+		if (left.descriptors_area > 0) {
+			hda_dma_delete_area(controller, left.descriptors_area,
+				left.descriptors_address);
+		}
+		memset(&left, 0, sizeof(left));
+	}
+}
+
+
 status_t
 hda_stream_prepare(hda_stream* stream)
 {
@@ -1177,8 +1225,11 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The one of a screen has a place in the controller only while it plays.
-	if (audioGroup->offer == NULL)
-		hda_stream_reset(stream);
+	// One that does not stop keeps its buffers.
+	if (audioGroup->offer == NULL && hda_stream_reset(stream) != B_OK
+		&& stream->buffer_area >= 0) {
+		return B_BUSY;
+	}
 	// SPDX-SnippetEnd
 
 	// Clear previously allocated memory
@@ -1928,7 +1979,6 @@ corb_rirb_failed:
 	// Stop the CORB and RIRB DMA before their memory goes (it was left
 	// allocated here before).
 	reset_controller(controller);
-	delete_codecs(controller);
 	if (controller->corb_rirb_pos_area > 0) {
 		hda_dma_delete_area(controller, controller->corb_rirb_pos_area,
 			controller->corb_rirb_pos_dma);
@@ -1943,6 +1993,12 @@ corb_rirb_failed:
 reset_failed:
 	remove_io_interrupt_handler(controller->irq,
 		(interrupt_handler)hda_interrupt_handler, controller);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the handler uses them)
+	delete_codecs(controller);
+	// SPDX-SnippetEnd
 
 no_irq_handler:
 	if (controller->msi) {
@@ -2039,6 +2095,7 @@ hda_hw_uninit(hda_controller* controller)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	delete_codecs(controller);
+	free_left_buffers(controller);
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -2137,12 +2194,25 @@ void
 hda_hw_free_output(hda_controller* controller)
 {
 	if (controller->users > 1) {
-		// The controller goes on for a screen.
+		// The controller goes on for a screen. A call that was still in
+		// buffer_exchange() at the close can have started the streams again. No
+		// call is left now.
+		hda_amp_codec_closing(controller->active_codec);
 		hda_audio_group* audioGroup = controller->active_codec->audio_groups[0];
-		if (audioGroup->playback_stream != NULL)
-			hda_stream_free_buffers(audioGroup->playback_stream);
-		if (audioGroup->record_stream != NULL)
-			hda_stream_free_buffers(audioGroup->record_stream);
+		hda_stream* streams[]
+			= { audioGroup->playback_stream, audioGroup->record_stream };
+		for (hda_stream* stream : streams) {
+			if (stream == NULL || stream->buffer_area < 0)
+				continue;
+			if (hda_stream_reset(stream) == B_OK) {
+				stream->running = false;
+				hda_stream_free_buffers(stream);
+			} else {
+				// They stay until it can be reset: at the next open, or with the
+				// controller.
+				dprintf("hda: a stream does not stop, its buffers stay\n");
+			}
+		}
 	}
 	hda_hw_unuse(controller);
 }

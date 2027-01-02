@@ -107,27 +107,58 @@ struct hda_screen_pin {
 };
 
 
-/*!	The pin for an output of the card, or -1. Output 0 is the built-in panel, which
-	has no pin, and the pins are in the order of the other outputs. When the codec
-	says that no screen is there, the only other one where it does see one is it.
+/*!	Whether the codec has the pins of Intel's manual for the Broadwell graphics:
+	nodes 5, 6 and 7, for the ports B, C and D. Port A is the built-in panel there and
+	has none. Newer graphics have more ports, with other numbers, and port A can be
+	any screen.
+*/
+static inline bool
+r5_hda_has_known_pins(const hda_screen_pin* pins, uint32 count)
+{
+	return count == 3 && pins[0].node == 5 && pins[1].node == 6
+		&& pins[2].node == 7;
+}
+
+
+/*!	The pin for an output of the card, or -1. \a rank is the number of screens with
+	sound on lower outputs. \a _sure is false for a guess: the codec sees more than one
+	screen and its order is not known, or it sees none.
+	A pin without a screen is never chosen while there is a screen on another.
 */
 static inline int32
-r5_hda_choose_pin(const hda_screen_pin* pins, uint32 count, uint32 output)
+r5_hda_choose_pin(const hda_screen_pin* pins, uint32 count, uint32 output,
+	uint32 rank, bool* _sure)
 {
-	const int32 byOrder = output >= 1 && output <= count
-		&& !pins[output - 1].used ? (int32)output - 1 : -1;
-	if (byOrder >= 0 && pins[byOrder].present)
+	*_sure = true;
+	const int32 byOrder = r5_hda_has_known_pins(pins, count) && output >= 1
+		&& output <= count ? (int32)output - 1 : -1;
+	if (byOrder >= 0 && pins[byOrder].present && !pins[byOrder].used)
 		return byOrder;
 
-	int32 found = -1;
+	uint32 present = 0;
+	uint32 unused = 0;
+	int32 first = -1;
+	int32 byRank = -1;
 	for (uint32 i = 0; i < count; i++) {
-		if (!pins[i].present || pins[i].used)
+		if (!pins[i].present)
 			continue;
-		if (found >= 0)
-			return byOrder;
-		found = i;
+		if (present++ == rank)
+			byRank = i;
+		if (pins[i].used)
+			continue;
+		if (unused++ == 0)
+			first = i;
 	}
-	return found >= 0 ? found : byOrder;
+
+	if (unused == 1) {
+		// (not when its own pin is taken)
+		*_sure = byOrder < 0 || !pins[byOrder].present;
+		return first;
+	}
+	*_sure = false;
+	if (unused == 0)
+		return present == 0 && byOrder >= 0 && !pins[byOrder].used ? byOrder : -1;
+	return byRank >= 0 && !pins[byRank].used ? byRank : first;
 }
 
 
