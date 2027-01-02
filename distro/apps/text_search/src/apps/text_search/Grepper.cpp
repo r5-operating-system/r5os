@@ -38,6 +38,12 @@
 
 using std::nothrow;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const ssize_t kMaxTextLength = 2048;
+// SPDX-SnippetEnd
+
 char*
 strdup_to_utf8(uint32 encode, const char* src, int32 length)
 {
@@ -245,6 +251,15 @@ Grepper::_RunnerThread()
 	argv[argc++] = "grep";
 	argv[argc++] = "-n"; // need matching line(s) number(s)
 	argv[argc++] = "-H"; // need filename prefix
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A name ends with a zero byte instead of a colon, which a name can have.
+	argv[argc++] = "--null";
+	// Several greps write into one pipe. Line by line, so that pieces of their
+	// results do not end up in each other.
+	argv[argc++] = "--line-buffered";
+	// SPDX-SnippetEnd
 	if (fTextOnly) {
 		// assume all files are already checked as text files by Files Iterator
 		// so don't let grep consider any of them as binary file
@@ -369,13 +384,18 @@ Grepper::_RunnerThread()
 		"Grep writer", B_LOW_PRIORITY, this);
 	set_thread_priority(xargsThread, B_LOW_PRIORITY);
 
-	char fileName[B_PATH_NAME_LENGTH];
 	char currentFileName[B_PATH_NAME_LENGTH];
 	currentFileName[0] = '\0';
 	char line[B_PATH_NAME_LENGTH * 2];
-	char lineScanFormat[32];
-	snprintf(lineScanFormat, sizeof(lineScanFormat), "%%%" B_PRIuSIZE "[^\n:]:%%d:%%n",
-		sizeof(fileName) - 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whole lines, also long ones: the rest of a cut line looks like a result
+	// of its own.
+	char* found = NULL;
+	size_t foundSize = 0;
+	message.what = MSG_REPORT_RESULT;
+	// SPDX-SnippetEnd
 
 	// we're ready, let's go!
 	resume_thread(xargsThread);
@@ -406,19 +426,24 @@ Grepper::_RunnerThread()
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (canReadOutput && FD_ISSET(out, &readSet)) {
-			if (fgets(line, sizeof(line), output) != NULL) {
-				// parse grep output
+			ssize_t length = getline(&found, &foundSize, output);
+			if (length >= 0) {
+				// "name", a zero byte, "line:text"
+				const char* fileName = found;
+				const ssize_t textStart = strlen(found) + 1;
 				int lineNumber = -1;
 				int textPos = -1;
-				sscanf(line, lineScanFormat, fileName, &lineNumber, &textPos);
-				// printf("sscanf(\"%s\") -> %s %d %d\n", line, fileName,
-				//		lineNumber, textPos);
+				if (textStart < length)
+					sscanf(found + textStart, "%d:%n", &lineNumber, &textPos);
 				if (textPos > 0) {
 					if (strcmp(fileName, currentFileName) != 0) {
 						fTarget.SendMessage(&message);
 
-						strncpy(currentFileName, fileName,
+						strlcpy(currentFileName, fileName,
 							sizeof(currentFileName));
 
 						message.MakeEmpty();
@@ -431,8 +456,14 @@ Grepper::_RunnerThread()
 						message.AddRef("ref", &ref);
 					}
 
-					char* text = &line[strlen(fileName)+1];
-					// printf("[%s] %s", fileName, text);
+					// a list shows no more of a line
+					if (length > textStart + kMaxTextLength) {
+						length = textStart + kMaxTextLength;
+						while (length > textStart && (found[length] & 0xc0) == 0x80)
+							length--;
+						found[length] = '\0';
+					}
+					char* text = found + textStart;
 					if (fEncoding > 0) {
 						char* tempdup = strdup_to_utf8(fEncoding, text,
 							strlen(text));
@@ -447,6 +478,7 @@ Grepper::_RunnerThread()
 				canReadOutput = false;
 			}
 		}
+		// SPDX-SnippetEnd
 		if (canReadErrors && FD_ISSET(err, &readSet)) {
 			if (fgets(line, sizeof(line), errors) != NULL) {
 				printf("ERROR: %s", line);
@@ -458,6 +490,13 @@ Grepper::_RunnerThread()
 				message.what = MSG_REPORT_ERROR;
 				message.AddString("error", line);
 				fTarget.SendMessage(&message);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// It is sent: the next result does not send it again.
+				message.MakeEmpty();
+				message.what = MSG_REPORT_RESULT;
+				// SPDX-SnippetEnd
 			} else {
 				canReadErrors = false;
 			}
@@ -471,9 +510,13 @@ Grepper::_RunnerThread()
 	printf("Done.\n");
 	fclose(output);
 	fclose(errors);
-
-	close(out);
-	close(err);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// These closed out and err too. Closing the numbers again could close a file
+	// that another thread has just opened.
+	free(found);
+	// SPDX-SnippetEnd
 
 	fMustQuit = true;
 	int32 exitValue;
