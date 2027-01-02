@@ -332,6 +332,7 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	fShowPeakMeter = false;
 	fEnabledButtons = 0;
 	fQuitting = false;
+	fNormalWorkspaces = B_CURRENT_WORKSPACE;
 	// SPDX-SnippetEnd
 	// Handle window position and size depending on whether this is the
 	// first window or not. Use the window size from the window that was
@@ -2964,10 +2965,18 @@ MainWin::_ToggleAlwaysOnTop()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fAlwaysOnTop)
+		fNormalWorkspaces = Workspaces();
 	// In full screen when it is left: see _ToggleFullscreen().
 	if (!fIsFullscreen) {
 		SetFeel(fAlwaysOnTop ? B_FLOATING_ALL_WINDOW_FEEL
 			: B_NORMAL_WINDOW_FEEL);
+	}
+	// A window that is on top is in every workspace, and app_server leaves it
+	// there. Keep it where the person is now, unless it was everywhere before.
+	if (!fAlwaysOnTop) {
+		SetWorkspaces(fNormalWorkspaces == B_ALL_WORKSPACES
+			? B_ALL_WORKSPACES : B_CURRENT_WORKSPACE);
 	}
 	// SPDX-SnippetEnd
 

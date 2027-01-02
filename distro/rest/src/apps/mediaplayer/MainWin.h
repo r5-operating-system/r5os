@@ -219,6 +219,11 @@ private:
 
 			bool				fIsFullscreen;
 			bool				fAlwaysOnTop;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				fNormalWorkspaces;
+			// SPDX-SnippetEnd
 			bool				fNoInterface;
 			bool				fShowsFullscreenControls;
 
