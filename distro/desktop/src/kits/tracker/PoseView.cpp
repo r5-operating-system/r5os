@@ -1166,6 +1166,18 @@ BPoseView::Pulse()
 	}
 // SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file that a program had locked (BNode::Lock()) could not be opened.
+	// Nothing tells us when it is unlocked, so ask (#3290).
+	for (int32 index = fZombieList->CountItems(); index-- > 0;) {
+		Model* zombie = fZombieList->ItemAt(index);
+		if (zombie->InitCheck() == B_BUSY)
+			ConvertZombieToPose(zombie, index);
+	}
+	// SPDX-SnippetEnd
+
 	if (fAutoScrollState != kAutoScrollOff)
 		HandleAutoScroll();
 
