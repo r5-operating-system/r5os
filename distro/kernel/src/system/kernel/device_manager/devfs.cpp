@@ -1851,14 +1851,25 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 			{
 				struct devfs_partition* partition
 					= vnode->stream.u.dev.partition;
-				if (partition == NULL)
-					break;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The driver always fills in the whole structure. Callers that
+				// give no length, like programs for BeOS, get its first part.
+				if (buffer == NULL || length > sizeof(device_geometry))
+					return B_BAD_VALUE;
+				if (length == 0)
+					length = offsetof(device_geometry, bytes_per_physical_sector);
 
 				device_geometry geometry;
+				memset(&geometry, 0, sizeof(geometry));
 				status_t status = vnode->stream.u.dev.device->Control(
-					cookie->device_cookie, op, &geometry, length);
+					cookie->device_cookie, op, &geometry, sizeof(geometry));
 				if (status != B_OK)
 					return status;
+				if (partition == NULL)
+					return user_memcpy(buffer, &geometry, length);
+				// SPDX-SnippetEnd
 
 				// patch values to match partition size
 				if (geometry.bytes_per_sector == 0)
@@ -1868,7 +1879,11 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 					partition->info.size / geometry.bytes_per_sector,
 					geometry.bytes_per_sector);
 
-				return user_memcpy(buffer, &geometry, sizeof(device_geometry));
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				return user_memcpy(buffer, &geometry, length);
+				// SPDX-SnippetEnd
 			}
 
 			case B_TRIM_DEVICE:
