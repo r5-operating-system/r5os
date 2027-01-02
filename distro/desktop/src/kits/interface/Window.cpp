@@ -3982,6 +3982,19 @@ BWindow::_HandleKeyDown(BMessage* event)
 
 		Shortcut* shortcut = _FindShortcut(key, modifiers
 			| (((modifiers & B_COMMAND_KEY) == 0) ? B_NO_COMMAND_KEY : 0));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32 rawChar;
+		if (shortcut == NULL && (modifiers & B_COMMAND_KEY) != 0
+			&& (modifiers & B_SHIFT_KEY) != 0
+			&& event->FindInt32("raw_char", &rawChar) == B_OK
+			&& Shortcut::PrepareKey(rawChar) != (uint32)key) {
+			// On many keyboards a character like '+' needs the shift key,
+			// which the shortcut does not ask for.
+			shortcut = _FindShortcut(key, modifiers & ~B_SHIFT_KEY);
+		}
+		// SPDX-SnippetEnd
 		if (shortcut != NULL) {
 			// TODO: would be nice to move this functionality to
 			//	a Shortcut::Invoke() method - but since BMenu::InvokeItem()
