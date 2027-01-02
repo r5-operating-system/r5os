@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Terminal - a font without letter widths is safe (#1352)
+
+**Problem.** Terminal takes the width of a column from the letters of the chosen font. With a font that has no width for them it divided by zero, and worked on with a number of columns that makes no sense.
+
+**What changed.** Without a width, Terminal uses half the font size.
+
+**Tested.** It builds, and Terminal works as before in QEMU. I did not see the crash itself: Terminal did not take the font without widths that I made for it. The fault was found by reading the code.
+
 ## 2027-01-02 - File types - drop an icon file to use its picture (#3309)
 
 **Problem.** An icon saved by Icon-O-Matic is a file with the picture inside. Dropped on a file type, only the icon that the file itself wears was used, so nothing useful came through.
