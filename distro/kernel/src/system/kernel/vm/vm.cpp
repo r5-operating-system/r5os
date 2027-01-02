@@ -7142,7 +7142,11 @@ vm_resize_area(area_id areaID, size_t newSize, bool kernel)
 	// maps, such as the clone of a GPU buffer: shrinking frees pages that are
 	// still in use there, and the next access would fault. Growing frees
 	// nothing and stays allowed.
+	// A cache on top of this one means the same: a forked child still reads
+	// the pages.
 	if (!kernel && newSize < oldSize) {
+		if (!cache->consumers.IsEmpty())
+			return B_NOT_ALLOWED;
 		for (VMArea* current = cache->areas.First(); current != NULL;
 				current = cache->areas.GetNext(current)) {
 			if (current->address_space != area->address_space)
