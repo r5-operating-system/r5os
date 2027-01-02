@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Kernel - all tracing options build again (#2712)
+
+**Problem.** Several of the kernel's tracing options, which developers switch on to find a fault, no longer compiled. This is Haiku ticket 17364. Ticket 18904 is about the same.
+
+**What changed.** Every option in `tracing_config.h` compiles again. Nothing changes as long as tracing is off, which is how R5 is built.
+
+**Limits.** The kernel was not started with the options on.
+
+**Tested.** Compiled the kernel, BFS, the network stack, TCP and ATA with every tracing option switched on: no errors and no warnings. The normal build runs in QEMU (AMD64).
+
 ## 2027-01-02 - Tracker - a locked file shows up as soon as it is free (#3290)
 
 **Problem.** A file that a program had locked when Tracker first looked at it did not show in the folder, also not after the program was done. You had to open the folder again. This is Haiku ticket 18824.

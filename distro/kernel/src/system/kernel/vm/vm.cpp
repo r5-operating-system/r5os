@@ -444,18 +444,33 @@ public:
 				out.Print("page fault error: no area");
 				break;
 			case PAGE_FAULT_ERROR_KERNEL_ONLY:
-				out.Print("page fault error: area: %ld, kernel only", fArea);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+				out.Print("page fault error: area: %" B_PRId32 ", kernel only", fArea);
+				// SPDX-SnippetEnd
 				break;
 			case PAGE_FAULT_ERROR_WRITE_PROTECTED:
-				out.Print("page fault error: area: %ld, write protected",
-					fArea);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+				out.Print("page fault error: area: %" B_PRId32 ", write protected", fArea);
+				// SPDX-SnippetEnd
 				break;
 			case PAGE_FAULT_ERROR_READ_PROTECTED:
-				out.Print("page fault error: area: %ld, read protected", fArea);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+				out.Print("page fault error: area: %" B_PRId32 ", read protected", fArea);
+				// SPDX-SnippetEnd
 				break;
 			case PAGE_FAULT_ERROR_EXECUTE_PROTECTED:
-				out.Print("page fault error: area: %ld, execute protected",
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+				out.Print("page fault error: area: %" B_PRId32 ", execute protected",
 					fArea);
+				// SPDX-SnippetEnd
 				break;
 			case PAGE_FAULT_ERROR_KERNEL_BAD_USER_MEMORY:
 				out.Print("page fault error: kernel touching bad user memory");
@@ -464,8 +479,12 @@ public:
 				out.Print("page fault error: no address space");
 				break;
 			default:
-				out.Print("page fault error: area: %ld, error: %s", fArea,
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+				out.Print("page fault error: area: %" B_PRId32 ", error: %s", fArea,
 					strerror(fError));
+				// SPDX-SnippetEnd
 				break;
 		}
 	}
@@ -491,8 +510,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("page fault done: area: %ld, top cache: %p, cache: %p, "
-			"page: %p", fArea, fTopCache, fCache, fPage);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("page fault done: area: %" B_PRId32 ", top cache: %p, cache: %p, page: %p",
+			fArea, fTopCache, fCache, fPage);
+		// SPDX-SnippetEnd
 	}
 
 private:

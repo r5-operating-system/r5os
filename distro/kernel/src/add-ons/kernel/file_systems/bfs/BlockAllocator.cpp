@@ -119,8 +119,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:%s: block %lld (%p), sum %lu, s/l %lu/%lu", fLabel,
-			fBlock, fData, fSum, fStart, fLength);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:%s: block %" B_PRIdOFF " (%p), sum %" B_PRIu32 ", s/l %" B_PRIu32
+			"/%" B_PRIu32, fLabel, fBlock, fData, fSum, fStart, fLength);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -147,8 +151,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:%s: block %ld, %08lx -> %08lx", fLabel,
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:%s: block %" B_PRId32 ", %08" B_PRIx32 " -> %08" B_PRIx32, fLabel,
 			fBlock, fOldData, fNewData);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -471,8 +479,12 @@ AllocationBlock::Allocate(uint16 start, uint16 numBlocks)
 		for (int32 i = start % 32; i < 32 && numBlocks; i++, numBlocks--)
 			mask |= 1UL << i;
 
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 		T(BlockChange("b-alloc", block, Chunk(block),
-			Block(block) | HOST_ENDIAN_TO_BFS_INT32(mask)));
+			Chunk(block) | HOST_ENDIAN_TO_BFS_INT32(mask)));
+		// SPDX-SnippetEnd
 
 #if KDEBUG
 		// check for already set blocks
@@ -507,8 +519,12 @@ AllocationBlock::Free(uint16 start, uint16 numBlocks)
 		for (int32 i = start % 32; i < 32 && numBlocks; i++, numBlocks--)
 			mask |= 1UL << (i % 32);
 
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 		T(BlockChange("b-free", block, Chunk(block),
-			Block(block) & HOST_ENDIAN_TO_BFS_INT32(~mask)));
+			Chunk(block) & HOST_ENDIAN_TO_BFS_INT32(~mask)));
+		// SPDX-SnippetEnd
 
 		Chunk(block++) &= HOST_ENDIAN_TO_BFS_INT32(~mask);
 		start = 0;
