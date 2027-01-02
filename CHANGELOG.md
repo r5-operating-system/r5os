@@ -25,7 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Two streams that started at the same moment could turn off each other's interrupt. A codec that was found before the setup failed stayed in memory. Both are fixed.
 - The syslog says what the codec showed and which pin, converter and stream a screen got (`docs/HDMI-AUDIO.md`).
 
-**Limits.** Stereo, at 44.1 or 48 kHz. No sound yet for a screen on a dock or a DisplayPort hub (#6796), and none on AMD. An update of the HD Audio driver counts from the next start.
+**Limits.** Stereo, at 44.1 or 48 kHz. No sound yet for a screen on a dock or a DisplayPort hub (#6796), and none on AMD. With two screens with sound on Intel graphics from Tiger Lake on, the sound can come from the other one; the log then says that it is a guess. An update of the HD Audio driver counts from the next start.
 
 **Tested.** On a PC, without hardware: `scripts/test-hda-screens.sh` (what a screen says about its sound, channel order, infoframe, screens that come and go while they play, and the module with several threads) and `CORE=i915_screen scripts/test-linux-i915.sh` with a made-up card. The drivers compile and link for R5. Nobody has heard it on a real screen yet, and no image was started with it.
 
