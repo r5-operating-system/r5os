@@ -293,7 +293,12 @@ SpecialModelMenuItem::DrawContent()
 	BFont font;
 	Menu()->GetFont(&font);
 	font.SetFace(B_ITALIC_FACE);
-	Menu()->SetFont(&font);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	// BMenu::SetFont() would invalidate the layout on every draw
+	Menu()->BView::SetFont(&font);
+	// SPDX-SnippetEnd
 
 	_inherited::DrawContent();
 	Menu()->PopState();
