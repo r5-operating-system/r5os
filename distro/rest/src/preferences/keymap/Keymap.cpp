@@ -437,7 +437,7 @@ Keymap::_SetChars(int32 offset, const char* bytes, int32 numBytes)
 	// what comes after the old characters of this key
 	const int32 rest = offset + 1 + oldNumBytes;
 	const int32 restSize = static_cast<int32>(fCharsSize) - rest;
-	if (restSize < 0)
+	if (oldNumBytes < 0 || restSize < 0)
 		return false;
 
 	// SPDX-SnippetEnd
