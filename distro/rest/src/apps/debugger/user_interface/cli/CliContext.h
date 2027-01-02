@@ -132,6 +132,12 @@ private:
 
 private:
 	static	const char*			_GetPrompt(EditLine* editLine);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static	int					_ReadCharacter(EditLine* editLine,
+									wchar_t* _character);
+	// SPDX-SnippetEnd
 			void				_WaitForEvent(uint32 event);
 
 private:
@@ -145,6 +151,11 @@ private:
 			sem_id				fWaitForEventSemaphore;
 			uint32				fEventOccurred;
 	volatile bool				fTerminating;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			int					fWakeUpPipe[2];
+	// SPDX-SnippetEnd
 
 			BReference< ::Thread>	fStoppedThread;
 			::Thread*			fCurrentThread;

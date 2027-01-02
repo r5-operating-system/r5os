@@ -80,6 +80,11 @@ private:
 			CliContext*			fContext;
 			CommandList			fCommands;
 			sem_id				fShowSemaphore;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			sem_id				fInputLoopDoneSemaphore;
+	// SPDX-SnippetEnd
 			bool				fShown;
 	volatile bool				fTerminating;
 };

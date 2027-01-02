@@ -100,6 +100,11 @@ CommandLineUserInterface::CommandLineUserInterface()
 	fContext(new CliContext()),
 	fCommands(20),
 	fShowSemaphore(-1),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInputLoopDoneSemaphore(-1),
+	// SPDX-SnippetEnd
 	fShown(false),
 	fTerminating(false)
 {
@@ -110,6 +115,12 @@ CommandLineUserInterface::~CommandLineUserInterface()
 {
 	if (fShowSemaphore >= 0)
 		delete_sem(fShowSemaphore);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInputLoopDoneSemaphore >= 0)
+		delete_sem(fInputLoopDoneSemaphore);
+	// SPDX-SnippetEnd
 }
 
 
@@ -135,6 +146,14 @@ CommandLineUserInterface::Init(Team* team, UserInterfaceListener* listener)
 	if (fShowSemaphore < 0)
 		return fShowSemaphore;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInputLoopDoneSemaphore = create_sem(0, "CLI input loop done");
+	if (fInputLoopDoneSemaphore < 0)
+		return fInputLoopDoneSemaphore;
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -155,9 +174,14 @@ CommandLineUserInterface::Terminate()
 	if (fShown) {
 		fContext->Terminating();
 
-		// Wait for input loop to finish.
-		while (acquire_sem(fShowSemaphore) == B_INTERRUPTED) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Wait for input loop to finish. This has a semaphore of its own:
+		// fShowSemaphore may have been released more than once.
+		while (acquire_sem(fInputLoopDoneSemaphore) == B_INTERRUPTED) {
 		}
+		// SPDX-SnippetEnd
 	} else {
 		// The main thread will still be blocked in Run(). Unblock it.
 		delete_sem(fShowSemaphore);
@@ -217,6 +241,12 @@ CommandLineUserInterface::SynchronouslyAskUser(const char* title,
 	const char* message, const char* choice1, const char* choice2,
 	const char* choice3)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// There is no one to answer, but the message says why the debugger quits.
+	printf("\n%s\n", message);
+	// SPDX-SnippetEnd
 	return -1;
 }
 
@@ -242,8 +272,12 @@ CommandLineUserInterface::Run()
 
 	fContext->Run();
 	_InputLoop();
-	// Release the Show() semaphore to signal Terminate().
-	release_sem(fShowSemaphore);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Signal Terminate() that the context is no longer in use.
+	release_sem(fInputLoopDoneSemaphore);
+	// SPDX-SnippetEnd
 }
 
 
@@ -261,8 +295,19 @@ CommandLineUserInterface::_InputLoop()
 
 		// read a command line
 		const char* line = fContext->PromptUser(kDebuggerPrompt);
-		if (line == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (line == NULL) {
+			// The end of the input (Ctrl+D) quits like the command does, and
+			// lets the team go on.
+			if (!fContext->IsTerminating()) {
+				printf("\n");
+				fContext->QuitSession(false);
+			}
 			break;
+		}
+		// SPDX-SnippetEnd
 
 		// parse the command line
 		ArgumentVector args;

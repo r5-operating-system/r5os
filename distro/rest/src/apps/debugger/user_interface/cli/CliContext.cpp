@@ -7,6 +7,17 @@
 
 #include "CliContext.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <string.h>
+#include <unistd.h>
+#include <wchar.h>
+// SPDX-SnippetEnd
+
 #include <AutoDeleter.h>
 #include <AutoLocker.h>
 
@@ -109,6 +120,12 @@ CliContext::CliContext()
 	fExpressionValue(NULL)
 {
 	sCurrentContext = this;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWakeUpPipe[0] = -1;
+	fWakeUpPipe[1] = -1;
+	// SPDX-SnippetEnd
 }
 
 
@@ -119,6 +136,15 @@ CliContext::~CliContext()
 
 	if (fWaitForEventSemaphore >= 0)
 		delete_sem(fWaitForEventSemaphore);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fWakeUpPipe[0] >= 0) {
+		close(fWakeUpPipe[0]);
+		close(fWakeUpPipe[1]);
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -140,6 +166,13 @@ CliContext::Init(::Team* team, UserInterfaceListener* listener)
 	if (fWaitForEventSemaphore < 0)
 		return fWaitForEventSemaphore;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (pipe2(fWakeUpPipe, O_CLOEXEC) != 0)
+		return errno;
+	// SPDX-SnippetEnd
+
 	fEditLine = el_init("Debugger", stdin, stdout, stderr);
 	if (fEditLine == NULL)
 		return B_ERROR;
@@ -154,6 +187,11 @@ CliContext::Init(::Team* team, UserInterfaceListener* listener)
 	el_set(fEditLine, EL_HIST, &history, fHistory);
 	el_set(fEditLine, EL_EDITOR, "emacs");
 	el_set(fEditLine, EL_PROMPT, &_GetPrompt);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	el_set(fEditLine, EL_GETCFN, &_ReadCharacter);
+	// SPDX-SnippetEnd
 
 	fNodeManager = new(std::nothrow) ValueNodeManager();
 	if (fNodeManager == NULL)
@@ -233,7 +271,13 @@ CliContext::Terminating()
 	BMessage message(MSG_QUIT);
 	PostMessage(&message);
 
-	// TODO: Signal the input loop, should it be in PromptUser()!
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wake up the input loop, should it be in PromptUser().
+	if (fWakeUpPipe[1] >= 0)
+		write(fWakeUpPipe[1], "", 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -666,6 +710,61 @@ CliContext::_GetPrompt(EditLine* editLine)
 {
 	return sCurrentContext != NULL ? sCurrentContext->fPrompt : NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the next character for the line editor. Returns 0, the end of the
+	input, once the debugger is about to quit.
+*/
+/*static*/ int
+CliContext::_ReadCharacter(EditLine* editLine, wchar_t* _character)
+{
+	mbstate_t state;
+	memset(&state, 0, sizeof(state));
+
+	while (sCurrentContext != NULL && !sCurrentContext->fTerminating) {
+		struct pollfd fds[2];
+		fds[0].fd = STDIN_FILENO;
+		fds[0].events = POLLIN;
+		fds[0].revents = 0;
+		fds[1].fd = sCurrentContext->fWakeUpPipe[0];
+		fds[1].events = POLLIN;
+		fds[1].revents = 0;
+
+		if (poll(fds, 2, -1) < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+
+		if (fds[1].revents != 0)
+			return 0;
+		if (fds[0].revents == 0)
+			continue;
+
+		char byte;
+		ssize_t bytesRead = read(STDIN_FILENO, &byte, 1);
+		if (bytesRead < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if (bytesRead == 0)
+			return 0;
+
+		size_t length = mbrtowc(_character, &byte, 1, &state);
+		if (length == (size_t)-1) {
+			// not a valid character, go on with the next one
+			memset(&state, 0, sizeof(state));
+		} else if (length != (size_t)-2)
+			return 1;
+	}
+
+	return 0;
+}
+// SPDX-SnippetEnd
 
 
 void
