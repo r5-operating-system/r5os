@@ -840,6 +840,10 @@ def install_rtsx() -> None:
         "src/add-ons/kernel/bus_managers/mmc/mmc_bus.h",
         # mmc_disk: the last block of a trim, no I/O after its node is removed
         "src/add-ons/kernel/drivers/disk/mmc/mmc_disk.cpp",
+        # sdhci: a card that does not answer, errors during a transfer, and a
+        # quiet log (#3542, #3730)
+        "src/add-ons/kernel/busses/mmc/sdhci.cpp",
+        "src/add-ons/kernel/busses/mmc/sdhci.h",
         "src/add-ons/kernel/busses/mmc/rtsx/Jamfile",
         "src/add-ons/kernel/busses/mmc/rtsx/rtsx.cpp",
         "src/add-ons/kernel/busses/mmc/rtsx/rtsx.h",
