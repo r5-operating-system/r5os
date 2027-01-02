@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Disks - pulling out a stick while it is written is safe (#3168)
+
+**Problem.** Pulling out a card or a stick with FAT while a file was being written could stop the computer with "node wasn't used!". The kernel had already given up the data that could not be written. FAT then tried to write it once more, for a file that no longer existed. Haiku ticket 18531 is a panic of this kind, with a USB card reader.
+
+**What changed.** Once the kernel gives up the data, a later attempt to write it fails at once.
+
+**Limits.** What was not written yet is lost, as it always is when you pull out a disk too early.
+
+**Tested.** Built and run in QEMU (AMD64). Before this change, pulling out an SD card while a 40 MB file was copied to it gave the panic. With it, four times in a row: the copy ends, and the next card shows up. A USB stick that is unplugged during a copy gives no panic either.
+
 ## 2027-01-02 - Tracker - pictures on a USB stick show their thumbnail (#2965)
 
 **Problem.** Files on a disk that keeps no file types, such as a FAT or NTFS stick, all showed as "Generic file". Pictures had no thumbnail. On FAT, each file with a long name was even shown as an application. This is Haiku ticket 18025.
