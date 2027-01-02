@@ -4169,11 +4169,24 @@ dosfs_readdir(fs_volume* volume, fs_vnode* vnode, void* cookie, struct dirent* b
 
 			dirBuf->d_dev = volume->id;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// dos2unixfn() can change the name it is given, and this one can be in
+			// the block cache. A first byte of 0xe5 there means a deleted file.
+			u_char shortName[sizeof(fatEntry->deName)];
+			memcpy(shortName, fatEntry->deName, sizeof(shortName));
+			// SPDX-SnippetEnd
+
 			// Is this direntry associated with a chain of previous winentries?
 			if (chkSum != winChksum(fatEntry->deName)) {
 				// no, just read the short file name from this direntry
-				dos2unixfn(fatEntry->deName, reinterpret_cast<u_char*>(dirBuf->d_name),
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				dos2unixfn(shortName, reinterpret_cast<u_char*>(dirBuf->d_name),
 					fatEntry->deLowerCase, fatVolume);
+				// SPDX-SnippetEnd
 				dirBuf->d_reclen = GENERIC_DIRSIZ(dirBuf);
 				mbnambuf_init(&longName);
 			} else {
@@ -4183,8 +4196,8 @@ dosfs_readdir(fs_volume* volume, fs_vnode* vnode, void* cookie, struct dirent* b
 				// SPDX-License-Identifier: MIT
 				if (mbnambuf_flush(&longName, dirBuf) == NULL) {
 					// It takes more bytes in UTF-8 than a name can have here. The
-					// file also has a short name, and can be opened with that.
-					dos2unixfn(fatEntry->deName, reinterpret_cast<u_char*>(dirBuf->d_name),
+					// file also has a short name.
+					dos2unixfn(shortName, reinterpret_cast<u_char*>(dirBuf->d_name),
 						fatEntry->deLowerCase, fatVolume);
 					dirBuf->d_reclen = GENERIC_DIRSIZ(dirBuf);
 				}
