@@ -334,6 +334,11 @@ private:
 			void				InvalidateCachedPositions();
 			bool				FindVisibleRect(BRow* row, BRect* _rect);
 			bool				RemoveRowFromSelectionOnly(BRow* row);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_ForgetRow(BRow* row);
+			// SPDX-SnippetEnd
 
 			BList*				fColumns;
 			BList*				fSortColumns;
@@ -3323,6 +3328,11 @@ OutlineView::OutlineView(BRect rect, BList* visibleColumns, BList* sortColumns,
 	FixScrollBar(true);
 	fSelectionListDummyHead.fNextSelected = &fSelectionListDummyHead;
 	fSelectionListDummyHead.fPrevSelected = &fSelectionListDummyHead;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fTargetRow = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -3341,6 +3351,17 @@ OutlineView::Clear()
 {
 	DeselectAll();
 		// Make sure selection list doesn't point to deleted rows!
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same goes for the row with the focus and the rows of the mouse.
+	for (int32 i = fRows.CountItems() - 1; i >= 0; i--)
+		_ForgetRow(fRows.ItemAt(i));
+	fFocusRow = NULL;
+	fCurrentColumn = NULL;
+	fCurrentRow = NULL;
+	fCurrentField = NULL;
+	// SPDX-SnippetEnd
 	RecursiveDeleteRows(&fRows, false);
 	fItemsHeight = 0.0;
 	FixScrollBar(true);
@@ -4096,8 +4117,13 @@ OutlineView::MouseMoved(BPoint position, uint32 /*transit*/,
 					|| abs((int)(position.y - fClickPoint.y))
 						> kRowDragSensitivity) {
 					fCurrentState = DRAGGING_ROWS;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// The row may be gone since the click.
 					fMasterView->InitiateDrag(fClickPoint,
-						fTargetRow->fNextSelected != 0);
+						fTargetRow != NULL && fTargetRow->fNextSelected != 0);
+					// SPDX-SnippetEnd
 				}
 				break;
 
@@ -4456,6 +4482,42 @@ OutlineView::RemoveRowFromSelectionOnly(BRow* row)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Lets go of a row that leaves the list, and of every row below it. The
+	caller takes care of the focus row.
+	\return \c true, if one of them was selected.
+*/
+bool
+OutlineView::_ForgetRow(BRow* row)
+{
+	bool wasSelected = RemoveRowFromSelectionOnly(row);
+
+	if (fRollOverRow == row)
+		fRollOverRow = NULL;
+	if (fLastSelectedItem == row)
+		fLastSelectedItem = NULL;
+	if (fFirstSelectedItem == row)
+		fFirstSelectedItem = NULL;
+	if (fTargetRow == row) {
+		fTargetRow = NULL;
+		if (fCurrentState == LATCH_CLICKED)
+			fCurrentState = INACTIVE;
+	}
+
+	if (row->fChildList != NULL) {
+		for (int32 i = row->fChildList->CountItems() - 1; i >= 0; i--) {
+			if (_ForgetRow(row->fChildList->ItemAt(i)))
+				wasSelected = true;
+		}
+	}
+
+	return wasSelected;
+}
+// SPDX-SnippetEnd
+
+
 void
 OutlineView::RemoveRow(BRow* row)
 {
@@ -4525,8 +4587,12 @@ OutlineView::RemoveRow(BRow* row)
 	}
 
 	// Remove this from the selection if necessary
-	if (RemoveRowFromSelectionOnly(row))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_ForgetRow(row))
 		fMasterView->SelectionChanged();
+	// SPDX-SnippetEnd
 
 	fCurrentColumn = 0;
 	fCurrentRow = 0;
@@ -4665,8 +4731,12 @@ OutlineView::RemoveRows(BList* rows)
 	bool anyRowRemovedFromSelection = false;
 	for (int32 i = 0; i < countRows; i++) {
 		BRow* row = static_cast<BRow*>(rows->ItemAt(i));
-		if (RemoveRowFromSelectionOnly(row))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (_ForgetRow(row))
 			anyRowRemovedFromSelection = true;
+		// SPDX-SnippetEnd
 	}
 
 	if (anyRowRemovedFromSelection)

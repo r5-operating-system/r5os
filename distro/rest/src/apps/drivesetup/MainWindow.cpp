@@ -121,12 +121,12 @@ public:
 		fDiskCount = 0;
 		fSpaceIDMap.Clear();
 		// start with an empty list
-		int32 rows = fPartitionList->CountRows();
-		for (int32 i = rows - 1; i >= 0; i--) {
-			BRow* row = fPartitionList->RowAt(i);
-			fPartitionList->RemoveRow(row);
-			delete row;
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// with the partitions below the disks, and the selection
+		fPartitionList->Clear();
+		// SPDX-SnippetEnd
 	}
 
 	virtual bool Visit(BDiskDevice* device)
