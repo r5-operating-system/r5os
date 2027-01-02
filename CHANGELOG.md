@@ -259,7 +259,7 @@ While testing I found a second fault: `reset` made room for 8 tab stops instead 
 
 **Tested.** In QEMU: a sound font without a file type, next to a text file, in `~/config/non-packaged/data/synth`. MidiPlayer plays with it.
 
-## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#3085)
+## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#219)
 
 **Problem.** Event sounds and games use the Game Kit. Deleting a sound that played, or had just ended, took away what its thread was still using. A file that could not be opened crashed the program that asked for its volume.
 
