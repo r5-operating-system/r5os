@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - tabs keep their address without a network (#2818)
+
+**Problem.** WebPositive opens the tabs of last time. Without a network every tab was called "New tab" and had no address, and after closing WebPositive the pages were lost.
+
+**What changed.**
+
+- A tab that cannot load shows the address it was asked for.
+- That address is saved, so the page is there again the next time.
+
+**Limits.** Each tab still shows its own error window.
+
+**Tested.** In QEMU with a small web server and four tabs: WebPositive started without the server, closed, and started again with it. The addresses were there, and the four pages came back.
+
 ## 2027-01-02 - ext4 - open volumes with spread descriptors (#5856)
 
 **Problem.** Linux can spread the group descriptors of an ext4 volume over the disk (`meta_bg`), which it does for very large volumes. R5 looked for them in one place.
