@@ -103,7 +103,7 @@ The owner uses R5 on the 5625U as the daily system for a week without going back
 3. R5's own package repository and the Software update page, with "Go back to before <date>" *(Near term 9, steps 1 and 2)*.
 4. The installer next to Windows and the boot menu *(Near term 9, steps 4 and 5)*.
 5. A browser for ordinary sites. Owner's choice: Aomi on a tracked Servo version as the default, or WebPositive stays the default until Aomi passes a list of sites *(Near term 4)*.
-6. **R5 Doctor, first version:** a crash leaves a report in one place (the program, the stack, the syslog lines around it), and a Settings page or program shows the reports and can save them for an issue. No sending over the network without the person's choice.
+6. **Problem Reports** (was "R5 Doctor"; design: `docs/design/problem-reports-mockup/README.md`)**, first version:** a crash leaves a report in one place (the program, the stack, the syslog lines around it), and a Settings page or program shows the reports and can save them for an issue. No sending over the network without the person's choice.
 
 ### Phase 2: safe enough to trust
 
@@ -165,7 +165,7 @@ Do not start these during an unrelated bugfix.
 | **R5 Connect** | Device discovery (AirPrint, AirPlay, later SMB and printers) | Started: Network > Discovery lists printers, AirPlay speakers and other computers; SMB shares mount from Tracker. No product yet |
 | **Appsolutely** (was "R5 Store") | A real app store for HaikuPorts and R5 apps | In the image: Near term item 10, [#4576](https://github.com/r5-operating-system/r5os/issues/4576) |
 | **R5 SafeUpdate** | Validated updates and recovery *before* disruptive changes | Built: the update service, the Software update page and "Go back to before <date>", Near term item 9. The channel for everyone is not published yet |
-| **R5 Doctor** | Logs, crashes, drivers, common failures | Planned as "Toward daily use", phase 1, step 6 (crash reports first). Not started |
+| **Problem Reports** (was "R5 Doctor") | Logs, crashes, drivers, common failures | Planned as "Toward daily use", phase 1, step 6 (crash reports first). Not started |
 | **AI Kit** | Local AI for search, writing, dictation and summaries; off by default | Planned as "Toward daily use", phase 4. Not started |
 
 ## Graphics and media
