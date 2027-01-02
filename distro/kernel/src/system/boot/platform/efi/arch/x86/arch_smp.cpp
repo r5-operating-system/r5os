@@ -143,6 +143,24 @@ apic_local_id()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+report_skipped_cpu(uint32 apicID, const char* reason)
+{
+	// the firmware may list a processor twice
+	for (uint32 i = 0; i < gKernelArgs.num_cpus; i++) {
+		if (gKernelArgs.arch_args.cpu_apic_id[i] == apicID)
+			return;
+	}
+
+	dprintf("smp: the processor with APIC id %" B_PRIu32 " is not used: %s\n",
+		apicID, reason);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 acpi_do_smp_config(void)
 {
@@ -181,8 +199,15 @@ acpi_do_smp_config(void)
 			case ACPI_MADT_LOCAL_APIC:
 			{
 				if (gKernelArgs.num_cpus == SMP_MAX_CPUS) {
-					TRACE("smp: already reached maximum CPUs (%d)\n",
-						SMP_MAX_CPUS);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					acpi_local_apic* skipped = (acpi_local_apic*)apic;
+					if ((skipped->flags & ACPI_LOCAL_APIC_ENABLED) != 0) {
+						report_skipped_cpu(skipped->apic_id,
+							"R5 uses 64 processors at most");
+					}
+					// SPDX-SnippetEnd
 					break;
 				}
 
@@ -221,7 +246,15 @@ acpi_do_smp_config(void)
 			case ACPI_MADT_PROCESSOR_LOCAL_X2_APIC:
 			{
 				if (!sX2APIC) {
-					TRACE("smp: found local x2APIC, but x2APIC is disabled\n");
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					acpi_local_x2_apic* skipped = (acpi_local_x2_apic*)apic;
+					if ((skipped->flags & ACPI_LOCAL_APIC_ENABLED) != 0) {
+						report_skipped_cpu(skipped->x2apic_id,
+							"the firmware left x2APIC off");
+					}
+					// SPDX-SnippetEnd
 					break;
 				}
 
@@ -245,6 +278,16 @@ acpi_do_smp_config(void)
 					TRACE("smp: found local x2APIC, but this APIC was already found\n");
 					break;
 				}
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (gKernelArgs.num_cpus == SMP_MAX_CPUS) {
+					report_skipped_cpu(x2Apic->x2apic_id,
+						"R5 uses 64 processors at most");
+					break;
+				}
+				// SPDX-SnippetEnd
 
 				gKernelArgs.arch_args.cpu_apic_id[gKernelArgs.num_cpus]
 					= x2Apic->x2apic_id;
