@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Boot - the log names processors that are not used (#80)
+
+**Problem.** R5 uses 64 processors at most. When a computer has more, the boot loader left the rest out without a word. With x2APIC on, the loader for UEFI didn't stop at 64 at all, and wrote past the end of its table.
+
+**What changed.**
+
+- The log has a line for each processor that is not used, with its number and the reason.
+- The UEFI loader stops at 64 with x2APIC too.
+
+**Limits.** Entries that the firmware marks as switched off get no line in the UEFI loader: there can be hundreds of them. I did not test a computer whose firmware has x2APIC on already, so the repaired limit is read and compiled only.
+
+**Tested.** In QEMU with 80 processors, once with BIOS and once with UEFI: 16 lines, for the numbers 64 to 79, and R5 starts with 64. With 4 processors there is no such line.
+
 ## 2027-01-02 - WebPositive - no extra windows with only the start page (#3700)
 
 **Problem.** WebPositive opens the windows of last time again, also those where you never left the start page.
