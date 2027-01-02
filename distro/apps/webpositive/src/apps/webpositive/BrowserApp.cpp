@@ -71,6 +71,24 @@ const char* kApplicationName = B_TRANSLATE_SYSTEM_NAME("WebPositive");
 static const uint32 PRELOAD_BROWSING_HISTORY = 'plbh';
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Whether the saved \a window has only tabs with the start page.
+static bool
+has_only_start_page(const BMessage& window, const BString& startPage)
+{
+	BString url;
+	int32 i = 0;
+	for (; window.FindString("tab", i, &url) == B_OK; i++) {
+		if (url.Length() > 0 && url != startPage)
+			return false;
+	}
+	return i > 0;
+}
+// SPDX-SnippetEnd
+
+
 BrowserApp::BrowserApp()
 	:
 	BApplication(kApplicationSignature),
@@ -274,8 +292,30 @@ BrowserApp::ReadyToRun()
 		} else {
 			// otherwise, restore previous session
 			BMessage archivedWindow;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A window with only the start page comes back when there is no
+			// other one.
+			BString startPage = fSettings->GetValue(kSettingsKeyStartPageURL,
+				kDefaultStartPageURL);
+			bool hasOtherWindow = false;
+			for (int32 i = 0; fSession->FindMessage("window", i,
+					&archivedWindow) == B_OK; i++) {
+				if (!has_only_start_page(archivedWindow, startPage))
+					hasOtherWindow = true;
+			}
+			// SPDX-SnippetEnd
 			for (int i = 0; fSession->FindMessage("window", i, &archivedWindow)
 				== B_OK; i++) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (hasOtherWindow
+					&& has_only_start_page(archivedWindow, startPage)) {
+					continue;
+				}
+				// SPDX-SnippetEnd
 				BRect frame = archivedWindow.FindRect("window frame");
 				uint32 workspaces = B_CURRENT_WORKSPACE;
 				archivedWindow.FindUInt32("window workspaces", 0, &workspaces);
