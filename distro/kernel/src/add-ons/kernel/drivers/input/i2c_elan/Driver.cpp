@@ -312,6 +312,16 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 		(void **)&i2c_cookie);
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint64 acpiHandle;
+	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
+			&acpiHandle, false) == B_OK) {
+		device->acpiHandle = (acpi_handle)acpiHandle;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
 	// SPDX-License-Identifier: MIT
 	// The input ready line is optional: without it, the driver reads the
@@ -344,15 +354,6 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 		}
 	}
 			// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	uint64 acpiHandle;
-	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
-			&acpiHandle, false) == B_OK) {
-		device->acpiHandle = (acpi_handle)acpiHandle;
-	}
-	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);

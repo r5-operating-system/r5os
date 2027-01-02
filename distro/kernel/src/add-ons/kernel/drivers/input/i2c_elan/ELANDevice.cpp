@@ -819,8 +819,8 @@ ELANDevice::_EmulateButtons(touchpad_movement* movement, int count)
 	}
 
 	return true;
-		// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 void

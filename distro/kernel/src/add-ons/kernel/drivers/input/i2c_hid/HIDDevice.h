@@ -115,12 +115,12 @@ private:
 									status_t status, void *data,
 									size_t actualLength);
 #endif
-			status_t			_Reset(int32 attempts);
-			status_t			_PauseAfterBadRead(bigtime_t longest);
 			status_t			_SetPower(uint8 power);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			status_t			_Reset(int32 attempts);
+			status_t			_PauseAfterBadRead(bigtime_t longest);
 			status_t			_Probe();
 			status_t			_CheckDescriptor() const;
 			status_t			_PowerOn();
