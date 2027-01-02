@@ -109,3 +109,15 @@ GPUNode::NamedTrue(const char* name)
 	unload_driver_settings(handle);
 	return value;
 }
+
+
+/*static*/ bool
+GPUNode::NamedFalse(const char* name)
+{
+	void* handle = load_driver_settings(Driver());
+	if (handle == NULL)
+		return false;
+	bool value = !get_driver_boolean_parameter(handle, name, true, true);
+	unload_driver_settings(handle);
+	return value;
+}

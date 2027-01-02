@@ -226,7 +226,7 @@ HDRScreen::CanSwitch(const HWInterface* screen, r5_display_hdr_info* _light)
 {
 	r5_display_hdr_info light;
 	const bool can = get_light(screen, light) == B_OK && light.supported
-		&& light.canShow && GPUNode::NamedTrue("gpu_hdr_desktop")
+		&& light.canShow && !GPUNode::NamedFalse("gpu_hdr_desktop")
 		&& !compositor_safe_mode();
 	if (_light != NULL)
 		*_light = light;

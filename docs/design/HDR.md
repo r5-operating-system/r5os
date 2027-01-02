@@ -239,7 +239,7 @@ The accelerant asks for it since H3.
 
 The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a program, so it also ends when app_server hangs. `gpu_hdr_test true` turns it on, in the settings `radeon_hd` for AMD and `intel_extreme` for Intel. It comes once for each time that the settings are written: a mark on the disk before the change keeps a dark picture from coming back at the next start, and the test waits until the start has passed its checks. The README of `gpu-driver` has what it shows and what the log says.
 
-**The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery. For tests, `gpu_hdr_desktop true` in the settings of the graphics driver shows it.
+**The switch is there from H3 on** (owner, 2 Jan 2027; the plan was to wait for H4). HDR itself stays off until somebody turns it on. Until H4 the desktop looks the same as before, and HDR costs battery. `gpu_hdr_desktop false` in the settings of the graphics driver hides the switch.
 
 **H3 as it is written.** It ran on a real computer on 1 January 2027: AMD graphics, the built-in HDR screen at 1920 x 1080 with 10 bits, and a second screen without HDR. HDR stayed on for 40 seconds and after the screens had been off for 5 seconds, came back by itself after a restart, and went off again with the ordinary picture back. The battery, the light and the colours were not measured.
 
@@ -286,7 +286,7 @@ Nothing here needs a decision today.
 | One switch, or one for each screen? | One for each screen |
 | Can a person set how bright ordinary things are? | Yes, a slider for each HDR screen, shown when HDR is on |
 | How does Settings, Display say that a screen has HDR? | A row of its own, the last one in the box: "HDR: Supported". Nothing on a screen without HDR |
-| Where are they in Settings, Display? | One row: "HDR:" with a check box "On", and behind it "Brightness:" with the slider, only while HDR is on. The row takes the place of "HDR: Supported" where the switch is (`gpu_hdr_desktop`, on by default with H4) |
+| Where are they in Settings, Display? | One row: "HDR:" with a check box "On", and behind it "Brightness:" with the slider, only while HDR is on. The row takes the place of "HDR: Supported" where the switch is (there by default; `gpu_hdr_desktop false` hides it) |
 | How does HDR go on? | The check box waits for the lock, and R5 asks to keep the picture, with 12 seconds. The slider is personal and works at once |
 
 ## Not in this plan
