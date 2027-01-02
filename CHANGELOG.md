@@ -13,6 +13,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - the close button of a tab (#3251)
+
+**Problem.** The tab also closed when you clicked a few pixels beside the cross. And after closing the last tab, its cross stayed on the screen, because nothing cleared the strip beside the tabs.
+
+**What changed.**
+
+- The cross reacts where you see it.
+- The strip beside the tabs gets the color of the window.
+
+**Tested.** In QEMU, before and after: a click beside the cross, a click on it, and the strip after closing the last tab.
+
 ## 2027-01-02 - WebPositive - a mail link opens Mail (#3613)
 
 **Problem.** The web engine took a link to `someone@example.com` for the web site example.com and went there.
