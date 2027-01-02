@@ -2428,7 +2428,21 @@ PDFWriter::SetFontFamily(char *family)
 {
 	REPORT(kDebug, fPage, "SetFontFamily family=\"%s\"", family);
 
-	fState->beFont.SetFamilyAndStyle(family, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fState->beFont.SetFamilyAndStyle(family, NULL) == B_OK)
+		return;
+
+	// The family has no style that looks like the last one, such as a family
+	// with only "Bold". Take its first, as app_server does; the style of the
+	// page comes next.
+	font_family name;
+	strlcpy(name, family, sizeof(name));
+	font_style style;
+	if (get_font_style(name, 0, &style) == B_OK)
+		fState->beFont.SetFamilyAndStyle(name, style);
+	// SPDX-SnippetEnd
 }
 
 
