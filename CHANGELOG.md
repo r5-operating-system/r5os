@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - every new account gets its own number (#3177)
+
+**Problem.** A mail account is known by a number, and that number was the time in seconds. Two accounts made in the same second got the same one, and then only one of them was used.
+
+**What changed.** A new account takes the next free number. Accounts you already have keep theirs.
+
+**Tested.** In QEMU with a test program that saves four accounts in one second: each has its own number, also when they are read back. Saving the first one again does not change it.
+
 ## 2027-01-02 - ext4 - open volumes with spread descriptors (#5856)
 
 **Problem.** Linux can spread the group descriptors of an ext4 volume over the disk (`meta_bg`), which it does for very large volumes. R5 looked for them in one place.
