@@ -13,7 +13,7 @@ Application ProblemReports :
 	ReportStore.cpp
 	ReportWindow.cpp
 	SaveReport.cpp
-	: be bnetapi shared tracker libr5ui.so libr5icons.so libr5storage.so
+	: be bnetapi $(TARGET_NETWORK_LIBS) shared tracker libr5ui.so libr5icons.so libr5storage.so
 		localestub [ TargetLibstdc++ ]
 	: ProblemReports.rdef
 ;
