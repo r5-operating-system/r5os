@@ -291,6 +291,23 @@ i2c_elan_register_device(device_node *node)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The ACPI device of the touchpad, NULL without one.
+static acpi_handle
+acpi_handle_of(device_node* parent)
+{
+	uint64 handle;
+	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
+			&handle, false) != B_OK) {
+		return NULL;
+	}
+	return (acpi_handle)handle;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 i2c_elan_init_driver(device_node *node, void **driverCookie)
 {
@@ -310,16 +327,6 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 	parent = sDeviceManager->get_parent_node(node);
 	sDeviceManager->get_driver(parent, (driver_module_info **)&i2c,
 		(void **)&i2c_cookie);
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	uint64 acpiHandle;
-	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
-			&acpiHandle, false) == B_OK) {
-		device->acpiHandle = (acpi_handle)acpiHandle;
-	}
-	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
@@ -354,6 +361,11 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 		}
 	}
 			// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->acpiHandle = acpi_handle_of(parent);
+	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);
