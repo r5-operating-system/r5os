@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The minimum image does not have it.
 
-**Tested.** @@TEST@@
+**Tested.** In QEMU, in the full image, with a recording of the sound card: opening a MIDI file played its notes, and the recorded pitches are those of the file. Not tested on a real computer.
 
 ## 2027-01-02 - R5Book - Alt+SysRq+D opens the kernel debugger (#2904)
 
