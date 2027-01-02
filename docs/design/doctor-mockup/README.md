@@ -15,6 +15,7 @@ Crash reports in one place: the first version of R5 Doctor (`docs/ROADMAP.md`, "
 2. R5 saves a report by itself when an app stops. The person can turn that off, and a report goes away after 30 days. It no longer lands on the Desktop.
 3. Debug and Write core file stay in the crash window, as two small links.
 4. "Report a problem…" opens a new issue for R5 on GitHub in the browser, with the report ready to paste. R5 sends nothing itself.
+5. The text debugger on the whole screen stays. `debug_server` opens it when `app_server`, `input_server` or `registrar` crashes, or when another program crashes while those are gone. R5 tries to save a report first, and then opens the debugger as now. Whether a report can always be saved at that moment has not been looked into.
 
 ## What exists already
 
