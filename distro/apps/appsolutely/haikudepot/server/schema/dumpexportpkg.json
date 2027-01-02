@@ -55,6 +55,23 @@
           },
           "ordering": {
             "type": "integer"
+          },
+          "partLeft": {
+            "type": "integer",
+            "description": "R5: the piece of the screenshot that a card shows, in the screenshot's pixels. Only R5's own data has it."
+          },
+          "partTop": {
+            "type": "integer"
+          },
+          "partWidth": {
+            "type": "integer"
+          },
+          "partHeight": {
+            "type": "integer"
+          },
+          "partWhole": {
+            "type": "boolean",
+            "description": "R5: true shows the piece whole, false fills the place from the piece's top."
           }
         }
       }

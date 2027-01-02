@@ -189,6 +189,16 @@ Added 30 Dec 2026, at the end of `<R5UI.h>`, moved here from Settings so that ev
 
 Users: Settings (Display and Information), Device Manager, Activity Monitor.
 
+## A whole picture in a frame
+
+Added 2 Jan 2027, at the end of `<R5UI.h>`:
+
+| Call | What it does |
+|---|---|
+| `void r5_draw_picture_whole(BView* view, const BBitmap* picture, BRect source, BRect frame)` | Draws the piece `source` of `picture`, in its pixels, whole into `frame`: in its own shape, as large as fits, in the middle. What stays free beside it, or above and under it, continues the colors of the edge of the piece, so the frame is filled without bars. Draws nothing when `source` has no pixel of the picture or `frame` is not valid. The state of the view is put back |
+
+It suits a piece with a quiet edge, such as a game's board with a little of its window round it. A busy edge gives stripes; then fill the frame from the top of the picture, as `BActionCard` does by default. Users: `BActionCard::SetPictureWhole()`, and Appsolutely's list rows.
+
 ## Screen picture
 
 `r5_screen_draw()` draws the frame Settings uses for a screen. Notifications, Desktop and Deskbar, and Display all call it. The caller draws anything that sits on the glass, and any label outside the frame.
@@ -303,6 +313,8 @@ A click on a tag sends the tag message with `int32` `"be:tag"` and string `"be:l
 `Archive()` and `Instantiate()` keep the title, summary, tags, tag color, icon, invoke message (`"r5:invoke"`), and tag message. The archived class name is `BAppearanceKit::BActionCard`.
 
 Added 21 Dec 2026 (Appsolutely round 2, the store's cards): `SetPicture(bitmap)` puts a picture, a screenshot, across the top of the card, inset as in `BChoiceCard`, scaled to the card's width with bilinear filtering and kept in shape; under it come the icon at 32, the title, one line of the summary and the tags. The bitmap is copied; `NULL` takes it away. With a picture the card may be narrower: its minimum size is 180 by 181 at font size 12 (the picture of 128, then the icon, title and one line). `SetFaintTags(true)` draws each tag as a small dot in the tag colour with gray text and no fill, so a label such as "Made for R5" falls back into the card; off draws the filled tags. `Picture()` and `FaintTags()` read them back. Both are archived (`"r5:picture"`, `"r5:faint"`). Changed and added 21 Dec 2026 (Appsolutely round 3, the Store look 1:1): the picture now fills the card's top edge to edge, 128 high at 12 points, drawn as a cover from its top (the mockup's `.app .pic`), with a line under it; its corners follow the card under R5 Modern. `SetPictureArea(true)` keeps that place, in a quiet face, while there is no picture yet, so a row of cards has one height while screenshots load. `SetTitleNote(note)` puts a short gray text at the right end of the title's line (a category's number of apps); the title is cut to leave room. `AddTag(label, dot)` adds a tag with its own dot colour in the faint style (a "Made for R5" gold dot among gray tags); `AddTag(label)` keeps the card's style. `SetHighlighted(true)` now also tints the face with the accent (23 of 255) and draws the title in the accent, as a chosen category. Filled tags and faint dots are round in every theme (owner, 25 Dec 2026). `MinSize()` follows `SetExplicitMinSize()`, as Haiku's views do; without one it stays 280 wide (180 with a picture). The icon given to `SetIcon()` is copied into a plain bitmap; before 21 Dec 2026 each copy was a bitmap that accepts views, which gave every card an offscreen window and its thread (`BPageHeader` likewise).
+
+Added 2 Jan 2027 (Appsolutely): `SetPictureWhole(true)` shows the whole picture of `SetPicture()` in its place, drawn by `r5_draw_picture_whole()` ("A whole picture in a frame"), instead of filling the place from the picture's top. Off by default. `PictureWhole()` reads it back. It is archived (`"r5:picture_whole"`).
 
 ```cpp
 #include <ActionCard.h>

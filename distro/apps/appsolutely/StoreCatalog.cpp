@@ -8,6 +8,7 @@
 
 #include "StoreViews.h"
 
+#include <ActionCard.h>
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <Directory.h>
@@ -692,6 +693,59 @@ StoreCatalog::Thumbnail(const PackageInfoRef& package, int32 index)
 	ScreenshotCoordinate coordinate(full.Code(), full.Width() / 2, full.Height() / 2);
 	coordinate.SetDataServer(full.DataServer());
 	return coordinate;
+}
+
+
+/*static*/ BRect
+StoreCatalog::PicturePart(const PackageInfoRef& package, int32 index, const BBitmap* picture,
+	float margin, bool* _whole)
+{
+	*_whole = false;
+	if (picture == NULL)
+		return BRect();
+	BRect bounds = picture->Bounds();
+	PackageScreenshotInfoRef screenshots;
+	if (package.IsSet())
+		screenshots = package->ScreenshotInfo();
+	if (!screenshots.IsSet() || index < 0 || index >= screenshots->Count())
+		return bounds;
+	ScreenshotInfoRef info = screenshots->ScreenshotAtIndex(index);
+	if (!info.IsSet() || !info->Part().IsValid() || info->Width() <= 0 || info->Height() <= 0)
+		return bounds;
+
+	BRect part = info->Part();
+	if (info->PartWhole())
+		part.InsetBy(-margin, -margin);
+	// a server may send the picture at another size than it lists
+	float scaleX = (bounds.Width() + 1) / info->Width();
+	float scaleY = (bounds.Height() + 1) / info->Height();
+	part.left = floorf(part.left * scaleX);
+	part.top = floorf(part.top * scaleY);
+	part.right = ceilf((part.right + 1) * scaleX) - 1;
+	part.bottom = ceilf((part.bottom + 1) * scaleY) - 1;
+	part = part & bounds;
+	if (!part.IsValid())
+		return bounds;
+	*_whole = info->PartWhole();
+	return part;
+}
+
+
+void
+StoreCatalog::SetCardPicture(BAppearanceKit::BActionCard* card,
+	const PackageInfoRef& package) const
+{
+	const BBitmap* picture = Picture(Screenshot(package, 0));
+	bool whole = false;
+	BRect part = PicturePart(package, 0, picture, kPicturePartMargin, &whole);
+	card->SetPictureWhole(whole);
+	if (picture == NULL || part == picture->Bounds()) {
+		card->SetPicture(picture);
+		return;
+	}
+	BBitmap* piece = store_copy_part(picture, part);
+	card->SetPicture(piece != NULL ? piece : picture);
+	delete piece;
 }
 
 

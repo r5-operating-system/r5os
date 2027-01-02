@@ -16,6 +16,11 @@ ScreenshotInfo::ScreenshotInfo()
 	fHeight(),
 	fDataSize()
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fPartWhole = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -27,6 +32,11 @@ ScreenshotInfo::ScreenshotInfo(const BString& code,
 	fHeight(height),
 	fDataSize(dataSize)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fPartWhole = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -41,6 +51,8 @@ ScreenshotInfo::ScreenshotInfo(const ScreenshotInfo& other)
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fDataServer = other.fDataServer;
+	fPart = other.fPart;
+	fPartWhole = other.fPartWhole;
 // SPDX-SnippetEnd
 }
 
@@ -56,6 +68,8 @@ ScreenshotInfo::operator=(const ScreenshotInfo& other)
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fDataServer = other.fDataServer;
+	fPart = other.fPart;
+	fPartWhole = other.fPartWhole;
 // SPDX-SnippetEnd
 	return *this;
 }
@@ -71,7 +85,9 @@ ScreenshotInfo::operator==(const ScreenshotInfo& other) const
 		&& fWidth == other.fWidth
 		&& fHeight == other.fHeight
 		&& fDataSize == other.fDataSize
-		&& fDataServer == other.fDataServer;
+		&& fDataServer == other.fDataServer
+		&& fPart == other.fPart
+		&& fPartWhole == other.fPartWhole;
 // SPDX-SnippetEnd
 }
 

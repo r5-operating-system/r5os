@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Appsolutely - pictures without a tab, and a banner in the colours of the app
+
+**Problem.** The store was to show only what a program draws (L10, 20 Dec 2026), but 27 of the 30 pictures of R5's own apps had a tab, and most also a piece of the desktop. A card showed the top of the window: for a game that was the score and an empty strip of its board.
+
+**What changed.**
+
+- The 27 pictures are cut to the content of the window. TowerUp's picture also lost the window that lay over the game. Godot's two pictures and that of ClipUp had no tab and are the same files.
+- `apps.json` names the piece that a card shows ("card"). A game shows its whole board, and the colours of its window go on beside it. The cards on Discover, "More like this", search and the categories show the same piece. The app's page shows the whole content.
+- The banner has a blurred and turned piece of the app as its background, and the piece itself on it with a soft shadow. Coloured parts count more than white and gray, so a pale program gets colours too. It is made on the processor, in about 5 ms for each app on the build computer.
+- `libr5ui.so`: new `r5_draw_picture_whole()` and `BActionCard::SetPictureWhole()`.
+- `appsolutely-pages.py` named a picture online after its place in the list and not after its file. A changed picture kept its name, and a store that had the old one went on showing that. It now takes the name of the file.
+
+**Limits.** Apps of HaikuPorts keep their own pictures, also those with a tab, and fill the card from the top; their banner does get the background. An almost white program with only a little colour, such as Mr. Peeps, keeps an almost white banner. In the dark look the pictures stay light, because they were made in the light look. The pictures online change only after the owner's yes; the cards and the banner need a new version of R5.
+
+**Tested.** The changed files and the classes made from the JSON schema compile with R5's compiler, without warnings. `StoreBackdrop.cpp` ran on the build computer with the pictures of six apps, two of them also in the dark look, with the address and undefined behaviour checks on. The result looks like the mockup. `appsolutely-pages.py` builds the data, with stand-ins for the packages and icons. None of this has run in R5 yet. That the store of today skips the new fields was only read in the code.
+
 ## 2027-01-02 - app_server - a hanging program no longer delays the others (#4009)
 
 **Problem.** app_server collects some messages for programs and sends them a moment later, for example when the colors of the system change. One program that hangs could hold up these messages for all the others, and some came too late or not at all. This is Haiku ticket 20406.

@@ -61,6 +61,7 @@ struct BActionCard::Data {
 	BBitmap*	picture;
 	bool		faintTags;
 	bool		pictureArea;
+	bool		pictureWhole;
 	BString		titleNote;
 	std::vector<rgb_color>
 				tagDots;
@@ -70,7 +71,8 @@ struct BActionCard::Data {
 		:
 		picture(NULL),
 		faintTags(false),
-		pictureArea(false)
+		pictureArea(false),
+		pictureWhole(false)
 	{
 	}
 
@@ -185,6 +187,7 @@ BActionCard::BActionCard(BMessage* archive)
 			if (archive->FindMessage("r5:picture", &picture) == B_OK)
 				fData->picture = dynamic_cast<BBitmap*>(BBitmap::Instantiate(&picture));
 			fData->faintTags = archive->GetBool("r5:faint", false);
+			fData->pictureWhole = archive->GetBool("r5:picture_whole", false);
 		}
 	}
 }
@@ -242,6 +245,8 @@ BActionCard::Archive(BMessage* archive, bool deep) const
 	}
 	if (status == B_OK && fData != NULL && fData->faintTags)
 		status = archive->AddBool("r5:faint", true);
+	if (status == B_OK && fData != NULL && fData->pictureWhole)
+		status = archive->AddBool("r5:picture_whole", true);
 	return status;
 }
 
@@ -328,7 +333,9 @@ BActionCard::Draw(BRect updateRect)
 		// a quiet face while the picture loads
 		SetHighColor(mix_color(base, ui_color(B_STATUS_BAR_COLOR), 45));
 		FillRect(frame);
-		if (picture != NULL) {
+		if (picture != NULL && fData->pictureWhole)
+			r5_draw_picture_whole(this, picture, picture->Bounds(), frame);
+		else if (picture != NULL) {
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 			DrawBitmap(picture, cover_source(picture, frame), frame,
@@ -734,6 +741,23 @@ const BBitmap*
 BActionCard::Picture() const
 {
 	return fData != NULL ? fData->picture : NULL;
+}
+
+
+void
+BActionCard::SetPictureWhole(bool whole)
+{
+	if (fData == NULL || fData->pictureWhole == whole)
+		return;
+	fData->pictureWhole = whole;
+	Invalidate();
+}
+
+
+bool
+BActionCard::PictureWhole() const
+{
+	return fData != NULL && fData->pictureWhole;
 }
 
 

@@ -315,4 +315,13 @@ status_t r5_graphics_card_name(BString* _name);
 status_t r5_graphics_driver_name(const char* maker, const char* driver,
 	BString* _name);
 
+// Added 2 Jan 2027 (Appsolutely). Draws the piece `source` of `picture`, in
+// its pixels, whole into `frame`: in its own shape, as large as fits, in the
+// middle. What stays free at the sides, or above and under it, continues the
+// colors of the edge of the piece, so the frame is filled. Nothing is drawn
+// when `source` has no pixel of the picture or `frame` is not valid. The state
+// of the view is put back.
+void r5_draw_picture_whole(BView* view, const BBitmap* picture, BRect source,
+	BRect frame);
+
 #endif

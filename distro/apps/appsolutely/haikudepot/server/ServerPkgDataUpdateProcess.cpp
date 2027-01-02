@@ -295,6 +295,18 @@ PackageFillingPkgListener::_CreateScreenshot(DumpExportPkgScreenshot* screenshot
 		static_cast<int32>(screenshot->Width()), static_cast<int32>(screenshot->Height()),
 		static_cast<int32>(screenshot->Length()));
 	info->SetDataServer(fDepot->DataServer());
+	// Numbers from the network: only a piece that lies in the picture counts.
+	// A field the server left out has no value to read.
+	int64 left = screenshot->IsSetPartLeft() ? screenshot->PartLeft() : 0;
+	int64 top = screenshot->IsSetPartTop() ? screenshot->PartTop() : 0;
+	int64 width = screenshot->IsSetPartWidth() ? screenshot->PartWidth() : 0;
+	int64 height = screenshot->IsSetPartHeight() ? screenshot->PartHeight() : 0;
+	if (left >= 0 && top >= 0 && width > 0 && height > 0
+		&& width <= info->Width() && left <= info->Width() - width
+		&& height <= info->Height() && top <= info->Height() - height) {
+		info->SetPart(BRect(left, top, left + width - 1, top + height - 1),
+			screenshot->IsSetPartWhole() && screenshot->PartWhole());
+	}
 	return ScreenshotInfoRef(info, true);
 }
 // SPDX-SnippetEnd
