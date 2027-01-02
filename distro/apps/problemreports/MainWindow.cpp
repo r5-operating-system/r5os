@@ -224,20 +224,6 @@ MainWindow::MainWindow()
 	}
 	MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 
-	// A new report shows while the window is open.
-	BString folder;
-	node_ref node;
-	if (person_report_folder(folder) == B_OK
-		&& BNode(folder.String()).GetNodeRef(&node) == B_OK) {
-		watch_node(&node, B_WATCH_DIRECTORY, this);
-	}
-	BPath system;
-	if (find_directory(B_SYSTEM_VAR_DIRECTORY, &system) == B_OK
-		&& system.Append("problem-reports") == B_OK
-		&& BNode(system.Path()).GetNodeRef(&node) == B_OK) {
-		watch_node(&node, B_WATCH_DIRECTORY, this);
-	}
-
 	_Reload();
 	fList->MakeFocus(true);
 }
@@ -260,7 +246,7 @@ MainWindow::MessageReceived(BMessage* message)
 
 		case kMsgShow:
 			if (const ReportGroup* group = _Selected()) {
-				BMessage open(B_REFS_RECEIVED);
+				BMessage open(kMsgOpenReport);
 				open.AddString("report", group->Newest().path);
 				open.AddRect("parent", Frame());
 				be_app->PostMessage(&open);
@@ -338,13 +324,37 @@ MainWindow::QuitRequested()
 {
 	fStore.SetWindowFrame(Frame());
 	be_app->PostMessage(B_QUIT_REQUESTED);
-	return false;
+	return true;
+}
+
+
+// A new report shows while the window is open. debug_server makes its folder
+// with the first report in it, so the folder above is watched until then.
+void
+MainWindow::_WatchFolders()
+{
+	BString folder;
+	node_ref node;
+	if (person_report_folder(folder) == B_OK
+		&& BNode(folder.String()).GetNodeRef(&node) == B_OK) {
+		watch_node(&node, B_WATCH_DIRECTORY, this);
+	}
+	BPath system;
+	if (find_directory(B_SYSTEM_VAR_DIRECTORY, &system) != B_OK)
+		return;
+	const BString parent(system.Path());
+	system.Append("problem-reports");
+	if (BNode(system.Path()).GetNodeRef(&node) == B_OK
+		|| BNode(parent.String()).GetNodeRef(&node) == B_OK) {
+		watch_node(&node, B_WATCH_DIRECTORY, this);
+	}
 }
 
 
 void
 MainWindow::_Reload()
 {
+	_WatchFolders();
 	BString selected;
 	const int32 index = fList->CurrentSelection();
 	if (const ReportGroup* group = _Selected())

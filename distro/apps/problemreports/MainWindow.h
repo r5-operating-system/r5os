@@ -33,6 +33,7 @@ public:
 	virtual	bool				QuitRequested();
 
 private:
+			void				_WatchFolders();
 			void				_Reload();
 			void				_ShowSelected();
 			const ReportGroup*	_Selected() const;

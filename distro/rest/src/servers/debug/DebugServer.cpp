@@ -288,9 +288,9 @@ r5_owner_desktop(uid_t ownerUid, BPath& _path)
 // SPDX-License-Identifier: MIT
 // Reports (docs/design/problem-reports-mockup/README.md). Problem Reports
 // writes the long one, as the person whose program stopped. debug_server
-// itself writes a short one about a program of the system, and also when
-// app_server, input_server or registrar is gone: nothing can be started on
-// the desktop then, and the text debugger comes next.
+// itself writes a short one about a program of the system, before the text
+// debugger comes for app_server, input_server or registrar: nothing can be
+// started on the desktop then.
 static const bigtime_t kReportTimeout = 90 * 1000000LL;
 static const bigtime_t kShortReportTimeout = 3 * 1000000LL;
 
@@ -1337,8 +1337,9 @@ TeamDebugHandler::_HandleMessage(DebugMessage *message)
 	// SPDX-License-Identifier: MIT
 	fReason = buffer;
 	fCrashedThread = thread;
-	if (!_IsReportProgram() && (fTeamInfo.uid == 0 || _IsGUIServer()
-			|| !_AreGUIServersAlive())) {
+	// Everybody here can read the reports of the system, so a program of a
+	// person never gets one.
+	if (!_IsReportProgram() && fTeamInfo.uid == 0) {
 		fSystemReport = r5_save_short_report(fExecutablePath, buffer, fStack);
 	}
 	// SPDX-SnippetEnd

@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <arpa/inet.h>
+
 #ifdef __HAIKU__
 #	include <Directory.h>
 #	include <Entry.h>
@@ -74,6 +76,65 @@ match_ip_address(const char* text)
 	if (strncmp(text, "127.", 4) == 0 || strncmp(text, "0.0.0.0", 7) == 0)
 		return 0;
 	return at - text;
+}
+
+
+// The length of an IPv6 address at "text", or 0. The same two as above say
+// nothing: "::1" and "::".
+static int32
+match_ipv6_address(const char* text)
+{
+	char address[INET6_ADDRSTRLEN];
+	const size_t length = strspn(text, "0123456789abcdefABCDEF:.");
+	struct in6_addr parsed;
+	for (size_t i = length < sizeof(address) ? length : sizeof(address) - 1;
+			i > 3; i--) {
+		// a full stop or a colon can belong to the sentence
+		if (is_word(text[i]))
+			return 0;
+		memcpy(address, text, i);
+		address[i] = '\0';
+		if (inet_pton(AF_INET6, address, &parsed) == 1)
+			return i;
+		if (isxdigit((unsigned char)text[i - 1]))
+			return 0;
+	}
+	return 0;
+}
+
+
+// The length of an e-mail address at "text", or 0.
+static int32
+match_mail_address(const char* text)
+{
+	static const char* const kCharacters = "0123456789abcdefghijklmnopqrstuvwxyz"
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ.-_";
+	const size_t name = strcspn(text, "@ \t\r\n/\\\"'<>()[]{},;:");
+	if (name == 0 || text[name] != '@')
+		return 0;
+	size_t host = strspn(text + name + 1, kCharacters);
+	while (host > 0 && text[name + host] == '.')
+		host--;
+	if (memchr(text + name + 1, '.', host) == NULL)
+		return 0;
+	return name + 1 + host;
+}
+
+
+// The length of the name between the quotes in: mounted "name". The file
+// systems write it in the log, also of a disk that is not here any more.
+static int32
+match_disk(const char* text)
+{
+	static const char* const kMounted = "mounted \"";
+	const size_t length = strlen(kMounted);
+	if (strncmp(text, kMounted, length) != 0)
+		return 0;
+	const size_t name = strcspn(text + length, "\n");
+	const char* end = text + length + name;
+	while (end > text + length && *end != '"')
+		end--;
+	return end > text + length ? end + 1 - text : 0;
 }
 
 
@@ -176,8 +237,13 @@ PrivateNames::Replace(const BString& text, BString& _out,
 			replacement = kFolder;
 		} else if (!is_word(before)) {
 			length = _MatchWord(at, &replacement);
+			if (length == 0 && (length = match_disk(at)) > 0)
+				replacement = "mounted \"[disk]\"";
+			if (length == 0 && (length = match_mail_address(at)) > 0)
+				replacement = "[address]";
 			if (length == 0 && before != ':'
-				&& (length = match_hardware_address(at)) > 0) {
+				&& ((length = match_hardware_address(at)) > 0
+					|| (length = match_ipv6_address(at)) > 0)) {
 				replacement = "[address]";
 			}
 			if (length == 0 && before != '.'
@@ -203,25 +269,29 @@ PrivateNames::Replace(const BString& text, BString& _out,
 }
 
 
-// The length of the folders in front of the last name of a path. A name may
-// have spaces, so the path goes on to the end of the line, a tab or a mark
-// that closes it: rather too much is replaced than a part of a name is left.
+// The length of the folders in front of the last name of a path. A name can
+// have spaces, quotes and brackets in it, so the path goes on to the last
+// slash of the line: rather too much is replaced than a part of a name left.
 int32
 PrivateNames::_MatchFolder(const char* text) const
 {
 	for (size_t i = 0; i < fFolders.size(); i++) {
 		const int32 length = fFolders[i].Length();
-		if (strncmp(text, fFolders[i].String(), length) != 0)
+		if (strncmp(text, fFolders[i].String(), length) != 0) {
+			// the folder itself, without the slash
+			if (strncmp(text, fFolders[i].String(), length - 1) == 0
+				&& !is_word(text[length - 1])
+				&& fFolders[i] != "/boot/home/") {
+				return length - 1;
+			}
 			continue;
-		const int32 end = strcspn(text, "\n\r\t\"'`<>()|");
-		int32 slash = end - 1;
-		while (slash > length && text[slash] != '/')
-			slash--;
-		if (slash <= length) {
-			// A name right in the folder can be that of a person.
-			return end;
 		}
-		return slash;
+		const int32 end = strcspn(text, "\n\r\t");
+		int32 slash = end - 1;
+		while (slash >= length && text[slash] != '/')
+			slash--;
+		// A name right in the folder can be that of a person.
+		return slash < length ? end : slash;
 	}
 	return 0;
 }

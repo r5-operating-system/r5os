@@ -39,9 +39,12 @@ static BBitmap*
 icon_with_bug(const BString& path, float side)
 {
 	BBitmap* icon = NULL;
-	if (path.StartsWith("/boot/system/")
-		&& !path.StartsWith("/boot/system/non-packaged/")) {
-		icon = r5_file_icon_bitmap(path, side);
+	static const char* const kFolders[] = { "/boot/system/apps/",
+		"/boot/system/bin/", "/boot/system/demos/",
+		"/boot/system/preferences/", "/boot/system/servers/" };
+	for (size_t i = 0; i < B_COUNT_OF(kFolders); i++) {
+		if (path.StartsWith(kFolders[i]) && path.FindFirst("/../") < 0)
+			icon = r5_file_icon_bitmap(path, side);
 	}
 	if (icon == NULL)
 		icon = r5_mime_icon_bitmap(B_APP_MIME_TYPE, side);
@@ -134,6 +137,10 @@ CrashWindow::CrashWindow(const crash_info& info)
 	if (again != NULL)
 		buttons->GroupLayout()->AddView(again);
 
+	LinkView* debug = make_link(B_TRANSLATE("Debug"), kActionDebugTeam);
+	LinkView* core = make_link(B_TRANSLATE("Write core file"),
+		kActionWriteCoreFile);
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.AddGroup(B_HORIZONTAL, 20 * unit)
 			.SetInsets(20 * unit, 22 * unit, 20 * unit, 18 * unit)
@@ -146,10 +153,9 @@ CrashWindow::CrashWindow(const crash_info& info)
 				.Add(text)
 				.AddStrut(10 * unit)
 				.AddGroup(B_HORIZONTAL, 5 * unit)
-					.Add(make_link(B_TRANSLATE("Debug"), kActionDebugTeam))
+					.Add(debug)
 					.Add(new BStringView(NULL, "\xC2\xB7"))
-					.Add(make_link(B_TRANSLATE("Write core file"),
-						kActionWriteCoreFile))
+					.Add(core)
 					.AddGlue()
 				.End()
 			.End()
@@ -157,6 +163,8 @@ CrashWindow::CrashWindow(const crash_info& info)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(buttons);
 
+	debug->SetTarget(this);
+	core->SetTarget(this);
 	if (!info.canReport)
 		report->Hide();
 	SetDefaultButton(again != NULL ? again : close);

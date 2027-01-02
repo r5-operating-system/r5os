@@ -11,6 +11,11 @@
 struct Report;
 
 
+// To the application: "report", the path of a report to show, and "parent",
+// the frame of the window that asks.
+static const uint32 kMsgOpenReport = 'oprp';
+
+
 // Puts the report on the clipboard and opens a new issue for R5 on GitHub,
 // where the person pastes it. Nothing is sent from here.
 void	report_a_problem(const Report& report, const BString& text);

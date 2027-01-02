@@ -144,7 +144,7 @@ public:
 	virtual void MessageReceived(BMessage* message)
 	{
 		BString path;
-		if (message->what == B_REFS_RECEIVED
+		if (message->what == kMsgOpenReport
 			&& message->FindString("report", &path) == B_OK) {
 			_Open(path, message->GetRect("parent", BRect()));
 			return;
