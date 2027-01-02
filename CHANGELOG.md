@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - File types - drop an icon file to use its picture (#3309)
+
+**Problem.** An icon saved by Icon-O-Matic is a file with the picture inside. Dropped on a file type, only the icon that the file itself wears was used, so nothing useful came through.
+
+**What changed.** The File types page and the FileTypes program look inside the dropped file. If it holds an icon, that picture becomes the icon of the type.
+
+**Limits.** Only icons in the vector format (HVIF). Files over 1 MB are not read this way.
+
+**Tested.** In QEMU: an `.hvif` file dragged from the desktop to the icon of a type in Settings, File types. The picture shows at once, in the list too, and is still there after opening another page and coming back.
+
 ## 2027-01-02 - MIDI - a sound font you copy is found (#2767)
 
 **Problem.** A sound font in the folder `synth` was only used when the system already knew its file type. A file that was just copied has none yet, so MidiPlayer stayed silent.
