@@ -185,6 +185,21 @@ CliContext::Cleanup()
 		fHistory = NULL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Let go of the threads while the team is still there. The looper is
+	// deleted later, when the team and its files are gone.
+	fStoppedThread.Unset();
+	if (fNodeManager != NULL)
+		SetCurrentThread(NULL);
+
+	if (fExpressionValue != NULL) {
+		fExpressionValue->ReleaseReference();
+		fExpressionValue = NULL;
+	}
+	// SPDX-SnippetEnd
+
 	if (fTeam != NULL) {
 		fTeam->RemoveListener(this);
 		fTeam = NULL;
@@ -411,9 +426,24 @@ CliContext::MessageReceived(BMessage* message)
 			break;
 		case MSG_THREAD_STATE_CHANGED:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fTeam == NULL)
+				break;
+			// SPDX-SnippetEnd
 			AutoLocker< ::Team> locker(fTeam);
 			::Thread* thread = fTeam->ThreadByID(threadID);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (thread == NULL) {
+				// The thread is gone already.
+				fStoppedThread = NULL;
+				break;
+			}
+			// SPDX-SnippetEnd
 			if (thread->State() == THREAD_STATE_STOPPED) {
 				printf("[thread stopped: %" B_PRId32 " \"%s\"]\n",
 					threadID, threadName);
@@ -425,12 +455,30 @@ CliContext::MessageReceived(BMessage* message)
 		}
 		case MSG_THREAD_STACK_TRACE_CHANGED:
 			if (fCurrentThread != NULL && threadID == fCurrentThread->ID()) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (fTeam == NULL)
+					break;
+				// SPDX-SnippetEnd
 				AutoLocker< ::Team> locker(fTeam);
 				::Thread* thread = fTeam->ThreadByID(threadID);
 
-				fCurrentStackTrace = thread->GetStackTrace();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The thread can be gone, or run again without a trace.
+				StackTrace* stackTrace = NULL;
+				if (thread != NULL)
+					stackTrace = thread->GetStackTrace();
+				if (stackTrace == NULL || stackTrace == fCurrentStackTrace)
+					break;
+				if (fCurrentStackTrace != NULL)
+					fCurrentStackTrace->ReleaseReference();
+				fCurrentStackTrace = stackTrace;
 				fCurrentStackTrace->AcquireReference();
 				SetCurrentStackFrameIndex(0);
+				// SPDX-SnippetEnd
 			}
 			break;
 		case MSG_TEAM_MEMORY_BLOCK_RETRIEVED:
