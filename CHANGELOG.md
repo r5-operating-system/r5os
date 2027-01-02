@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mouse pointer - keeps its shape when a notification opens (#2763)
+
+**Problem.** With the pointer over text, it turned from a text cursor back into a hand as soon as a window opened anywhere on the screen, such as a notification. This is Haiku ticket 17495.
+
+**What changed.** app_server tells a new window that the mouse is over it only when that is so. Before, it told every new window, and that reset the pointer.
+
+**Tested.** Built and run in QEMU (AMD64). The pointer stands still over the text in StyledEdit while a notification opens in the corner. In the build before, it turned into a hand. Now it stays a text cursor.
+
 ## 2027-01-02 - Packages - mounting a package folder no longer stops a service (#2154)
 
 **Problem.** When somebody mounted a packagefs volume of their own, `package_daemon` crashed. It looks for the system or home folder a new volume belongs to, finds none for such a volume, and used the result anyway. This is Haiku ticket 15805.
