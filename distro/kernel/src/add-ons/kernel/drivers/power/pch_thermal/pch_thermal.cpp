@@ -438,15 +438,15 @@ pch_thermal_init_device(void *_cookie, void **cookie)
 		goto err;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	status = enable_sensor(device);
-	if (status != B_OK)
-		goto err;
-	// SPDX-SnippetEnd
-
 	{
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = enable_sensor(device);
+		if (status != B_OK)
+			goto err;
+		// SPDX-SnippetEnd
+
 		// read config temperatures
 		uint16 ctt = read16(device->registers + PCH_THERMAL_CTT);
 		ctt = (ctt >> PCH_THERMAL_CTT_CTRIP_SHIFT) & PCH_THERMAL_CTT_CTRIP_MASK;

@@ -450,7 +450,6 @@ ELANDevice::_QueryDevice()
 status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 idumych
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 ELANDevice::_Wake()
 {
@@ -497,8 +496,12 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 		if (fRemoved)
 			return B_DEV_NOT_READY;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (atomic_get_and_set(&fSetUpNeeded, 0) != 0)
 			_SetUpAfterSleep();
+		// SPDX-SnippetEnd
 
 		if (fPendingRelease) {
 			// Second half of an emulated tap click.
