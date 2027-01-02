@@ -767,6 +767,24 @@ BApplication::AboutRequested()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Sends a scripting message on to \a looper.
+static status_t
+forward_to_looper(BMessage* message, BLooper* looper)
+{
+	// The thread of a window only starts with its first Show(). Until then
+	// nobody answers, and the sender would wait for ever.
+	if (looper->Thread() < 0 && message->IsSourceWaiting())
+		return B_NOT_ALLOWED;
+
+	message->PopSpecifier();
+	return BMessenger(looper).SendMessage(message);
+}
+// SPDX-SnippetEnd
+
+
 BHandler*
 BApplication::ResolveSpecifier(BMessage* message, int32 index,
 	BMessage* specifier, int32 what, const char* property)
@@ -788,12 +806,15 @@ BApplication::ResolveSpecifier(BMessage* message, int32 index,
 					index = CountWindows() - index;
 
 				BWindow* window = WindowAt(index);
-				if (window != NULL) {
-					message->PopSpecifier();
-					BMessenger(window).SendMessage(message);
-				} else
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (window != NULL)
+					err = forward_to_looper(message, window);
+				else
 					err = B_BAD_INDEX;
 				break;
+				// SPDX-SnippetEnd
 			}
 
 			case kWindowByName:
@@ -811,8 +832,11 @@ BApplication::ResolveSpecifier(BMessage* message, int32 index,
 					}
 					if (window->Title() != NULL && !strcmp(window->Title(),
 							name)) {
-						message->PopSpecifier();
-						BMessenger(window).SendMessage(message);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						err = forward_to_looper(message, window);
+						// SPDX-SnippetEnd
 						break;
 					}
 				}
@@ -830,13 +854,15 @@ BApplication::ResolveSpecifier(BMessage* message, int32 index,
 					index = CountLoopers() - index;
 
 				BLooper* looper = LooperAt(index);
-				if (looper != NULL) {
-					message->PopSpecifier();
-					BMessenger(looper).SendMessage(message);
-				} else
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (looper != NULL)
+					err = forward_to_looper(message, looper);
+				else
 					err = B_BAD_INDEX;
-
 				break;
+				// SPDX-SnippetEnd
 			}
 
 			case kLooperByID:
@@ -858,8 +884,11 @@ BApplication::ResolveSpecifier(BMessage* message, int32 index,
 					}
 					if (looper->Name() != NULL
 						&& strcmp(looper->Name(), name) == 0) {
-						message->PopSpecifier();
-						BMessenger(looper).SendMessage(message);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						err = forward_to_looper(message, looper);
+						// SPDX-SnippetEnd
 						break;
 					}
 				}
