@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#3085)
+
+**Problem.** Event sounds and games use the Game Kit. Deleting a sound that played, or had just ended, took away what its thread was still using. A file that could not be opened crashed the program that asked for its volume.
+
+**What changed.**
+
+- A sound waits for its thread before it goes away.
+- A file without sound, or no media server, gives an error.
+- A short sound that repeats stays inside its own memory. So does a file that holds more than it says.
+- A sound slot is free again after an error.
+
+**Tested.** In QEMU with a test program and guarded memory: 30 sounds deleted while they play, 30 deleted right at their end, and a repeated sound of 100 frames. Before, the program crashed at the first step, asking the volume of a file that is not a sound. The other faults were found by reading the code.
+
 ## 2027-01-02 - WebPositive - tabs keep their address without a network (#2818)
 
 **Problem.** WebPositive opens the tabs of last time. Without a network every tab was called "New tab" and had no address, and after closing WebPositive the pages were lost.
