@@ -35,6 +35,12 @@ SelectAreaView::SelectAreaView(BBitmap* frame)
 	fCurrentHandle(DRAG_NO_HANDLE),
 	fMoveDelta(-1, -1)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the whole picture, every screen
+	ResizeTo(frame->Bounds().Width(), frame->Bounds().Height());
+// SPDX-SnippetEnd
 }
 
 
@@ -191,8 +197,12 @@ SelectAreaView::MouseMoved(BPoint point, uint32 transit, const BMessage* message
 	if (fMoveDelta != BPoint(-1, -1)) {
 		fStartCorner += (point - fMoveDelta);
 		fEndCorner += (point - fMoveDelta);
-		fStartCorner.ConstrainTo(Window()->Frame());
-		fEndCorner.ConstrainTo(Window()->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fStartCorner.ConstrainTo(Bounds());
+		fEndCorner.ConstrainTo(Bounds());
+// SPDX-SnippetEnd
 		fMoveDelta = point;
 	}
 

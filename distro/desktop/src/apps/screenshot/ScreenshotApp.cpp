@@ -112,9 +112,14 @@ ScreenshotApp::MessageReceived(BMessage* message)
 
 		case SS_LAUNCH_AREA_SELECTOR:
 		{
-			BWindow* selectAreaWindow = new BWindow(BScreen().Frame(),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// over every screen, not the main one only
+			BWindow* selectAreaWindow = new BWindow(Utility::DesktopFrame(),
 				"Area Window", kWindowScreenWindow,
 				B_ASYNCHRONOUS_CONTROLS|B_NOT_RESIZABLE|B_NOT_CLOSABLE|B_NOT_ZOOMABLE);
+// SPDX-SnippetEnd
 
 			selectAreaWindow->AddChild(new SelectAreaView(fUtility->wholeScreen));
 			selectAreaWindow->Show();

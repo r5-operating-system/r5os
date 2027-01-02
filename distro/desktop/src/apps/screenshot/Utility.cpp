@@ -61,6 +61,21 @@ Utility::~Utility()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BRect
+Utility::DesktopFrame()
+{
+	BScreen screen;
+	BRect frame = screen.Frame();
+	while (screen.SetToNext() == B_OK)
+		frame = frame | screen.Frame();
+	return frame;
+}
+// SPDX-SnippetEnd
+
+
 void
 Utility::CopyToClipboard(const BBitmap& screenshot) const
 {

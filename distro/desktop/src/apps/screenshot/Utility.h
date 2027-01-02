@@ -43,6 +43,16 @@ public:
 							BString* _mimeType = NULL) const;
 
 			BBitmap*	wholeScreen;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The frame of the whole desktop, the union of every screen. A
+			// screen to the left of the main one or above it makes its left
+			// top negative. wholeScreen starts at (0, 0), and so do the
+			// frames and the cursor's position here: they are places in the
+			// picture, which is a place on the desktop minus that left top.
+	static	BRect		DesktopFrame();
+// SPDX-SnippetEnd
 			BBitmap*	cursorBitmap;
 			BBitmap*	cursorAreaBitmap;
 			BPoint		cursorPosition;
