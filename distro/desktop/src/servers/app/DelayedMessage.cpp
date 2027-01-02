@@ -567,7 +567,12 @@ ScheduledMessage::SendMessage()
 		return 0;
 
 	int32 sent = 0;
-	for (int32 index = 0; index < fData->Targets().CountItems(); ++index) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From the last to the first: a target that has its message leaves the list,
+	// and then the ones behind it move up.
+	for (int32 index = fData->Targets().CountItems() - 1; index >= 0; index--) {
 		port_id port = *(fData->Targets().ItemAt(index));
 		status_t error = SendMessageToPort(port);
 
@@ -576,9 +581,13 @@ ScheduledMessage::SendMessage()
 			continue;
 		}
 
-		if (error != B_TIMED_OUT)
+		if (error != B_TIMED_OUT) {
 			fData->SendFailed(port);
+			// only a full port is worth another try
+			fData->RemoveTarget(port);
+		}
 	}
+	// SPDX-SnippetEnd
 
 	return sent;
 }
@@ -654,7 +663,17 @@ ScheduledMessage::operator<(const ScheduledMessage& other) const
 int
 CompareMessages(const ScheduledMessage* one, const ScheduledMessage* two)
 {
-	return *one < *two;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The list is sent from the front up to the first message that is not due, so
+	// the earliest one comes first.
+	if (*one < *two)
+		return -1;
+	if (*two < *one)
+		return 1;
+	return 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -840,18 +859,14 @@ DelayedMessageSender::_SendDelayedMessages()
 	atomic_add64(&fSentCount, sent);
 
 	// catch any partly-failed messages (possibly late):
-	if (fMessages.CountItems() > 0
-		&& atomic_get64(&fScheduledWakeup) == B_INFINITE_TIMEOUT) {
-
-		fMessages.SortItems(&CompareMessages);
-		message = fMessages.ItemAt(0);
-		bigtime_t timeout = message->ScheduledTime() - time;
-
-		if (timeout < 0)
-			timeout = DM_MINIMUM_DELAY;
-
-		atomic_set64(&fScheduledWakeup, timeout);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// These are at the front. The time is one of the clock, not a time to wait,
+	// and it is also set when a later message waits behind them.
+	if (fMessages.CountItems() > 0 && fMessages.ItemAt(0)->ScheduledTime() <= time)
+		atomic_set64(&fScheduledWakeup, system_time() + DM_MINIMUM_DELAY);
+	// SPDX-SnippetEnd
 
 	fLock.Unlock();
 	return sent;
