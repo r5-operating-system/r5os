@@ -112,6 +112,11 @@ META_VOLUMES = {
 META_CASES = [case for case in CASES if case[0] in (
     "a change after sync(), then unmount", "fsync(), then no unmount",
     "files cut during sync(), no unmount", "names that come and go")]
+# These numbers say where the descriptors and the super block are.
+DAMAGED = {
+    "the first group of descriptors": "first_meta_bg 4294967295",
+    "the first data block": "first_data_block 0",
+}
 # only for SMALL_BLOCKS
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
@@ -241,8 +246,34 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     return said
 
 
+def check_damaged(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
+        tag: str, change: str) -> list[str]:
+    image = work / "volume.img"
+    with open(image, "wb") as file:
+        file.truncate(320 * 1024 * 1024)
+    subprocess.run(["mkfs.ext4", "-q", "-F",
+        *META_VOLUMES["ext4, groups of descriptors"], image.name], cwd=work,
+        env=env, check=True, capture_output=True)
+    subprocess.run(["debugfs", "-w", "-R", f"set_super_value {change}",
+        image.name], cwd=work, env=env, check=True, capture_output=True)
+    _, output = host.fssh_session(binary, work, env, tag,
+        [("ls /myfs", False), ("quit", False)])
+    return [] if "Mounting FS failed" in output \
+        else ["the volume was mounted"]
+
+
 def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
         result) -> None:
+    for number, (name, change) in enumerate(DAMAGED.items()):
+        label = f"ext2, damaged: {name}"
+        print(f"== {label}")
+        said = check_damaged(host, binary, work, env, f"damaged-{number}",
+            change)
+        if said:
+            result.fail(f"{label}: " + "; ".join(said),
+                "such a volume is refused")
+        else:
+            result.passed.append(label)
     volumes = [(kind, options, CASES) for kind, options in VOLUMES.items()]
     volumes.append(("ext3, blocks of 1 KB", SMALL_BLOCKS, SMALL_CASES))
     volumes.append(("ext4, checksums of groups", GROUP_CHECKSUMS, GROUP_CASES))

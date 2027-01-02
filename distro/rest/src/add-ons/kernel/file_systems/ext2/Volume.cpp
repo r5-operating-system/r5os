@@ -262,6 +262,14 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	}
 	fBlockSize = 1UL << fBlockShift;
 	fFirstDataBlock = fSuperBlock.FirstDataBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The super block is 1024 bytes from the start, so it has a block of its own
+	// only when the blocks are that small.
+	if (fFirstDataBlock != (fBlockSize == 1024 ? 1 : 0))
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	fFreeBlocks = fSuperBlock.FreeBlocks(Has64bitFeature());
 	fFreeInodes = fSuperBlock.FreeInodes();
@@ -324,6 +332,15 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		|| blockCount64 > ((uint64)-1) / sizeof(uint8*))
 		return B_UNSUPPORTED;
 	uint32 blockCount = (uint32)blockCount64;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (HasMetaGroupFeature()
+		&& fSuperBlock.FirstMetaBlockGroup() > blockCount) {
+		return B_BAD_DATA;
+	}
 	// SPDX-SnippetEnd
 
 	fGroupBlocks = (uint8**)malloc(blockCount * sizeof(uint8*));
@@ -1332,6 +1349,7 @@ Volume::_IsSameVolume(const ext2_super_block& other) const
 		&& fSuperBlock.BlockShift() == other.BlockShift()
 		&& fSuperBlock.FirstDataBlock() == other.FirstDataBlock()
 		&& fSuperBlock.BlocksPerGroup() == other.BlocksPerGroup()
+		&& fSuperBlock.FirstMetaBlockGroup() == other.FirstMetaBlockGroup()
 		&& fSuperBlock.InodesPerGroup() == other.InodesPerGroup()
 		&& fSuperBlock.InodeSize() == other.InodeSize()
 		&& ((fSuperBlock.ReadOnlyFeatures() ^ other.ReadOnlyFeatures())
