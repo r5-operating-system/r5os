@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Pictures - save as AVIF in every format (#2804)
+
+**Problem.** Saving a picture as AVIF only worked with the setting 4:4:4. The other three gave "General system error". The standard quality was low, and every AVIF picture that was opened left some memory behind.
+
+**What changed.**
+
+- 4:2:2, 4:2:0 and gray work too.
+- The standard quality is higher.
+- "Lossless" really keeps every pixel, and the quality slider is gray then.
+- The memory of a picture is given back.
+
+**Tested.** In QEMU with a test program that saves a picture in each format and quality and reads it back: every one of the 20 combinations works. Lossless gives the same pixels. In 4:4:4 the mean difference is below 1 of 255 with the standard quality.
+
 ## 2027-01-02 - Icon-O-Matic - an object keeps its name when you clear it (#3198)
 
 **Problem.** A shape, path or style with an empty name is an empty line in the list, hard to see and hard to choose.
