@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Translators - the system's own stay with user add-ons off (#2847)
+
+**Problem.** Start R5 with "Disable user add-ons" and programs could not open pictures anymore. The option also skipped the translators of R5 itself.
+
+**What changed.**
+
+- "Disable user add-ons" skips only the translators in your own folders. Safe mode uses only the ones of the system.
+- A list of folders that a program gives itself is read right. The last letter of the last folder was lost.
+
+**Limits.** I read the two start options in the code and did not start R5 with them.
+
+**Tested.** Compiled and in an image. In QEMU, pictures are still read and written by the translators in a normal start.
+
 ## 2027-01-02 - Icon-O-Matic - Delete removes the chosen transformer (#3199)
 
 **Problem.** Choose a transformer, press Delete, and its name was gone instead of the transformer. The program went to the name field each time you chose one.
