@@ -13,6 +13,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - What's new: build 10139
+
+- **What changed:** What's new has a section for build 10139: mail rules (#6731), folders that open while you drag (#6743), the side buttons of the mouse (#6758), mail links (#6774) and the cookie manager (#6750) in WebPositive, and playlists with a missing file (#6756). `distro/BUILD` is 10139.
+
 ## 2027-01-02 - Network - secure connections end as they should (#3799)
 
 **Problem.** When a server was done and closed a secure connection, R5 gave "I/O error" in place of the end of the data. A page over https without a length could fail that way. A connection that broke off gave "Operation not allowed". And a server that took the call but then said nothing kept a program waiting forever, whatever time limit it had set.
