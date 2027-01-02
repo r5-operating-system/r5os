@@ -208,7 +208,7 @@ BSimpleGameSound::Init(const entry_ref* inFile)
 			const int64 samples = framesRead * gsformat.channel_count;
 			for (int64 i = 0; i < samples; i++)
 				data[i + position] = buffer[i] + 128;
-						// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			framesTotal += framesRead;
 		}

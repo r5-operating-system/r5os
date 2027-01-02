@@ -534,12 +534,12 @@ SimpleSoundBuffer::FillBuffer(void * data, int64 frames)
 			buffer += remainder;
 		}
 
-		if (fLooping && fBufferSize > 0) {
+		if (fLooping) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			// the sound can be shorter than the buffer
-			while (bytes > fBufferSize) {
+			while (fBufferSize > 0 && bytes > fBufferSize) {
 				memcpy(buffer, fBuffer, fBufferSize);
 				buffer += fBufferSize;
 				bytes -= fBufferSize;
