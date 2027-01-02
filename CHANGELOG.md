@@ -15,7 +15,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2027-01-02 - What's new: build 10139
 
-- **What changed:** What's new has a section for build 10139: mail rules (#6731), the volume of each program (#6749), folders that open while you drag (#6743), the side buttons of the mouse (#6758) and mail links (#6774) in WebPositive, and playlists with a missing file (#6756). `distro/BUILD` is 10139.
+- **What changed:** What's new has a section for build 10139: mail rules (#6731), folders that open while you drag (#6743), the side buttons of the mouse (#6758), mail links (#6774) and the cookie manager (#6750) in WebPositive, and playlists with a missing file (#6756). `distro/BUILD` is 10139.
 
 ## 2027-01-02 - pkgman - info shows the version, license and website (#3472)
 
