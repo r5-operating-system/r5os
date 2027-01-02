@@ -2292,7 +2292,8 @@ BTextView::ScrollToSelection()
 static bool
 r5_dark_selection(BView* view, BBitmap* offscreen)
 {
-	return offscreen == NULL && view->ViewColor() != B_TRANSPARENT_COLOR
+	return offscreen == NULL && !view->IsPrinting()
+		&& view->ViewColor() != B_TRANSPARENT_COLOR
 		&& view->ViewColor().IsDark();
 }
 // SPDX-SnippetEnd
@@ -2301,6 +2302,13 @@ r5_dark_selection(BView* view, BBitmap* offscreen)
 void
 BTextView::Highlight(int32 startOffset, int32 endOffset)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A printed page does not show what is selected.
+	if (IsPrinting())
+		return;
+// SPDX-SnippetEnd
 	// pin offsets at reasonable values
 	if (startOffset < 0)
 		startOffset = 0;
@@ -4858,6 +4866,13 @@ BTextView::_RequestDrawLines(int32 startLine, int32 endLine)
 void
 BTextView::_DrawCaret(int32 offset, bool visible)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A printed page has no caret either.
+	if (IsPrinting())
+		return;
+// SPDX-SnippetEnd
 	float lineHeight;
 	BPoint caretPoint = PointAt(offset, &lineHeight);
 	caretPoint.x = std::min(caretPoint.x, fTextRect.right);
