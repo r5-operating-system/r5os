@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Shortcuts - Alt and the plus key work again (#2677)
+
+**Problem.** On a US keyboard the plus sign is Shift and the equals key. A shortcut with a plus, such as "Zoom in", did not react to Alt, Shift and that key, because R5 sends the character without Shift while Alt is down.
+
+**What changed.** When no shortcut fits the character, the window asks the keymap what the key gives with Shift and looks again.
+
+**Limits.** A shortcut that an application made for Shift itself goes first, as before.
+
+**Tested.** In QEMU with WebPositive: Alt+Shift+= makes the page larger each time. Before it did nothing.
+
 ## 2027-01-02 - Sound - the volume of each program is kept (#2963)
 
 **Problem.** The mixer remembers the volume of the last 50 programs and lets the oldest go. It measured the age from the start of the computer, so after a restart the newest looked like the oldest.
