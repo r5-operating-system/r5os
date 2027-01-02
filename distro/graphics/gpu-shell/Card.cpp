@@ -77,6 +77,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	memset(fUsed, 0, sizeof(fUsed));
 	memset(fDesktopUsed, 0, sizeof(fDesktopUsed));
 	memset(fJobs, 0, sizeof(fJobs));
+	memset(fHangs, 0, sizeof(fHangs));
 	memset(fBusy, 0, sizeof(fBusy));
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
 	fFenceTeams = NULL;
@@ -707,7 +708,9 @@ Card::_Remove(File* file)
 }
 
 
-/*! From now on team_gone() is not for this team before the file is closed. */
+/*!	From now on team_gone() is not for this team before the file is closed, or a
+	child has ended.
+*/
 status_t
 Card::_JoinTeam(File* file, team_id team)
 {
@@ -719,6 +722,7 @@ Card::_JoinTeam(File* file, team_id team)
 	while (use != NULL && (use->file != file || use->team != team))
 		use = use->next;
 	if (use == NULL) {
+		_ReapTeams();
 		use = new(std::nothrow) TeamUse;
 		if (use != NULL) {
 			use->next = fTeamUses;
@@ -748,14 +752,81 @@ Card::_LeaveTeams(File* file)
 			continue;
 		}
 		*link = use->next;
-		const TeamUse* other = fTeamUses;
-		while (other != NULL && other->team != use->team)
-			other = other->next;
-		if (other == NULL)
-			fOps->team_gone(fCore, use->team);
-		delete use;
+		_EndUse(use);
 	}
 	mutex_unlock(&fTeamLock);
+}
+
+
+/*!	Forgets the children that used a file and have ended, or a program that starts
+	one after the other would have one more of them for each. A team with a file of
+	its own stays until that is closed. With fTeamLock.
+*/
+void
+Card::_ReapTeams()
+{
+	TeamUse** link = &fTeamUses;
+	while (*link != NULL) {
+		TeamUse* use = *link;
+		if (use->team == use->file->fTeam || team_is_valid(use->team)) {
+			link = &use->next;
+			continue;
+		}
+		*link = use->next;
+		_EndUse(use);
+	}
+}
+
+
+//! When it is off the list, and with fTeamLock.
+void
+Card::_EndUse(TeamUse* use)
+{
+	const TeamUse* other = fTeamUses;
+	while (other != NULL && other->team != use->team)
+		other = other->next;
+	if (other == NULL)
+		fOps->team_gone(fCore, use->team);
+	delete use;
+}
+
+
+/*!	A job of this team hung. That stays known when the file is closed, because the
+	program can open another one.
+*/
+void
+Card::_CountHang(team_id team)
+{
+	TeamHangs* hangs = &fHangs[0];
+	for (uint32 i = 0; i < kHangTeams; i++) {
+		if (fHangs[i].count != 0 && fHangs[i].team == team) {
+			hangs = &fHangs[i];
+			break;
+		}
+		if (fHangs[i].last < hangs->last)
+			hangs = &fHangs[i];
+	}
+	const bigtime_t now = system_time();
+	if (hangs->team != team || now - hangs->last >= kHangTime)
+		hangs->count = 0;
+	hangs->team = team;
+	hangs->last = now;
+	if (++hangs->count == kMaxHangs) {
+		dprintf("%s: %" B_PRIu32 " jobs of team %" B_PRId32 " hung, it gets no "
+			"context for %" B_PRId64 " seconds\n", fSettings.driver, kMaxHangs,
+			team, kHangTime / 1000000);
+	}
+}
+
+
+bool
+Card::_HangsTooOften(team_id team) const
+{
+	for (uint32 i = 0; i < kHangTeams; i++) {
+		if (fHangs[i].team == team && fHangs[i].count >= kMaxHangs)
+			return system_time() - fHangs[i].last < kHangTime;
+	}
+	return false;
 }
 
 
@@ -782,6 +853,9 @@ Card::_CreateContext(File* file, void* buffer, size_t length)
 		_Renew(file);
 	if (_Gone(file))
 		return ECANCELED;
+	// app_server has its own steps after a hang, which end with the processor
+	if (!file->fDesktop && _HangsTooOften(file->fTeam))
+		return _Refuse("CTX_CREATE", "hangs", ECANCELED);
 	in.context = 1;
 	status = copy_out(buffer, length, &in, sizeof(in));
 	if (status == B_OK && file->fContexts++ == 0)

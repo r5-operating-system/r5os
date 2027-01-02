@@ -31,13 +31,27 @@ class File;
 
 // The same limits as r5_gpu_internal.h.
 static const uint32 kMaxSync = R5_GPU_FENCE_SLOTS;
-static const uint32 kMaxJobs = 64;
+/*	Places for jobs that wait or run. Ring 0 has 64 for all programs, each other
+	ring R5_RING_JOBS, and app_server 16 more on ring 0. Mesa takes a CS_SUBMIT that
+	was refused for a lost card and never uses its device again, so the desktop must
+	find a place whatever the programs do. */
+static const uint32 kProgramJobs = 64;
+static const uint32 kDesktopJobs = 16;
+static const uint32 kMaxJobs = kProgramJobs
+	+ (R5_GPU_RING_MAX - 1) * R5_RING_JOBS + kDesktopJobs;
 static const uint32 kMaxList = 8;
 static const uint32 kDomains = R5_GPU_DOMAIN_OA + 1;
 static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
 static const uint32 kMaxRanges = 8;		// per buffer
 static const uint32 kMaxEmptyRanges = 32;	// per file, without a buffer
 static const uint32 kMaxQueued = 16;		// per file and ring
+static const uint32 kMaxTeamQueued = 32;	// per team and ring
+/*	A program whose jobs hung this often, each time within kHangTime of the one
+	before, gets no new context until that time has passed. Each hang holds up the
+	desktop for seconds. */
+static const uint32 kMaxHangs = 3;
+static const bigtime_t kHangTime = 120000000;
+static const uint32 kHangTeams = 32;
 static const uint32 kMaxTeamFiles = 16;
 static const uint32 kMaxUserFiles = 64;
 static const uint32 kMaxUses = 32;
@@ -162,6 +176,14 @@ struct TeamUse {
 };
 
 
+// A team whose jobs hung, and when the last one did.
+struct TeamHangs {
+	team_id		team;
+	uint32		count;
+	bigtime_t	last;
+};
+
+
 struct FenceTeam {
 	FenceTeam*	next;
 	team_id		team;
@@ -237,6 +259,10 @@ private:
 			void				_Remove(File* file);
 			status_t			_JoinTeam(File* file, team_id team);
 			void				_LeaveTeams(File* file);
+			void				_ReapTeams();
+			void				_EndUse(TeamUse* use);
+			void				_CountHang(team_id team);
+			bool				_HangsTooOften(team_id team) const;
 			void				_Renew(File* file);
 			status_t			_CreateContext(File* file, void* buffer,
 									size_t length);
@@ -422,6 +448,7 @@ private:
 			uint64				fTokens;
 
 			Job					fJobs[kMaxJobs];
+			TeamHangs			fHangs[kHangTeams];
 			uint64				fHighest;
 			ConditionVariable	fRoom;			// a place for a job came free
 			Waiter*				fWaiters;

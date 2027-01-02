@@ -68,7 +68,9 @@ The same calls get the same answers, except here:
 - The calls that only test R5's own driver (self-tests, `STAGE`, `DEBUG_SWITCH`, `LOG_REGS`) say `B_NOT_SUPPORTED`.
 - A ring that stays full loses the file after 100 ms, but only when nothing on that ring and nothing of that file runs. A core from a card's maker takes fewer jobs at once than R5's own.
 
-**One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
+**Places for jobs** (2 Jan 2027). A job that waits in the queue takes one of the places of its ring: 64 on ring 0 and 16 on every other ring. A file may have 16 waiting on each ring, and a team 32. app_server has 16 more places on ring 0, so programs that give jobs which wait for something that never comes cannot make its `CS_SUBMIT` wait. Such programs can still keep ring 1, or with two of them ring 0, from every other program, until the oldest job has waited 15 seconds and its file is lost. R5's own core has 64 places for all rings together, no limit per team and nothing for app_server.
+
+**Hangs** are counted per team, also when the file is closed (`kMaxHangs`). R5's own core does not count them.
 
 **A picture for the screen** (`SCANOUT_BO`) comes from the core, when the core has the screen (`scanout()` in `r5_core.h`). The shell checks that app_server asks, counts the buffer like every other and gives it an address. `amd_gpu` and `intel_gpu_screen` have it. `intel_gpu` leaves the screen to `intel_extreme`, so it answers `B_NOT_SUPPORTED`.
 
@@ -78,7 +80,7 @@ Left out for now: the list of buffers with a job that the design wants for `i915
 
 ## Programs that come and go
 
-A core may keep something per program. `team_gone()` tells it that a program has no file left. A child that uses a file of its parent after `fork()` counts too. While that call runs, the program cannot open the card again, so the core needs no lock for it.
+A core may keep something per program. `team_gone()` tells it that a program has no file left. A child that uses a file of its parent after `fork()` counts too. The shell forgets a child that has ended when the next one comes. While that call runs, the program cannot open the card again, so the core needs no lock for it.
 
 The fence page of a program stays until the program ends, also when it has no open file. A program that opens and closes the card many times keeps one area.
 
