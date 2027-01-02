@@ -13,6 +13,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - a safe name for every attachment (#6722)
+
+**Problem.** An attachment got its file name from the message as it was written there. A name with folders in it, or a very long one, made Mail open or save the file under another name than you saw, or not at all.
+
+**What changed.**
+
+- Mail uses only the last part of the name, without folders.
+- A name that is too long for a file is cut.
+- The message shows the same name that the file gets.
+
+**Tested.** In QEMU with two messages: an attachment with a path in its name shows as its last part and opens from the temporary folder, with nothing new on the Desktop. An attachment with a name of hundreds of letters shows a name that fits.
+
 ## 2027-01-02 - Icon-O-Matic - the color field reaches pure black (#3116)
 
 **Problem.** Drag to the black corner of the color field and the color was almost black, because the field counted one pixel too many.

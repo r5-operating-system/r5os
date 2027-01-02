@@ -79,6 +79,8 @@ FILES = (
     "src/preferences/mail/ProviderInfo/telus.net.rdef",
     "src/preferences/mail/ProviderInfo/web.de.rdef",
     "src/preferences/mail/ProviderInfo/yahoo.de.rdef",
+    # A safe file name for every attachment (#6722).
+    "src/kits/mail/MailAttachment.cpp",
     # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
     "src/apps/mail/MailWindow.cpp",
     # Zoom() beside the Deskbar: links libr5ui.so.
