@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Kernel - shared memory cannot shrink under another program (#6802)
+
+**Problem.** A program could make a shared memory area smaller while another program still had it open. The pages were freed, and the next time the other program touched them it crashed. The graphics review of 2 January found this in `vm_resize_area()`; the kernel's own areas were already protected.
+
+**What changed.** `resize_area()` gives `B_NOT_ALLOWED` when another program maps the same memory, or when a forked child still reads it. Growing is allowed as before, and so is shrinking memory that one program has for itself.
+
+**Tested.** Built and run in QEMU (AMD64). A test program shares an area with a second program and shrinks it. Before the change the shrink worked and the second program crashed. Now it gets "Operation not allowed", the second program reads its memory without trouble, growing still works, and an area that is not shared still shrinks.
+
 ## 2027-01-02 - Sleep - the touchpad, special keys and temperature sensor of an Intel laptop sleep and wake (#4669)
 
 **Problem.** On the Intel test laptop three drivers still refused the sleep, once Intel's own graphics driver could do it: the I2C controller of the touchpad (`pch_i2c`), the special keys (`acpi_thinkpad`) and the temperature of the chipset (`pch_thermal`). The touchpad driver (`i2c_hid`) could not sleep either, and the check did not notice: it did not count a device on an I2C bus as hardware. The touchpad would have stayed silent after the wake.
