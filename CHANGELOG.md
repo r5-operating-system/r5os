@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Network - secure connections end as they should (#3799)
+
+**Problem.** When a server was done and closed a secure connection, R5 gave "I/O error" in place of the end of the data. A page over https without a length could fail that way. A connection that broke off gave "Operation not allowed". And a server that took the call but then said nothing kept a program waiting forever, whatever time limit it had set.
+
+**What changed.**
+
+- `BSecureSocket::Read()` gives 0 when the other side is done, as `BSocket` does.
+- A connection that breaks off gives "Connection reset by peer". It stays an error, so a cut-off page is not taken for a whole one.
+- The time limit of `Connect()` also counts while the two sides agree on the encryption.
+- The list of errors of OpenSSL is emptied before each call, as OpenSSL asks. An error of another connection in the same thread cannot be taken for a new one.
+- The error is read before the socket closes, which can change it.
+
+**Limits.** The mix-up between two connections did not show in the test, before or after.
+
+**Tested.** In QEMU, against a server that misbehaves on purpose, before and after this change. Closed properly after 1000 bytes: first "I/O error", now 0. Broken off: first "Operation not allowed", now "Connection reset by peer". A server that says nothing, with a limit of 3 seconds: first no answer after 25 seconds, now "Operation timed out" after 3.0 seconds. An unknown certificate is refused, before and after.
+
 ## 2027-01-02 - Boot - the log names processors that are not used (#80)
 
 **Problem.** R5 uses 64 processors at most. When a computer has more, the boot loader left the rest out without a word. With x2APIC on, the loader for UEFI didn't stop at 64 at all, and wrote past the end of its table.
