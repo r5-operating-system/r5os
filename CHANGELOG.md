@@ -13,6 +13,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Debugger - the command line version ends properly (#1046)
+
+**Problem.** `Debugger -c` froze when the program you debug came to its end. Enter brought no prompt back: the debugger crashed, because its line editor was already gone. It also crashed in a plain `quit`, letting go of threads after the program's files were cleaned up, and Ctrl+D left it waiting forever.
+
+**What changed.**
+
+- When the program ends, the debugger says so and quits by itself.
+- `quit` lets go of the threads while the program is still there.
+- Ctrl+D quits and lets the program go on.
+- The prompt waits for a key and for the end of the debugger at the same time, and the debugger waits until the prompt has stopped.
+
+**Limits.** Questions that need a choice, such as where a missing file with debug information is, are still not asked on the command line. They are only printed.
+
+**Tested.** In QEMU, before and after, with a program that ends by itself, `quit`, and the end of the input. Also with guarded memory. By hand in Terminal: typing, backspace, the history with arrow up, and Ctrl+D.
+
 ## 2027-01-02 - Interface Kit - a list lets go of the rows it loses (#2127)
 
 **Problem.** Lists with columns kept pointing at rows that were gone. Removing a row left the rows below it selected, and clearing a list kept the focus on a deleted row. DriveSetup does the first: it removes the disk while one of its partitions is selected, and then asks the list for the selection.
