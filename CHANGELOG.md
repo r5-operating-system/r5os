@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Tracker - a locked file shows up as soon as it is free (#3290)
+
+**Problem.** A file that a program had locked when Tracker first looked at it did not show in the folder, also not after the program was done. You had to open the folder again. This is Haiku ticket 18824.
+
+**What changed.** Tracker tries these files again until they are free.
+
+**Tested.** Built and run in QEMU (AMD64). A test program makes a file in the Desktop folder and locks it for 8 seconds while the folder is open. The file appears after that, without opening the folder again.
+
 ## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
 
 **Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
