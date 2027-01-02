@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - a computer without a screen starts (#3003)
+
+**Problem.** On a computer without a graphics card or screen app_server found no output, stopped and was started again, without end. Every program that needs the desktop ended up in the debugger. This is Haiku ticket 18165.
+
+**What changed.** app_server tries the graphics card a few more times. If there is still nothing, it makes a desktop of 1280 by 800 that exists only in memory. The computer then starts as usual, so you can use it over the network.
+
+**Limits.** A screen that is connected later is not picked up before the next start. There is no way yet to see this desktop from another computer.
+
+**Tested.** Built and run in QEMU (AMD64). A start without a graphics card: app_server, Tracker, Deskbar and all servers run and no program ends up in the debugger. Before, app_server restarted without end. A start with a screen is the same as before.
+
 ## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
 
 **Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
