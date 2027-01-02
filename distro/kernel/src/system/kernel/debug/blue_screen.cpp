@@ -110,24 +110,25 @@ scroll_up(void)
 // SPDX-License-Identifier: MIT
 /*!	R5: waits for a key at the end of a page. Early in the boot process only a
 	PS/2 keyboard and the serial port can be read, so a computer with just a USB
-	keyboard would wait forever. As long as no key was ever seen there, the
-	output goes on after a while, and from then on by itself.
+	keyboard would wait forever. So the output goes on by itself after a while,
+	and sooner for every next page. A debugger command still waits for a key.
 */
 static char
 wait_for_page_key(void)
 {
-	static bool sKeySeen = false;
+	static bigtime_t sTimeout = 15 * 1000 * 1000;
 
-	if (in_command_invocation() || sKeySeen)
+	if (in_command_invocation())
 		return kgetc();
 
-	int c = kgetc_timeout(15 * 1000 * 1000);
+	int c = kgetc_timeout(sTimeout);
 	if (c < 0) {
-		sScreen.paging_timeout = true;
+		sTimeout = 3 * 1000 * 1000;
 		return '\0';
 	}
 
-	sKeySeen = true;
+	// Somebody is reading along.
+	sTimeout = 60 * 1000 * 1000;
 	return (char)c;
 }
 // SPDX-SnippetEnd

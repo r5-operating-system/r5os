@@ -726,15 +726,14 @@ kgetc(void)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	R5: like kgetc(), but gives up after \a timeout microseconds and returns -1
-	then. Counts the waits instead of reading the clock, because this also runs
-	early in the boot process.
+	then.
 */
 int
 kgetc_timeout(bigtime_t timeout)
 {
-	const bigtime_t kDelay = 5000;
+	const bigtime_t end = system_time() + timeout;
 
-	for (bigtime_t waited = 0; waited < timeout; waited += kDelay) {
+	while (system_time() < end) {
 		int c = arch_debug_serial_try_getchar();
 		if (c < 0 && sBlueScreenOutput)
 			c = blue_screen_try_getchar();
@@ -747,7 +746,7 @@ kgetc_timeout(bigtime_t timeout)
 		if (c >= 0)
 			return c;
 
-		arch_debug_snooze(kDelay);
+		arch_debug_snooze(5000);
 	}
 
 	return -1;
