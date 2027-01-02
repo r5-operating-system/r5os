@@ -1373,7 +1373,7 @@ TeamDebugHandler::_HandleMessage(DebugMessage *message)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		CrashWindow *alert = new CrashWindow(_CrashInfo());
+		CrashWindow* alert = new CrashWindow(_CrashInfo());
 		// SPDX-SnippetEnd
 
 		// TODO: It would be nice if the alert would go away automatically
@@ -1695,7 +1695,12 @@ TeamDebugHandler::_HandlerThread()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	bool openAgain = false;
+	const bool openAgain = debugAction == kActionOpenAgain;
+	if (openAgain || debugAction == kActionSaveReportTeam
+		|| debugAction == kActionShowReport) {
+		_SaveReport(debugAction);
+		debugAction = kActionKillTeam;
+	}
 	// SPDX-SnippetEnd
 	thread_id debuggerThread = -1;
 	if (debugAction == kActionKillTeam) {
@@ -1710,16 +1715,6 @@ TeamDebugHandler::_HandlerThread()
 		_SaveReport(kActionSaveReportTeam);
 		// SPDX-SnippetEnd
 		debugAction = kActionKillTeam;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	} else if (debugAction == kActionSaveReportTeam
-		|| debugAction == kActionShowReport
-		|| debugAction == kActionOpenAgain) {
-		openAgain = debugAction == kActionOpenAgain;
-		_SaveReport(debugAction);
-		debugAction = kActionKillTeam;
-	// SPDX-SnippetEnd
 	} else if ((debuggerThread = _EnterDebugger(
 			debugAction == kActionSaveReportTeam)) >= 0) {
 		// wait for the "handed over" or a "team deleted" message

@@ -396,7 +396,7 @@ MainWindow::_Selected() const
 	const std::vector<ReportGroup>& groups = fStore.Groups();
 	if (index < 0 || (size_t)index >= groups.size())
 		return NULL;
-	return &groups[index];
+	return groups.data() + index;
 }
 
 
