@@ -1382,7 +1382,12 @@ TermParse::EscParse()
 
 					// Additional things reset that are not changed by soft terminal reset.
 					fBuffer->Clear(true);
-					fBuffer->SetDefaultTabStops(TAB_WIDTH);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// it wants the number of columns
+					fBuffer->SetDefaultTabStops(fBuffer->Width());
+					// SPDX-SnippetEnd
 					parsestate = groundtable;
 					break;
 

@@ -1363,8 +1363,12 @@ BasicTerminalBuffer::_ResizeSimple(int32 width, int32 height,
 
 	fScreenOffset = 0;
 
-	if (fCursor.x > width)
-		fCursor.x = width;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCursor.x >= width)
+		fCursor.x = width - 1;
+	// SPDX-SnippetEnd
 	fCursor.y -= firstLine;
 	fSoftWrappedCursor = false;
 
