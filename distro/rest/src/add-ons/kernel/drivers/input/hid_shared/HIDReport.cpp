@@ -10,7 +10,13 @@
 #endif
 
 #include "HIDCollection.h"
-#include "HIDDevice.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef USERLAND_HID
+#	include "HIDDevice.h"
+#endif
+// SPDX-SnippetEnd
 #include "HIDReport.h"
 #include "HIDReportItem.h"
 
