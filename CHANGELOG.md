@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - HDR - the switch is in Settings, Display by default
+
+**Problem.** HDR for the desktop could only be turned on after a line in a settings file.
+
+**What changed.** On a screen and a graphics card that can show HDR, Settings, Display has the check box "On" in the row HDR. HDR itself stays off until somebody turns it on, with the lock and the question whether to keep the picture. `gpu_hdr_desktop false` in the settings of the graphics driver hides the check box. The owner chose this on 2 January; the plan was to wait until films in HDR work.
+
+**Limits.** Films and games do not get brighter light yet (step H4), and HDR uses more power. It ran on one computer, with AMD graphics and its built-in screen. It has not been on a screen with Intel graphics or on an HDR screen on a cable.
+
+**Tested.** It compiles, and an image with it starts in QEMU, which has no HDR screen. The switch itself ran on a computer with AMD graphics before, with the line in the settings file that is no longer needed.
+
 ## 2027-01-02 - Problem Reports - see why an app stopped (build 10141)
 
 **Problem.** When an app stopped, a window said "Oh no!" with a list of choices for programmers, and a report landed on the Desktop only if you asked for one. Nothing showed them together, or said what to do with them.
