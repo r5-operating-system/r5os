@@ -9601,8 +9601,13 @@ BPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 	if (window == NULL)
 		return;
 
-	if (!IsDragging())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what a menu waited for before can still be here
+	if (!IsDragging() || transit == B_ENTERED_VIEW)
 		DragStart(dragMessage);
+	// SPDX-SnippetEnd
 
 	switch (transit) {
 		case B_INSIDE_VIEW:
@@ -9616,15 +9621,16 @@ BPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 			break;
 
 		case B_EXITED_VIEW:
-			DragStop();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!WaitingForRefs())
+				DragStop();
+			// SPDX-SnippetEnd
 			// reset cursor in case we set it to the copy cursor in UpdateDropTarget
 			SetViewCursor(B_CURSOR_SYSTEM_DEFAULT);
 			fCursorCheck = false;
 			// TODO: autoscroll here
-			if (window->ContextMenu() != NULL) {
-				HiliteDropTarget(false);
-				fDropTarget = NULL;
-			}
 			break;
 	}
 }
@@ -9719,11 +9725,20 @@ BPoseView::MouseIdle(const BMessage* message)
 	if (buttons == 0 || !IsDragging())
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fDropTarget != NULL) {
-		FrameForPose(fDropTarget, true, &fStartFrame);
-		ShowContextMenu(where);
+		// The pointer may be in the menu of the folder by now. It stays the drop
+		// target then, but this is not the place for another menu (#3641).
+		int32 index;
+		if (FindPoseInRow(where, &index, false) == fDropTarget) {
+			FrameForPose(fDropTarget, true, &fStartFrame);
+			ShowContextMenu(where);
+		}
 	} else
 		Window()->Activate();
+	// SPDX-SnippetEnd
 }
 
 
@@ -10039,7 +10054,12 @@ BPoseView::MouseUp(BPoint where)
 		_EndSelectionRect();
 
 	// dispose of drag data from previous drag lazily
-	DragStop();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!WaitingForRefs())
+		DragStop();
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -13186,7 +13206,11 @@ BPoseView::DragStart(const BMessage* dragMessage)
 	// build a list of the mimetypes in the message
 	SpringLoadedFolderCacheDragData(dragMessage, &fDragMessage, &fCachedTypesList);
 
-	fWaitingForRefs = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWaitingForRefs = false;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -13202,6 +13226,13 @@ BPoseView::DragStop()
 	fCachedTypesList = NULL;
 
 	fStartFrame.Set(0, 0, 0, 0);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	HiliteDropTarget(false);
+	fDropTarget = NULL;
+	// SPDX-SnippetEnd
 
 	fWaitingForRefs = false;
 }

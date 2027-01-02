@@ -974,6 +974,12 @@ BPopUpNavMenu::Go(BPoint where)
 	fWhere = where;
 
 	fTrackThread = spawn_thread(_TrackThread, "popup", B_DISPLAY_PRIORITY, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fTrackThread >= 0)
+		resume_thread(fTrackThread);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1003,6 +1009,14 @@ BPopUpNavMenu::_TrackThread(void* _menu)
 		static_cast<BInvoker*>(result)->Invoke();
 
 	menu->Hide();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing was chosen: the drag that waits for an answer ends here.
+	if (result == NULL)
+		menu->fMessenger.SendMessage(B_REFS_RECEIVED);
+	// SPDX-SnippetEnd
 
 	return 0;
 }

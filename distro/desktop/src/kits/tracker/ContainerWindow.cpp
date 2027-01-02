@@ -2951,6 +2951,15 @@ BContainerWindow::ShowContextMenu(BPoint where, const entry_ref* ref)
 						poseView->DragMessage());
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The pointer leaves the view for the menu now. What is dragged
+				// is kept until the menu answers with B_REFS_RECEIVED (#3641).
+				if (poseView != NULL)
+					poseView->SetWaitingForRefs(true);
+				// SPDX-SnippetEnd
+
 				// this is now asynchronous so that we don't
 				// deadlock in Window::Quit,
 				fDragContextMenu->Go(global);
