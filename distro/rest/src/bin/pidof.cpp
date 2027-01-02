@@ -11,10 +11,6 @@
 
 #include <OS.h>
 
-#include <extended_system_info.h>
-#include <extended_system_info_defs.h>
-#include <kernel/util/KMessage.h>
-
 
 static void
 usage(FILE* output = stdout)
@@ -65,30 +61,19 @@ main(int argc, char* argv[])
 	bool processFound = false;
 	const char* processName = argv[argc - 1];
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The name in team_info is also there for the programs of somebody else.
 	while (get_next_team_info(&cookie, &teamInfo) == B_OK) {
-		KMessage extendedInfo;
-		status_t status = get_extended_team_info(teamInfo.team, B_TEAM_INFO_BASIC, extendedInfo);
-
-		if (status == B_BAD_TEAM_ID) {
-			// The team might have simply ended between the last function calls.
-			continue;
-		} else if (status != B_OK) {
-			fprintf(stderr, "Error: get_extended_team_info() == 0x%" B_PRIx32 " (%s)\n",
-				status, strerror(status));
-			return 1;
-		}
-
-		const char* teamName = NULL;
-		if (extendedInfo.FindString("name", &teamName) != B_OK)
-			continue;
-
-		if (strcmp(teamName, processName) == 0) {
+		if (strcmp(teamInfo.name, processName) == 0) {
 			processFound = true;
 			printf("%" B_PRId32 "\n", teamInfo.team);
 			if (singleShot)
 				return 0;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (verbose && !processFound)
 		fprintf(stderr, "Error: Process name not found.\n");
