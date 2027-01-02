@@ -13,6 +13,7 @@
 #include <R5Storage.h>
 
 #include <algorithm>
+#include <cxxabi.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -179,8 +180,14 @@ running_system()
 {
 	struct utsname name;
 	BString system;
-	if (uname(&name) == 0)
-		system << name.version << " (" << name.machine << ")";
+	if (uname(&name) == 0) {
+		// The revision alone: the date behind it does not fit in the field.
+		system = name.version;
+		const int32 space = system.FindFirst(' ');
+		if (space >= 0)
+			system.Truncate(space);
+		system << " (" << name.machine << ")";
+	}
 	return system;
 }
 
@@ -205,6 +212,19 @@ function_of_stack_line(const BString& line, BString& _function)
 	if (offset >= 0)
 		function.Truncate(offset);
 	function.Trim();
+	if (function.StartsWith("_Z")) {
+		// debug_server writes the names as the compiler made them, some with
+		// ".localalias" and the like behind them
+		const int32 dot = function.FindFirst('.');
+		if (dot >= 0)
+			function.Truncate(dot);
+		int status;
+		char* readable = abi::__cxa_demangle(function.String(), NULL, NULL,
+			&status);
+		if (readable != NULL)
+			function = readable;
+		free(readable);
+	}
 
 	// Nothing that a person can look up: no name, a file, or the way that
 	// every failed check takes.

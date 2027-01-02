@@ -100,7 +100,12 @@ ReportWindow::ReportWindow(const Report& report, BRect parent)
 			.SetInsets(B_USE_ITEM_SPACING)
 			.Add(scroller)
 			.AddGroup(B_VERTICAL, 0)
-				.Add(fWithoutNames)
+				// the glue: a check box alone is as wide as its text at most,
+				// and so would the window be
+				.AddGroup(B_HORIZONTAL, 0)
+					.Add(fWithoutNames)
+					.AddGlue()
+				.End()
 				.AddGroup(B_HORIZONTAL, 0)
 					.AddStrut(24 * unit)
 					.Add(note)
@@ -114,7 +119,10 @@ ReportWindow::ReportWindow(const Report& report, BRect parent)
 	_ShowText();
 	fView->MakeFocus(true);
 	ResizeTo(739 * unit, 559 * unit);
-	CenterIn(parent);
+	if (parent.IsValid())
+		CenterIn(parent);
+	else
+		CenterOnScreen();
 	MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 }
 
