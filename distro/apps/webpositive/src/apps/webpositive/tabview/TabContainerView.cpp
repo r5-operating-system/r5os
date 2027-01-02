@@ -41,7 +41,12 @@ TabContainerView::TabContainerView(Controller* controller)
 	fFirstVisibleTabIndex(0)
 {
 	SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
-	SetViewColor(B_TRANSPARENT_COLOR);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// not every control look fills the part without tabs
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	// SPDX-SnippetEnd
 	GroupLayout()->SetInsets(kLeftTabInset, 0, 0, 1);
 	GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue(), 0.0f);
 }
