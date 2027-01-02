@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Kernel - a different interrupt number no longer stops the start (#3256)
+
+**Problem.** The kernel works out the interrupt of a PCI device from ACPI. When the firmware had noted another number for it, the kernel stopped with "calculated irq routing doesn't match bios". UEFI firmware may leave any number there. This is Haiku ticket 18754.
+
+**What changed.** The kernel writes both numbers to the log, uses the one from ACPI and goes on.
+
+**Limits.** QEMU does not have such firmware, so this path itself was not seen running.
+
+**Tested.** Built and run in QEMU (AMD64). The start is the same as before, and disks, network, sound and USB get their interrupts.
+
 ## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
 
 **Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
