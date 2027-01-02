@@ -34,6 +34,10 @@ struct compositor_share_image {
 };
 
 static const uint32 kMaxShareImages = 4;
+// Half of what the R5 DRM library keeps (R5_SHARE_IMPORTS, r5_translate.c), so
+// that one program cannot have them all. With those of swapchains that ended and
+// are not freed yet.
+static const uint32 kMaxTeamShareImages = 64;
 
 
 class Desktop;

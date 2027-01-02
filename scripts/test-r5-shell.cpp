@@ -724,6 +724,9 @@ new_finish(uint64 sched, int state = R5_CORE_DONE)
 			timeline || wait->state != R5_CORE_RUNS);
 	}
 	core_finish(job->fence, state);
+	// R5's own core does not count the hangs of a program.
+	if (gComparing)
+		memset(gCard->fHangs, 0, sizeof(gCard->fHangs));
 }
 
 
@@ -1895,6 +1898,18 @@ simple_file(team_id team)
 }
 
 
+static R5Shell::File*
+desktop_file(team_id team)
+{
+	tHostUser = 0;
+	tHostArgs = "/system/servers/app_server --x";
+	R5Shell::File* file = simple_file(team);
+	tHostArgs = "/bin/test";
+	tHostUser = 1000;
+	return file;
+}
+
+
 /* "wait" and "signal" are points of object 1 and 2; 0 is none. */
 /* For the wait of simple_submit(): the last job of object 1. */
 static const uint64 kLast = ~0ull;
@@ -2284,6 +2299,132 @@ test_full()
 }
 
 
+/* What waits in the queues of programs, and what runs for them, leaves places for
+ * app_server. One program cannot have all the places of the others. */
+static void
+test_desktop_places()
+{
+	gHostWait = pass_time;
+	std::vector<R5Shell::File*> files;
+	uint32 count = 0;
+	// two programs with two files each, whose jobs wait for a point that is not there
+	for (int i = 0; i < 4; i++) {
+		files.push_back(simple_file(3 + i / 2));
+		for (uint32 k = 0; k < R5Shell::kMaxQueued; k++)
+			count += simple_submit(files[i], 0, 9, 0) == B_OK ? 1 : 0;
+	}
+	CHECK("all places of programs", count == R5Shell::kProgramJobs
+		&& live_jobs(false) == count);
+	R5Shell::File* server = desktop_file(7);
+	bigtime_t start = gHostNow;
+	uint64 jobs[R5Shell::kDesktopJobs];
+	for (uint32 i = 0; i < R5Shell::kDesktopJobs; i++) {
+		CHECK("app_server has places", simple_submit(server, 0, 0, 0, &jobs[i])
+			== B_OK);
+	}
+	CHECK("at once", gHostNow == start && live_jobs(true) == R5Shell::kDesktopJobs);
+	for (uint32 i = 0; i < R5Shell::kDesktopJobs; i++)
+		finish(jobs[i]);
+	gCard->Free(server);
+	for (R5Shell::File* file : files)
+		gCard->Free(file);
+	files.clear();
+
+	// a third file of one program finds no place, another program does
+	for (int i = 0; i < 3; i++)
+		files.push_back(simple_file(3));
+	for (uint32 i = 0; i < R5Shell::kMaxTeamQueued; i++) {
+		CHECK("a place", simple_submit(files[i / R5Shell::kMaxQueued], 0, 9, 0)
+			== B_OK);
+	}
+	R5Shell::File* other = simple_file(4);
+	start = gHostNow;
+	CHECK("another program", simple_submit(other, 0, 0, 0, &jobs[0]) == B_OK
+		&& gHostNow == start);
+	finish(jobs[0]);
+	CHECK("its third file waits", simple_submit(files[2], 0, 0, 0, &jobs[0]) == B_OK
+		&& gHostNow > start && files[0]->fLost && !files[2]->fLost);
+	finish(jobs[0]);
+	gCard->Free(other);
+	for (R5Shell::File* file : files)
+		gCard->Free(file);
+}
+
+
+/* A program whose jobs keep hanging gets no new context for some time, also not
+ * with another file. */
+static void
+test_hangs_often()
+{
+	gHostWait = pass_time;
+	memset(gCard->fHangs, 0, sizeof(gCard->fHangs));
+	R5Shell::File* server = desktop_file(7);
+	uint64 job;
+	uint64 next;
+	for (uint32 i = 0; i < R5Shell::kMaxHangs; i++) {
+		R5Shell::File* file = simple_file(3);
+		CHECK("two jobs", simple_submit(file, 0, 0, 0, &job) == B_OK
+			&& simple_submit(file, 0, 0, 0, &next) == B_OK);
+		new_finish(job, R5_CORE_GUILTY);
+		new_finish(next, R5_CORE_GUILTY);
+		gCard->Retire();
+		CHECK("one hang", file->fGuilty
+			&& gCard->_HangsTooOften(3) == (i + 1 == R5Shell::kMaxHangs));
+		gCard->Free(file);
+		CHECK("app_server's", simple_submit(server, 0, 0, 0, &job) == B_OK);
+		new_finish(job, R5_CORE_GUILTY);
+		gCard->Retire();
+		CHECK("goes on", simple_context(server, R5_GPU_CTX_DESTROY) == B_OK
+			&& simple_context(server, R5_GPU_CTX_CREATE) == B_OK);
+	}
+	R5Shell::File* other = simple_file(4);
+	CHECK("another program", other->fContexts == 1);
+	// simple_file() makes a context, so this one comes from there
+	tHostTeam = 4;
+	R5Shell::File* file = simple_file(4);
+	tHostTeam = 3;
+	file->fTeam = 3;
+	CHECK("not a new one", simple_context(file, R5_GPU_CTX_CREATE) == ECANCELED);
+	gHostNow += R5Shell::kHangTime;
+	CHECK("later", simple_context(file, R5_GPU_CTX_CREATE) == B_OK);
+	file->fTeam = 4;
+
+	// a program that ends while its job runs
+	memset(gCard->fHangs, 0, sizeof(gCard->fHangs));
+	CHECK("runs", simple_submit(other, 0, 0, 0, &job) == B_OK);
+	r5_core_fence* fence = new_job(job)->fence;
+	gCard->Free(other);
+	core_finish(fence, R5_CORE_GUILTY);
+	gCard->Retire();
+	CHECK("is no hang", gCard->fHangs[0].count == 0);
+	gCard->Free(file);
+	gCard->Free(server);
+}
+
+
+/* A program gives its file to one child after the other. */
+static void
+test_children()
+{
+	R5Shell::File* file = simple_file(3);
+	const int gone = gTeamsGone;
+	for (int i = 0; i < 20; i++) {
+		tHostTeam = 60 + i;
+		r5_gpu_info info = make<r5_gpu_info>();
+		CHECK("a child", call(file, R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+		tHostTeam = 3;
+		host_team_ends(60 + i);
+	}
+	uint32 uses = 0;
+	for (R5Shell::TeamUse* use = gCard->fTeamUses; use != NULL; use = use->next)
+		uses += use->file == file ? 1 : 0;
+	CHECK("the last one and its own", uses == 2 && gTeamsGone == gone + 19);
+	gCard->Free(file);
+	for (int i = 0; i < 20; i++)
+		gHostTeamGone[60 + i] = false;
+}
+
+
 /* The core ended a job without a result. */
 static void
 test_hang()
@@ -2372,6 +2513,8 @@ test_old_context()
 		&& live_jobs(false) == 0 && gRenewed == renewed + 1);
 	finish(second);
 
+	memset(gCard->fHangs, 0, sizeof(gCard->fHangs));
+
 	// The core knows of an old one that hung, but this is a new one.
 	CHECK("old", simple_submit(file, 0, 0, 0, &first) == B_OK
 		&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
@@ -2404,6 +2547,8 @@ test_old_context()
 	finish(third);
 	CHECK("done", simple_wait(file, third) == B_OK
 		&& file->fSyncs[1].point == 13);
+
+	memset(gCard->fHangs, 0, sizeof(gCard->fHangs));
 
 	// the core cannot make a new one now, and later it can
 	CHECK("a job", simple_submit(file, 0, 0, 0, &first) == B_OK);
@@ -3055,18 +3200,6 @@ fill(R5Shell::File* file, uint64 bytes, uint32 most = ~0u)
 }
 
 
-static R5Shell::File*
-desktop_file(team_id team)
-{
-	tHostUser = 0;
-	tHostArgs = "/system/servers/app_server --x";
-	R5Shell::File* file = simple_file(team);
-	tHostArgs = "/bin/test";
-	tHostUser = 1000;
-	return file;
-}
-
-
 static uint64
 gtt_of(R5Shell::File* file)
 {
@@ -3389,6 +3522,9 @@ main(int argc, char** argv)
 	test_context_in_wait();
 	test_full();
 	test_hang();
+	test_desktop_places();
+	test_hangs_often();
+	test_children();
 	test_old_context();
 	test_enter();
 	test_teams();

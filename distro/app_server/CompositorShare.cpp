@@ -889,6 +889,19 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	if (count == 0 || count > kMaxShareImages)
 		return B_BAD_VALUE;
 
+	uint32 ofTeam = 0;
+	{
+		BAutolock _(fShareLock);
+		for (int32 i = 0; i < fShares.CountItems(); i++) {
+			if (fShares.ItemAt(i)->team == team)
+				ofTeam += fShares.ItemAt(i)->count;
+		}
+	}
+	if (ofTeam + count > kMaxTeamShareImages) {
+		_ShareLog(window, "limit");
+		return B_NO_MEMORY;
+	}
+
 	for (uint32 i = 0; i < count; i++) {
 		sem_info info;
 		if (get_sem_info(images[i].sem, &info) != B_OK
