@@ -125,7 +125,10 @@ next_power_of_2(size_t value)
 
 struct vnode;
 struct object_cache;
-struct Volume;
+// Only told that a size changed, for searches.
+struct Volume {
+	void DataSizeChanged(off_t, off_t) {}
+};
 static object_cache* gVnodeCacheObjectCache;
 static off_t sCacheSize;
 
