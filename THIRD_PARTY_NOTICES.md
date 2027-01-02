@@ -781,6 +781,12 @@ Location: built from the unmodified NTFS-3G 2026.11.30 tarball by `distro/ntfsre
 
 ntfsresize and the libntfs-3g it is linked with (static) are from the NTFS-3G project (originally Linux-NTFS), https://github.com/tuxera/ntfs-3g, tarball sha256 `ef7162b8a94dc1a718d6e1e035345ae5ab96e8fa662b08ffccf06dd46baded43`. License: GPL-2.0-or-later. Copyright 2002-2006 Szabolcs Szakacsits, 2002-2005 Anton Altaparmakov, 2002-2003 Richard Russon, 2007 Yura Pakhuchiy, 2011-2018 Jean-Pierre Andre, and the authors named in each libntfs-3g file. Text: `LICENSES/GPL-2.0-or-later.txt`; the package carries it as `data/licenses/ntfs-3g`. The source tarball is published in the same GitHub Release as the package. The installer's own code (`NtfsResize.cpp`, MIT) only starts the program and reads what it prints.
 
+### TimGM6mb (sounds for MIDI music)
+
+Location: `/boot/system/data/synth/TimGM6mb.sf2`, from the HaikuPorts package `timgmsoundfont-2011.12.11-1`, regular image. The Midi Kit's software synthesizer reads it.
+
+TimGM6mb, a General MIDI sound font. Copyright 2004 Tim Brechbill, 2010 David Bolton; packaged for Haiku by Pete Goodeve (2011). License: GPL-2.0-only. The package names "Public Domain"; Debian's copyright file and the MuseScore handbook give GPL version 2, and quote the author that some samples are his own and the others are in the public domain or under the GPL. R5 follows the stricter statement. The text: `LICENSES/GPL-2.0-or-later.txt` (the same GPL version 2 text), on the image in `/boot/system/data/licenses/GNU GPL v2`. The sound font is the form in which it is edited, so the file is its own source.
+
 ### AMD Display Core (libr5display_amd.so)
 
 Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 199 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
