@@ -85,7 +85,12 @@ RefreshCommand::Execute(int argc, const char* const* argv)
 	}
 
 	DecisionProvider decisionProvider;
-	JobStateListener listener;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a job that fails must not end pkgman
+	JobStateListener listener(0);
+	// SPDX-SnippetEnd
 	BContext context(decisionProvider, listener);
 
 	status_t result;
