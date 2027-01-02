@@ -1,8 +1,12 @@
 SubDir HAIKU_TOP src bin hid_decode ;
 
 local defines = [ FDefines USERLAND_HID ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 local driverDir = [ FDirName $(HAIKU_TOP) src add-ons kernel drivers input
-	usb_hid ] ;
+	hid_shared ] ;
+# SPDX-SnippetEnd
 
 SubDirC++Flags $(defines) ;
 
