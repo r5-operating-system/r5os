@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Shortcuts - Alt and the plus key work again (#2677)
+
+**Problem.** On a US keyboard the plus sign is Shift and the equals key. A shortcut with a plus, such as "Zoom in", did not react to Alt, Shift and that key, because R5 sends the character without Shift while Alt is down.
+
+**What changed.** When no shortcut fits the character, the window asks the keymap what the key gives with Shift and looks again.
+
+**Limits.** A shortcut that an application made for Shift itself goes first, as before.
+
+**Tested.** In QEMU with WebPositive: Alt+Shift+= makes the page larger each time. Before it did nothing.
+
 ## 2027-01-02 - MediaPlayer - save a playlist with a missing file (#793)
 
 **Problem.** A playlist with a file that is gone, or on a disk that is not mounted, could be opened but not saved again.
