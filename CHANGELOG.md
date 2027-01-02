@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Windows - resize twice without moving the mouse (#2716)
+
+**Problem.** You can resize a window by holding Ctrl and Alt and dragging with the right mouse button. Doing that a second time from the same spot did not know which border was near, so it resized in the wrong direction.
+
+**What changed.** The second drag looks for the nearest border again, like the first one.
+
+**Tested.** In QEMU: dragged the right border, let go, pressed again without moving the mouse, and dragged further. The right border follows both times.
+
 ## 2027-01-02 - Interface Kit - a list lets go of the rows it loses (#2127)
 
 **Problem.** Lists with columns kept pointing at rows that were gone. Removing a row left the rows below it selected, and clearing a list kept the focus on a deleted row. DriveSetup does the first: it removes the disk while one of its partitions is selected, and then asks the list for the selection.
