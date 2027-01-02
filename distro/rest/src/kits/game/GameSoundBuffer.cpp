@@ -474,6 +474,24 @@ GameSoundBuffer::IsPlaying()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns when the node does not fill a buffer any more. Call it after
+	StopPlaying(), and not from the hook that fills the buffer.
+*/
+void
+GameSoundBuffer::WaitUntilIdle()
+{
+	// The thread that fills the buffers also answers this.
+	bigtime_t latency;
+	BMediaRoster* roster = BMediaRoster::Roster();
+	if (roster != NULL)
+		roster->GetLatencyFor(fConnection->producer, &latency);
+}
+// SPDX-SnippetEnd
+
+
 // SimpleSoundBuffer ------------------------------------------------------
 SimpleSoundBuffer::SimpleSoundBuffer(const gs_audio_format * format,
 	const void * data, int64 frames)
@@ -516,7 +534,18 @@ SimpleSoundBuffer::FillBuffer(void * data, int64 frames)
 			buffer += remainder;
 		}
 
-		if (fLooping) {
+		if (fLooping && fBufferSize > 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the sound can be shorter than the buffer
+			while (bytes > fBufferSize) {
+				memcpy(buffer, fBuffer, fBufferSize);
+				buffer += fBufferSize;
+				bytes -= fBufferSize;
+			}
+
+			// SPDX-SnippetEnd
 			// restart the sound from the beginning
 			memcpy(buffer, fBuffer, bytes);
 			fPosition = bytes;

@@ -37,6 +37,11 @@ public:
 			status_t				StartPlaying();
 			status_t				StopPlaying();
 			bool					IsPlaying();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			void					WaitUntilIdle();
+	// SPDX-SnippetEnd
 	
 			void					Play(void * data, int64 frames);
 			void					UpdateMods();

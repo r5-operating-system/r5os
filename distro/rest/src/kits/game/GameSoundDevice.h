@@ -45,6 +45,11 @@ public:
 	virtual	bool					IsPlaying(gs_id sound);
 	virtual	status_t				StartPlaying(gs_id sound);
 	virtual status_t				StopPlaying(gs_id sound);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			void					WaitUntilIdle(gs_id sound);
+	// SPDX-SnippetEnd
 			
 	virtual	status_t				GetAttributes(gs_id sound,
 										gs_attribute * attributes,

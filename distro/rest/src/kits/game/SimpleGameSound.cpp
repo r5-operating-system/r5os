@@ -153,6 +153,12 @@ BSimpleGameSound::Init(const entry_ref* inFile)
 		return file.InitCheck();
 
 	BMediaTrack* audioStream = file.TrackAt(0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (audioStream == NULL)
+		return B_MEDIA_BAD_FORMAT;
+	// SPDX-SnippetEnd
 	audioStream->EncodedFormat(&mformat);
 	if (!mformat.IsAudio())
 		return B_ERROR;
@@ -175,16 +181,34 @@ BSimpleGameSound::Init(const entry_ref* inFile)
 		// the data into something the GameKit does support.
 		char * buffer = new char[gsformat.buffer_size];
 		uchar * data = new uchar[frames * gsformat.channel_count];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		memset(data, 128, frames * gsformat.channel_count);
+		// SPDX-SnippetEnd
 
 		while (framesTotal < frames) {
 			// read the next chunck from the stream
 			memset(buffer, 0, gsformat.buffer_size);
-			audioStream->ReadFrames(buffer, &framesRead);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (audioStream->ReadFrames(buffer, &framesRead) != B_OK
+				|| framesRead <= 0) {
+				break;
+			}
+			framesRead = min_c(framesRead, frames - framesTotal);
+			// SPDX-SnippetEnd
 
 			// refomat the buffer from
 			int64 position = framesTotal * gsformat.channel_count;
-			for (int32 i = 0; i < (int32)gsformat.buffer_size; i++)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const int64 samples = framesRead * gsformat.channel_count;
+			for (int64 i = 0; i < samples; i++)
 				data[i + position] = buffer[i] + 128;
+						// SPDX-SnippetEnd
 
 			framesTotal += framesRead;
 		}
@@ -200,12 +224,27 @@ BSimpleGameSound::Init(const entry_ref* inFile)
 		// At the same time, we will store the format of the audio buffer
 		size_t frameSize
 			= get_sample_size(gsformat.format) * gsformat.channel_count;
-		char * data = new char[frames * frameSize];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The number of frames can be an estimate, and a read gives whole
+		// buffers.
+		const size_t dataSize = frames * frameSize;
+		char* data = new char[dataSize + mformat.u.raw_audio.buffer_size];
+		memset(data, 0, dataSize);
+		// SPDX-SnippetEnd
 		gsformat.buffer_size = frames * frameSize;
 
 		while (framesTotal < frames) {
 			char * position = &data[framesTotal * frameSize];
-			audioStream->ReadFrames(position, &framesRead);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (audioStream->ReadFrames(position, &framesRead) != B_OK
+				|| framesRead <= 0) {
+				break;
+			}
+			// SPDX-SnippetEnd
 
 			framesTotal += framesRead;
 		}

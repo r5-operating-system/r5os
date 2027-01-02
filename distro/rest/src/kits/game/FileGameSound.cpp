@@ -118,6 +118,16 @@ BFileGameSound::BFileGameSound(BDataIO* data, bool looping,
 
 BFileGameSound::~BFileGameSound()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The sound plays in a thread of its own, which uses what is deleted
+	// here. That is also so when the sound has just come to its end.
+	BGameSound::StopPlaying();
+	if (Device() != NULL)
+		Device()->WaitUntilIdle(ID());
+	// SPDX-SnippetEnd
+
 	if (fAudioStream != NULL) {
 		if (fAudioStream->stream != NULL)
 			fAudioStream->file->ReleaseTrack(fAudioStream->stream);
@@ -329,6 +339,12 @@ BFileGameSound::Init(BDataIO* data)
 		return error;
 
 	fAudioStream->stream = fAudioStream->file->TrackAt(0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAudioStream->stream == NULL)
+		return B_MEDIA_BAD_FORMAT;
+	// SPDX-SnippetEnd
 
 	// is this is an audio file?
 	media_format playFormat;

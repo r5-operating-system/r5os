@@ -109,6 +109,12 @@ BGameSoundDevice::Format() const
 const gs_audio_format&
 BGameSoundDevice::Format(gs_id sound) const
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (sound <= 0)
+		return fFormat;
+	// SPDX-SnippetEnd
 	return fSounds[sound - 1]->Format();
 }
 
@@ -129,6 +135,15 @@ BGameSoundDevice::CreateBuffer(gs_id* sound, const gs_audio_format* format,
 
 	// Make sure BMediaRoster is created before we AllocateSound()
 	BMediaRoster* roster = BMediaRoster::Roster();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (roster == NULL) {
+		// the data is ours
+		delete[] (char*)data;
+		return B_MEDIA_SYSTEM_FAILURE;
+	}
+	// SPDX-SnippetEnd
 
 	status_t err = B_MEDIA_TOO_MANY_BUFFERS;
 	int32 position = AllocateSound();
@@ -139,6 +154,14 @@ BGameSoundDevice::CreateBuffer(gs_id* sound, const gs_audio_format* format,
 		media_node systemMixer;
 		roster->GetAudioMixer(&systemMixer);
 		err = fSounds[position]->Connect(&systemMixer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (err != B_OK) {
+			delete fSounds[position];
+			fSounds[position] = NULL;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	if (err == B_OK)
@@ -157,6 +180,12 @@ BGameSoundDevice::CreateBuffer(gs_id* sound, const void* object,
 
 	// Make sure BMediaRoster is created before we AllocateSound()
 	BMediaRoster* roster = BMediaRoster::Roster();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (roster == NULL)
+		return B_MEDIA_SYSTEM_FAILURE;
+	// SPDX-SnippetEnd
 
 	status_t err = B_MEDIA_TOO_MANY_BUFFERS;
 	int32 position = AllocateSound();
@@ -168,6 +197,14 @@ BGameSoundDevice::CreateBuffer(gs_id* sound, const void* object,
 		media_node systemMixer;
 		roster->GetAudioMixer(&systemMixer);
 		err = fSounds[position]->Connect(&systemMixer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (err != B_OK) {
+			delete fSounds[position];
+			fSounds[position] = NULL;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	if (err == B_OK)
@@ -242,6 +279,18 @@ BGameSoundDevice::StopPlaying(gs_id sound)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BGameSoundDevice::WaitUntilIdle(gs_id sound)
+{
+	if (sound > 0 && fSounds[sound - 1] != NULL)
+		fSounds[sound - 1]->WaitUntilIdle();
+}
+// SPDX-SnippetEnd
+
+
 bool
 BGameSoundDevice::IsPlaying(gs_id sound)
 {
@@ -255,6 +304,12 @@ status_t
 BGameSoundDevice::GetAttributes(gs_id sound, gs_attribute* attributes,
 	size_t attributeCount)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (sound <= 0)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	if (!fSounds[sound - 1])
 		return B_ERROR;
 
@@ -266,6 +321,12 @@ status_t
 BGameSoundDevice::SetAttributes(gs_id sound, gs_attribute* attributes,
 	size_t attributeCount)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (sound <= 0)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	if (!fSounds[sound - 1])
 		return B_ERROR;
 
