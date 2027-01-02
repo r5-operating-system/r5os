@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - no extra windows with only the start page (#3700)
+
+**Problem.** WebPositive opens the windows of last time again, also those where you never left the start page.
+
+**What changed.** Such a window stays away when there is another one to open.
+
+**Limits.** A start page that sends you on to another address is not recognized.
+
+**Tested.** In QEMU: two windows, one with only the start page. After a restart only the other one came back. With only the start page, it did come back.
+
 ## 2027-01-02 - WebPositive - the close button of a tab (#3251)
 
 **Problem.** The tab also closed when you clicked a few pixels beside the cross. And after closing the last tab, its cross stayed on the screen, because nothing cleared the strip beside the tabs.
