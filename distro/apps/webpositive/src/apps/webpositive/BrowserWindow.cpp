@@ -1391,12 +1391,12 @@ BrowserWindow::Archive(BMessage* archive, bool deep) const
 			continue;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status == B_OK)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			status = archive->AddString("tab", page_url(view));
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	return status;
@@ -1522,14 +1522,14 @@ BrowserWindow::SetCurrentWebView(BWebView* webView)
 
 		if (userData != NULL) {
 			fURLInputGroup->SetPageIcon(userData->PageIcon());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (userData->URLInputContents().Length())
 				fURLInputGroup->SetText(userData->URLInputContents());
 			else
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				fURLInputGroup->SetText(page_url(webView));
-				// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			if (userData->URLInputSelectionStart() >= 0) {
 				fURLInputGroup->TextView()->Select(
 					userData->URLInputSelectionStart(),
