@@ -981,6 +981,17 @@ BrowserWindow::MessageReceived(BMessage* message)
 			break;
 
 		case RELOAD:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a page that never arrived: try its address again
+			if (BString(CurrentWebView()->MainFrameURL()).IsEmpty()) {
+				BString url = page_url(CurrentWebView());
+				if (!url.IsEmpty())
+					CurrentWebView()->LoadURL(url);
+				break;
+			}
+			// SPDX-SnippetEnd
 			CurrentWebView()->Reload();
 			break;
 
@@ -1878,6 +1889,25 @@ void
 BrowserWindow::MainDocumentError(const BString& failingURL,
 	const BString& localizedDescription, BWebView* view)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without a network, all tabs fail at once. One message is enough: the
+	// other tabs stay where they are and keep their address.
+	static BMessenger sErrorAlert;
+	if (failingURL.IStartsWith("http") && sErrorAlert.IsValid()) {
+		if (BString(view->MainFrameURL()).Length() == 0) {
+			set_requested_url(view, failingURL);
+			int32 tab = fTabManager->TabForView(view);
+			if (tab >= 0)
+				fTabManager->SetTabLabel(tab, failingURL);
+			if (view == CurrentWebView())
+				fURLInputGroup->SetText(failingURL);
+		}
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	// Make sure we show the page that contains the view.
 	if (!_ShowPage(view))
 		return;
@@ -1915,7 +1945,19 @@ BrowserWindow::MainDocumentError(const BString& failingURL,
 	}
 	// SPDX-SnippetEnd
 
-	BWebWindow::MainDocumentError(failingURL, localizedDescription, view);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// like BWebWindow::MainDocumentError(), but it keeps hold of the alert
+	BString text(B_TRANSLATE("WebPositive can't open %url."));
+	text.ReplaceFirst("%url", failingURL);
+	text << "\n\n" << localizedDescription;
+	BAlert* alert = new BAlert(B_TRANSLATE("Page error"), text,
+		B_TRANSLATE("OK"));
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	sErrorAlert = BMessenger(alert);
+	alert->Go(NULL);
+	// SPDX-SnippetEnd
 
 	// TODO: Remove the failing URL from the BrowsingHistory!
 }
