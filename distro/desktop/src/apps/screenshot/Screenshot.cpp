@@ -206,24 +206,6 @@ Screenshot::_ShowHelp()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-/*!	The frame of the whole desktop: the union of every screen, which starts
-	at (0, 0). With one screen that is the screen.
-*/
-static BRect
-r5_desktop_frame()
-{
-	BScreen screen;
-	BRect frame = screen.Frame();
-	while (screen.SetToNext() == B_OK)
-		frame = frame | screen.Frame();
-	return frame;
-}
-// SPDX-SnippetEnd
-
-
 void
 Screenshot::_New(bigtime_t delay)
 {
@@ -247,9 +229,19 @@ Screenshot::_New(bigtime_t delay)
 // SPDX-License-Identifier: MIT
 	// More than one screen (docs/DISPLAY-CORE.md): the whole desktop, all
 	// screens as one picture; the window can show one screen of it.
-	BRect desktop = r5_desktop_frame();
-	if (BScreen().GetBitmap(&fUtility->wholeScreen, false, &desktop) != B_OK)
+	BRect desktop = Utility::DesktopFrame();
+	// A bitmap at (0, 0): BScreen::GetBitmap() makes one with the bounds of
+	// "desktop", and with a screen left of the main one its pixels would be
+	// at negative places, where nothing that draws the bitmap looks.
+	fUtility->wholeScreen = new BBitmap(desktop.OffsetToCopy(B_ORIGIN),
+		BScreen().ColorSpace());
+	if (BScreen().ReadBitmap(fUtility->wholeScreen, false, &desktop) != B_OK) {
+		delete fUtility->wholeScreen;
+		fUtility->wholeScreen = NULL;
+		if (!cursorIsHidden)
+			ShowCursor();
 		return;
+	}
 // SPDX-SnippetEnd
 
 	if (!cursorIsHidden)
@@ -260,6 +252,11 @@ Screenshot::_New(bigtime_t delay)
 	get_mouse(&fUtility->cursorPosition, NULL);
 	get_mouse_bitmap(&fUtility->cursorBitmap, &cursorHotSpot);
 	fUtility->cursorPosition -= cursorHotSpot;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fUtility->cursorPosition -= desktop.LeftTop();
+// SPDX-SnippetEnd
 
 	// Put the mouse area in a bitmap
 	BRect bounds = fUtility->cursorBitmap->Bounds();
@@ -439,8 +436,8 @@ Screenshot::_GetActiveWindowFrame()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The desktop: every screen (r5_desktop_frame()).
-	BRect screenFrame(r5_desktop_frame());
+	// The desktop: every screen.
+	BRect screenFrame(Utility::DesktopFrame());
 // SPDX-SnippetEnd
 
 	if (fUtility->activeWindowFrame.left < screenFrame.left)
@@ -451,6 +448,15 @@ Screenshot::_GetActiveWindowFrame()
 		fUtility->activeWindowFrame.right = screenFrame.right;
 	if (fUtility->activeWindowFrame.bottom > screenFrame.bottom)
 		fUtility->activeWindowFrame.bottom = screenFrame.bottom;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// from places on the desktop to places in the picture
+	fUtility->activeWindowFrame.OffsetBy(-screenFrame.left, -screenFrame.top);
+	if (!modalWindow)
+		fUtility->tabFrame.OffsetBy(-screenFrame.left, -screenFrame.top);
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
