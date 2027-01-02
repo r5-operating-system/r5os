@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Sound - the volume of each program is kept (#2963)
+
+**Problem.** The mixer remembers the volume of the last 50 programs and lets the oldest go. It measured the age from the start of the computer, so after a restart the newest looked like the oldest.
+
+**What changed.** The age comes from the clock and the calendar.
+
+**Tested.** Found by reading the code. Compiled, and the mixer plays in an image. The place for a 51st program was not tried.
+
 ## 2027-01-02 - Translators - the system's own stay with user add-ons off (#2847)
 
 **Problem.** Start R5 with "Disable user add-ons" and programs could not open pictures anymore. The option also skipped the translators of R5 itself.
