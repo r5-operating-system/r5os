@@ -150,10 +150,27 @@ get_frequency_for(void *_frequency, int cpu)
 	uint64 mperf2 = x86_read_msr(IA32_MSR_MPERF);
 	uint64 aperf2 = x86_read_msr(IA32_MSR_APERF);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Some virtual machines have counters that stand still.
 	if (mperf2 == mperf)
-		*frequency = 0;
+		*frequency = gCPUClockSpeed;
+	// SPDX-SnippetEnd
 	else {
-		*frequency = (aperf2 - aperf) * gCPUClockSpeed / (mperf2 - mperf);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The product has to fit 64 bits. With a clock below 2^34 Hz, 30 bits
+		// are left for the counter: a quarter of a second at 4 GHz.
+		uint64 aperfDelta = aperf2 - aperf;
+		uint64 mperfDelta = mperf2 - mperf;
+		while (aperfDelta >= (1ULL << 30) && mperfDelta > 1) {
+			aperfDelta >>= 1;
+			mperfDelta >>= 1;
+		}
+		*frequency = aperfDelta * gCPUClockSpeed / mperfDelta;
+		// SPDX-SnippetEnd
 		gCPU[cpu].arch.mperf_prev = mperf2;
 		gCPU[cpu].arch.aperf_prev = aperf2;
 		gCPU[cpu].arch.perf_timestamp = timestamp2;
