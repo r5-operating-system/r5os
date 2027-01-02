@@ -1,0 +1,47 @@
+1	english	x-vnd.R5-ProblemReports	137428319
+Always	Main window		Always
+{0, plural, one{stopped once} other{stopped # times}}	Main window		{0, plural, one{stopped once} other{stopped # times}}
+Save as…	Main window		Save as…
+The computer stopped and started again.	Reports		The computer stopped and started again.
+Problem Reports	System name		Problem Reports
+{0, plural, one{# day} other{# days}}	Main window		{0, plural, one{# day} other{# days}}
+Keep reports for	Main window		Keep reports for
+The report can't be saved.	Report window		The report can't be saved.
+R5 version	Main window		R5 version
+OK	Problem Reports		OK
+Report a problem…	Main window		Report a problem…
+The report can't be saved.	Main window		The report can't be saved.
+Leave out names of people, folders and networks	Report window		Leave out names of people, folders and networks
+Copy	Report window		Copy
+Delete	Main window		Delete
+Where	Main window		Where
+Report	Main window		Report
+Show report	Main window		Show report
+License	Problem Reports		License
+The yellow parts were replaced. Nothing is sent: you decide who gets the report.	Report window		The yellow parts were replaced. Nothing is sent: you decide who gets the report.
+It ran into a check that failed.	Reports		It ran into a check that failed.
+The report can't be deleted.	Main window		The report can't be deleted.
+The browser can't be opened. The report is on the clipboard.	Problem Reports		The browser can't be opened. The report is on the clipboard.
+%version%, build %build%	Reports		%version%, build %build%
+Copyright	Problem Reports		Copyright
+What happened	Main window		What happened
+It divided a number by zero.	Reports		It divided a number by zero.
+The report can't be read.	Main window		The report can't be read.
+It ran out of memory.	Reports		It ran out of memory.
+Report a problem…	Report window		Report a problem…
+MIT. Other systems may use and change it.	Problem Reports		MIT. Other systems may use and change it.
+The report can't be read.	Problem Reports		The report can't be read.
+© 2026 R5 Operating System Contributors	Problem Reports		© 2026 R5 Operating System Contributors
+It used memory that was not its own.	Reports		It used memory that was not its own.
+This setting can't be saved.	Main window		This setting can't be saved.
+No reports	Main window		No reports
+It ran into an error.	Reports		It ran into an error.
+first: %date%	Main window		first: %date%
+Not known	Main window		Not known
+%date%, %size%	Main window	The day and time a report was saved, and how large it is	%date%, %size%
+Report: %app%	Report window		Report: %app%
+When an app stops working, its report appears here.	Main window		When an app stops working, its report appears here.
+Save as…	Report window		Save as…
+It ran into code that the processor can't run.	Reports		It ran into code that the processor can't run.
+Save a report when an app stops working	Main window		Save a report when an app stops working
+This report can't be read.	Report window		This report can't be read.

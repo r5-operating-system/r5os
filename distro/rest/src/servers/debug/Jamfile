@@ -8,12 +8,30 @@ UsePrivateHeaders debug ;
 UsePrivateHeaders shared ;
 UsePrivateHeaders storage ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# What a report looks like, which Problem Reports reads, and the store's link.
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps problemreports ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps appsolutely haikudepot
+	ui_generic ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps problemreports ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps appsolutely haikudepot
+	ui_generic ] ;
+# SPDX-SnippetEnd
+
 AddResources debug_server : debug_server.rdef ;
 
 Application debug_server
  	:
  	DebugServer.cpp
-	DebugWindow.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	CrashWindow.cpp
+	LinkView.cpp
+	ReportFormat.cpp
+	# SPDX-SnippetEnd
 	:
 	be
 	libdebug.so
@@ -23,6 +41,10 @@ Application debug_server
 	# SPDX-License-Identifier: MIT
 	# the shown desktop: r5_admin_active_session()
 	libr5admin.so
+	# the crash window and its reports
+	libr5icons.so
+	libr5storage.so
+	libr5ui.so
 	# SPDX-SnippetEnd
 	[ TargetLibstdc++ ]
 	localestub
@@ -32,6 +54,10 @@ DoCatalogs debug_server :
 	x-vnd.Haiku-debug_server
 	:
 	DebugServer.cpp
-	DebugWindow.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	CrashWindow.cpp
+	# SPDX-SnippetEnd
 ;
 

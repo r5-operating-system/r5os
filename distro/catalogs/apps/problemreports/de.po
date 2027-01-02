@@ -1,0 +1,187 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-ProblemReports\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Main window"
+msgid "Always"
+msgstr "Immer"
+
+msgctxt "Main window"
+msgid "{0, plural, one{stopped once} other{stopped # times}}"
+msgstr "{0, plural, one{einmal beendet} other{#-mal beendet}}"
+
+msgctxt "Main window"
+msgid "Save as…"
+msgstr "Speichern unter…"
+
+msgctxt "Reports"
+msgid "The computer stopped and started again."
+msgstr "Der Computer wurde angehalten und neu gestartet."
+
+msgctxt "System name"
+msgid "Problem Reports"
+msgstr "Problemberichte"
+
+msgctxt "Main window"
+msgid "{0, plural, one{# day} other{# days}}"
+msgstr "{0, plural, one{# Tag} other{# Tage}}"
+
+msgctxt "Main window"
+msgid "Keep reports for"
+msgstr "Berichte aufbewahren"
+
+msgctxt "Report window"
+msgid "The report can't be saved."
+msgstr "Der Bericht kann nicht gespeichert werden."
+
+msgctxt "Main window"
+msgid "R5 version"
+msgstr "R5-Version"
+
+msgctxt "Problem Reports"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Main window"
+msgid "Report a problem…"
+msgstr "Problem melden…"
+
+msgctxt "Main window"
+msgid "The report can't be saved."
+msgstr "Der Bericht kann nicht gespeichert werden."
+
+msgctxt "Report window"
+msgid "Leave out names of people, folders and networks"
+msgstr "Namen von Personen, Ordnern und Netzwerken weglassen"
+
+msgctxt "Report window"
+msgid "Copy"
+msgstr "Kopieren"
+
+msgctxt "Main window"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "Main window"
+msgid "Where"
+msgstr "Wo"
+
+msgctxt "Main window"
+msgid "Report"
+msgstr "Bericht"
+
+msgctxt "Main window"
+msgid "Show report"
+msgstr "Bericht anzeigen"
+
+msgctxt "Problem Reports"
+msgid "License"
+msgstr "Lizenz"
+
+msgctxt "Report window"
+msgid "The yellow parts were replaced. Nothing is sent: you decide who gets the report."
+msgstr "Die gelben Stellen wurden ersetzt. Es wird nichts gesendet: Sie entscheiden, wer den Bericht bekommt."
+
+msgctxt "Reports"
+msgid "It ran into a check that failed."
+msgstr "Eine Prüfung im Programm ist fehlgeschlagen."
+
+msgctxt "Main window"
+msgid "The report can't be deleted."
+msgstr "Der Bericht kann nicht gelöscht werden."
+
+msgctxt "Problem Reports"
+msgid "The browser can't be opened. The report is on the clipboard."
+msgstr "Der Browser kann nicht geöffnet werden. Der Bericht ist in der Zwischenablage."
+
+msgctxt "Reports"
+msgid "%version%, build %build%"
+msgstr "%version%, Build %build%"
+
+msgctxt "Problem Reports"
+msgid "Copyright"
+msgstr "Copyright"
+
+msgctxt "Main window"
+msgid "What happened"
+msgstr "Was passiert ist"
+
+msgctxt "Reports"
+msgid "It divided a number by zero."
+msgstr "Das Programm hat eine Zahl durch null geteilt."
+
+msgctxt "Main window"
+msgid "The report can't be read."
+msgstr "Der Bericht kann nicht gelesen werden."
+
+msgctxt "Reports"
+msgid "It ran out of memory."
+msgstr "Der Speicher war voll."
+
+msgctxt "Report window"
+msgid "Report a problem…"
+msgstr "Problem melden…"
+
+msgctxt "Problem Reports"
+msgid "MIT. Other systems may use and change it."
+msgstr "MIT. Andere Systeme dürfen es verwenden und ändern."
+
+msgctxt "Problem Reports"
+msgid "The report can't be read."
+msgstr "Der Bericht kann nicht gelesen werden."
+
+msgctxt "Problem Reports"
+msgid "© 2026 R5 Operating System Contributors"
+msgstr "© 2026 R5 Operating System Contributors"
+
+msgctxt "Reports"
+msgid "It used memory that was not its own."
+msgstr "Das Programm hat Speicher benutzt, der ihm nicht gehört."
+
+msgctxt "Main window"
+msgid "This setting can't be saved."
+msgstr "Diese Einstellung kann nicht gespeichert werden."
+
+msgctxt "Main window"
+msgid "No reports"
+msgstr "Keine Berichte"
+
+msgctxt "Reports"
+msgid "It ran into an error."
+msgstr "Im Programm ist ein Fehler aufgetreten."
+
+msgctxt "Main window"
+msgid "first: %date%"
+msgstr "zuerst: %date%"
+
+msgctxt "Main window"
+msgid "Not known"
+msgstr "Nicht bekannt"
+
+#. The day and time a report was saved, and how large it is
+msgctxt "Main window"
+msgid "%date%, %size%"
+msgstr "%date%, %size%"
+
+msgctxt "Report window"
+msgid "Report: %app%"
+msgstr "Bericht: %app%"
+
+msgctxt "Main window"
+msgid "When an app stops working, its report appears here."
+msgstr "Wenn eine App nicht mehr funktioniert, erscheint ihr Bericht hier."
+
+msgctxt "Report window"
+msgid "Save as…"
+msgstr "Speichern unter…"
+
+msgctxt "Reports"
+msgid "It ran into code that the processor can't run."
+msgstr "Das Programm enthält Code, den der Prozessor nicht ausführen kann."
+
+msgctxt "Main window"
+msgid "Save a report when an app stops working"
+msgstr "Einen Bericht speichern, wenn eine App nicht mehr funktioniert"
+
+msgctxt "Report window"
+msgid "This report can't be read."
+msgstr "Dieser Bericht kann nicht gelesen werden."

@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>The report</title><link rel="stylesheet" href="style.css"></head><body><svg class="w1" width="1280" height="800"><path d="M0 246C240 300 420 420 620 385 860 335 1000 320 1280 386V800H0z" fill="#a5c5f5"/><path d="M0 448C200 490 380 590 540 575 760 525 950 490 1280 597V800H0z" fill="#789fe2"/></svg><img class="abs" src="img/deskbar.png" style="left:1036px;top:13px" alt=""><div class="win" style="left:270px;top:110px;width:740px;height:560px"><div class="tab" style="width:230px"><i></i>Report: WebPositive</div><div class="body">
+<div class="card mono" style="left:14px;top:14px;width:710px;height:392px;padding:12px 14px">WebPositive 1.9 stopped on January 2, 2027 at 9:12 AM
+R5 2026.1-alpha1, build 10140 (x86_64)
+
+What happened   Segment violation
+Where           BrowserWindow::_UpdateTabs(int32) + 0x4c
+
+Stack of thread "BrowserWindow"
+  BrowserWindow::_UpdateTabs(int32) + 0x4c
+  BrowserWindow::MessageReceived(BMessage*) + 0x1a2
+  BWindow::DispatchMessage(BMessage*, BHandler*) + 0x5f0
+  BWindow::task_looper() + 0x2b1
+
+System log around 9:12 AM
+  09:12:04  WebPositive: opening <mark>[folder]</mark>/bookmarks.html
+  09:12:06  debug_server: Thread 663 entered the debugger
+  09:12:06  net: joined <mark>[network]</mark></div>
+<div class="abs" style="left:14px;top:418px;width:710px"><span style="display:flex;align-items:center"><span class="ck">✓</span>Leave out names of people, folders and networks</span>
+<div class="g" style="margin:3px 0 0 24px">The yellow parts were replaced. Nothing is sent: you decide who gets the report.</div></div>
+<div class="abs" style="left:0;right:0;bottom:0;height:56px;border-top:1px solid #d3d8dd;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 14px"><span class="btn" style="margin-right:auto">Report a problem…</span><span class="btn">Copy</span><span class="btn acc">Save as…</span></div></div></div></body></html>
