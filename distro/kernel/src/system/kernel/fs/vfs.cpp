@@ -1117,6 +1117,13 @@ free_vnode(struct vnode* vnode, bool reenter)
 		status_t status = FS_CALL(vnode, fsync, true);
 		if (status != B_OK && vnode->cache != NULL
 			&& vnode->cache->HasUnwrittenPages()) {
+			// These pages are lost. A file system may sync its file cache once
+			// more when it lets go of the node, as FAT does, and its io hook can
+			// no longer get a reference then. That sync has to fail before it
+			// gets there. (write_back_failed above comes too late for a node
+			// that is freed while the unmount still waits for it.)
+			vnode->cache->GiveUpWriting();
+
 			// A forced unmount gets here with data that cannot be written, and
 			// the device may be gone with many files open. Everybody else who
 			// frees a vnode has looked before that nothing is left to write
