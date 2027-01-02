@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Text fields - pasting over a selection goes in the right place (#3551)
+
+**Problem.** When a program had selected text by itself and somebody pasted over it, the new text could land in another place. With "two" selected in "one two" the result was "XYZone " instead of "one XYZ". This is Haiku ticket 19470.
+
+**What changed.** `BTextView::Delete()` puts the cursor where the selected text was before it removes that text.
+
+**Tested.** Built and run in QEMU (AMD64). A test program does the example above with a real `BTextView`. The build before gave "XYZone ", this one gives "one XYZ". The cursor ends behind the pasted text, also when pasting at the end.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
