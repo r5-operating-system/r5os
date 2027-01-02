@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MediaPlayer - save a playlist with a missing file (#793)
+
+**Problem.** A playlist with a file that is gone, or on a disk that is not mounted, could be opened but not saved again.
+
+**What changed.**
+
+- The list is saved, and the missing file stays in it, so it plays again when the disk is back.
+- The list shows the name of such a file.
+
+**Limits.** Lists in text form (M3U) are read by other code, which did not change.
+
+**Tested.** In QEMU: a list with one file, one on a disk that is not there and one that was deleted. Saved under a new name, the new list has all three.
+
 ## 2027-01-02 - WebPositive - tabs keep their address without a network (#2818)
 
 **Problem.** WebPositive opens the tabs of last time. Without a network every tab was called "New tab" and had no address, and after closing WebPositive the pages were lost.
