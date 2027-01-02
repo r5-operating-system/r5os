@@ -28,6 +28,7 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/paging/64bit/X86VMTranslationMap64Bit.cpp",
         "headers/private/kernel/vm/VMTranslationMap.h",
         "headers/private/kernel/ksignal.h",
+        "headers/private/kernel/tracing.h",
         # R5: SSIZE_MAX and the address limits are long on 64 bit (issue #3830)
         "headers/config/types.h",
         "headers/private/kernel/arch/x86/arch_altcodepatch.h",
@@ -145,6 +146,7 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
+        "src/system/kernel/fs/vfs_tracing.h",
         # R5: a failed entry cache add leaves no older answer (#5576)
         "src/system/kernel/fs/EntryCache.cpp",
         # R5: folders by reference: entry_refs, node_refs, queries, live

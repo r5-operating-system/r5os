@@ -245,8 +245,12 @@ class Rebase : public VMCacheTraceEntry {
 
 		virtual void AddDump(TraceOutput& out)
 		{
-			out.Print("vm cache rebase: cache: %p, base: %lld -> %lld", fCache,
-				fOldBase, fBase);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+			out.Print("vm cache rebase: cache: %p, base: %" B_PRIdOFF " -> %" B_PRIdOFF,
+				fCache, fOldBase, fBase);
+			// SPDX-SnippetEnd
 		}
 
 	private:

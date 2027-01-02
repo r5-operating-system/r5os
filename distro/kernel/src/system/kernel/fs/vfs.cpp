@@ -705,7 +705,10 @@ protected:
 			sizeof(generic_io_vec) * count, false);
 	}
 
-	void AddDump(TraceOutput& out, const char* mode)
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	void DumpPages(TraceOutput& out, const char* mode)
 	{
 		out.Print("vfs pages io %5s: vnode: %p (%" B_PRId32 ", %" B_PRId64 "), "
 			"cookie: %p, pos: %" B_PRIdOFF ", size: %" B_PRIu64 ", vecs: {",
@@ -725,6 +728,7 @@ protected:
 			"transferred: %" B_PRIu64, fFlags, fStatus,
 			(uint64)fBytesTransferred);
 	}
+	// SPDX-SnippetEnd
 
 protected:
 	struct vnode*	fVnode;
@@ -756,7 +760,11 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		PagesIOTraceEntry::AddDump(out, "read");
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		DumpPages(out, "read");
+		// SPDX-SnippetEnd
 	}
 };
 
@@ -776,7 +784,11 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		PagesIOTraceEntry::AddDump(out, "write");
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		DumpPages(out, "write");
+		// SPDX-SnippetEnd
 	}
 };
 

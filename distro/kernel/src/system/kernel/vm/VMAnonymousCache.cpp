@@ -193,8 +193,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("swap read:  cache %p, page index: %lu <- swap slot: %lu",
-			fCache, fPageIndex, fSwapSlotIndex);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("swap read:  cache %p, page index: %lu <- swap slot: %" B_PRIu32, fCache,
+			fPageIndex, fSwapSlotIndex);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -217,8 +221,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("swap write: cache %p, page index: %lu -> swap slot: %lu",
-			fCache, fPageIndex, fSwapSlotIndex);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("swap write: cache %p, page index: %lu -> swap slot: %" B_PRIu32, fCache,
+			fPageIndex, fSwapSlotIndex);
+		// SPDX-SnippetEnd
 	}
 
 private:

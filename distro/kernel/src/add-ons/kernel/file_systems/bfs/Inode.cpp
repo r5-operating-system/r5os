@@ -46,9 +46,13 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:Create %lld (%p), parent %lld (%p), \"%s\", "
-			"mode %lx, omode %x, type %lx", fID, fInode, fParentID,
-			fParent, fName, fMode, fOpenMode, fType);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:Create %" B_PRIdINO " (%p), parent %" B_PRIdINO
+			" (%p), \"%s\", mode %" B_PRIx32 ", omode %x, type %" B_PRIx32, fID, fInode,
+			fParentID, fParent, fName, fMode, fOpenMode, fType);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -75,7 +79,11 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:Remove %lld (%p), \"%s\"", fID, fInode, fName);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:Remove %" B_PRIdINO " (%p), \"%s\"", fID, fInode, fName);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -97,7 +105,11 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:%s %lld (%p)\n", fAction, fID, fInode);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:%s %" B_PRIdINO " (%p)\n", fAction, fID, fInode);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -121,8 +133,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("bfs:%s %lld (%p), %lld -> %lld", fTrim ? "Trim" : "Resize",
-			fID, fInode, fOldSize, fNewSize);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:%s %" B_PRIdINO " (%p), %" B_PRIdOFF " -> %" B_PRIdOFF,
+			fTrim ? "Trim" : "Resize", fID, fInode, fOldSize, fNewSize);
+		// SPDX-SnippetEnd
 	}
 
 private:

@@ -143,9 +143,13 @@ public:
 			fTransactionID, fStart, fLength,
 			fStarted ? "end" : "start", fLogPosition);
 #else
-		out.Print("bfs:j:%s entry %p start %lu, length %lu, log %s %lu\n",
-			fStarted ? "Started" : "Written", fEntry, fStart, fLength,
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("bfs:j:%s entry %p start %" B_PRIu32 ", length %" B_PRIu32 ", log %s %"
+			B_PRIu32 "\n", fStarted ? "Started" : "Written", fEntry, fStart, fLength,
 			fStarted ? "end" : "start", fLogPosition);
+		// SPDX-SnippetEnd
 #endif
 	}
 
