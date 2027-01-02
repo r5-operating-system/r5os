@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Programs - a missing LD_PRELOAD library is skipped (#2785)
+
+**Problem.** With a library in `LD_PRELOAD` that is not there, no program started any more, not even `ls`.
+
+**What changed.**
+
+- The loader says that it ignores the library, and starts the program.
+- Libraries in the same list that do exist are still loaded.
+
+**Limits.** A library that is found but is damaged is skipped as well. That case was not tried.
+
+**Tested.** In QEMU: with a missing library `/bin/true` ended with a crash before. Now `/bin/echo` prints its text, also with two missing libraries in the list. `libroot_debug.so` still loads.
+
 ## 2027-01-02 - ext4 - open volumes with spread descriptors (#5856)
 
 **Problem.** Linux can spread the group descriptors of an ext4 volume over the disk (`meta_bg`), which it does for very large volumes. R5 looked for them in one place.
