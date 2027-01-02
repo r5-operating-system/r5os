@@ -11,6 +11,11 @@ local driverDir = [ FDirName $(HAIKU_TOP) src add-ons kernel drivers input
 SubDirC++Flags $(defines) ;
 
 UsePrivateHeaders drivers ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+UsePrivateKernelHeaders ;
+# SPDX-SnippetEnd
 UseHeaders $(driverDir) ;
 
 Application hid_decode :
