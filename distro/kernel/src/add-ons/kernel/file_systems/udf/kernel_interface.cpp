@@ -152,7 +152,13 @@ udf_scan_partition(int fd, partition_data *partition, void *_cookie)
 	partition->flags |= B_PARTITION_FILE_SYSTEM;
 	partition->content_size = partition->size;
 		// TODO: not actually correct
-	partition->block_size = volumeDescriptor.logical_block_size();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const uint32 blockSize = volumeDescriptor.logical_block_size();
+	if (blockSize >= 512 && (blockSize & (blockSize - 1)) == 0)
+		partition->block_size = blockSize;
+	// SPDX-SnippetEnd
 
 	UdfString name(volumeDescriptor.logical_volume_identifier());
 	partition->content_name = strdup(name.Utf8());
@@ -547,6 +553,11 @@ static status_t
 udf_free_dir_cookie(fs_volume *_volume, fs_vnode *node, void *_cookie)
 {
 	TRACE(("udf_free_dir_cookie: _volume = %p, node = %p\n", _volume, node));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete (DirectoryIterator*)_cookie;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

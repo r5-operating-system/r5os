@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - UDF - a damaged disc no longer stops the computer (#2395)
+
+**Problem.** The UDF driver trusted what a disc says about itself. A damaged disc could make it read outside its memory, go around in circles, or stop the computer in the kernel debugger. This is Haiku ticket 16429, "crash in calculate_crc".
+
+**What changed.** The driver checks lengths, block sizes and partition numbers before it uses them. A list of blocks that points back to itself ends with an error. File data goes to a program with the calls that are meant for a program's memory.
+
+**Limits.** A file whose list of blocks is very long but does not loop is still followed to its end.
+
+**Tested.** Built and run in QEMU (AMD64). A disc image with normal, scattered and damaged files: the good files have the right checksum and the damaged ones give an error. Then 1234 copies of that image, each with random damage, 1131 of which could be mounted and read. The computer stayed up. Before the last repair the same run stopped it.
+
 ## 2027-01-02 - Text fields - pasting over a selection goes in the right place (#3551)
 
 **Problem.** When a program had selected text by itself and somebody pasted over it, the new text could land in another place. With "two" selected in "one two" the result was "XYZone " instead of "one XYZ". This is Haiku ticket 19470.
