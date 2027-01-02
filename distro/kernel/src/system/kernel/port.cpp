@@ -286,8 +286,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld created, name \"%s\", owner %ld, capacity %ld",
-			fID, fName, fOwner, fCapacity);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " created, name \"%s\", owner %" B_PRId32 ", capacity %"
+			B_PRId32, fID, fName, fOwner, fCapacity);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -309,7 +313,11 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld deleted", fID);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " deleted", fID);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -344,8 +352,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld read, read %ld, write %ld, code %lx: %ld",
-			fID, fReadCount, fWriteCount, fCode, fResult);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " read, read %" B_PRId32 ", write %" B_PRId32 ", code %"
+			B_PRIx32 ": %ld", fID, fReadCount, fWriteCount, fCode, fResult);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -374,8 +386,13 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld write, read %ld, write %ld, code %lx, size %ld: %ld",
-			fID, fReadCount, fWriteCount, fCode, fBufferSize, fResult);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " write, read %" B_PRId32 ", write %" B_PRId32
+			", code %" B_PRIx32 ", size %ld: %ld", fID, fReadCount, fWriteCount, fCode,
+			fBufferSize, fResult);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -415,8 +432,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld info, read %ld, write %ld, code %lx: %ld",
-			fID, fReadCount, fWriteCount, fCode, fResult);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " info, read %" B_PRId32 ", write %" B_PRId32 ", code %"
+			B_PRIx32 ": %ld", fID, fReadCount, fWriteCount, fCode, fResult);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -442,8 +463,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("port %ld owner change from %ld to %ld: %s", fID, fOldOwner,
-			fNewOwner, strerror(fStatus));
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("port %" B_PRId32 " owner change from %" B_PRId32 " to %" B_PRId32 ": %s",
+			fID, fOldOwner, fNewOwner, strerror(fStatus));
+		// SPDX-SnippetEnd
 	}
 
 private:

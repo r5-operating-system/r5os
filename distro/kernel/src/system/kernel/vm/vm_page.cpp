@@ -370,13 +370,17 @@ namespace PageDaemonTracing {
 
 class ActivatePage : public AbstractTraceEntry {
 	public:
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 		ActivatePage(vm_page* page)
 			:
-			fCache(page->cache),
+			fCache(page->Cache()),
 			fPage(page)
 		{
 			Initialized();
 		}
+		// SPDX-SnippetEnd
 
 		virtual void AddDump(TraceOutput& out)
 		{
@@ -391,13 +395,17 @@ class ActivatePage : public AbstractTraceEntry {
 
 class DeactivatePage : public AbstractTraceEntry {
 	public:
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 		DeactivatePage(vm_page* page)
 			:
-			fCache(page->cache),
+			fCache(page->Cache()),
 			fPage(page)
 		{
 			Initialized();
 		}
+		// SPDX-SnippetEnd
 
 		virtual void AddDump(TraceOutput& out)
 		{
@@ -412,13 +420,17 @@ class DeactivatePage : public AbstractTraceEntry {
 
 class FreedPageSwap : public AbstractTraceEntry {
 	public:
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 		FreedPageSwap(vm_page* page)
 			:
-			fCache(page->cache),
+			fCache(page->Cache()),
 			fPage(page)
 		{
 			Initialized();
 		}
+		// SPDX-SnippetEnd
 
 		virtual void AddDump(TraceOutput& out)
 		{

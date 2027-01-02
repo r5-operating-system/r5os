@@ -79,7 +79,10 @@ public:
 
 class GetFD : public FDTraceEntry {
 public:
-	GetFD(io_context* context, int fd, file_descriptor* descriptor)
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	GetFD(const io_context* context, int fd, file_descriptor* descriptor)
 		:
 		FDTraceEntry(descriptor),
 		fContext(context),
@@ -87,6 +90,7 @@ public:
 	{
 		Initialized();
 	}
+	// SPDX-SnippetEnd
 
 	virtual void AddDump(TraceOutput& out)
 	{
@@ -95,7 +99,11 @@ public:
 	}
 
 private:
-	io_context*	fContext;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	const io_context* fContext;
+	// SPDX-SnippetEnd
 	int			fFD;
 };
 
@@ -157,8 +165,11 @@ private:
 
 class InheritFD : public FDTraceEntry {
 public:
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
 	InheritFD(io_context* context, int fd, file_descriptor* descriptor,
-		io_context* parentContext)
+		const io_context* parentContext)
 		:
 		FDTraceEntry(descriptor),
 		fContext(context),
@@ -167,6 +178,7 @@ public:
 	{
 		Initialized();
 	}
+	// SPDX-SnippetEnd
 
 	virtual void AddDump(TraceOutput& out)
 	{
@@ -177,7 +189,11 @@ public:
 
 private:
 	io_context*	fContext;
-	io_context*	fParentContext;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	const io_context* fParentContext;
+	// SPDX-SnippetEnd
 	int			fFD;
 };
 
@@ -229,13 +245,18 @@ protected:
 
 class NewIOContext : public IOContextTraceEntry {
 public:
-	NewIOContext(io_context* context, io_context* parentContext)
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	NewIOContext(io_context* context,
+		const io_context* parentContext)
 		:
 		IOContextTraceEntry(context),
 		fParentContext(parentContext)
 	{
 		Initialized();
 	}
+	// SPDX-SnippetEnd
 
 	virtual void AddDump(TraceOutput& out)
 	{
@@ -244,7 +265,11 @@ public:
 	}
 
 private:
-	io_context*	fParentContext;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+	const io_context* fParentContext;
+	// SPDX-SnippetEnd
 };
 
 

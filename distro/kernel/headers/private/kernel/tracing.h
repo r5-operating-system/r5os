@@ -153,10 +153,14 @@ private:
 };
 
 
-template<bool stackTraceDepth>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+template<int stackTraceDepth>
 struct AbstractTraceEntrySelector {
 	typedef AbstractTraceEntryWithStackTrace Type;
 };
+// SPDX-SnippetEnd
 
 
 template<>

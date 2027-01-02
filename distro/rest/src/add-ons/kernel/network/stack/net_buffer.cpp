@@ -305,8 +305,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("net buffer split: buffer: %p, offset: %lu "
-			"-> %p", fBuffer, fOffset, fNewBuffer);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("net buffer split: buffer: %p, offset: %" B_PRIu32 " -> %p", fBuffer,
+			fOffset, fNewBuffer);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -354,8 +358,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("net buffer append cloned: buffer: %p, from: %p, "
-			"offset: %lu, size: %lu", fBuffer, fSource, fOffset, fSize);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("net buffer append cloned: buffer: %p, from: %p, offset: %" B_PRIu32
+			", size: %lu", fBuffer, fSource, fOffset, fSize);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -463,8 +471,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("net buffer read: buffer: %p, offset: %lu, size: %lu, "
-			"data: %p", fBuffer, fOffset, fSize, fData);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("net buffer read: buffer: %p, offset: %" B_PRIu32 ", size: %lu, data: %p",
+			fBuffer, fOffset, fSize, fData);
+		// SPDX-SnippetEnd
 	}
 
 private:
@@ -488,8 +500,12 @@ public:
 
 	virtual void AddDump(TraceOutput& out)
 	{
-		out.Print("net buffer write: buffer: %p, offset: %lu, size: %lu, "
-			"data: %p", fBuffer, fOffset, fSize, fData);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2027 R5 Operating System Contributors
+		out.Print("net buffer write: buffer: %p, offset: %" B_PRIu32 ", size: %lu, data: %p",
+			fBuffer, fOffset, fSize, fData);
+		// SPDX-SnippetEnd
 	}
 
 private:
