@@ -21,6 +21,11 @@
 #include "ProtocolHandler.h"
 
 #include <usb/USB_hid.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -55,6 +60,7 @@ static const bigtime_t kInputIdleThreshold = 1000000;
 static const uint16 kDescriptorLength = 30;
 static const uint16 kDescriptorVersion = 0x0100;
 static const uint16 kMaxReportDescriptorLength = 4096;
+static const uint16 kVendorALPS = 0x044e;
 static const uint16 kVendorELAN = 0x04f3;
 static const uint16 kNoInputData = 0xffff;
 static const uint16 kInputLengthSize = 2;
@@ -66,6 +72,17 @@ static const bigtime_t kResetFixedWait = 100000;
 static const bigtime_t kResetRetryDelay = 1000000;
 static const int32 kResetAttempts = 4;
 static const int32 kMaxLoggedDrops = 20;
+
+// Reads that bring nothing: the pause after each doubles, up to this.
+static const bigtime_t kBadReadPause = 1000;
+static const bigtime_t kLongestFailedReadPause = 250000;
+static const bigtime_t kLongestEmptyReadPause = 16000;
+static const int32 kMaxLoggedBadReads = 5;
+
+static const uint16 kVendorSynaptics = 0x06cb;
+static const uint16 kProductSynaptics2393 = 0x7a13;
+static const uint16 kVendorCirque = 0x0488;
+static const uint16 kProductCirque1063 = 0x1063;
 // SPDX-SnippetEnd
 
 
@@ -103,6 +120,9 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fLoggedDrops = 0;
+	mutex_init(&fSetUpLock, "i2c hid set up");
+	fBadReads = 0;
+	fSentReports = NULL;
 
 	// Is anything at this address?
 	fStatus = _Probe();
@@ -130,7 +150,7 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 	// The device answers the reset with an empty input report. It must be
 	// read before the report descriptor. A device that does not take the
 	// reset is still used as it is, as before the reset was added.
-	if (_Reset() != B_OK) {
+	if (_Reset(kResetAttempts) != B_OK) {
 		ERROR("%04x:%04x: reset failed, using the device as it is\n",
 			fDescriptor.wVendorID, fDescriptor.wProductID);
 	}
@@ -282,6 +302,16 @@ HIDDevice::~HIDDevice()
 	// SPDX-License-Identifier: MIT
 	delete fInputReady;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (fSentReports != NULL) {
+		sent_report* report = fSentReports;
+		fSentReports = report->next;
+		free(report);
+	}
+	mutex_destroy(&fSetUpLock);
+	// SPDX-SnippetEnd
 }
 
 
@@ -359,11 +389,12 @@ HIDDevice::MaybeScheduleTransfer(HIDReport* report, int32* value, int32 mask,
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	_SetUpAfterSleep();
 	if (fInputReady != NULL && report->Type() == HID_REPORT_TYPE_INPUT) {
 		// Read the input register only when the device has a report ready.
 		// Some devices return their last report again otherwise, and a
 		// pointer then continues to move after the finger is lifted.
-		while (!fInputReady->IsAsserted()) {
+		while (!_IsInputReady()) {
 			// The others wait for this thread. When it leaves, one of them has
 			// to take over.
 			if (fRemoved || atomic_get(&fOpenCount) == 0) {
@@ -412,8 +443,15 @@ HIDDevice::MaybeScheduleTransfer(HIDReport* report, int32* value, int32 mask,
 			fDescriptor.wMaxInputLength);
 	}
 	if (status != B_OK) {
+		if (fBadReads < kMaxLoggedBadReads) {
+			ERROR("%04x:%04x: failed to fetch HID report: %s%s\n",
+				fDescriptor.wVendorID, fDescriptor.wProductID, strerror(status),
+				fBadReads == kMaxLoggedBadReads - 1
+					? " (no more lines until it works)" : "");
+		}
+		// The reader tries again at once, and for ever.
+		status = _PauseAfterBadRead(kLongestFailedReadPause);
 		atomic_set(&fTransferScheduled, 0);
-		ERROR("failed to fetch HID report\n");
 		WakeListeners();
 		return status;
 	}
@@ -453,6 +491,16 @@ HIDDevice::MaybeScheduleTransfer(HIDReport* report, int32* value, int32 mask,
 			fDescriptor.wVendorID, fDescriptor.wProductID, actualLength,
 			bytes);
 	}
+
+	// A ready line that stays on, or no line: here the reader is at once back
+	// as well.
+	if (actualLength > 0)
+		fBadReads = 0;
+	else if (_PauseAfterBadRead(kLongestEmptyReadPause) == B_INTERRUPTED) {
+		atomic_set(&fTransferScheduled, 0);
+		WakeListeners();
+		return B_INTERRUPTED;
+	}
 	// SPDX-SnippetEnd
 
 	atomic_set(&fTransferScheduled, 0);
@@ -484,7 +532,18 @@ HIDDevice::SendReport(HIDReport *report)
 			break;
 	}
 
-	return _WriteReport(reportType, report->ID(), report->CurrentReport(), report->ReportSize());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SetUpAfterSleep();
+	status_t status = _WriteReport(reportType, report->ID(),
+		report->CurrentReport(), report->ReportSize());
+	if (status == B_OK) {
+		_KeepSentReport(reportType, report->ID(), report->CurrentReport(),
+			report->ReportSize());
+	}
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -652,14 +711,14 @@ HIDDevice::_WaitForResetAck()
 
 
 /*!	Powers the device on and resets it, the way the HID over I2C
-	specification describes. Up to four attempts.
+	specification describes.
 */
 status_t
-HIDDevice::_Reset()
+HIDDevice::_Reset(int32 attempts)
 {
 	CALLED();
 	status_t status = B_ERROR;
-	for (int32 attempt = 0; attempt < kResetAttempts; attempt++) {
+	for (int32 attempt = 0; attempt < attempts; attempt++) {
 		if (attempt > 0)
 			snooze(kResetRetryDelay);
 
@@ -697,6 +756,153 @@ HIDDevice::_Reset()
 	}
 
 	return status;
+}
+
+
+//	#pragma mark - sleep
+
+
+/*!	The bus still works here, and stops after this. Whoever reads goes on
+	looking at the ready line, or waits in front of the bus.
+*/
+void
+HIDDevice::Suspend()
+{
+	// Linux leaves this one on, too.
+	const bool staysOn = fDescriptor.wVendorID == kVendorCirque
+		&& fDescriptor.wProductID == kProductCirque1063;
+	if (!staysOn && _SetPower(I2C_HID_POWER_OFF) != B_OK) {
+		// No reason to stay awake: it is set up again in any case.
+		TRACE_ALWAYS("%04x:%04x: did not take the sleep command\n",
+			fDescriptor.wVendorID, fDescriptor.wProductID);
+	}
+	if (fInputReady != NULL)
+		fInputReady->Suspend();
+}
+
+
+/*!	The device itself has to wait: some need a second and more to answer, and
+	the whole computer would wait for them. The first who reads or sends
+	something sets it up.
+*/
+void
+HIDDevice::Resume()
+{
+	if (fInputReady != NULL)
+		fInputReady->Resume();
+	fWakeSetUp.Slept();
+}
+
+
+bool
+HIDDevice::_IsInputReady()
+{
+	_SetUpAfterSleep();
+	return fInputReady->IsAsserted();
+}
+
+
+/*!	As Linux does it: the device is switched on and told its settings again. A
+	reset only follows when that fails, because some touch screens (Raydium,
+	SIS) send nothing any more after one. ALPS touchpads and one of Synaptics
+	need it always. One attempt at a time: the program that reads can only be
+	stopped between them.
+*/
+void
+HIDDevice::_SetUpAfterSleep()
+{
+	if (!fWakeSetUp.IsNeeded())
+		return;
+
+	// Whoever comes second waits until it is done.
+	MutexLocker locker(fSetUpLock);
+	if (!fWakeSetUp.Begin())
+		return;
+
+	status_t status = B_ERROR;
+	const bool needsReset = fDescriptor.wVendorID == kVendorALPS
+		|| (fDescriptor.wVendorID == kVendorSynaptics
+			&& fDescriptor.wProductID == kProductSynaptics2393);
+	if (!needsReset) {
+		status = _PowerOn();
+		if (status == B_OK)
+			status = _SendKeptReports();
+	}
+	const bool reset = status != B_OK;
+	if (reset) {
+		status = _Reset(1);
+		if (status == B_OK)
+			status = _SendKeptReports();
+	}
+
+	TRACE_ALWAYS("%04x:%04x: %s after the sleep: %s\n", fDescriptor.wVendorID,
+		fDescriptor.wProductID, reset ? "reset" : "switched on",
+		strerror(status));
+	fWakeSetUp.End(status == B_OK);
+}
+
+
+/*!	Remembers what the device was told, such as the mode in which a touchpad
+	reports its fingers, or the lights of a keyboard.
+*/
+void
+HIDDevice::_KeepSentReport(uint8 type, uint8 id, const void* data, size_t size)
+{
+	MutexLocker locker(fSetUpLock);
+
+	sent_report** link = &fSentReports;
+	while (*link != NULL && ((*link)->type != type || (*link)->id != id
+			|| (*link)->size != size)) {
+		link = &(*link)->next;
+	}
+
+	if (*link == NULL) {
+		sent_report* report = (sent_report*)malloc(sizeof(sent_report) + size);
+		if (report == NULL)
+			return;
+		report->next = NULL;
+		report->type = type;
+		report->id = id;
+		report->size = size;
+		*link = report;
+	}
+	memcpy((*link)->data, data, size);
+}
+
+
+/*!	Called with the lock held. One that is refused does not keep the others from
+	the device. Returns the first error.
+*/
+status_t
+HIDDevice::_SendKeptReports()
+{
+	status_t result = B_OK;
+	for (sent_report* report = fSentReports; report != NULL;
+			report = report->next) {
+		status_t status = _WriteReport(report->type, report->id, report->data,
+			report->size);
+		if (result == B_OK)
+			result = status;
+	}
+	return result;
+}
+
+
+/*!	Called after a read that failed or brought nothing, by who scheduled the
+	transfer. Each in a row waits longer. A signal ends the wait. Otherwise the
+	answer is "busy", and the reader tries again.
+*/
+status_t
+HIDDevice::_PauseAfterBadRead(bigtime_t longest)
+{
+	bigtime_t pause = longest;
+	if (fBadReads < 16)
+		pause = min_c(kBadReadPause << fBadReads, longest);
+	fBadReads++;
+
+	status_t status = snooze_etc(pause, B_SYSTEM_TIMEBASE,
+		B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
+	return status == B_INTERRUPTED ? B_INTERRUPTED : B_BUSY;
 }
 // SPDX-SnippetEnd
 
@@ -742,16 +948,27 @@ HIDDevice::_WriteReport(uint8 type, uint8 id, void *data, size_t reportSize)
 
 	size_t bufferLength = reportSize + 1 + 2;
 
-	fTransferBuffer[0] = bufferLength & 0x00ff;
-	fTransferBuffer[1] = (bufferLength & 0xff00) >> 8;
-	fTransferBuffer[2] = id;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not the transfer buffer: another thread can be reading an input report
+	// into that, and it is only as large as an input report.
+	uint8* buffer = (uint8*)malloc(bufferLength);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
 
-	memcpy(fTransferBuffer + 3, data, reportSize);
+	buffer[0] = bufferLength & 0x00ff;
+	buffer[1] = (bufferLength & 0xff00) >> 8;
+	buffer[2] = id;
+
+	memcpy(buffer + 3, data, reportSize);
 
 	status_t status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, cmdLength,
-		fTransferBuffer, bufferLength);
+		buffer, bufferLength);
 
+	free(buffer);
 	return status;
+	// SPDX-SnippetEnd
 }
 
 

@@ -25,6 +25,13 @@ public:
 
 			bool				IsAsserted() const;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				Suspend();
+			void				Resume();
+			// SPDX-SnippetEnd
+
 private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -38,6 +45,13 @@ private:
 			volatile uint32*	fPadConfig;
 			uint32				fStateMask;
 			bool				fActiveLow;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				fSavedCount;
+			uint32				fSaved[2];
+				// the configuration of an Intel pad while the computer sleeps
+			// SPDX-SnippetEnd
 };
 
 

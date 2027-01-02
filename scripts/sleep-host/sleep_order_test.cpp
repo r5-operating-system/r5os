@@ -1568,6 +1568,16 @@ virtio(tree_node driver)
 }
 
 
+//!	What is below an I2C controller, with \a driver on the one device there.
+static tree_node
+i2c_bus(tree_node driver)
+{
+	return sleeps("busses/i2c/pch_i2c/device/v1", {
+		layer("bus_managers/i2c/bus/driver_v1", {
+			layer("bus_managers/i2c/device/driver_v1", { driver }) }) });
+}
+
+
 /*!	The tree as the drivers register it, read from their register_node()
 	calls: \a acpi and \a pci are the devices of the computer.
 */
@@ -1645,8 +1655,8 @@ test_tree_walk()
 		layer(kACPI, { layer("drivers/wmi/acpi/driver_v1", {
 			layer("drivers/wmi/device/driver_v1", {
 				layer("drivers/wmi/hp/driver_v1") }) }) }),
-		layer(kACPI, { layer("busses/i2c/pch_i2c/acpi/driver_v1", {
-			layer("busses/i2c/pch_i2c/device/v1") }) }),
+		layer(kACPI, { sleeps("busses/i2c/pch_i2c/acpi/driver_v1", {
+			i2c_bus(layer("drivers/input/example_i2c/driver_v1")) }) }),
 	}, {
 		layer(kPCI, { layer("drivers/power/amd_thermal/driver_v1") }),
 		layer(kPCI, { layer("busses/mmc/sdhci/driver_v1") }),
@@ -1658,11 +1668,31 @@ test_tree_walk()
 	tree.refusals.clear();
 	hooks = r5_sleep_walk_drivers(tree, &machine);
 	check(tree.refusals == "drivers/wmi/acpi/driver_v1\n"
-			"busses/i2c/pch_i2c/acpi/driver_v1\n"
+			"drivers/input/example_i2c/driver_v1\n"
 			"busses/mmc/sdhci/driver_v1\n"
 			"busses/usb/ehci/pci/driver_v1\n",
 		"tree: a laptop names each driver that cannot sleep, once");
-	check(hooks == 3, "tree: and goes on counting after the first");
+	check(hooks == 5, "tree: and goes on counting after the first");
+
+	// an Intel laptop with its touchpad on I2C, and keys of its own
+	machine = computer({
+		layer(kACPI, {
+			layer("drivers/power/acpi_embedded_controller/driver_v1") }),
+		layer(kACPI, { sleeps("drivers/power/acpi_lid/driver_v1") }),
+		layer(kACPI, { sleeps("drivers/power/acpi_thinkpad/driver_v1") }),
+	}, {
+		layer(kPCI, { sleeps("drivers/power/pch_thermal/driver_v1") }),
+		layer(kPCI, { sleeps("busses/i2c/pch_i2c/pci/driver_v1", {
+			i2c_bus(sleeps("drivers/input/i2c_hid/driver_v1")) }) }),
+		layer(kPCI, { sleeps("busses/i2c/pch_i2c/pci/driver_v1", {
+			i2c_bus(sleeps("drivers/input/i2c_elan/driver_v1")) }) }),
+		layer(kPCI, { sleeps("drivers/disk/nvme_disk/driver_v1") })
+	});
+	tree.refusals.clear();
+	hooks = r5_sleep_walk_drivers(tree, &machine);
+	check(tree.refusals.empty(), "tree: a laptop with a touchpad on I2C can "
+		"sleep");
+	check(hooks == 11, "tree: with the hooks of each layer of the touchpad");
 
 	tree_node half = computer({}, {
 		layer(kPCI, { { "one", true, false, true, {} } }),

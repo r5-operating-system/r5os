@@ -88,6 +88,7 @@ struct pch_i2c_controller {
 	bool				lpss;			// Intel LPSS function found on PCI
 	phys_addr_t			lpssBase;		// BAR0, for the remap registers
 	bool				maskRetrigger;	// AMD: rewrite the mask to re-raise
+	bool				privateRegisters;	// it has the LPSS reset and remap
 
 	// Chosen by pch_i2c_configure().
 	uint32				version;
@@ -100,12 +101,17 @@ struct pch_i2c_controller {
 	uint32				hsLow;
 	uint32				sdaHold;
 	uint32				masterConfig;
+
+	// Private registers of an LPSS function, kept during a sleep: the latency
+	// that it tolerates, and its clock gate.
+	uint32				privateValues[3];
 	uint32				txDepth;
 	uint32				rxDepth;
 
 	// The running transfer. The interrupt handler owns it while active.
 	spinlock			lock;
 	ConditionVariable	completion;
+	bool				asleep;			// the handler leaves the registers alone
 	bool				active;
 	bool				done;
 	pch_i2c_message		messages[PCH_I2C_MAX_MESSAGES];
@@ -154,6 +160,9 @@ void		pch_i2c_configure(pch_i2c_controller* controller);
 void		pch_i2c_controller_init(pch_i2c_controller* controller);
 void		pch_i2c_disable(pch_i2c_controller* controller);
 void		pch_i2c_setup(pch_i2c_controller* controller);
+void		pch_i2c_lpss_start(pch_i2c_controller* controller);
+void		pch_i2c_sleep(pch_i2c_controller* controller);
+status_t	pch_i2c_wake(pch_i2c_controller* controller);
 int32		pch_i2c_handle_interrupt(void* data);
 status_t	pch_i2c_transfer(pch_i2c_controller* controller, i2c_op op,
 				i2c_addr address, const void* command, size_t commandLength,

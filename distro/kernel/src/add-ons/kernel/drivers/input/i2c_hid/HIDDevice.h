@@ -8,6 +8,13 @@
 
 
 #include <i2c.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <lock.h>
+
+#include "WakeSetUp.h"
+// SPDX-SnippetEnd
 
 #include "HIDParser.h"
 #include "I2CHIDProtocol.h"
@@ -61,6 +68,14 @@ public:
 
 			status_t			SendReport(HIDReport *report);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The computer goes to sleep, and is awake again.
+			void				Suspend();
+			void				Resume();
+			// SPDX-SnippetEnd
+
 			HIDParser &			Parser() { return fParser; }
 			ProtocolHandler *	ProtocolHandlerAt(uint32 index) const;
 
@@ -100,15 +115,21 @@ private:
 									status_t status, void *data,
 									size_t actualLength);
 #endif
-			status_t			_Reset();
 			status_t			_SetPower(uint8 power);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			status_t			_Reset(int32 attempts);
+			status_t			_PauseAfterBadRead(bigtime_t longest);
 			status_t			_Probe();
 			status_t			_CheckDescriptor() const;
 			status_t			_PowerOn();
 			bool				_WaitForResetAck();
+			bool				_IsInputReady();
+			void				_SetUpAfterSleep();
+			void				_KeepSentReport(uint8 type, uint8 id,
+									const void* data, size_t size);
+			status_t			_SendKeptReports();
 			// SPDX-SnippetEnd
 			status_t			_WriteReport(uint8 type, uint8 id, void *data,
 									size_t reportSize);
@@ -145,6 +166,22 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			int32				fLoggedDrops;
+
+			// What the device was told, to tell it again after a sleep. One
+			// entry for each report, in the order of the first time.
+			struct sent_report {
+				sent_report*	next;
+				uint8			type;
+				uint8			id;
+				size_t			size;
+				uint8			data[0];
+			};
+
+			mutex				fSetUpLock;
+			WakeSetUp			fWakeSetUp;
+			int32				fBadReads;
+				// in a row; belongs to who scheduled the transfer
+			sent_report*		fSentReports;
 			// SPDX-SnippetEnd
 
 			HIDParser			fParser;
