@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - pidof - works for everybody (#6823)
+
+**Problem.** `pidof registrar` ended with "Operation not allowed" for a normal user. It looked for the name in a list of the program's files, which only an administrator may read.
+
+**What changed.** It uses the name that the system gives for every program.
+
+**Tested.** Built and run in QEMU (AMD64). `pidof` gives the right number for app_server and Tracker, as root and as a normal user, and nothing for a name that does not exist.
+
 ## 2027-01-02 - app_server - changing the window frame no longer crashes (#2423)
 
 **Problem.** Changing the window frame could stop app_server, and with it the desktop. A window that is just being opened or closed at that moment still used the old frame, whose code was already gone. This is Haiku ticket 16508.
