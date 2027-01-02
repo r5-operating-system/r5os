@@ -326,6 +326,27 @@ page_url(BWebView* view)
 		url = userData->RequestedURL();
 	return url;
 }
+
+
+/*!	Hands a mail address or a phone number to the program for it, like Aomi.
+	The web engine takes "mailto:someone@example.com" for a web site on
+	example.com, so it must not get to see it.
+*/
+static bool
+open_in_other_program(const BString& url)
+{
+	const char* type = NULL;
+	if (url.IStartsWith("mailto:"))
+		type = "application/x-vnd.Be.URL.mailto";
+	else if (url.IStartsWith("tel:"))
+		type = "application/x-vnd.Be.URL.tel";
+	if (type == NULL)
+		return false;
+
+	const char* argv[] = { url.String(), NULL };
+	be_roster->Launch(type, 1, argv);
+	return true;
+}
 // SPDX-SnippetEnd
 
 
@@ -1675,6 +1696,13 @@ BrowserWindow::NavigationRequested(const BString& url, BWebView* view)
 void
 BrowserWindow::NewWindowRequested(const BString& url, bool primaryAction)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (open_in_other_program(url))
+		return;
+	// SPDX-SnippetEnd
+
 	// Always open new windows in the application thread, since
 	// creating a BWebView will try to grab the application lock.
 	// But our own WebPage may already try to lock us from within
@@ -1719,6 +1747,16 @@ BrowserWindow::CloseWindowRequested(BWebView* view)
 void
 BrowserWindow::LoadNegotiating(const BString& url, BWebView* view)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (open_in_other_program(url)) {
+		// the page with the link stays
+		view->StopLoading();
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	if (view != CurrentWebView()) {
 		// A background tab must not replace the address bar (Haiku #20319).
 		// Keep the URL on that tab so it is there when the user selects it.
