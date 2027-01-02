@@ -101,6 +101,10 @@ struct pch_i2c_controller {
 	uint32				hsLow;
 	uint32				sdaHold;
 	uint32				masterConfig;
+
+	// Private registers of an LPSS function, kept during a sleep: the latency
+	// that it tolerates, and its clock gate.
+	uint32				privateValues[3];
 	uint32				txDepth;
 	uint32				rxDepth;
 

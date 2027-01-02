@@ -384,6 +384,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/input/i2c_hid/ProtocolHandler.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/TouchpadProtocolHandler.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/TouchpadProtocolHandler.h",
+        # R5: a touchpad is set up again after a sleep (also i2c_elan)
+        "src/add-ons/kernel/drivers/input/i2c_hid/WakeSetUp.h",
         "src/add-ons/kernel/drivers/input/hid_shared/HIDReportItem.h",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.h",

@@ -41,7 +41,12 @@ typedef uint8 uchar;
 typedef int32 area_id;
 typedef int32 (*interrupt_handler)(void* data);
 
-#define dprintf(x...)		((void)0)
+// lines of the syslog
+extern int gLogLines;
+#define dprintf(x...)		((void)gLogLines++)
+
+// when a program is stopped, as by a signal
+extern bigtime_t gSignalTime;
 
 // (the numbers do not matter here)
 enum {
@@ -71,6 +76,10 @@ atomic_get_and_set(int32* value, int32 to)
 inline status_t
 snooze_etc(bigtime_t time, int, uint32)
 {
+	if (gNow + time >= gSignalTime) {
+		gNow = max_c(gNow, gSignalTime);
+		return B_INTERRUPTED;
+	}
 	snooze(time);
 	return B_OK;
 }

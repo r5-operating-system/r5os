@@ -155,7 +155,6 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 		fPositionY(0)
 {
 	_ResetContact();
-	fSetUpNeeded = 0;
 	mutex_init(&fReadLock, "elan report");
 	memset(fLastReport, 0, sizeof(fLastReport));
 	memset(&fHardwareSpecs, 0, sizeof(fHardwareSpecs));
@@ -226,7 +225,7 @@ ELANDevice::Open(uint32 flags)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (atomic_add(&fOpenCount, 1) == 0) {
-		status_t status = atomic_get_and_set(&fSetUpNeeded, 0) != 0
+		status_t status = fWakeSetUp.IsNeeded()
 			? _SetUpAfterSleep() : _Wake();
 		if (status != B_OK) {
 			ERROR("failed to wake touchpad: %s\n", strerror(status));
@@ -481,8 +480,13 @@ ELANDevice::_Sleep()
 {
 	return _WriteRegister(ETP_I2C_STAND_CMD, ETP_I2C_SLEEP);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 {
@@ -496,7 +500,7 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 		if (fRemoved)
 			return B_DEV_NOT_READY;
 
-		if (atomic_get_and_set(&fSetUpNeeded, 0) != 0)
+		if (fWakeSetUp.IsNeeded())
 			_SetUpAfterSleep();
 
 		if (fPendingRelease) {
@@ -513,11 +517,7 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 			bigtime_t now = system_time();
 			if (now >= deadline)
 				return B_TIMED_OUT;
-// SPDX-SnippetEnd
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			bigtime_t idleTime = now - fLastReportTime;
 			bigtime_t interval;
 			if (fInputReady != NULL) {
@@ -530,11 +530,7 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 			} else {
 				interval = idleTime > kInputIdleThreshold
 					? kInputReadyIdleInterval : kBlindPollInterval;
-			// SPDX-SnippetEnd
 			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 idumych
-			// SPDX-License-Identifier: MIT
 			if (deadline - now < interval)
 				interval = deadline - now;
 
@@ -560,19 +556,14 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 		// A zero length means no report: the touchpad was reset, or it
 		// had nothing to send.
 		uint16 length = fReport[0] | (fReport[1] << 8);
-		if (length == 0 || length == 0xffff)
+		if (length == 0 || length == 0xffff) {
+			// The ready line may stay on: look at it again after a pause.
+			mustWait = true;
 			continue;
-			// SPDX-SnippetEnd
+		}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		fLastReportTime = system_time();
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 idumych
-		// SPDX-License-Identifier: MIT
 		uint8 id = fReport[ETP_REPORT_ID_OFFSET];
 		if (id != ETP_REPORT_ID && id != ETP_REPORT_ID2) {
 			if (id != ETP_TP_REPORT_ID && id != ETP_TP_REPORT_ID2
@@ -597,8 +588,12 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 		return B_OK;
 	}
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 int
 ELANDevice::_ParseReport(const uint8* report, touchpad_movement* movement)
 {
@@ -948,14 +943,19 @@ ELANDevice::Resume()
 {
 	if (fInputReady != NULL)
 		fInputReady->Resume();
-	atomic_set(&fSetUpNeeded, 1);
+	fWakeSetUp.Slept();
 }
 
 
-//!	It can have lost its power: from the reset on, as at the start.
+/*!	It can have lost its power: from the reset on, as at the start. Called with
+	the read lock held, or by the first who opens it: nobody reads then.
+*/
 status_t
 ELANDevice::_SetUpAfterSleep()
 {
+	if (!fWakeSetUp.Begin())
+		return B_DEV_NOT_READY;
+
 	status_t status = B_ERROR;
 	for (int i = 0; i < ETP_RETRY_COUNT; i++) {
 		status = _Initialize();
@@ -965,6 +965,7 @@ ELANDevice::_SetUpAfterSleep()
 	}
 	if (status == B_OK)
 		status = _Wake();
+	fWakeSetUp.End(status == B_OK);
 	TRACE_ALWAYS("set up after the sleep: %s\n", strerror(status));
 	return status;
 }

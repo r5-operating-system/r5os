@@ -12,6 +12,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <lock.h>
+
+#include "WakeSetUp.h"
 // SPDX-SnippetEnd
 
 #include "HIDParser.h"
@@ -113,7 +115,8 @@ private:
 									status_t status, void *data,
 									size_t actualLength);
 #endif
-			status_t			_Reset();
+			status_t			_Reset(int32 attempts);
+			status_t			_PauseAfterBadRead(bigtime_t longest);
 			status_t			_SetPower(uint8 power);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -175,9 +178,9 @@ private:
 			};
 
 			mutex				fSetUpLock;
-			int32				fSleepCount;
-			int32				fSetUpCount;
-				// the sleep after which the device was last set up
+			WakeSetUp			fWakeSetUp;
+			int32				fBadReads;
+				// in a row; belongs to who scheduled the transfer
 			sent_report*		fSentReports;
 			// SPDX-SnippetEnd
 

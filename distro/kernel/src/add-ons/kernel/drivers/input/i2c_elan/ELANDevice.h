@@ -11,6 +11,11 @@
 #include <i2c.h>
 #include <keyboard_mouse_driver.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WakeSetUp.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 idumych
 // SPDX-License-Identifier: MIT
 #include <lock.h>
@@ -148,8 +153,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bigtime_t			fLastReportTime;
-			int32				fSetUpNeeded;
-				// the computer slept since the touchpad was set up
+			WakeSetUp			fWakeSetUp;
 			// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin

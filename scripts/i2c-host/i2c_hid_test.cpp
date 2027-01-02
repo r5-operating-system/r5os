@@ -23,6 +23,8 @@
 
 
 bigtime_t gNow = 1000000;
+int gLogLines;
+bigtime_t gSignalTime = INT64_MAX;
 
 static int sFailures;
 
@@ -52,6 +54,7 @@ struct played_device {
 		// until the next reset
 	bool		on = false;
 	bool		ack = false;
+	bool		lineStuck = false;
 	int			mode = 0;
 	int			resets = 0;
 	int			commands = 0;
@@ -143,7 +146,8 @@ static i2c_device_interface sBus = { {}, exec_command, acquire_bus, release_bus,
 
 InputReadyLine::InputReadyLine() {}
 InputReadyLine::~InputReadyLine() {}
-bool InputReadyLine::IsAsserted() const { return sDevice->ack; }
+bool InputReadyLine::IsAsserted() const
+	{ return sDevice->ack || sDevice->lineStuck; }
 void InputReadyLine::Suspend() { sLineSuspends++; }
 void InputReadyLine::Resume() { sLineResumes++; }
 
@@ -268,11 +272,97 @@ test_other_devices()
 		device.Resume();
 		const bigtime_t start = gNow;
 		device._IsInputReady();
-		check(gNow - start < 10000000, "a dead device holds nobody for long");
+		check(gNow - start < 2000000, "a dead device holds nobody for long");
 		const int commands = played.commands;
 		device._IsInputReady();
-		check(played.commands == commands, "and is asked once for each sleep");
+		check(played.commands == commands, "and is not asked again at once");
 	}
+}
+
+
+/*!	Reads as a handler does, which takes every answer but a signal for "try
+	again". A signal comes after \a time. Returns the number of tries.
+*/
+static int
+read_for(HIDDevice& device, bigtime_t time)
+{
+	HIDReport* report = device.Parser().FindReport(HID_REPORT_TYPE_INPUT, 1);
+	gSignalTime = gNow + time;
+	int tries = 0;
+	while (device.MaybeScheduleTransfer(report) != B_INTERRUPTED) {
+		if (++tries == 100000)
+			break;
+	}
+	gSignalTime = INT64_MAX;
+	return tries;
+}
+
+
+static void
+test_dead_after_wake(bool withLine)
+{
+	played_device played;
+	sDevice = &played;
+	HIDDevice device(kDescriptorRegister, &sBus, NULL,
+		withLine ? new InputReadyLine : NULL);
+	device.fOpenCount = 1;
+	set_mode(device, 3);
+	device.Suspend();
+	played.answers = false;
+	played.on = false;
+	played.lineStuck = true;
+		// without power the line is low, which means "ready"
+	device.Resume();
+
+	gLogLines = 0;
+	const bigtime_t start = gNow;
+	int tries = read_for(device, 60000000);
+	check(tries < 400, "dead: a reader makes a few tries in each second");
+	check(gNow - start < 63000000, "dead: a signal ends it");
+	check(gLogLines < 60, "dead: the syslog is not flooded");
+	check(!device.fWakeSetUp.IsNeeded(), "dead: the set-up is given up");
+	gLogLines = 0;
+	const int commands = played.commands;
+	tries = read_for(device, 60000000);
+	check(gLogLines == 0, "dead: and nothing is written after that");
+	check(played.commands - commands <= tries + 1,
+		"dead: only the reads go on");
+
+	// the next sleep is a new chance
+	played.answers = true;
+	played.lineStuck = false;
+	device.Suspend();
+	device.Resume();
+	read_for(device, 1000000);
+	check(played.mode == 3 && !device.fWakeSetUp.IsNeeded(),
+		"dead: it works again after the next sleep");
+}
+
+
+static void
+test_slow_after_wake()
+{
+	played_device played;
+	sDevice = &played;
+	HIDDevice device(kDescriptorRegister, &sBus, NULL, new InputReadyLine);
+	device.fOpenCount = 1;
+	set_mode(device, 3);
+	device.Suspend();
+	played.answers = false;
+	played.mode = 0;
+	device.Resume();
+	read_for(device, 500000);
+	check(device.fWakeSetUp.IsNeeded(), "slow: not set up yet");
+	played.answers = true;
+	read_for(device, 5000000);
+	check(played.mode == 3 && !device.fWakeSetUp.IsNeeded(),
+		"slow: a later try sets it up");
+
+	// a line that stays on without a report
+	played.lineStuck = true;
+	const int tries = read_for(device, 10000000);
+	check(tries < 1000, "a ready line that stays on does not keep the "
+		"processor busy");
 }
 
 
@@ -282,6 +372,9 @@ main()
 	test_touchpad(false);
 	test_touchpad(true);
 	test_other_devices();
+	test_dead_after_wake(true);
+	test_dead_after_wake(false);
+	test_slow_after_wake();
 	check(sLineSuspends == sLineResumes && sLineSuspends > 0,
 		"the ready line sleeps and wakes with it");
 	return sFailures == 0 ? 0 : 1;

@@ -12,6 +12,8 @@
 
 
 bigtime_t gNow = 1000000;
+int gLogLines;
+bigtime_t gSignalTime = INT64_MAX;
 acpi_module_info* gACPI;
 
 static int sFailures;
@@ -53,8 +55,12 @@ test_wake(bool lpss)
 
 	// as init_bus() leaves it
 	registers[PCH_IC_COMP_VERSION / 4] = controller.version;
-	if (lpss)
+	if (lpss) {
 		pch_i2c_lpss_start(&controller);
+		registers[PCH_SUP_ACTIVELTR_VALUE / 4] = 0x8c64;
+		registers[PCH_SUP_IDLELTR_VALUE / 4] = 0x8c65;
+		registers[PCH_SUP_CLOCK_GATE / 4] = 3;
+	}
 	pch_i2c_setup(&controller);
 	pch_i2c_write(&controller, PCH_IC_INTR_MASK, 0);
 	uint32 before[kRegisterSpace / 4];
@@ -88,6 +94,11 @@ test_wake(bool lpss)
 		"one that does not come back is an error");
 	check(pch_i2c_handle_interrupt(&controller) == B_UNHANDLED_INTERRUPT,
 		"and its interrupt is still nobody's");
+	const bigtime_t start = gNow;
+	uint8 byte;
+	check(pch_i2c_transfer(&controller, I2C_OP_READ_STOP, 0x2c, NULL, 0, &byte,
+			1) != B_OK && gNow == start,
+		"and a transfer fails at once, without waiting for it");
 }
 
 

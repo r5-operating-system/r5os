@@ -28,6 +28,10 @@ static const int32 kArbitrationRetries = 3;
 static const uint32 kMaxBlockLength = 32;
 static const uint32 kDeviceGone = 0xffffffff;
 
+static const uint32 kKeptPrivateRegisters[] = {
+	PCH_SUP_ACTIVELTR_VALUE, PCH_SUP_IDLELTR_VALUE, PCH_SUP_CLOCK_GATE
+};
+
 // errors of a transfer
 enum {
 	TRANSFER_ABORTED	= 1 << 0,
@@ -202,8 +206,13 @@ pch_i2c_sleep(pch_i2c_controller* controller)
 	controller->asleep = true;
 	pch_i2c_write(controller, PCH_IC_INTR_MASK, 0);
 	pch_i2c_read(controller, PCH_IC_CLR_INTR);
-	if (controller->privateRegisters)
+	if (controller->privateRegisters) {
+		for (uint32 i = 0; i < B_COUNT_OF(kKeptPrivateRegisters); i++) {
+			controller->privateValues[i]
+				= pch_i2c_read(controller, kKeptPrivateRegisters[i]);
+		}
 		pch_i2c_write(controller, PCH_SUP_RESETS, 0);
+	}
 }
 
 
@@ -215,8 +224,13 @@ status_t
 pch_i2c_wake(pch_i2c_controller* controller)
 {
 	// The reset first: the other registers do not answer before it.
-	if (controller->privateRegisters)
+	if (controller->privateRegisters) {
 		pch_i2c_lpss_start(controller);
+		for (uint32 i = 0; i < B_COUNT_OF(kKeptPrivateRegisters); i++) {
+			pch_i2c_write(controller, kKeptPrivateRegisters[i],
+				controller->privateValues[i]);
+		}
+	}
 
 	uint32 version = pch_i2c_read(controller, PCH_IC_COMP_VERSION);
 	if (version != controller->version) {
@@ -651,6 +665,10 @@ status_t
 pch_i2c_transfer(pch_i2c_controller* controller, i2c_op op, i2c_addr address,
 	const void* command, size_t commandLength, void* data, size_t dataLength)
 {
+	// It did not come back from a sleep. Nobody would hear its interrupts.
+	if (controller->asleep)
+		return B_IO_ERROR;
+
 	status_t status;
 	for (int32 attempt = 0;; attempt++) {
 		status = build_messages(controller, op, command, commandLength, data,
