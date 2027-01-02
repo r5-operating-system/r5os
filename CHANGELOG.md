@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - a computer without a screen starts (#3003)
+
+**Problem.** On a computer without a graphics card or screen app_server found no output, stopped and was started again, without end. Every program that needs the desktop ended up in the debugger. This is Haiku ticket 18165.
+
+**What changed.** app_server tries the graphics card a few more times. If there is still nothing, it makes a desktop of 1280 by 800 that exists only in memory. The computer then starts as usual, so you can use it over the network.
+
+**Limits.** A screen that is connected later is not picked up before the next start. There is no way yet to see this desktop from another computer.
+
+**Tested.** Built and run in QEMU (AMD64). A start without a graphics card: app_server, Tracker, Deskbar and all servers run and no program ends up in the debugger. Before, app_server restarted without end. A start with a screen is the same as before.
+
 ## 2027-01-02 - pidof - works for everybody (#6823)
 
 **Problem.** `pidof registrar` ended with "Operation not allowed" for a normal user. It looked for the name in a list of the program's files, which only an administrator may read.
