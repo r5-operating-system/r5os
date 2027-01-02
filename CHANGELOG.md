@@ -19,7 +19,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The age comes from the clock and the calendar.
 
-**Tested.** Found by reading the code. Compiled, and the mixer plays in an image. The place for a 51st program was not tried.
+**Tested.** Found by reading the code. Compiled and in an image. The place for a 51st program was not tried.
 
 ## 2027-01-02 - Translators - the system's own stay with user add-ons off (#2847)
 
