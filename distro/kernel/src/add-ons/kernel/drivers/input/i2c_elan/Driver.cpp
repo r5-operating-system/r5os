@@ -325,6 +325,11 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 	i2c_device				i2c_cookie;
 
 	parent = sDeviceManager->get_parent_node(node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->acpiHandle = acpi_handle_of(parent);
+	// SPDX-SnippetEnd
 	sDeviceManager->get_driver(parent, (driver_module_info **)&i2c,
 		(void **)&i2c_cookie);
 
@@ -361,11 +366,6 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 		}
 	}
 			// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	device->acpiHandle = acpi_handle_of(parent);
-	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);
