@@ -13,6 +13,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - SD cards - a card that does not answer no longer blocks (#3542)
+
+**Problem.** The driver for SD card readers waited without a limit for the card, added the same waiter twice to a list, and ignored several errors of the controller. A bad card, or one that was pulled out, could stop the computer or keep a program waiting for ever. These are Haiku tickets 19449 and 19869, and 19081 for one of the panics.
+
+**What changed.**
+
+- Every wait has a limit: 10 seconds, and 5 minutes for erasing.
+- All errors of the controller are looked at, and it is reset after one.
+- After a transfer that fails, the card is told to stop.
+- When the card is pulled out, everything that waits for it ends at once.
+- A controller that is still busy gets a reset. This was a panic.
+- The driver no longer writes a log line for every read and write.
+
+**Limits.** Not run on a real card reader. On a reader without interrupts for a card that is removed, a program can still wait 10 seconds. Two independent reviews of the code were done and their findings are fixed. The last two changes, the reset and the quiet log, were compiled but came after the test run.
+
+**Tested.** Built and run in QEMU (AMD64). An SD card shows up, a 40 MB file is written and read back with the same checksum. The card is pulled out four times while it is being written: each time the copy ends, and the next card shows up.
+
 ## 2027-01-02 - app_server - a computer without a screen starts (#3003)
 
 **Problem.** On a computer without a graphics card or screen app_server found no output, stopped and was started again, without end. Every program that needs the desktop ended up in the debugger. This is Haiku ticket 18165.
