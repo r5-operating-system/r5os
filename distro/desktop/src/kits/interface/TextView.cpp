@@ -1335,6 +1335,14 @@ BTextView::Delete(int32 startOffset, int32 endOffset)
 		} else
 			_HideCaret();
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A program can select text without the caret going along. When the selection
+	// is what goes, the caret is there.
+	if (startOffset == fSelStart && endOffset == fSelEnd)
+		fCaretOffset = startOffset;
+	// SPDX-SnippetEnd
 	// remove data from buffer
 	DeleteText(startOffset, endOffset);
 
