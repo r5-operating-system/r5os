@@ -13,6 +13,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Tracker - a folder opens while you drag a file over it (#3641)
+
+**Problem.** Hold a file over a folder for a moment and its folders should show in a menu, so that you can drop the file deeper down. That menu did not open. Where it did, dropping the file on a folder in it did nothing.
+
+**What changed.**
+
+- The menu opens after a short wait, with the folders in it. Files are gray.
+- The file goes to the folder in the menu where you let go. Tracker forgot what you were dragging as soon as the pointer was over the menu.
+- The folder on the Desktop is no longer left selected when you go on without choosing.
+
+**Tested.** In QEMU on build 201 of the lead: a text file dragged from the Desktop over Home and dropped on Documents in the menu is in Documents, and no longer on the Desktop. Dragging on without choosing closes the menu, and the file stays where it was.
+
 ## 2027-01-02 - Icon-O-Matic - an object keeps its name when you clear it (#3198)
 
 **Problem.** A shape, path or style with an empty name is an empty line in the list, hard to see and hard to choose.
