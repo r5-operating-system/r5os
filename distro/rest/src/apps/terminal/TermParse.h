@@ -16,7 +16,17 @@
 #include "TermConst.h"
 
 #include <Handler.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+// SPDX-SnippetEnd
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+// SPDX-SnippetEnd
 
 
 #define READ_BUF_SIZE 2048
@@ -43,16 +53,36 @@ private:
 	// Initialize TermParse and PtyReader thread.
 	status_t _InitTermParse();
 	status_t _InitPtyReader();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t _InitPtyWriter();
+	// SPDX-SnippetEnd
 
 	void _StopTermParse();
 	void _StopPtyReader();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void _StopPtyWriter();
+	// SPDX-SnippetEnd
 
 	int32 EscParse();
 	int32 PtyReader();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 PtyWriter();
+	// SPDX-SnippetEnd
 
 	void DumpState(int *groundtable, int *parsestate, uchar c);
 
 	static int32 _ptyreader_thread(void *);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static int32 _ptywriter_thread(void *);
+	// SPDX-SnippetEnd
 	static int32 _escparse_thread(void *);
 
 	status_t _ReadParserBuffer();
@@ -78,6 +108,11 @@ private:
 	int* _GuessGroundTable(int encoding);
 	void _ProcessOperatingSystemControls(uchar* params);
 	void _WriteReply(BString &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void _WriteReply(const char* reply);
+	// SPDX-SnippetEnd
 	void _EmptyParseBuffer(bool osc);
 
 	int fFd;
@@ -86,6 +121,15 @@ private:
 	thread_id fReaderThread;
 	sem_id fReaderSem;
 	sem_id fReaderLocker;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	thread_id fWriterThread;
+	sem_id fWriterSem;
+	BLocker fReplyLock;
+	BString fReplies;
+		// not written yet, protected by fReplyLock
+	// SPDX-SnippetEnd
 
 	uint fBufferPosition;
 	uchar fReadBuffer[READ_BUF_SIZE];

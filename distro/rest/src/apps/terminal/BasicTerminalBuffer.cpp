@@ -887,6 +887,11 @@ BasicTerminalBuffer::EraseCharsFrom(int32 first, int32 numChars)
 		first--;
 	if (end > 0 && line->cells[end - 1].attributes.IsWidth())
 		end++;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	end = min_c(end, fWidth);
+	// SPDX-SnippetEnd
 
 	for (int32 i = first; i < end; i++) {
 		line->cells[i].character = kSpaceChar;
@@ -912,6 +917,11 @@ BasicTerminalBuffer::EraseAbove()
 		int32 to = fCursor.x;
 		if (line->cells[fCursor.x].attributes.IsWidth())
 			to++;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		to = min_c(to, fWidth - 1);
+		// SPDX-SnippetEnd
 		for (int32 i = 0; i <= to; i++) {
 			line->cells[i].attributes = fAttributes;
 			line->cells[i].character = kNonCharacter;

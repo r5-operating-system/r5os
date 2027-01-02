@@ -55,6 +55,12 @@ extern const char* gLineDrawCharacterSet[]; /* may be used for G0, G1, G2, G3 */
 
 #define DEFAULT -1
 #define NPARAM 16 // Max parameters is 16 as per DEC STD-070 page 2-7.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define MAX_PARAM 32767 // A larger number is cut off, as in xterm.
+#define MAX_REPLIES 4096 // Replies that wait for the program to read them.
+// SPDX-SnippetEnd
 
 
 //! Get char from pty reader buffer.
@@ -94,6 +100,13 @@ TermParse::TermParse(int fd)
 	fBuffer(NULL),
 	fQuitting(true)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fWriterThread = -1;
+	fWriterSem = -1;
+
+	// SPDX-SnippetEnd
 	for (int i = 0; i < 4; i++) {
 		fCharacterSets[i] = NULL;
 		fSavedCharacterSets[i] = NULL;
@@ -124,8 +137,24 @@ TermParse::StartThreads(TerminalBuffer *buffer)
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = _InitPtyWriter();
+	if (status < B_OK) {
+		_StopPtyReader();
+		fBuffer = NULL;
+		return status;
+	}
+	// SPDX-SnippetEnd
+
 	status = _InitTermParse();
 	if (status < B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_StopPtyWriter();
+		// SPDX-SnippetEnd
 		_StopPtyReader();
 		fBuffer = NULL;
 		return status;
@@ -145,6 +174,11 @@ TermParse::StopThreads()
 
 	_StopPtyReader();
 	_StopTermParse();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopPtyWriter();
+	// SPDX-SnippetEnd
 
 	fBuffer = NULL;
 
@@ -203,6 +237,55 @@ TermParse::_InitPtyReader()
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Initialize and spawn PtyWriter thread.
+status_t
+TermParse::_InitPtyWriter()
+{
+	if (fWriterThread >= 0)
+		return B_ERROR;
+
+	fWriterSem = create_sem(0, "pty_writer_sem");
+	if (fWriterSem < 0)
+		return fWriterSem;
+
+	fWriterThread = spawn_thread(_ptywriter_thread, "PtyWriter",
+		B_NORMAL_PRIORITY, this);
+	if (fWriterThread < 0) {
+		delete_sem(fWriterSem);
+		fWriterSem = -1;
+		return fWriterThread;
+	}
+
+	resume_thread(fWriterThread);
+
+	return B_OK;
+}
+
+
+void
+TermParse::_StopPtyWriter()
+{
+	if (fWriterSem >= 0) {
+		delete_sem(fWriterSem);
+		fWriterSem = -1;
+	}
+
+	if (fWriterThread >= 0) {
+		// interrupts a write() that waits, like in _StopPtyReader()
+		suspend_thread(fWriterThread);
+
+		status_t status;
+		wait_for_thread(fWriterThread, &status);
+
+		fWriterThread = -1;
+	}
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -286,6 +369,47 @@ TermParse::PtyReader()
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Writes the replies of the parser to the pty device.
+	The parser cannot do that itself: the write waits until there is room, for
+	the echo too, and that room comes only when the parser goes on reading.
+*/
+int32
+TermParse::PtyWriter()
+{
+	while (!fQuitting) {
+		status_t status = acquire_sem(fWriterSem);
+		if (status == B_INTERRUPTED)
+			continue;
+		if (status != B_OK)
+			return status;
+
+		fReplyLock.Lock();
+		BString replies(fReplies);
+		fReplies.Truncate(0);
+		fReplyLock.Unlock();
+
+		const char* data = replies.String();
+		ssize_t left = replies.Length();
+		while (left > 0 && !fQuitting) {
+			ssize_t written = write(fFd, data, left);
+			if (written < 0) {
+				if (errno == EINTR)
+					continue;
+				break;
+			}
+			data += written;
+			left -= written;
+		}
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -635,6 +759,12 @@ TermParse::EscParse()
 					if ((row = param[nparam - 1]) == DEFAULT)
 						row = 0;
 					param[nparam - 1] = 10 * row + (c - '0');
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					if (param[nparam - 1] > MAX_PARAM)
+						param[nparam - 1] = MAX_PARAM;
+					// SPDX-SnippetEnd
 					break;
 
 				case CASE_ESC_SEMI:		// ESC ;
@@ -1023,7 +1153,11 @@ TermParse::EscParse()
 					// DA1 - report device attributes
 					if (param[0] < 1) {
 						// claim to be a VT102
-						write(fFd, "\033[?6c", 5);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						_WriteReply("\033[?6c");
+						// SPDX-SnippetEnd
 					}
 					parsestate = groundtable;
 					break;
@@ -1032,7 +1166,11 @@ TermParse::EscParse()
 					// DA2 - report secondary device attributes
 					if (param[0] < 1) {
 						// VT100-class; dummy ROM version; no cartridge
-						write(fFd, "\033[>0;10;0c", 10);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						_WriteReply("\033[>0;10;0c");
+						// SPDX-SnippetEnd
 					}
 					parsestate = groundtable;
 					break;
@@ -1505,6 +1643,17 @@ TermParse::_ptyreader_thread(void *data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*static*/ int32
+TermParse::_ptywriter_thread(void *data)
+{
+	return reinterpret_cast<TermParse *>(data)->PtyWriter();
+}
+// SPDX-SnippetEnd
+
+
 /*static*/ int32
 TermParse::_escparse_thread(void *data)
 {
@@ -1611,7 +1760,6 @@ void
 TermParse::_DeviceStatusReport(int n)
 {
 	char sbuf[16] ;
-	int len;
 
 	switch (n) {
 		case 5:
@@ -1619,16 +1767,24 @@ TermParse::_DeviceStatusReport(int n)
 				// Device status report requested
 				// reply with "no malfunction detected"
 				const char* toWrite = "\033[0n";
-				write(fFd, toWrite, strlen(toWrite));
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				_WriteReply(toWrite);
+				// SPDX-SnippetEnd
 				break ;
 			}
 		case 6:
 			// Cursor position report requested
-			len = snprintf(sbuf, sizeof(sbuf), "\033[%" B_PRId32 ";%" B_PRId32 "R",
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			snprintf(sbuf, sizeof(sbuf), "\033[%" B_PRId32 ";%" B_PRId32 "R",
 				fBuffer->Cursor().y - (fBuffer->IsOriginMode() ? fBuffer->GetScrollRegionTop() : 0)
 					+ 1,
 				fBuffer->Cursor().x + 1);
-			write(fFd, sbuf, len);
+			_WriteReply(sbuf);
+			// SPDX-SnippetEnd
 			break ;
 		default:
 			return;
@@ -1656,7 +1812,11 @@ TermParse::_DecReqTermParms(int value)
 	else
 		return;
 
-	write(fFd, parms, strlen(parms));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_WriteReply(parms);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2106,5 +2266,30 @@ TermParse::_ProcessOperatingSystemControls(uchar* params)
 void
 TermParse::_WriteReply(BString &reply)
 {
-	write(fFd, reply.String(), reply.Length());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_WriteReply(reply.String());
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Hands the reply to the PtyWriter thread. When the program does not read its
+	replies, new ones are dropped.
+*/
+void
+TermParse::_WriteReply(const char* reply)
+{
+	BAutolock locker(fReplyLock);
+	if (fReplies.Length() > MAX_REPLIES)
+		return;
+
+	bool wasEmpty = fReplies.IsEmpty();
+	fReplies << reply;
+	if (wasEmpty)
+		release_sem(fWriterSem);
+}
+// SPDX-SnippetEnd
