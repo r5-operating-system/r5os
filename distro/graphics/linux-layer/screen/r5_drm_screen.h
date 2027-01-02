@@ -47,6 +47,9 @@ int r5_drm_screen_brightness(struct r5_drm_screen* screen,
 	struct r5_screen_brightness* asked, int sets);
 /* Another number after each change: a cable went in or out. Any thread. */
 uint32_t r5_drm_screen_changes(void);
+/* Called after each change, in a thread of the core that can hold its locks. After
+ * NULL nobody is in it. */
+void r5_drm_screen_tell(void (*hook)(void));
 /* a screen that shows it goes black */
 int r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number);
 

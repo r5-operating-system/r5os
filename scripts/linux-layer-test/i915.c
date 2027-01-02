@@ -317,6 +317,11 @@ static struct r5_i915_host sHost = {
 #endif
 
 
+#ifdef R5_I915_SCREEN
+static void ask_for_sound(void);
+#endif
+
+
 struct r5_core_card*
 shell_card_start(void)
 {
@@ -335,6 +340,7 @@ shell_card_start(void)
 	}
 #ifdef R5_I915_SCREEN
 	show_a_picture();
+	ask_for_sound();
 #else
 	CHECK(i915_keeps_screen(SCREEN, SCREEN_SIZE));
 #endif
@@ -445,6 +451,46 @@ same_picture(void)
 	CHECK(light == sLight);
 	CHECK(i915_flip(0) == R5_CORE_OK);
 	see(&sPictures[1], 1001);
+}
+
+
+
+
+static void
+sound_changed(void* cookie)
+{
+	(*(int*)cookie)++;
+}
+
+
+/*	i915's part for sound, as IntelSound.cpp uses it. The panel is at port 0 and takes no
+	sound, and nothing is plugged into the others. */
+static void
+ask_for_sound(void)
+{
+	struct r5_i915_sound sound;
+	int changes = 0;
+	int i;
+
+	CHECK(r5_i915_sound_outputs() == 9);
+	r5_i915_sound_power(1);
+	r5_i915_sound_power(1);
+	r5_i915_sound_wake_codec(1);
+	r5_i915_sound_wake_codec(0);
+	r5_i915_sound_power(0);
+	r5_i915_sound_power(0);
+	for (i = 0; i < 10; i++) {
+		r5_i915_sound_get(i, &sound);
+		CHECK(sound.connected == (i == 0) && !sound.on && sound.bytes == 0);
+	}
+	CHECK(r5_i915_sound_set_rate(1, 48000) != R5_CORE_OK);
+	r5_i915_sound_tell(sound_changed, &changes);
+	r5_i915_sound_look();
+	CHECK(changes == 1);
+	r5_i915_sound_tell(NULL, NULL);
+	r5_i915_sound_look();
+	CHECK(changes == 1);
+	printk("i915: its part for sound answers\n");
 }
 
 

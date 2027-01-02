@@ -385,7 +385,7 @@ check_core()
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen HDRTest" "${objects[@]}"
 	elif [ "$driver" = i915_screen ]; then
-		r5_driver i915 intel_gpu_screen "IntelScreen Screen HDRTest" "${objects[@]}"
+		r5_driver i915 intel_gpu_screen "IntelScreen IntelSound Screen HDRTest" "${objects[@]}"
 		[ -z "$COMPILES" ] || return 0
 		# for a test stick only, with the headers of Vulkan that app_server has
 		if [ -d "$VULKAN_HEADERS" ]; then

@@ -65,6 +65,7 @@ DRIVERS = (
 		("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
 			"distro/third_party/umr/", "distro/graphics/gpu-driver/Amd.cpp",
 			"distro/graphics/gpu-driver/IntelScreen.cpp",
+			"distro/graphics/gpu-driver/IntelSound.",
 			"distro/graphics/gpu-driver/Screen.", "distro/graphics/linux-layer/i915_screen/",
 			list_of("amdgpu"), list_of("i915_screen")), "i915_screen"),
 	Driver("intel_gpu_screen", "i915_screen", "LICENSES/Linux-graphics-core-Intel.txt",
@@ -77,7 +78,8 @@ DRIVERS = (
 		("distro/graphics/linux-layer/i915/", "distro/graphics/linux-layer/xe/",
 			"distro/graphics/linux-layer/i915_screen/",
 			"distro/graphics/gpu-driver/Intel.cpp",
-			"distro/graphics/gpu-driver/IntelScreen.cpp", list_of("i915_screen"))),
+			"distro/graphics/gpu-driver/IntelScreen.cpp",
+			"distro/graphics/gpu-driver/IntelSound.", list_of("i915_screen"))),
 )
 # what check-linux-layer-haiku.sh reads for them
 INPUTS = (
