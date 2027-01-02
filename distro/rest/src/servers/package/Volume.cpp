@@ -1600,7 +1600,12 @@ Volume::_SetLatestState(VolumeState* state, bool isActive)
 {
 	AutoLocker<BLocker> locker(fLock);
 
-	bool sendNotification = fRoot->IsSystemRoot();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A volume that is not taken has no root.
+	bool sendNotification = fRoot != NULL && fRoot->IsSystemRoot();
+	// SPDX-SnippetEnd
 		// Send a notification, if this is a system root volume.
 	BStringList addedPackageNames;
 	BStringList removedPackageNames;
