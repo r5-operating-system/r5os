@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Programs - a missing LD_PRELOAD library is skipped (#2785)
+
+**Problem.** With a library in `LD_PRELOAD` that is not there, no program started any more, not even `ls`.
+
+**What changed.**
+
+- The loader says that it ignores the library, and starts the program.
+- Libraries in the same list that do exist are still loaded.
+
+**Limits.** A library that is found but is damaged is skipped as well. That case was not tried.
+
+**Tested.** In QEMU: with a missing library `/bin/true` ended with a crash before. Now `/bin/echo` prints its text, also with two missing libraries in the list. `libroot_debug.so` still loads.
+
 ## 2027-01-02 - Pictures - save as AVIF in every format (#2804)
 
 **Problem.** Saving a picture as AVIF only worked with the setting 4:4:4. The other three gave "General system error". The standard quality was low, and every AVIF picture that was opened left some memory behind.
