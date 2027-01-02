@@ -322,6 +322,31 @@ BWindow::unpack_cookie::unpack_cookie()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The ASCII character that a key gives together with the shift key, or 0. */
+static char
+shifted_char(uint32 rawKey)
+{
+	key_map* map = NULL;
+	char* chars = NULL;
+	get_key_map(&map, &chars);
+
+	char shifted = 0;
+	if (map != NULL && chars != NULL && rawKey < 128) {
+		int32 offset = map->shift_map[rawKey];
+		if (chars[offset] == 1)
+			shifted = chars[offset + 1];
+	}
+
+	free(chars);
+	free(map);
+	return shifted;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - BWindow::Shortcut
 
 
@@ -3985,14 +4010,14 @@ BWindow::_HandleKeyDown(BMessage* event)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		int32 rawChar;
 		if (shortcut == NULL && (modifiers & B_COMMAND_KEY) != 0
-			&& (modifiers & B_SHIFT_KEY) != 0
-			&& event->FindInt32("raw_char", &rawChar) == B_OK
-			&& Shortcut::PrepareKey(rawChar) != (uint32)key) {
+			&& (modifiers & B_SHIFT_KEY) != 0) {
 			// On many keyboards a character like '+' needs the shift key,
-			// which the shortcut does not ask for.
-			shortcut = _FindShortcut(key, modifiers & ~B_SHIFT_KEY);
+			// which the shortcut does not ask for. With the command key down
+			// "bytes" has the character without shift.
+			uint32 shifted = Shortcut::PrepareKey(shifted_char(rawKey));
+			if (shifted != 0 && shifted != (uint32)key)
+				shortcut = _FindShortcut(shifted, modifiers & ~B_SHIFT_KEY);
 		}
 		// SPDX-SnippetEnd
 		if (shortcut != NULL) {
