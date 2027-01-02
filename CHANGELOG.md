@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - a saved message opens in Mail (#3022)
+
+**Problem.** A message that you saved as a file, or got from another mail program, opened as plain text. R5 did not see that it is an e-mail.
+
+**What changed.**
+
+- R5 looks at the first lines: one of the usual fields at the start, and a second one further down.
+- Files that end with `.eml` are e-mails as well when the text does not tell.
+
+**Limits.** A page that WebPositive saves starts with "From:" too. It stays a page.
+
+**Tested.** In QEMU: seven files were recognized again with `mimeset`. Messages that start with From, To, Return-Path or Received are e-mails, also with HTML in them. A letter that starts with "Dear Ann" stays text, and a saved web page stays HTML. Two of the messages opened in Mail.
+
 ## 2027-01-02 - Tracker - a folder opens while you drag a file over it (#3641)
 
 **Problem.** Hold a file over a folder for a moment and its folders should show in a menu, so that you can drop the file deeper down. That menu did not open. Where it did, dropping the file on a folder in it did nothing.
