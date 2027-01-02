@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - FAT - files with a very long name show up (#3483)
+
+**Problem.** A name on a FAT disk can have 255 characters. In Chinese or Japanese that is up to 765 bytes, and R5 has room for 255. Such a file did not appear in the folder at all.
+
+**What changed.**
+
+- The file is listed with its short DOS name, and opens.
+- Listing a folder no longer changes the first letter of a short name that starts with a special Japanese character. The changed letter could reach the disk, where it means "deleted".
+
+**Limits.** On a disk with Japanese short names the file is listed, but it may not open.
+
+**Tested.** In QEMU with a FAT image: two files with 90 and 120 Chinese characters were missing before. Now both are in the list and can be read, like the seven others.
+
 ## 2027-01-02 - Pictures - save as AVIF in every format (#2804)
 
 **Problem.** Saving a picture as AVIF only worked with the setting 4:4:4. The other three gave "General system error". The standard quality was low, and every AVIF picture that was opened left some memory behind.
