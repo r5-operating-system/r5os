@@ -67,9 +67,16 @@ BWindowStack::AddWindowAt(const BMessenger& window, int32 position)
 	_AttachMessenger(window);
 	fLink->Attach<int32>(position);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 code = B_ERROR;
-	if (fLink->FlushWithReply(code) != B_OK)
+	status_t status = fLink->FlushWithReply(code);
+	if (status != B_OK)
+		return status;
+	if (code != B_OK)
 		return code;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -102,9 +109,16 @@ BWindowStack::RemoveWindowAt(int32 position, BMessenger* window)
 	_StartMessage(kRemoveWindowFromStackAt);
 	fLink->Attach<int32>(position);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 code = B_ERROR;
-	if (fLink->FlushWithReply(code) != B_OK)
+	status_t status = fLink->FlushWithReply(code);
+	if (status != B_OK)
+		return status;
+	if (code != B_OK)
 		return code;
+	// SPDX-SnippetEnd
 
 	if (window == NULL)
 		return B_OK;
@@ -118,10 +132,13 @@ BWindowStack::CountWindows()
 {
 	_StartMessage(kCountWindowsOnStack);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 code = B_ERROR;
-	fLink->FlushWithReply(code);
-	if (code != B_OK)
+	if (fLink->FlushWithReply(code) != B_OK || code != B_OK)
 		return -1;
+	// SPDX-SnippetEnd
 
 	int32 count;
 	if (fLink->Read<int32>(&count) != B_OK)
@@ -137,10 +154,16 @@ BWindowStack::WindowAt(int32 position, BMessenger& messenger)
 	_StartMessage(kWindowOnStackAt);
 	fLink->Attach<int32>(position);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 code = B_ERROR;
-	fLink->FlushWithReply(code);
+	status_t status = fLink->FlushWithReply(code);
+	if (status != B_OK)
+		return status;
 	if (code != B_OK)
 		return code;
+	// SPDX-SnippetEnd
 
 	return _ReadMessenger(messenger);
 }
@@ -160,10 +183,13 @@ BWindowStack::HasWindow(const BMessenger& window)
 	_StartMessage(kStackHasWindow);
 	_AttachMessenger(window);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 code = B_ERROR;
-	fLink->FlushWithReply(code);
-	if (code != B_OK)
+	if (fLink->FlushWithReply(code) != B_OK || code != B_OK)
 		return false;
+	// SPDX-SnippetEnd
 
 	bool hasWindow;
 	if (fLink->Read<bool>(&hasWindow) != B_OK)
