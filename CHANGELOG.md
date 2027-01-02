@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - pkgman - one bad repository no longer stops the rest (#2898)
+
+**Problem.** When one repository could not be reached, `pkgman refresh` and everything that refreshes first stopped there. The other repositories were not looked at.
+
+**What changed.**
+
+- `pkgman refresh` warns about the repository and goes on with the next.
+- It still ends with an error, so a script can see that something went wrong.
+
+**Limits.** Appsolutely and Software updates use their own code, which this does not change.
+
+**Tested.** In QEMU with a repository whose address does not exist, next to HaikuPorts and R5 apps: both others are refreshed and the command ends with 1. Without the bad one it ends with 0.
+
 ## 2027-01-02 - ProcessController - no crash when a program stops in its menu (#3244)
 
 **Problem.** The menu of ProcessController shows the threads of a program in a submenu. When that program stopped while its submenu was open, the submenu was deleted under the mouse, and the Deskbar could go down with it.
