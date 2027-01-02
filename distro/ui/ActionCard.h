@@ -99,6 +99,11 @@ public:
 			void				SetPictureArea(bool area);
 			void				SetTitleNote(const char* note);
 			int32				AddTag(const char* label, rgb_color dot);
+			// Added 2 Jan 2027 (Appsolutely). On shows the whole picture in
+			// its place, as r5_draw_picture_whole() draws it, instead of
+			// filling the place from the picture's top. Off by default.
+			void				SetPictureWhole(bool whole);
+			bool				PictureWhole() const;
 
 private:
 			void				_Init();

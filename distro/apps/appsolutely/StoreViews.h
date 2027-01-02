@@ -40,9 +40,12 @@ BString store_capitals(const char* text);
 	// BString::ToUpper() leaves small
 float store_pill_radius(float height);
 	// the corner of a label or a dot of that height, round in every theme
-void store_draw_cover(BView* view, const BBitmap* picture, BRect frame);
-	// fills the frame keeping the shape, cut from the top (object-fit:
-	// cover, object-position: top)
+BBitmap* store_copy_part(const BBitmap* bitmap, BRect part);
+	// a copy of whole pixels inside the bitmap; NULL when that fails
+void store_draw_cover(BView* view, const BBitmap* picture, BRect part,
+	BRect frame);
+	// fills the frame with \a part of the picture, in its pixels, keeping
+	// the shape, cut from the top (object-fit: cover, object-position: top)
 float store_faint_label_width(const char* text);
 void store_draw_faint_label(BView* view, const char* text, BPoint where,
 	rgb_color face);
@@ -74,7 +77,9 @@ int32 store_card_columns(float pageWidth);
 /*!	The banner at the top of Discover (L3): three or four apps in turn,
 	every few seconds, with dots to pick one at the lower left. The text at
 	the left (a kicker, the name, one line, Get and the faint "Made for
-	R5"), the screenshot at the right (1 : 1.25), 250 high. Get installs
+	R5"), the piece of the screenshot at the right (1 : 1.25) with a shadow,
+	250 high, and behind both the colours of that piece, turned and blurred
+	(L28, StoreBackdrop.h). Get installs
 	the app, Open opens one that is installed; a click elsewhere opens its
 	page (MSG_STORE_SHOW_APP to the window). The turn fades in while the
 	window effects show (a GPU); without them it swaps.
@@ -91,8 +96,11 @@ public:
 									bool installed, bool canOpen,
 									bool canInstall);
 			void				SetPicture(const char* packageName,
-									const BBitmap* picture);
-				// copies the screenshot
+									const BBitmap* picture, BRect part,
+									bool whole);
+				// copies \a part of the screenshot, in its pixels; \a whole
+				// shows all of it, otherwise it fills the place from its
+				// top
 			int32				CountApps() const;
 			const char*			PackageNameAt(int32 index) const;
 			void				RemoveApp(const char* packageName);
@@ -118,12 +126,19 @@ private:
 		bool		canOpen;
 		bool		canInstall;
 		BBitmap*	picture;
+		bool		whole;
+		BBitmap*	backdrop;
+		rgb_color	backdropFace;
+			// the face the backdrop was made for; another theme makes it
+			// again
 	};
 
 			void				_Show(int32 index);
 			void				_StartTurning();
 			BRect				_DotFrame(int32 index) const;
 			BRect				_PictureFrame() const;
+			void				_DrawBackdrop(App& app, rgb_color face);
+			void				_DrawPicture(const App& app);
 			BRect				_TextFrame() const;
 			float				_TextTop(const App& app,
 									std::vector<BString>& lines) const;

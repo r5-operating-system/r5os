@@ -23,6 +23,14 @@
 
 
 class BBitmap;
+namespace BAppearanceKit {
+	class BActionCard;
+}
+
+
+// The edge of the program that stays round a piece that is shown whole, in the
+// screenshot's pixels: its colour goes on beside the piece.
+const float kPicturePartMargin = 6;
 
 
 /*!	One app as the store shows it: the store's pick of its name (R5's
@@ -137,6 +145,21 @@ public:
 	static	ScreenshotCoordinate
 								Thumbnail(const PackageInfoRef& package,
 									int32 index);
+
+			// The piece of screenshot \a index that cards, rows and the
+			// banner show (L27), in the pixels of \a picture. \a _whole:
+			// show all of it, with up to \a margin of the screenshot's
+			// pixels round it; otherwise fill the place from its top. The
+			// whole picture, to fill from the top, when the server names
+			// no piece.
+	static	BRect				PicturePart(const PackageInfoRef& package,
+									int32 index, const BBitmap* picture,
+									float margin, bool* _whole);
+			// Gives \a card the piece of the app's first screenshot, or no
+			// picture while that is not here.
+			void				SetCardPicture(
+									BAppearanceKit::BActionCard* card,
+									const PackageInfoRef& package) const;
 
 	static	BString				SizeText(off_t size);
 	static	BString				VersionText(const PackageInfoRef& package);

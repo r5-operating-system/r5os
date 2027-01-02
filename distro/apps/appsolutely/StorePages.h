@@ -65,6 +65,8 @@ private:
 									const std::vector<const StoreApp*>& apps,
 									BMessage* seeAll);
 			void				_FillRails();
+			void				_SetBannerPicture(const StoreApp& app,
+									const BBitmap* picture);
 
 			Model*				fModel;
 			StoreCatalog*		fCatalog;

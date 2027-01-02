@@ -63,6 +63,7 @@ local faceSources =
 	ReviewAccount.cpp
 	ReviewServer.cpp
 	ReviewWindows.cpp
+	StoreBackdrop.cpp
 	StoreCatalog.cpp
 	StorePages.cpp
 	StoreViews.cpp

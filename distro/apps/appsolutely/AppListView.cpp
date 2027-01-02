@@ -683,8 +683,9 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 }
 
 
-/*!	The first two screenshots, 118 by 70, 6 apart, cut to fit from the top
-	(the mockup's .res .shots). One that is not here yet is asked for.
+/*!	The first two screenshots, 118 by 70, 6 apart (the mockup's .res .shots):
+	the piece that the app's card shows, or cut to fit from the top. One that
+	is not here yet is asked for.
 */
 void
 AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
@@ -737,8 +738,13 @@ AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
 		BRect inner = frame.InsetByCopy(1, 1);
 		owner->SetHighColor(mix_color(base, ui_color(B_STATUS_BAR_COLOR), 45));
 		owner->FillRoundRect(inner, std::max(0.0f, radius - 1), std::max(0.0f, radius - 1));
-		if (picture != NULL)
-			store_draw_cover(owner, picture, inner);
+		bool whole = false;
+		BRect part = StoreCatalog::PicturePart(app->package, index, picture,
+			kPicturePartMargin, &whole);
+		if (whole)
+			r5_draw_picture_whole(owner, picture, part, inner);
+		else if (picture != NULL)
+			store_draw_cover(owner, picture, part, inner);
 	}
 }
 

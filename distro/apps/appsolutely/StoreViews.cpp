@@ -7,6 +7,7 @@
 #include "StoreViews.h"
 
 #include "LinkView.h"
+#include "StoreBackdrop.h"
 
 #include <Bitmap.h>
 #include <Catalog.h>
@@ -58,6 +59,22 @@ BBitmap*
 store_copy_bitmap(const BBitmap* bitmap)
 {
 	return r5_bitmap_copy(bitmap);
+}
+
+
+BBitmap*
+store_copy_part(const BBitmap* bitmap, BRect part)
+{
+	if (bitmap == NULL || !part.IsValid())
+		return NULL;
+	BRect bounds(part.OffsetToCopy(B_ORIGIN));
+	BBitmap* copy = new(std::nothrow) BBitmap(bounds, 0, B_RGBA32);
+	if (copy == NULL || copy->InitCheck() != B_OK
+		|| copy->ImportBits(bitmap, part.LeftTop(), B_ORIGIN, bounds.Size()) != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	return copy;
 }
 
 
@@ -168,11 +185,13 @@ store_pill_radius(float height)
 
 
 void
-store_draw_cover(BView* view, const BBitmap* picture, BRect frame)
+store_draw_cover(BView* view, const BBitmap* picture, BRect part, BRect frame)
 {
 	if (view == NULL || picture == NULL || !frame.IsValid())
 		return;
-	BRect bounds = picture->Bounds();
+	BRect bounds = part & picture->Bounds();
+	if (!bounds.IsValid())
+		return;
 	float width = bounds.Width() + 1;
 	float height = bounds.Height() + 1;
 	float scale = std::max((frame.Width() + 1) / width, (frame.Height() + 1) / height);
@@ -328,8 +347,10 @@ StoreBanner::~StoreBanner()
 void
 StoreBanner::MakeEmpty()
 {
-	for (size_t i = 0; i < fApps.size(); i++)
+	for (size_t i = 0; i < fApps.size(); i++) {
 		delete fApps[i].picture;
+		delete fApps[i].backdrop;
+	}
 	fApps.clear();
 	fCurrent = 0;
 	_PlaceButton();
@@ -352,6 +373,9 @@ StoreBanner::AddApp(const char* packageName, const char* kicker, const char* tit
 	app.canOpen = canOpen;
 	app.canInstall = canInstall;
 	app.picture = NULL;
+	app.whole = false;
+	app.backdrop = NULL;
+	app.backdropFace = make_color(0, 0, 0, 0);
 	fApps.push_back(app);
 	if (fApps.size() == 1)
 		_PlaceButton();
@@ -360,13 +384,18 @@ StoreBanner::AddApp(const char* packageName, const char* kicker, const char* tit
 
 
 void
-StoreBanner::SetPicture(const char* packageName, const BBitmap* picture)
+StoreBanner::SetPicture(const char* packageName, const BBitmap* picture, BRect part,
+	bool whole)
 {
 	for (size_t i = 0; i < fApps.size(); i++) {
 		if (fApps[i].name != packageName)
 			continue;
 		delete fApps[i].picture;
-		fApps[i].picture = store_copy_bitmap(picture);
+		fApps[i].picture = store_copy_part(picture, part);
+		fApps[i].whole = whole;
+		// made again from the new picture when it is drawn
+		delete fApps[i].backdrop;
+		fApps[i].backdrop = NULL;
 		if (static_cast<int32>(i) == fCurrent)
 			Invalidate();
 	}
@@ -397,6 +426,7 @@ StoreBanner::RemoveApp(const char* packageName)
 		if (fApps[i].name != packageName)
 			continue;
 		delete fApps[i].picture;
+		delete fApps[i].backdrop;
 		fApps.erase(fApps.begin() + i);
 		if (fCurrent > i || fCurrent >= CountApps())
 			fCurrent = std::max(static_cast<int32>(0), fCurrent - 1);
@@ -514,8 +544,8 @@ StoreBanner::_DotFrame(int32 index) const
 BRect
 StoreBanner::_PictureFrame() const
 {
-	// grid-template-columns 1fr 1.25fr: the picture at the right, inside
-	// the border, with a line at its left
+	// grid-template-columns 1fr 1.25fr: the picture's half at the right,
+	// inside the border
 	BRect bounds = Bounds();
 	float left = roundf(bounds.left + (bounds.Width() + 1) / 2.25f);
 	return BRect(left + 1, bounds.top + 1, bounds.right - 1, bounds.bottom - 1);
@@ -617,6 +647,94 @@ StoreBanner::_MoveButton()
 }
 
 
+/*!	The colours of the app over the card: a strip from the middle of the
+	backdrop, in the card's shape. Without one the card keeps its plain face.
+*/
+void
+StoreBanner::_DrawBackdrop(App& app, rgb_color face)
+{
+	if (app.picture == NULL)
+		return;
+	if (app.backdrop == NULL || app.backdropFace != face) {
+		delete app.backdrop;
+		app.backdrop = new(std::nothrow) BBitmap(
+			BRect(0, 0, kBackdropSide - 1, kBackdropSide - 1), 0, B_RGBA32);
+		const uint8 faceColor[3] = { face.blue, face.green, face.red };
+		BRect piece = app.picture->Bounds();
+		if (app.backdrop == NULL || app.backdrop->InitCheck() != B_OK
+			|| !store_make_backdrop(static_cast<const uint8*>(app.picture->Bits()),
+				app.picture->BytesPerRow(), 0, 0, piece.IntegerWidth() + 1,
+				piece.IntegerHeight() + 1, faceColor, face.IsDark(),
+				static_cast<uint8*>(app.backdrop->Bits()), app.backdrop->BytesPerRow())) {
+			delete app.backdrop;
+			app.backdrop = NULL;
+			return;
+		}
+		app.backdropFace = face;
+	}
+
+	BRect frame = Bounds().InsetByCopy(1, 1);
+	float rows = roundf(kBackdropSide * (frame.Height() + 1) / (frame.Width() + 1));
+	rows = std::max(1.0f, std::min(static_cast<float>(kBackdropSide), rows));
+	float top = floorf((kBackdropSide - rows) / 2);
+	BRect strip(0, top, kBackdropSide - 1, top + rows - 1);
+	PushState();
+	float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CARD);
+	if (radius > 1) {
+		BPicture clip;
+		BeginPicture(&clip);
+		SetHighColor(0, 0, 0, 255);
+		FillRoundRect(frame, radius - 1, radius - 1);
+		EndPicture();
+		ClipToPicture(&clip);
+	}
+	DrawBitmap(app.backdrop, strip, frame, B_FILTER_BITMAP_BILINEAR);
+	PopState();
+}
+
+
+/*!	The piece of the screenshot in the middle of its half, at most 480 by 206,
+	with a soft shadow; its corners from the theme.
+*/
+void
+StoreBanner::_DrawPicture(const App& app)
+{
+	float u = unit();
+	BRect area = _PictureFrame().InsetByCopy(roundf(22 * u), roundf(22 * u));
+	float spare = area.Width() + 1 - roundf(480 * u);
+	if (spare > 0)
+		area.InsetBy(floorf(spare / 2), 0);
+	if (app.picture == NULL || !area.IsValid())
+		return;
+	BRect frame = app.whole ? fit_rect(app.picture, area) : area;
+	float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CARD);
+
+	// the shadow: faint layers, each smaller than the one before, 5 lower
+	const int32 kLayers = 12;
+	SetHighColor(0, 0, 0, 9);
+	for (int32 i = kLayers; i > 0; i--) {
+		float spread = roundf(i * u);
+		BRect layer = frame.InsetByCopy(-spread, -spread).OffsetByCopy(0, roundf(5 * u));
+		FillRoundRect(layer, spread + radius, spread + radius);
+	}
+
+	PushState();
+	if (radius > 1) {
+		BPicture clip;
+		BeginPicture(&clip);
+		SetHighColor(0, 0, 0, 255);
+		FillRoundRect(frame, radius, radius);
+		EndPicture();
+		ClipToPicture(&clip);
+	}
+	if (app.whole)
+		DrawBitmap(app.picture, app.picture->Bounds(), frame, B_FILTER_BITMAP_BILINEAR);
+	else
+		store_draw_cover(this, app.picture, app.picture->Bounds(), frame);
+	PopState();
+}
+
+
 void
 StoreBanner::Draw(BRect updateRect)
 {
@@ -625,39 +743,21 @@ StoreBanner::Draw(BRect updateRect)
 		return;
 
 	float u = unit();
-	const App& app = fApps[fCurrent];
+	App& app = fApps[fCurrent];
 	BRect bounds = Bounds();
 	rgb_color face = LowColor();
 	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
-	rgb_color sub = mix_color(face, text, 150);
-	rgb_color line = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT);
+	// darker than on a plain card: the colours show through behind it
+	rgb_color sub = mix_color(face, text, 190);
 
 	PushState();
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 
-	// the screenshot at the right, the app's own content (L10), cut to fit
-	// from its top; under R5 Modern its right corners follow the card's
-	BRect pictureFrame = _PictureFrame();
-	PushState();
-	float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CARD);
-	if (radius > 1) {
-		BPicture clip;
-		BeginPicture(&clip);
-		SetHighColor(0, 0, 0, 255);
-		FillRoundRect(BRect(pictureFrame.left - radius, pictureFrame.top,
-			pictureFrame.right, pictureFrame.bottom), radius - 1, radius - 1);
-		EndPicture();
-		ClipToPicture(&clip);
-	}
-	SetHighColor(mix_color(face, ui_color(B_STATUS_BAR_COLOR), 45));
-	FillRect(pictureFrame);
-	if (app.picture != NULL)
-		store_draw_cover(this, app.picture, pictureFrame);
-	PopState();
-	SetHighColor(line);
-	StrokeLine(BPoint(pictureFrame.left - 1, pictureFrame.top),
-		BPoint(pictureFrame.left - 1, pictureFrame.bottom));
+	// the app's colours over the whole card, inside its line; then the piece
+	// of its screenshot at the right (L10, L28)
+	_DrawBackdrop(app, face);
+	_DrawPicture(app);
 
 	// the kicker, the name, the line; Get is a child (_PlaceButton())
 	std::vector<BString> lines;
@@ -691,7 +791,7 @@ StoreBanner::Draw(BRect updateRect)
 	plain.GetHeight(&plainHeight);
 	float lineHeight = ceilf(plainHeight.ascent + plainHeight.descent + plainHeight.leading);
 	SetFont(&plain);
-	SetHighColor(sub);
+	SetHighColor(text);
 	for (size_t i = 0; i < lines.size(); i++) {
 		DrawString(lines[i].String(), BPoint(left, top + ceilf(plainHeight.ascent)));
 		top += lineHeight;
@@ -722,7 +822,7 @@ StoreBanner::Draw(BRect updateRect)
 		for (int32 i = 0; i < static_cast<int32>(fApps.size()); i++) {
 			BRect dot = _DotFrame(i);
 			SetHighColor(i == fCurrent ? ui_color(B_STATUS_BAR_COLOR)
-				: mix_color(face, text, 60));
+				: mix_color(face, text, 90));
 			float dotRadius = store_pill_radius(dot.Height() + 1);
 			FillRoundRect(dot, dotRadius, dotRadius);
 		}
@@ -1008,7 +1108,7 @@ PictureView::Draw(BRect updateRect)
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 			DrawBitmap(fPicture, source, frame, B_FILTER_BITMAP_BILINEAR);
 		} else if (fPicture != NULL) {
-			store_draw_cover(this, fPicture, bounds);
+			store_draw_cover(this, fPicture, fPicture->Bounds(), bounds);
 			if (fMessage != NULL && !fMarked) {
 				// the strip's other pictures are faint (opacity .7)
 				SetDrawingMode(B_OP_ALPHA);

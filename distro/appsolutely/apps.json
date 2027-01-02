@@ -54,8 +54,15 @@
 			],
 			"icon": "archive:beshare",
 			"screenshots": [
-				"distro/appsolutely/screenshots/beshare-1.png"
+				"distro/appsolutely/screenshots/beshare-2.png"
 			],
+			"card": {
+				"left": 0,
+				"top": 24,
+				"width": 981,
+				"height": 597,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 300,
 			"released": "2026-12-25"
@@ -70,8 +77,15 @@
 			],
 			"icon": "archive:bemines",
 			"screenshots": [
-				"distro/appsolutely/screenshots/bemines-1.png"
+				"distro/appsolutely/screenshots/bemines-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 90,
+				"width": 336,
+				"height": 336,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 310,
 			"released": "2026-12-25"
@@ -86,8 +100,15 @@
 			],
 			"icon": "archive:filwip",
 			"screenshots": [
-				"distro/appsolutely/screenshots/filwip-1.png"
+				"distro/appsolutely/screenshots/filwip-2.png"
 			],
+			"card": {
+				"left": 0,
+				"top": 27,
+				"width": 469,
+				"height": 571,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 320,
 			"released": "2026-12-25"
@@ -102,7 +123,7 @@
 			],
 			"icon": "archive:a_book",
 			"screenshots": [
-				"distro/appsolutely/screenshots/a_book-1.png"
+				"distro/appsolutely/screenshots/a_book-2.png"
 			],
 			"desktop": true,
 			"prominence": 330,
@@ -118,7 +139,7 @@
 			],
 			"icon": "archive:mrpeeps",
 			"screenshots": [
-				"distro/appsolutely/screenshots/mrpeeps-1.png"
+				"distro/appsolutely/screenshots/mrpeeps-2.png"
 			],
 			"desktop": true,
 			"prominence": 340,
@@ -134,7 +155,7 @@
 			],
 			"icon": "archive:photograbber",
 			"screenshots": [
-				"distro/appsolutely/screenshots/photograbber-1.png"
+				"distro/appsolutely/screenshots/photograbber-2.png"
 			],
 			"desktop": true,
 			"prominence": 350,
@@ -150,7 +171,7 @@
 			],
 			"icon": "archive:pogger",
 			"screenshots": [
-				"distro/appsolutely/screenshots/pogger-1.png"
+				"distro/appsolutely/screenshots/pogger-2.png"
 			],
 			"desktop": true,
 			"prominence": 360,
@@ -166,7 +187,7 @@
 			],
 			"icon": "archive:takenotes",
 			"screenshots": [
-				"distro/appsolutely/screenshots/takenotes-1.png"
+				"distro/appsolutely/screenshots/takenotes-2.png"
 			],
 			"desktop": true,
 			"prominence": 370,
@@ -182,8 +203,15 @@
 			],
 			"icon": "r5-apps:lightsoff/src/LightsOffIcon.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/lightsoff-1.png"
+				"distro/appsolutely/screenshots/lightsoff-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 400,
+				"height": 400,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 380,
 			"released": "2026-12-26"
@@ -198,7 +226,7 @@
 			],
 			"icon": "archive:libresprite",
 			"screenshots": [
-				"distro/appsolutely/screenshots/libresprite-1.png"
+				"distro/appsolutely/screenshots/libresprite-2.png"
 			],
 			"desktop": true,
 			"prominence": 390,
@@ -214,8 +242,15 @@
 			],
 			"icon": "r5-apps:redrocks/RedRocks.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/redrocks-1.png"
+				"distro/appsolutely/screenshots/redrocks-2.png"
 			],
+			"card": {
+				"left": 0,
+				"top": 0,
+				"width": 521,
+				"height": 203,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 400,
 			"released": "2026-12-26"
@@ -230,8 +265,15 @@
 			],
 			"icon": "r5-apps:games/flood/Flood.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/flood-1.png"
+				"distro/appsolutely/screenshots/flood-2.png"
 			],
+			"card": {
+				"left": 79,
+				"top": 88,
+				"width": 190,
+				"height": 190,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 410,
 			"released": "2026-12-26"
@@ -246,8 +288,15 @@
 			],
 			"icon": "r5-apps:games/hexvexed/HexVexedIcon.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/hexvexed-1.png"
+				"distro/appsolutely/screenshots/hexvexed-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 600,
+				"height": 300,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 420,
 			"released": "2026-12-26"
@@ -262,8 +311,15 @@
 			],
 			"icon": "r5-apps:games/nonogram/Nonogram.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/nonogram-1.png"
+				"distro/appsolutely/screenshots/nonogram-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 440,
+				"height": 274,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 430,
 			"released": "2026-12-26"
@@ -278,8 +334,15 @@
 			],
 			"icon": "r5-apps:games/peggy/PeggyIcon.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/peggy-1.png"
+				"distro/appsolutely/screenshots/peggy-2.png"
 			],
+			"card": {
+				"left": 123,
+				"top": 84,
+				"width": 232,
+				"height": 300,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 440,
 			"released": "2026-12-26"
@@ -294,8 +357,15 @@
 			],
 			"icon": "r5-apps:games/rockfall/Rockfall.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/rockfall-1.png"
+				"distro/appsolutely/screenshots/rockfall-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 480,
+				"height": 300,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 450,
 			"released": "2026-12-26"
@@ -310,8 +380,15 @@
 			],
 			"icon": "r5-apps:games/snake/Snake.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/snake-1.png"
+				"distro/appsolutely/screenshots/snake-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 480,
+				"height": 300,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 460,
 			"released": "2026-12-26"
@@ -326,8 +403,15 @@
 			],
 			"icon": "r5-apps:games/untangle/Untangle.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/untangle-1.png"
+				"distro/appsolutely/screenshots/untangle-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 440,
+				"height": 200,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 470,
 			"released": "2026-12-26"
@@ -342,8 +426,15 @@
 			],
 			"icon": "r5-apps:games/bebattle/BeBattle.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/bebattle-1.png"
+				"distro/appsolutely/screenshots/bebattle-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 498,
+				"height": 496,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 472,
 			"released": "2026-12-30"
@@ -358,8 +449,15 @@
 			],
 			"icon": "r5-apps:games/abombniball/Abombniball.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/abombniball-1.png"
+				"distro/appsolutely/screenshots/abombniball-2.png"
 			],
+			"card": {
+				"left": 112,
+				"top": 184,
+				"width": 278,
+				"height": 278,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 474,
 			"released": "2026-12-30"
@@ -374,8 +472,15 @@
 			],
 			"icon": "r5-apps:games/fourwins/FourWins.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/fourwins-1.png"
+				"distro/appsolutely/screenshots/fourwins-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 146,
+				"width": 476,
+				"height": 408,
+				"whole": true
+			},
 			"desktop": true,
 			"prominence": 476,
 			"released": "2026-12-30"
@@ -390,8 +495,15 @@
 			],
 			"icon": "r5-apps:games/atomictanks/AtomicTanks.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/atomictanks-1.png"
+				"distro/appsolutely/screenshots/atomictanks-2.png"
 			],
+			"card": {
+				"left": 14,
+				"top": 84,
+				"width": 960,
+				"height": 470,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 478,
 			"released": "2026-12-31"
@@ -406,8 +518,15 @@
 			],
 			"icon": "r5-apps:games/towerup/TowerUp.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/towerup-1.png"
+				"distro/appsolutely/screenshots/towerup-2.png"
 			],
+			"card": {
+				"left": 0,
+				"top": 107,
+				"width": 688,
+				"height": 515,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 480,
 			"released": "2026-12-29"
@@ -424,6 +543,13 @@
 			"screenshots": [
 				"distro/appsolutely/screenshots/clipup-1.png"
 			],
+			"card": {
+				"left": 1,
+				"top": 1,
+				"width": 431,
+				"height": 530,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 490,
 			"released": "2026-12-26"
@@ -438,8 +564,15 @@
 			],
 			"icon": "r5-apps:postan/src/Postan.icons.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/postan-1.png"
+				"distro/appsolutely/screenshots/postan-2.png"
 			],
+			"card": {
+				"left": 0,
+				"top": 21,
+				"width": 839,
+				"height": 667,
+				"whole": false
+			},
 			"desktop": true,
 			"prominence": 495,
 			"released": "2026-12-29"
@@ -454,7 +587,7 @@
 			],
 			"icon": "archive:randomizer",
 			"screenshots": [
-				"distro/appsolutely/screenshots/randomizer-1.png"
+				"distro/appsolutely/screenshots/randomizer-2.png"
 			],
 			"desktop": true,
 			"prominence": 500,
@@ -470,7 +603,7 @@
 			],
 			"icon": "r5-apps:pecobeat/src/PecoBeat.icons.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/pecobeat-1.png"
+				"distro/appsolutely/screenshots/pecobeat-2.png"
 			],
 			"desktop": true,
 			"prominence": 510,
@@ -486,7 +619,7 @@
 			],
 			"icon": "r5-apps:todo/src/ToDo.icons.rdef",
 			"screenshots": [
-				"distro/appsolutely/screenshots/r5todo-1.png"
+				"distro/appsolutely/screenshots/r5todo-2.png"
 			],
 			"desktop": true,
 			"prominence": 520,

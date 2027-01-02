@@ -105,6 +105,14 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				midnight, so a list that stays open asks again on another day. Show the full date where the exact time
 				matters. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code>
 				<code class="inline">_text</code> or a time that is no date.</p></div>
+			<div class="member"><div class="sig">void r5_draw_picture_whole(BView* view, const BBitmap* picture, BRect source,
+	BRect frame);</div>
+				<p>Added 2 Jan 2027. Draws the piece <code class="inline">source</code> of
+				<code class="inline">picture</code> whole into <code class="inline">frame</code>: in its own shape, as
+				large as fits, in the middle. What stays free beside it continues the colors of the edge of the piece,
+				so there are no bars. Use it for a piece with a quiet edge. Draws nothing when
+				<code class="inline">source</code> has no pixel of the picture or
+				<code class="inline">frame</code> is not valid.</p></div>
 			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
 				<p>Added 30 Nov 2026. Replaces a whole file in a way that a crash or a power cut cannot leave
 				half written. The data goes to <code class="inline">path</code> plus <code class="inline">.tmp</code>
