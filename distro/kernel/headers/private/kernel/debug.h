@@ -190,6 +190,12 @@ extern ssize_t	debug_strlcpy(team_id teamID, char* to, const char* from,
 					size_t size);
 
 extern char		kgetc(void);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: like kgetc(), but returns -1 after the timeout.
+extern int		kgetc_timeout(bigtime_t timeout);
+// SPDX-SnippetEnd
 extern void		kputs(const char *string);
 extern void		kputs_unfiltered(const char *string);
 extern void		kprintf_unfiltered(const char *format, ...)

@@ -105,6 +105,34 @@ scroll_up(void)
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5: waits for a key at the end of a page. Early in the boot process only a
+	PS/2 keyboard and the serial port can be read, so a computer with just a USB
+	keyboard would wait forever. As long as no key was ever seen there, the
+	output goes on after a while, and from then on by itself.
+*/
+static char
+wait_for_page_key(void)
+{
+	static bool sKeySeen = false;
+
+	if (in_command_invocation() || sKeySeen)
+		return kgetc();
+
+	int c = kgetc_timeout(15 * 1000 * 1000);
+	if (c < 0) {
+		sScreen.paging_timeout = true;
+		return '\0';
+	}
+
+	sKeySeen = true;
+	return (char)c;
+}
+// SPDX-SnippetEnd
+
+
 static void
 next_line(void)
 {
@@ -147,7 +175,11 @@ next_line(void)
 					text[i], sScreen.boot_debug_output ? 0x6f : 0xf6);
 			}
 
-			char c = kgetc();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			char c = wait_for_page_key();
+			// SPDX-SnippetEnd
 			if (c == 's') {
 				sScreen.ignore_output = true;
 			} else if (c == 'q' && in_command_invocation()) {
