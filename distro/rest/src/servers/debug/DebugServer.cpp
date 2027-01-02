@@ -6,7 +6,18 @@
  */
 
 
-#include "DebugWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CrashWindow.h"
+
+#include <algorithm>
+#include <new>
+
+#include <R5Storage.h>
+
+#include "ReportFormat.h"
+// SPDX-SnippetEnd
 
 #include <map>
 
@@ -56,6 +67,13 @@
 
 static const char* kDebuggerSignature = "application/x-vnd.Haiku-Debugger";
 static const int32 MSG_DEBUG_THIS_TEAM = 'dbtt';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Haiku has these two in DebugWindow.h, which R5's CrashWindow.h replaces.
+#define HANDOVER_USE_DEBUGGER 1
+#define USE_GUI true
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -265,6 +283,202 @@ r5_owner_desktop(uid_t ownerUid, BPath& _path)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Reports (docs/design/problem-reports-mockup/README.md). Problem Reports
+// writes the long one, as the person whose program stopped. debug_server
+// itself writes a short one about a program of the system, before the text
+// debugger comes for app_server, input_server or registrar: nothing can be
+// started on the desktop then.
+static const bigtime_t kReportTimeout = 90 * 1000000LL;
+static const bigtime_t kShortReportTimeout = 3 * 1000000LL;
+
+
+struct r5_short_report {
+	report_header	header;
+	BString			stack;
+	BString			path;
+};
+
+
+static status_t
+r5_write_short_report(void* data)
+{
+	r5_short_report* report = (r5_short_report*)data;
+	BString folder;
+	status_t status = system_report_folder(folder);
+	if (status != B_OK)
+		return status;
+	BString text;
+	write_report_header(report->header, text);
+	text << report->stack;
+	append_system_log(text);
+	status = save_report(folder.String(), report->header, text, &report->path);
+	prune_reports(folder.String(), kDefaultReportDays);
+	return status;
+}
+
+
+// Saves the report, and gives up waiting after a few seconds: when the disk
+// does not answer, the debugger still has to come.
+static BString
+r5_save_short_report(const char* path, const char* reason,
+	const BString& stack)
+{
+	BString saved;
+	r5_short_report* report = new(std::nothrow) r5_short_report;
+	if (report == NULL)
+		return saved;
+	report->header.program = path;
+	report->header.system = running_system();
+	report->header.reason = reason;
+	report->header.when = time(NULL);
+	report->stack = stack;
+	int32 from = 0;
+	while (from < stack.Length()) {
+		int32 end = stack.FindFirst('\n', from);
+		if (end < 0)
+			end = stack.Length();
+		BString line;
+		stack.CopyInto(line, from, end - from);
+		if (function_of_stack_line(line, report->header.where))
+			break;
+		from = end + 1;
+	}
+
+	const thread_id thread = spawn_thread(&r5_write_short_report,
+		"save report", B_NORMAL_PRIORITY, report);
+	if (thread < 0) {
+		delete report;
+		return saved;
+	}
+	resume_thread(thread);
+	status_t result = B_ERROR;
+	if (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, kShortReportTimeout,
+			&result) != B_OK) {
+		// The thread still uses the report, so it stays.
+		debug_printf("debug_server: the report is not on the disk yet\n");
+		return saved;
+	}
+	if (result == B_OK)
+		saved = report->path;
+	else
+		debug_printf("debug_server: no report: %s\n", strerror(result));
+	delete report;
+	return saved;
+}
+
+
+// The kernel writes the log of the last start to previous_syslog when it
+// found one in memory. When that one ended in the kernel debugger, the person
+// gets a report about it.
+static status_t
+r5_save_kernel_report(void*)
+{
+	static const char* const kLog = "/boot/system/var/log/previous_syslog";
+	static const off_t kMaxLog = 1024 * 1024;
+	struct stat st;
+	const int fd = open(kLog, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	BString log;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0
+		&& st.st_mtime > time(NULL) - kDefaultReportDays * 24 * 3600) {
+		const off_t size = std::min(st.st_size, kMaxLog);
+		char* buffer = log.LockBuffer(size);
+		const ssize_t bytes = buffer == NULL ? 0
+			: pread(fd, buffer, size, st.st_size - size);
+		for (ssize_t i = 0; i < bytes; i++) {
+			if (buffer[i] == '\0')
+				buffer[i] = ' ';
+		}
+		log.UnlockBuffer(bytes > 0 ? bytes : 0);
+	}
+	close(fd);
+
+	// The lines of a stop before that one are in the log too, marked.
+	int32 panic = -1;
+	int32 from = 0;
+	while ((from = log.FindFirst("PANIC: ", from)) >= 0) {
+		const int32 line = log.FindLast('\n', from) + 1;
+		BString before;
+		log.CopyInto(before, line, from - line);
+		if (before.FindFirst("previous panic") < 0)
+			panic = from;
+		from++;
+	}
+	if (panic < 0)
+		return B_OK;
+	report_header header;
+	header.program = REPORT_KERNEL;
+	header.when = st.st_mtime;
+	header.system = running_system();
+	int32 end = log.FindFirst('\n', panic);
+	if (end < 0)
+		end = log.Length();
+	log.CopyInto(header.reason, panic + 7, end - panic - 7);
+	// Somebody asked for the kernel debugger with the keyboard.
+	if (header.reason.StartsWith("Keyboard Requested Halt"))
+		return B_OK;
+	from = end + 1;
+	while (from > 0 && from < log.Length()) {
+		end = log.FindFirst('\n', from);
+		if (end < 0)
+			end = log.Length();
+		BString line;
+		log.CopyInto(line, from, end - from);
+		if (line.FindFirst('<') >= 0
+			&& function_of_stack_line(line, header.where)) {
+			break;
+		}
+		from = end + 1;
+	}
+
+	BString folder;
+	status_t status = system_report_folder(folder);
+	if (status != B_OK)
+		return status;
+	BString path(folder);
+	path << "/" << REPORT_KERNEL << "-" << (int64)st.st_mtime
+		<< REPORT_SUFFIX;
+	struct stat existing;
+	if (lstat(path.String(), &existing) == 0)
+		return B_OK;
+	BString text;
+	write_report_header(header, text);
+	text << "The system log of the start that stopped:\n" << log;
+	return r5_save_file(path.String(), text.String(), text.Length(), 0644);
+}
+
+
+static bool
+r5_owner_saves_reports(uid_t ownerUid)
+{
+	report_settings settings;
+	struct passwd entry;
+	char buffer[1024];
+	if (r5_owner_entry(ownerUid, entry, buffer, sizeof(buffer))
+		&& entry.pw_dir != NULL) {
+		read_report_settings(report_settings_path(entry.pw_dir).String(),
+			ownerUid, settings);
+	}
+	return settings.save;
+}
+
+
+static bool
+r5_can_open_again(team_id team, uid_t ownerUid)
+{
+	app_info info;
+	return ownerUid != 0 && be_roster->GetRunningAppInfo(team, &info) == B_OK
+		&& (info.flags & (B_BACKGROUND_APP | B_ARGV_ONLY)) == 0
+		&& strcasecmp(info.signature, "application/x-vnd.Be-TRAK") != 0
+		&& strcasecmp(info.signature, "application/x-vnd.Be-TSKB") != 0;
+}
+// SPDX-SnippetEnd
+
+
 //#define TRACE_DEBUG_SERVER
 #ifdef TRACE_DEBUG_SERVER
 #	define TRACE(x) debug_printf x
@@ -440,6 +654,15 @@ private:
 	void _LookupSymbolAddress(debug_symbol_lookup_context *lookupContext,
 		const void *address, char *buffer, int32 bufferSize);
 	void _PrintStackTrace(thread_id thread);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void _Report(const char* format, ...) _PRINTFLIKE(2, 3);
+	bool _IsReportProgram() const;
+	crash_info _CrashInfo();
+	void _SaveReport(int32 action);
+	void _OpenAgain();
+	// SPDX-SnippetEnd
 	void _NotifyAppServer(team_id team);
 	void _NotifyRegistrar(team_id team, bool openAlert, bool stopShutdown);
 
@@ -466,6 +689,14 @@ private:
 	char					fExecutablePath[B_PATH_NAME_LENGTH];
 	thread_id				fHandlerThread;
 	debug_context			fDebugContext;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BString					fReason;
+	BString					fStack;
+	BString					fSystemReport;
+	thread_id				fCrashedThread;
+	// SPDX-SnippetEnd
 };
 
 
@@ -1101,6 +1332,18 @@ TeamDebugHandler::_HandleMessage(DebugMessage *message)
 
 	_PrintStackTrace(thread);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fReason = buffer;
+	fCrashedThread = thread;
+	// Everybody here can read the reports of the system, so a program of a
+	// person never gets one.
+	if (!_IsReportProgram() && fTeamInfo.uid == 0) {
+		fSystemReport = r5_save_short_report(fExecutablePath, buffer, fStack);
+	}
+	// SPDX-SnippetEnd
+
 	int32 debugAction = kActionPromptUser;
 	bool explicitActionFound = false;
 	if (action_for_team(fExecutablePath, debugAction, explicitActionFound)
@@ -1127,7 +1370,11 @@ TeamDebugHandler::_HandleMessage(DebugMessage *message)
 		_NotifyAppServer(fTeam);
 		_NotifyRegistrar(fTeam, true, false);
 
-		DebugWindow *alert = new DebugWindow(fTeamInfo.args);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		CrashWindow* alert = new CrashWindow(_CrashInfo());
+		// SPDX-SnippetEnd
 
 		// TODO: It would be nice if the alert would go away automatically
 		// if someone else kills our teams.
@@ -1136,7 +1383,12 @@ TeamDebugHandler::_HandleMessage(DebugMessage *message)
 			// Happens when closed by escape key
 			debugAction = kActionKillTeam;
 		}
-		_NotifyRegistrar(fTeam, false, debugAction != kActionKillTeam);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_NotifyRegistrar(fTeam, false, debugAction != kActionKillTeam
+			&& debugAction != kActionSaveReportTeam);
+		// SPDX-SnippetEnd
 	}
 
 	return debugAction;
@@ -1220,7 +1472,11 @@ TeamDebugHandler::_PrintStackTrace(thread_id thread)
 		_LookupSymbolAddress(lookupContext, ip, symbolBuffer,
 			sizeof(symbolBuffer) - 1);
 
-		debug_printf("stack trace, current PC %p  %s:\n", ip, symbolBuffer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_Report("stack trace, current PC %p  %s:\n", ip, symbolBuffer);
+		// SPDX-SnippetEnd
 
 		for (int32 i = 0; i < 50; i++) {
 			debug_stack_frame_info stackFrameInfo;
@@ -1234,8 +1490,12 @@ TeamDebugHandler::_PrintStackTrace(thread_id thread)
 			_LookupSymbolAddress(lookupContext, stackFrameInfo.return_address,
 				symbolBuffer, sizeof(symbolBuffer) - 1);
 
-			debug_printf("  (%p)  %p  %s\n", stackFrameInfo.frame,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_Report("  (%p)  %p  %s\n", stackFrameInfo.frame,
 				stackFrameInfo.return_address, symbolBuffer);
+			// SPDX-SnippetEnd
 
 			stackFrameAddress = stackFrameInfo.parent_frame;
 		}
@@ -1245,6 +1505,127 @@ TeamDebugHandler::_PrintStackTrace(thread_id thread)
 			debug_delete_symbol_lookup_context(lookupContext);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TeamDebugHandler::_Report(const char* format, ...)
+{
+	char line[2400];
+	va_list arguments;
+	va_start(arguments, format);
+	vsnprintf(line, sizeof(line), format, arguments);
+	va_end(arguments);
+	debug_printf("%s", line);
+	fStack << line;
+}
+
+
+// A report about one of these would start the same program again.
+bool
+TeamDebugHandler::_IsReportProgram() const
+{
+	return strcmp(fExecutablePath, REPORT_APP_PATH) == 0
+		|| strcmp(fExecutablePath, "/boot/system/apps/Debugger") == 0;
+}
+
+
+crash_info
+TeamDebugHandler::_CrashInfo()
+{
+	crash_info info;
+	info.path = fExecutablePath;
+	info.name = _LastPathComponent(fExecutablePath);
+	if (info.name.IsEmpty())
+		info.name = fTeamInfo.args;
+	// the small image does not have Problem Reports
+	info.canReport = !_IsReportProgram()
+		&& access(REPORT_APP_PATH, X_OK) == 0;
+	info.saves = info.canReport;
+	if (fTeamInfo.uid == 0) {
+		uid_t active;
+		info.saves &= !fSystemReport.IsEmpty();
+		info.canReport = info.saves && r5_active_desktop_uid(active)
+			&& active != 0;
+	} else
+		info.saves &= r5_owner_saves_reports(fTeamInfo.uid);
+	info.canOpenAgain = r5_can_open_again(fTeam, fTeamInfo.uid);
+	return info;
+}
+
+
+void
+TeamDebugHandler::_SaveReport(int32 action)
+{
+	if (_IsReportProgram())
+		return;
+	const char* arguments[8];
+	int count = 0;
+	arguments[count++] = REPORT_APP_PATH;
+
+	if (fTeamInfo.uid == 0) {
+		// It is there already; the person at the screen sees it.
+		uid_t active;
+		if (action == kActionShowReport && !fSystemReport.IsEmpty()
+			&& r5_active_desktop_uid(active)) {
+			arguments[count++] = fSystemReport.String();
+			r5_load_image_as_owner(active, count, arguments);
+		}
+		return;
+	}
+	if (action != kActionShowReport
+		&& !r5_owner_saves_reports(fTeamInfo.uid)) {
+		return;
+	}
+
+	// The Debugger that Problem Reports starts takes the team over.
+	status_t status = send_debug_message(&fDebugContext,
+		B_DEBUG_MESSAGE_PREPARE_HANDOVER, NULL, 0, NULL, 0);
+	if (status != B_OK) {
+		debug_printf("debug_server: Failed to prepare debugger handover: %s\n",
+			strerror(status));
+		return;
+	}
+	BString team, thread;
+	team << fTeam;
+	thread << fCrashedThread;
+	arguments[count++] = "--save";
+	arguments[count++] = team.String();
+	arguments[count++] = thread.String();
+	arguments[count++] = fReason.String();
+	if (action == kActionShowReport) {
+		arguments[count++] = "--always";
+		arguments[count++] = "--open";
+	}
+	const thread_id helper = r5_load_image_as_owner(fTeamInfo.uid, count,
+		arguments);
+	if (helper < 0)
+		return;
+
+	// Problem Reports ends the team when it is done. The caller does it when
+	// that did not happen.
+	const bigtime_t end = system_time() + kReportTimeout;
+	team_info info;
+	while (get_team_info(fTeam, &info) == B_OK
+		&& get_team_info(helper, &info) == B_OK && system_time() < end) {
+		snooze(50000);
+	}
+}
+
+
+void
+TeamDebugHandler::_OpenAgain()
+{
+	// A program that runs once only starts when the old one is gone.
+	team_info info;
+	for (int32 i = 0; i < 100 && get_team_info(fTeam, &info) == B_OK; i++)
+		snooze(50000);
+	const char* arguments[] = { fExecutablePath };
+	r5_load_image_as_owner(fTeamInfo.uid, 1, arguments);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1311,6 +1692,16 @@ TeamDebugHandler::_HandlerThread()
 	}
 
 	// kill the team or hand it over to the debugger
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool openAgain = debugAction == kActionOpenAgain;
+	if (openAgain || debugAction == kActionSaveReportTeam
+		|| debugAction == kActionShowReport) {
+		_SaveReport(debugAction);
+		debugAction = kActionKillTeam;
+	}
+	// SPDX-SnippetEnd
 	thread_id debuggerThread = -1;
 	if (debugAction == kActionKillTeam) {
 		// The team shall be killed. Since that is also the handling in case
@@ -1318,6 +1709,11 @@ TeamDebugHandler::_HandlerThread()
 		// nothing here.
 	} else if (debugAction == kActionWriteCoreFile) {
 		_WriteCoreFile();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_SaveReport(kActionSaveReportTeam);
+		// SPDX-SnippetEnd
 		debugAction = kActionKillTeam;
 	} else if ((debuggerThread = _EnterDebugger(
 			debugAction == kActionSaveReportTeam)) >= 0) {
@@ -1364,6 +1760,13 @@ TeamDebugHandler::_HandlerThread()
 		// kill the team
 		_KillTeam();
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (openAgain)
+		_OpenAgain();
+	// SPDX-SnippetEnd
 
 	// remove this handler from the roster and delete it
 	TeamDebugHandlerRoster::Default()->RemoveHandler(fTeam);
@@ -1439,8 +1842,14 @@ TeamDebugHandler::_FindTeam(const char *name)
 bool
 TeamDebugHandler::_AreGUIServersAlive()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Haiku leaves out the ">= 0" of the last one, so a missing registrar
+	// counted as a running one.
 	return _FindTeam("app_server") >= 0 && _FindTeam("input_server") >= 0
-		&& _FindTeam("registrar");
+		&& _FindTeam("registrar") >= 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1479,6 +1888,15 @@ DebugServer::Init()
 
 	// resume the listener
 	resume_thread(fListener);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const thread_id kernelReport = spawn_thread(&r5_save_kernel_report,
+		"save kernel report", B_LOW_PRIORITY, NULL);
+	if (kernelReport >= 0)
+		resume_thread(kernelReport);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

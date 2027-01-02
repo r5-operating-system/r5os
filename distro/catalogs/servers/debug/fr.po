@@ -1,0 +1,34 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-debug_server\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Crash window"
+msgid "Your other apps keep running. R5 saves a report, so you can see what went wrong."
+msgstr "Vos autres applications continuent de fonctionner. R5 enregistre un rapport pour que vous puissiez voir ce qui s'est passé."
+
+msgctxt "Crash window"
+msgid "Debug"
+msgstr "Déboguer"
+
+msgctxt "Crash window"
+msgid "Show report"
+msgstr "Afficher le rapport"
+
+msgctxt "Crash window"
+msgid "%app% stopped working"
+msgstr "%app% a cessé de fonctionner"
+
+msgctxt "Crash window"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "Crash window"
+msgid "Open again"
+msgstr "Rouvrir"
+
+msgctxt "Crash window"
+msgid "Write core file"
+msgstr "Écrire un fichier core"
+
+msgctxt "Crash window"
+msgid "Your other apps keep running."
+msgstr "Vos autres applications continuent de fonctionner."

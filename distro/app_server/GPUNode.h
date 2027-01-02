@@ -35,6 +35,9 @@ public:
 	// switch is the development override on a GPU that renders but is
 	// not release-supported (docs/GPU-ARCHITECTURE.md).
 	static	bool				NamedTrue(const char* name);
+	// The switch is named in the driver's settings and false: something that is
+	// on by default is turned off.
+	static	bool				NamedFalse(const char* name);
 };
 
 #endif

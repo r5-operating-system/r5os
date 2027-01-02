@@ -29,6 +29,79 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On a PC, without hardware: `scripts/test-hda-screens.sh` (what a screen says about its sound, channel order, infoframe, screens that come and go while they play, and the module with several threads) and `CORE=i915_screen scripts/test-linux-i915.sh` with a made-up card. The drivers compile and link for R5. Nobody has heard it on a real screen yet, and no image was started with it.
 
+## 2027-01-02 - HDR - the switch is in Settings, Display by default
+
+**Problem.** HDR for the desktop could only be turned on after a line in a settings file.
+
+**What changed.** On a screen and a graphics card that can show HDR, Settings, Display has the check box "On" in the row HDR. HDR itself stays off until somebody turns it on, with the lock and the question whether to keep the picture. `gpu_hdr_desktop false` in the settings of the graphics driver hides the check box. The owner chose this on 2 January; the plan was to wait until films in HDR work.
+
+**Limits.** Films and games do not get brighter light yet (step H4), and HDR uses more power. It ran on one computer, with AMD graphics and its built-in screen. It has not been on a screen with Intel graphics or on an HDR screen on a cable.
+
+**Tested.** It compiles, and an image with it starts in QEMU, which has no HDR screen. The switch itself ran on a computer with AMD graphics before, with the line in the settings file that is no longer needed.
+
+## 2027-01-02 - Sleep - the touchpad, special keys and temperature sensor of an Intel laptop sleep and wake (#4669)
+
+**Problem.** On the Intel test laptop three drivers still refused the sleep, once Intel's own graphics driver could do it: the I2C controller of the touchpad (`pch_i2c`), the special keys (`acpi_thinkpad`) and the temperature of the chipset (`pch_thermal`). The touchpad driver (`i2c_hid`) could not sleep either, and the check did not notice: it did not count a device on an I2C bus as hardware. The touchpad would have stayed silent after the wake.
+
+**What changed.**
+
+- All five drivers have a suspend and a resume hook, `i2c_elan` too. What each one does is in `docs/POWER.md`, section 6.
+- The check counts a device on an I2C bus. A driver on it without hooks keeps the computer awake, with its name. That now goes for the speaker amplifier `cs35l41` on I2C as well.
+- A touchpad or touch screen is set up by the first program that reads it, so a slow one does not hold the whole computer.
+- An AMD I2C controller that is found through ACPI is switched off for the sleep (`_PS3`) and on after it.
+- Intel's I2C controllers that are found through ACPI (Haswell to Braswell, Bay Trail, Cherry Trail) still keep the computer awake, with the name of the driver. Their private registers are not put back, and some share their bus with the P-Unit.
+- A touchpad that stays dead after the wake is tried five times. The driver pauses between reads, and a signal ends the pause.
+
+**Three bugs found on the way.**
+
+- `pch_thermal` looked at an old value after it switched the sensor on. A sensor that the firmware had left off always failed.
+- A touchpad that no longer answered, or whose ready line stayed on, kept `input_server` in a loop in the kernel without a pause, and filled the syslog. That did not need a sleep. The review found it.
+- `i2c_hid` packed a report that it sends into the buffer for input reports. Another thread can be reading into that, and a large report did not fit.
+
+**The firmware's memory and power resources (#5940).** Nothing was open for this laptop: both were built in December, and its firmware is newer than 2012, which Linux leaves alone too.
+
+**Limits.** Sleep stays off by default, and R5 from a USB disk does not sleep (#5941). There is no recording of what Linux writes to the I2C controller and the touchpad around a sleep. The order comes from the registers R5 writes at its own start and from the HID over I2C specification. `docs/design/SLEEP-INTEL-CARD.md` says what to record when the touchpad does not come back. A touchpad on I2C does not wake the computer. On AMD the settings of the pad for the ready line are not kept.
+
+**Tested.** On a host: the new `scripts/test-i2c-sleep.sh` runs the real code of the controller on played registers, and of the touchpad on a played device (also one that refuses, needs a reset, answers late, or stays dead). `scripts/test-sleep-order.sh` has the tree of such a laptop. Both pass. The changed drivers compile with the cross compiler. **Not tested:** no build, not in QEMU, not on a computer.
+
+## 2027-01-02 - Problem Reports - see why an app stopped (build 10141)
+
+**Problem.** When an app stopped, a window said "Oh no!" with a list of choices for programmers, and a report landed on the Desktop only if you asked for one. Nothing showed them together, or said what to do with them.
+
+**What changed.**
+
+- **The window after a crash** says which app stopped, and has the buttons Show report, Close and Open again. Debug and Write core file are two small links in it. R5 saves a report by itself; that can be turned off.
+- **Problem Reports** is a new app that lists the reports with what happened, where and in which build. Reports go away after 30 days, or what you choose.
+- **A report** shows names of people, folders, networks and addresses replaced, in yellow. "Report a problem..." copies it and opens a new issue for R5 in the browser. R5 sends nothing.
+- **The text debugger on the whole screen stays** for a crash of `app_server`, `input_server` or `registrar`. `debug_server` first tries, for three seconds at most, to save a short report.
+- **After a kernel panic** the next start makes a report from the log that the kernel kept, when the memory still had it.
+
+**Limits.** A name that a program writes in the log itself can stay in a report, so read it before you share it. A program of the system gets a short report, with the stack and the log. After the power was off there is no report of a panic. The Dutch, German and French texts were not read by a native speaker. The first version has no checks of disks or drivers.
+
+**Tested.** In QEMU, with a program that stops on purpose: the window comes, Open again starts it and the list counts two times, Show report opens the report with the folder names replaced, and Report a problem opens R5's page for a new issue in WebPositive, which asks to sign in first. A program of the system and `app_server` each left a short report, and the text debugger on the whole screen still came. Not tried: a report after a kernel panic on a real computer, and the 30 days.
+
+## 2027-01-02 - Screenshot - the right picture with a screen on the left
+
+**Problem.** With a screen to the left of the main one, or above it, the Screenshot window showed parts of both screens through each other, and choosing one screen showed the other or a garbled picture.
+
+**What changed.**
+
+- Screenshot took a picture of the whole desktop with negative coordinates: a screen on the left begins at a negative place. The code that crops the picture or shows it starts at (0, 0). The picture now starts there as well, and the places of the screens, the active window and the pointer are moved with it.
+- "Select area" opens over every screen, not over the main one only.
+- When the picture can't be taken, the pointer comes back.
+
+`ScreenshotApp.cpp`, `SelectAreaView.cpp` and `Utility` come from Haiku; the first commit has them unchanged.
+
+**Tested.** In QEMU, with a second screen of 1920x1080 to the left of the main one: All screens, Screen 1, Screen 2, Active window and Selected area each show the right picture, also after going back and forth. With one screen the window is as before. The fault was there in the same test before the change. Not tried on a computer with two real screens.
+
+## 2027-01-02 - Menus - an open menu no longer uses the processor
+
+**Problem.** An open menu with keyboard shortcuts in it, such as the one you get with a right click on the desktop, laid itself out and drew itself again about 20 times a second, for as long as it was open. On a laptop the processor went up by 20 percent.
+
+**What changed.** The R5 menu style draws a shortcut in a slightly smaller font. It set that font with `BMenu::SetFont()`, which also throws the layout away, so every draw asked for the next one. It now sets the font of the view only. Tracker's "Copy to" menu had the same fault for the folders in italics, from Haiku; `IconMenuItem.cpp` is now in `distro/desktop`, first unchanged and then with that one line.
+
+**Tested.** In QEMU, with the menu of the desktop open: the thread of that menu in Tracker used 6.7 milliseconds in 4 seconds, which is 0.2 percent of one processor core. Haiku's `top` measured it. The owner saw the 20 percent on a laptop; the repair has not been on that laptop yet.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.

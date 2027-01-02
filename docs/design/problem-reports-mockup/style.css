@@ -1,0 +1,30 @@
+/* SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+   SPDX-License-Identifier: MIT
+   Sizes and colours are from R5 build 10140 at 1280x800. */
+@font-face{font-family:Manrope;src:url(../../../distro/fonts/manrope/manrope-regular.ttf)}
+@font-face{font-family:Manrope;font-weight:700;src:url(../../../distro/fonts/manrope/manrope-bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;width:1280px;height:800px;overflow:hidden;position:relative;font:12px/18px Manrope,sans-serif;color:#1b1f22;
+background:linear-gradient(#c4d9fa,#bcd3f8)}
+.w1,.w2{position:absolute;left:0;top:0}
+.win{position:absolute}
+.tab{position:absolute;left:0;top:-31px;height:31px;background:#ffd531;border:1px solid #fff3b8;border-bottom:0;display:flex;align-items:center;font-weight:700;padding:0 14px 0 9px;gap:10px;box-shadow:0 0 1px #8a7200}
+.tab i{width:14px;height:14px;background:#ffe98f;border:1px solid #c9a100}
+.body{position:absolute;inset:0;background:#eef1f5;border:1px solid #fff;box-shadow:0 3px 9px #0005}
+.card{position:absolute;background:#fff;border:1px solid #a7a9ac}
+.abs{position:absolute}
+.g{color:#6e7378}
+b.h{font-size:19px;line-height:26px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:29px;padding:0 15px;background:#f6f7f9;border:1px solid #aeb5bc;white-space:nowrap}
+.btn.def{border-color:#5b6671}
+.btn.acc{background:#0084ff;border-color:#0070db;color:#fff;font-weight:700}
+.btn.off{color:#b4b6b9;border-color:#cfd2d5}
+.row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-bottom:1px solid #e6e9ec}
+.row img{width:32px;height:32px}.row div{flex:1;line-height:17px}.row .t{color:#6e7378;text-align:right;flex:none}
+.row.on{background:#0084ff;color:#fff}.row.on .g,.row.on .t{color:#e3f1ff}
+.cnt{background:#e3e5e8;color:#3e454c;border-radius:9px;padding:0 8px;font-weight:700;font-size:11px;margin-left:6px}
+.row.on .cnt{background:#fff;color:#0070db}
+.ck{display:inline-flex;width:17px;height:17px;background:#0084ff;border-radius:2px;color:#fff;align-items:center;justify-content:center;font-weight:700;margin-right:7px;vertical-align:-3px}
+.menu{display:inline-flex;height:26px;align-items:center;border:1px solid #aeb5bc;background:#fff;padding:0 9px;gap:14px}
+.mono{font:12px/17px "Noto Sans Mono",Consolas,monospace;white-space:pre}
+mark{background:#fff0b3;color:inherit}

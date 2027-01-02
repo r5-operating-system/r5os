@@ -48,7 +48,7 @@ public:
 	//	#pragma mark - the switch
 
 	// Whether HDR can be switched on for this screen: the driver and the screen can,
-	// and the settings of the graphics driver say gpu_hdr_desktop true.
+	// and the settings of the graphics driver do not say gpu_hdr_desktop false.
 	static	bool				CanSwitch(const HWInterface* screen,
 									r5_display_hdr_info* light = NULL);
 	// Only what the screen says of its light; no settings are read.

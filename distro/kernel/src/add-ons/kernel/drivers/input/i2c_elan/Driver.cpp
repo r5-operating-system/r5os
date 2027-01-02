@@ -35,6 +35,11 @@
 
 struct elan_driver_cookie {
 	ELANDevice*				elanDevice;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	acpi_handle				acpiHandle;		// NULL without one
+	// SPDX-SnippetEnd
 };
 
 #define I2C_ELAN_DRIVER_NAME "drivers/input/i2c_elan/driver_v1"
@@ -286,6 +291,23 @@ i2c_elan_register_device(device_node *node)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The ACPI device of the touchpad, NULL without one.
+static acpi_handle
+acpi_handle_of(device_node* parent)
+{
+	uint64 handle;
+	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
+			&handle, false) != B_OK) {
+		return NULL;
+	}
+	return (acpi_handle)handle;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 i2c_elan_init_driver(device_node *node, void **driverCookie)
 {
@@ -303,6 +325,11 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 	i2c_device				i2c_cookie;
 
 	parent = sDeviceManager->get_parent_node(node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->acpiHandle = acpi_handle_of(parent);
+	// SPDX-SnippetEnd
 	sDeviceManager->get_driver(parent, (driver_module_info **)&i2c,
 		(void **)&i2c_cookie);
 
@@ -376,6 +403,32 @@ i2c_elan_uninit_driver(void *driverCookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+i2c_elan_suspend(void* driverCookie, int32 /*state*/)
+{
+	((elan_driver_cookie*)driverCookie)->elanDevice->Suspend();
+	return B_OK;
+}
+
+
+static status_t
+i2c_elan_resume(void* driverCookie)
+{
+	elan_driver_cookie* device = (elan_driver_cookie*)driverCookie;
+	acpi_handle method;
+	if (device->acpiHandle != NULL && sACPI->get_handle(device->acpiHandle,
+			"_PS0", &method) == B_OK) {
+		sACPI->evaluate_method(device->acpiHandle, "_PS0", NULL, NULL);
+	}
+	device->elanDevice->Resume();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 i2c_elan_register_child_devices(void *cookie)
 {
@@ -440,6 +493,9 @@ std_ops(int32 op, ...)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info i2c_elan_driver_module = {
 	{
 		I2C_ELAN_DRIVER_NAME,
@@ -454,7 +510,10 @@ driver_module_info i2c_elan_driver_module = {
 	i2c_elan_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	i2c_elan_suspend,
+	i2c_elan_resume
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info i2c_elan_device_module = {

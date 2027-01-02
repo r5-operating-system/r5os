@@ -14,6 +14,12 @@
 
 #include "pch_i2c.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
+
 
 struct {
 	const char* name;
@@ -45,7 +51,11 @@ typedef struct {
 	pch_i2c_sim_info info;
 	acpi_device_module_info* acpi;
 	acpi_device device;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool cannot_sleep;
+	// SPDX-SnippetEnd
 } pch_i2c_acpi_sim_info;
 
 
@@ -172,6 +182,33 @@ pch_i2c_acpi_shares_punit(acpi_device_module_info* acpi, acpi_device device)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Intel's controllers that the firmware shows through ACPI (Haswell,
+	Broadwell, Bay Trail, Cherry Trail, Braswell). They lose private registers
+	in a sleep that nothing here puts back, and some share their bus with the
+	P-Unit, which needs it while the computer sleeps. Nobody has tried it on
+	one yet.
+*/
+static bool
+cannot_sleep(const char* name)
+{
+	return strncmp(name, "INT", 3) == 0 || strncmp(name, "8086", 4) == 0;
+}
+
+
+//!	Keeps the computer awake before the first device stops.
+static status_t
+sleep_check(void* /*cookie*/, char* reason, size_t size)
+{
+	r5_sleep_refuse(reason, size, "the driver %s cannot sleep",
+		PCH_I2C_ACPI_DEVICE_MODULE_NAME);
+	return B_NOT_SUPPORTED;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_device(device_node* node, void** device_cookie)
 {
@@ -207,6 +244,7 @@ init_device(device_node* node, void** device_cookie)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bus->info.r5.maskRetrigger = pch_i2c_acpi_retriggers_mask(name);
+			bus->cannot_sleep = cannot_sleep(name);
 			// SPDX-SnippetEnd
 		}
 
@@ -275,6 +313,14 @@ init_device(device_node* node, void** device_cookie)
 
 	pch_i2c_acpi_set_powerstate(bus, 1);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Without memory for the check, suspend_device() still refuses.
+	if (bus->cannot_sleep)
+		r5_register_sleep_check(&sleep_check, bus);
+	// SPDX-SnippetEnd
+
 	*device_cookie = bus;
 	return B_OK;
 }
@@ -285,6 +331,12 @@ uninit_device(void* device_cookie)
 {
 	pch_i2c_acpi_sim_info* bus = (pch_i2c_acpi_sim_info*)device_cookie;
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (bus->cannot_sleep)
+		r5_unregister_sleep_check(&sleep_check, bus);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Akakor
 	// SPDX-License-Identifier: MIT
 	if (bus->info.punit_semaphore)
@@ -292,6 +344,35 @@ uninit_device(void* device_cookie)
 	// SPDX-SnippetEnd
 	free(bus);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The bus below has stopped the controller. Nobody else switches it off: one
+	that stays on keeps the processor out of its deepest state in S0ix.
+*/
+static status_t
+suspend_device(void* device_cookie, int32 /*state*/)
+{
+	pch_i2c_acpi_sim_info* bus = (pch_i2c_acpi_sim_info*)device_cookie;
+	if (bus->cannot_sleep)
+		return B_NOT_SUPPORTED;
+
+	pch_i2c_acpi_set_powerstate(bus, 0);
+		// a controller without _PS3 stays on
+	return B_OK;
+}
+
+
+static status_t
+resume_device(void* device_cookie)
+{
+	pch_i2c_acpi_set_powerstate((pch_i2c_acpi_sim_info*)device_cookie, 1);
+		// a controller without _PS0 is always on
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -353,6 +434,9 @@ supports_device(device_node* parent)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info gPchI2cAcpiDevice = {
 	{
 		PCH_I2C_ACPI_DEVICE_MODULE_NAME,
@@ -367,6 +451,9 @@ driver_module_info gPchI2cAcpiDevice = {
 	register_child_devices,
 	NULL,	// rescan
 	NULL,	// device removed
+	suspend_device,
+	resume_device
 };
+// SPDX-SnippetEnd
 
 

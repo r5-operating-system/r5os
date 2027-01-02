@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon ladybug, written by scripts/export-icons.py from icons/hvif/ladybug.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><radialGradient id="g2" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="64" gradientTransform="matrix(0.562 0 0 0.562 18 18)"><stop offset="0.004" stop-color="#ffc7c7"/><stop offset="0.439" stop-color="#fb2a2a"/><stop offset="0.592" stop-color="#fd1818"/><stop offset="0.745" stop-color="#fe0808"/><stop offset="0.855" stop-color="#ff0000"/><stop offset="0.973" stop-color="#db0b0b"/></radialGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(1 0 0 1 0 0)"><stop offset="0.314" stop-color="#010000" stop-opacity="0.502"/><stop offset="0.816" stop-color="#010000"/></linearGradient></defs>
+<g opacity="0.553"><path d="M41.273 34C28.011 34 16.182 38.615 14 44.154C11.818 49.683 21.636 56.615 34.727 56.154C45.593 55.769 52.77 52.674 58.727 46.923C66.363 39.538 54.524 34 41.273 34Z" fill="#010101"/></g>
+<path d="M31 6C18.843 6 8 16 6 28C4 39.98 13 55 25 54C34.961 53.167 41.539 46.461 47 34C54 18 43.147 6 31 6Z" fill="none" stroke="#010101" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M31 6C18.843 6 8 16 6 28C4 39.98 13 55 25 54C34.961 53.167 41.539 46.461 47 34C54 18 43.147 6 31 6Z" fill="url(#g2)"/>
+<path d="M39 7C32 11 14 45 15 52" fill="none" stroke="#010101" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M19 17C14 17 14 24 19 24C24 24 24 17 19 17Z" fill="#010101"/>
+<path d="M13 30C8 30 8 37 13 37C18 37 18 30 13 30Z" fill="#010101"/>
+<path d="M35 26C30 26 30 33 35 33C40 33 40 26 35 26Z" fill="#010101"/>
+<path d="M27 37C22 37 22 44 27 44C32 44 32 37 27 37Z" fill="#010101"/>
+<path d="M18 8L50 28C50 28 54 17 42 8C32.225 0.667 18 8 18 8Z" fill="url(#g8)"/>
+<path d="M35.34 5.185C32.637 3.933 30.956 7.563 33.659 8.815C36.363 10.067 38.044 6.437 35.34 5.185Z" fill="#ffffff"/>
+<path d="M46.112 12.816C44.349 10.415 41.125 12.783 42.888 15.184C44.651 17.585 47.875 15.217 46.112 12.816Z" fill="#ffffff"/>
+</svg>
