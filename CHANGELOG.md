@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - ShowImage - a clean background beside the picture (#4030)
+
+**Problem.** ShowImage has a thin frame along the edge of its gray background. When you scrolled a picture that leaves some background free, that frame moved along and left lines behind. The background was also gray one time and black the next: nothing gave that setting a start value.
+
+**What changed.**
+
+- After scrolling, the background beside the picture is filled again.
+- The background is gray, unless you watch a full screen slide show.
+
+**Limits.** The lines come from reading the code. I did not see them in the old version, which had the black background at that moment.
+
+**Tested.** In QEMU: a picture at 89 percent, scrolled up, down and back, with a clean gray background on both sides. Opened twice in a row, the background is gray both times. In the older version it was black the second time.
+
 ## 2027-01-02 - Terminal - does not freeze on a lot of odd output (#378)
 
 **Problem.** `cat /dev/urandom` froze Terminal for good. Some control codes ask Terminal a question, and it wrote the answer while holding everything else. When the program does not read, or a lot of text comes in, that write waits for room that only Terminal itself can make.
