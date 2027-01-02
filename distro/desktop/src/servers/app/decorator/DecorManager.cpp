@@ -150,13 +150,14 @@ DecorAddOn::_AllocateDecorator(DesktopSettings& settings, BRect rect,
 // that is each person, has its own decorator, kept in that person's own
 // config/settings/system/app_server/decorator_settings. A desktop of uid 0
 // (Sign in) always has the system decorator. One add-on image is shared by
-// every desktop that chose it, and unloaded when the last one leaves it.
+// every desktop that chose it. It is not unloaded again: a window that is being
+// opened or closed while the decorator changes is not in the lists of its desktop,
+// so it keeps a decorator of the add-on before (Haiku #16508).
 
 
 struct DecorManager::LoadedDecor {
 	BString		path;
 	DecorAddOn*	decor;
-	int32		references;
 };
 
 
@@ -255,9 +256,6 @@ DecorManager::CleanupForWindow(Window* window)
 	if (fPreviewWindow == window && window != NULL){
 		fPreviewWindow = NULL;
 
-		if (fPreviewDecor != NULL)
-			unload_add_on(fPreviewDecor->ImageID());
-
 		fPreviewDecor = NULL;
 	}
 }
@@ -276,24 +274,23 @@ DecorManager::PreviewDecorator(BString path, Window* window)
 	if (window == NULL)
 		return B_BAD_VALUE;
 
-	// We have to jump some hoops because the window must be able to
-	// delete its decorator before we unload the add-on
 	status_t error = B_OK;
-	DecorAddOn* decorPtr = _LoadDecor(path, error);
+	DecorAddOn* decorPtr;
+	{
+		BAutolock _(fLock);
+		decorPtr = _Acquire(path, error);
+	}
 	if (decorPtr == NULL)
 		return error == B_OK ? B_ERROR : error;
 
 	BRegion border;
 	window->GetBorderRegion(&border);
 
-	DecorAddOn* oldDecor;
 	{
 		BAutolock _(fLock);
-		oldDecor = fPreviewDecor;
 		fPreviewDecor = decorPtr;
 		fPreviewWindow = window;
 	}
-	// After this call, the window has deleted its decorator.
 	window->ReloadDecor();
 
 	BRegion newBorder;
@@ -301,9 +298,6 @@ DecorManager::PreviewDecorator(BString path, Window* window)
 
 	border.Include(&newBorder);
 	window->Desktop()->RebuildAndRedrawAfterWindowChange(window, border);
-
-	if (oldDecor != NULL && oldDecor != &fDefaultDecor)
-		unload_add_on(oldDecor->ImageID());
 
 	return B_OK;
 }
@@ -357,9 +351,7 @@ DecorManager::SetDecorator(BString path, Desktop* desktop)
 	}
 
 	if (desktop->ReloadDecor(oldDecor)) {
-		// now safe to unload all old decorator data
 		BAutolock _(fLock);
-		_Release(oldDecor);
 		_SaveSettingsToDisk(desktop, path);
 		return B_OK;
 	}
@@ -388,7 +380,6 @@ DecorManager::ForgetDesktop(Desktop* desktop)
 		DesktopDecor* entry = fDesktops.ItemAt(i);
 		if (entry->desktop != desktop)
 			continue;
-		_Release(entry->decor);
 		fDesktops.RemoveItemAt(i);
 		delete entry;
 		return;
@@ -479,10 +470,8 @@ DecorManager::_Acquire(const BString& path, status_t& error)
 
 	for (int32 i = 0; i < fLoaded.CountItems(); i++) {
 		LoadedDecor* loaded = fLoaded.ItemAt(i);
-		if (loaded->path == path) {
-			loaded->references++;
+		if (loaded->path == path)
 			return loaded->decor;
-		}
 	}
 
 	DecorAddOn* decor = _LoadDecor(path, error);
@@ -500,31 +489,7 @@ DecorManager::_Acquire(const BString& path, status_t& error)
 	}
 	loaded->path = path;
 	loaded->decor = decor;
-	loaded->references = 1;
 	return decor;
-}
-
-
-//!	Called with fLock held.
-void
-DecorManager::_Release(DecorAddOn* decor)
-{
-	if (decor == NULL || decor == &fDefaultDecor)
-		return;
-
-	for (int32 i = 0; i < fLoaded.CountItems(); i++) {
-		LoadedDecor* loaded = fLoaded.ItemAt(i);
-		if (loaded->decor != decor)
-			continue;
-		if (--loaded->references > 0)
-			return;
-		// As in Haiku, the DecorAddOn object lives in the image and is not
-		// deleted; the image goes.
-		unload_add_on(decor->ImageID());
-		fLoaded.RemoveItemAt(i);
-		delete loaded;
-		return;
-	}
 }
 
 

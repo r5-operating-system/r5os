@@ -103,7 +103,6 @@ private:
 			DecorAddOn*			_LoadDecor(BString path, status_t &error);
 			DecorAddOn*			_Acquire(const BString& path,
 									status_t& error);
-			void				_Release(DecorAddOn* decor);
 			DesktopDecor*		_EntryFor(Desktop* desktop);
 			DecorAddOn*			_DecorFor(Desktop* desktop);
 			bool				_SettingsHome(Desktop* desktop, BString& home);
