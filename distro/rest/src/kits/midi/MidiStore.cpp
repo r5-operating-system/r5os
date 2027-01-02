@@ -83,7 +83,8 @@ BMidiStore::~BMidiStore()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Run() uses the events.
+	// Run() uses the events, and its hook can be waiting for this thread.
+	fHookFunc = NULL;
 	Stop();
 	_WaitForThread();
 	// SPDX-SnippetEnd
@@ -459,8 +460,13 @@ BMidiStore::Run()
 	fFinished = true;
 	fPaused = false;
 
-	if (fHookFunc != NULL)
-		(*fHookFunc)(fHookArg);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	synth_file_hook hook = fHookFunc;
+	if (hook != NULL)
+		(*hook)(fHookArg);
+	// SPDX-SnippetEnd
 }
 
 
