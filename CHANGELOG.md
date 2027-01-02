@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Keymap - changing a key keeps the other keys as they are (#3997)
+
+**Problem.** Changing one key in Keymap preferences could change or damage others, because several keys can share the same text. This is Haiku ticket 20381.
+
+**What changed.** A key that shares its text gets its own first. Keys without text and damaged keymap files are handled.
+
+**Tested.** Built and run in QEMU (AMD64). In Settings, Keyboard, Q and E were swapped by dragging. Only those two changed, with and without Shift; the other letters, the digits and the signs that were typed came out right. Revert put the layout back. A damaged keymap file was not tried.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
