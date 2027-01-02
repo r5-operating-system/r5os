@@ -103,7 +103,7 @@ The owner uses R5 on the 5625U as the daily system for a week without going back
 3. R5's own package repository and the Software update page, with "Go back to before <date>" *(Near term 9, steps 1 and 2)*.
 4. The installer next to Windows and the boot menu *(Near term 9, steps 4 and 5)*.
 5. A browser for ordinary sites. Owner's choice: Aomi on a tracked Servo version as the default, or WebPositive stays the default until Aomi passes a list of sites *(Near term 4)*.
-6. **Problem Reports** (was "R5 Doctor"; design: `docs/design/problem-reports-mockup/README.md`)**, first version:** a crash leaves a report in one place (the program, the stack, the syslog lines around it), and a Settings page or program shows the reports and can save them for an issue. No sending over the network without the person's choice.
+6. **Problem Reports** (was "R5 Doctor"; design: `docs/design/problem-reports-mockup/README.md`), first version: a crash leaves a report in one place (the program, the stack, the syslog lines around it), and a Settings page or program shows the reports and can save them for an issue. No sending over the network without the person's choice.
 
 ### Phase 2: safe enough to trust
 
