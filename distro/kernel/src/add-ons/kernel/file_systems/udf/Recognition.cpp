@@ -43,15 +43,14 @@ walk_volume_descriptor_sequence(extent_address descriptorSequence, int device,
 
 static status_t
 walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
-	uint32 blockShift, extent_address descriptorSequence,
-	uint32 sequenceNumber = 0);
+	uint32 blockShift, extent_address descriptorSequence);
 	// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMaxSequenceBlocks = 1024;
-static const uint32 kMaxSequenceExtents = 16;
+static const uint32 kMaxIntegrityBlocks = 8192;
 // SPDX-SnippetEnd
 
 //------------------------------------------------------------------------------
@@ -535,8 +534,7 @@ walk_volume_descriptor_sequence(extent_address descriptorSequence,
 // SPDX-License-Identifier: MIT
 static status_t
 walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
-	uint32 blockShift, extent_address descriptorSequence,
-	uint32 sequenceNumber)
+	uint32 blockShift, extent_address descriptorSequence)
 // SPDX-SnippetEnd
 {
 	DEBUG_INIT_ETC(NULL,
@@ -547,11 +545,10 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The length comes from the disk, and so does the next extent: a sequence
-	// that goes round ends here.
-	count = min_c(count, kMaxSequenceBlocks);
-	if (sequenceNumber > kMaxSequenceExtents)
-		return B_BAD_DATA;
+	// The lengths come from the disk, and so does the next extent: this ends a
+	// sequence that goes round.
+	uint32 blocksLeft = kMaxIntegrityBlocks;
+	uint32 extentNumber = 0;
 	// SPDX-SnippetEnd
 
 	bool lastDescriptorWasClosed = false;
@@ -567,14 +564,21 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (blocksLeft-- == 0) {
+			error = B_BAD_DATA;
+			break;
+		}
 		MemoryChunk chunk(max_c(blockSize,
 			(uint32)sizeof(logical_volume_integrity_descriptor)));
 		// SPDX-SnippetEnd
 		descriptor_tag *tag = NULL;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		PRINT(("integrity descriptor #%" B_PRIu32 ":%" B_PRIu32
-			" (block %" B_PRIdOFF "):\n",
-			sequenceNumber, i, block));
+			" (block %" B_PRIdOFF "):\n", extentNumber, i, block));
+		// SPDX-SnippetEnd
 
 		status_t loopError = chunk.InitCheck();
 		if (!loopError) {
@@ -619,20 +623,16 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 				extent_address &next = descriptor->next_integrity_extent();
 				if (next.length() > 0) {
 					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
-					status_t nextError = walk_integrity_sequence(device, offset, blockSize,
-						blockShift, next, sequenceNumber + 1);
+					// Go on there, at its first block. If it is empty, what was
+					// found so far counts.
+					descriptorSequence = next;
+					count = descriptorSequence.length() >> blockShift;
+					extentNumber++;
+					i = (uint32)-1;
+					continue;
 					// SPDX-SnippetEnd
-					if (nextError != B_OK && nextError != B_ENTRY_NOT_FOUND) {
-						// Continuation proved invalid
-						error = nextError;
-						break;
-					} else {
-						// Either the continuation was valid or empty; either way,
-						// we're done searching.
-						break;
-					}
 				}
 			} else {
 				PDUMP(tag);
@@ -642,10 +642,14 @@ walk_integrity_sequence(int device, off_t offset, uint32 blockSize,
 		// otherwise just break out of the loop and assume part of the
 		// extent is unrecorded
 		if (loopError != B_OK) {
-			if (i == 0)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (i == 0 && extentNumber == 0)
 				error = B_ENTRY_NOT_FOUND;
 			else
 				break;
+			// SPDX-SnippetEnd
 		}
 	}
 	if (!error)

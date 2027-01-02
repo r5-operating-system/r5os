@@ -37,7 +37,11 @@ PhysicalPartition::MapBlock(uint32 logicalBlock, off_t &physicalBlock)
 			",length = %" B_PRIu32 "\n", logicalBlock, fLength));
 		return B_BAD_ADDRESS;
 	} else {
-		physicalBlock = fStart + logicalBlock;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		physicalBlock = (off_t)fStart + logicalBlock;
+		// SPDX-SnippetEnd
 		TRACE(("PhysicalPartition::MapBlock: block %" B_PRIu32 " mapped to %"
 			B_PRIdOFF "\n", logicalBlock, physicalBlock));
 		return B_OK;

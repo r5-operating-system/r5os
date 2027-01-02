@@ -208,6 +208,10 @@ Icb::Icb(Volume *volume, long_address address)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (status == B_OK && _Tag().id() != TAGID_FILE_ENTRY
+		&& _Tag().id() != TAGID_EXTENDED_FILE_ENTRY) {
+		status = B_BAD_DATA;
+	}
 	if (status != B_OK) {
 		// There may be no block to look at.
 		fInitStatus = status;
@@ -252,10 +256,13 @@ Icb::GetDirectoryIterator(DirectoryIterator **iterator)
 
 	if (!error) {
 		*iterator = new(std::nothrow) DirectoryIterator(this);
-		if (*iterator)
-		 	fIteratorList.Add(*iterator);
-		else
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The caller deletes it.
+		if (*iterator == NULL)
 			error = B_NO_MEMORY;
+		// SPDX-SnippetEnd
 	}
 
 	return error;
@@ -306,6 +313,28 @@ Icb::GetModificationTime(struct timespec &timespec) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	For the descriptors of a metadata file. They are on the partition that file
+	is on, whatever they say: on the metadata partition itself, finding a block
+	would need the same block again.
+*/
+class MetadataFileAccessor : public LongDescriptorAccessor {
+public:
+	MetadataFileAccessor(uint16 partition)
+		:
+		fPartition(partition)
+	{
+	}
+
+	inline uint16 GetPartition(long_address& descriptor) const
+	{
+		return fPartition;
+	}
+
+private:
+	uint16 fPartition;
+};
+
+
 /*!	The length comes from the disk. What does not fit in the block that was read
 	is not there.
 */
@@ -357,7 +386,12 @@ Icb::FindBlock(uint32 logicalBlock, off_t &block, bool &recorded)
 		case ICB_DESCRIPTOR_TYPE_LONG:
 		{
 			TRACE(("Icb::FindBlock: descriptor type -> long\n"));
-			AllocationDescriptorList<LongDescriptorAccessor> list(this);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			AllocationDescriptorList<MetadataFileAccessor> list(this,
+				MetadataFileAccessor(fPartition));
+			// SPDX-SnippetEnd
 			status = list.FindExtent(pos, &extent, &isEmpty);
 			if (status != B_OK) {
 				TRACE_ERROR(("Icb::FindBlock: error finding extent for offset "
@@ -620,8 +654,12 @@ Icb::GetFileMap(off_t offset, size_t size, file_io_vec *vecs, size_t *count)
 	switch (_IcbTag().descriptor_flags()) {
 		case ICB_DESCRIPTOR_TYPE_SHORT:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			AllocationDescriptorList<ShortDescriptorAccessor> list(this,
-				ShortDescriptorAccessor(0));
+				ShortDescriptorAccessor(fPartition));
+			// SPDX-SnippetEnd
 			return _GetFileMap(list, offset, size, vecs, count);
 		}
 
@@ -654,8 +692,19 @@ Icb::_GetFileMap(DescriptorList &list, off_t offset, size_t size,
 		long_address extent;
 		bool isEmpty = false;
 		status_t status = list.FindExtent(offset, &extent, &isEmpty);
-		if (status != B_OK)
-			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && extent.type() == EXTENT_TYPE_CONTINUATION)
+			status = B_BAD_DATA;
+		if (status != B_OK) {
+			if (index == 0)
+				return status;
+			// What comes before this can be read.
+			*count = index;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
 
 		switch (extent.type()) {
 			case EXTENT_TYPE_RECORDED:
@@ -679,13 +728,35 @@ Icb::_GetFileMap(DescriptorList &list, off_t offset, size_t size,
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status = fVolume->MapBlock(extent, &diskBlock);
-			if (status != B_OK)
-				return status;
+			if (status != B_OK) {
+				if (index == 0)
+					return status;
+				// What comes before this can be read.
+				*count = index;
+				return B_OK;
+			}
 			// SPDX-SnippetEnd
 			vecs[index].offset = diskBlock << fVolume->BlockShift();
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		off_t length = extent.length();
+		if (!isEmpty && length > (off_t)fVolume->BlockSize()) {
+			// All of it must be on this partition, and in one piece.
+			const uint32 more = (length - 1) >> fVolume->BlockShift();
+			long_address last = extent;
+			last.set_block(extent.block() + more);
+			off_t lastBlock;
+			if (last.block() < extent.block()
+				|| fVolume->MapBlock(last, &lastBlock) != B_OK
+				|| lastBlock != (vecs[index].offset >> fVolume->BlockShift())
+					+ more) {
+				length = fVolume->BlockSize();
+			}
+		}
+		// SPDX-SnippetEnd
 		vecs[index].length = length;
 
 		// SPDX-SnippetBegin
@@ -718,10 +789,13 @@ Icb::Find(const char *filename, ino_t *id)
 	if (!filename || !id)
 		return B_BAD_VALUE;
 
-	DirectoryIterator *i;
-	status_t status = GetDirectoryIterator(&i);
-	if (status != B_OK)
-		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DirectoryIterator iterator(this);
+	DirectoryIterator* i = &iterator;
+	status_t status = B_OK;
+	// SPDX-SnippetEnd
 
 	ino_t entryId;
 	uint32 length = B_FILE_NAME_LENGTH;

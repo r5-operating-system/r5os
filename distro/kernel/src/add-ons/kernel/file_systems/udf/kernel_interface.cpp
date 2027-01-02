@@ -547,6 +547,11 @@ static status_t
 udf_free_dir_cookie(fs_volume *_volume, fs_vnode *node, void *_cookie)
 {
 	TRACE(("udf_free_dir_cookie: _volume = %p, node = %p\n", _volume, node));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete (DirectoryIterator*)_cookie;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

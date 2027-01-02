@@ -97,6 +97,17 @@ decode_time(timestamp &timestamp, struct timespec &timespec)
 	            timestamp.timezone(),timestamp.year(),
 	           timestamp.month(), timestamp.day(), timestamp.hour(), timestamp.minute(), timestamp.second()));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// These come from the disk.
+	if (timestamp.month() < 1 || timestamp.month() > 12 || timestamp.day() < 1
+		|| timestamp.day() > 31 || timestamp.centisecond() > 99
+		|| timestamp.hundred_microsecond() > 99
+		|| timestamp.microsecond() > 99) {
+		return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 	if (timestamp.year() < EPOCH_YEAR || timestamp.year() >= EPOCH_YEAR + MAX_YEAR)
 		return B_BAD_VALUE;
 

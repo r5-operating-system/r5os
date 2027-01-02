@@ -161,7 +161,6 @@ private:
 	CachedBlock					fData;
 	status_t					fInitStatus;
 	ino_t						fId;
-	SinglyLinkedList<DirectoryIterator>		fIteratorList;
 	uint16						fPartition;
 	FileEntry<file_icb_entry> 				fFileEntry;
 	FileEntry<extended_file_icb_entry>		fExtendedEntry;

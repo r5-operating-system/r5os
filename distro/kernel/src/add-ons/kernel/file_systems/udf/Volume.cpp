@@ -107,6 +107,10 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		if (fBlockCache == NULL) {
+			close(device);
+			return B_NO_MEMORY;
+		}
 		// From here on _Unset() cleans up. The metadata partition below already
 		// reads blocks.
 		fDevice = device;

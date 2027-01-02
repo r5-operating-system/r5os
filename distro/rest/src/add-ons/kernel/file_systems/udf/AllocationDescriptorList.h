@@ -58,8 +58,10 @@ private:
 	off_t					_BlockCount(Descriptor& descriptor) const;
 	uint32					_AdditionalDescriptorsSize() const;
 
-	// Far more than a file in pieces of one block needs.
-	static const uint32		kMaxContinuations = 65536;
+	bool					_IsContinuationLoop();
+
+	// Each of them holds at least a hundred extents.
+	static const uint32		kMaxContinuations = 1024;
 	// SPDX-SnippetEnd
 
 	Accessor 				fAccessor;
@@ -76,6 +78,8 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	uint32					fContinuations;
+	off_t					fMarkedContinuation;
+	uint32					fNextMark;
 	// SPDX-SnippetEnd
 };
 
@@ -100,6 +104,8 @@ AllocationDescriptorList<Accessor>::AllocationDescriptorList(Icb *icb,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fContinuations = 0;
+	fMarkedContinuation = -1;
+	fNextMark = 1;
 	// SPDX-SnippetEnd
 	_WalkContinuationChain(_CurrentDescriptor());
 }
@@ -221,35 +227,6 @@ AllocationDescriptorList<Accessor>::_MoveToNextDescriptor()
 }
 
 
-template<class Accessor>
-void
-AllocationDescriptorList<Accessor>::_WalkContinuationChain(Descriptor *descriptor)
-{
-	TRACE(("AllocationDescriptorList<>::_WalkContinuationChain: descriptor = %p\n",
-		descriptor));
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The first descriptor in an extent can be another continuation. That
-	// would be stupid, but not technically illegal.
-	while (descriptor != NULL
-		&& fAccessor.GetType(*descriptor) == EXTENT_TYPE_CONTINUATION) {
-		// Load the new block, make sure we're not trying
-		// to read from the icb descriptors anymore, and
-		// reset the descriptor index.
-		if (++fContinuations > kMaxContinuations
-			|| fAdditionalDescriptors.SetTo(fAccessor, *descriptor) != B_OK) {
-			// The chain is broken, or goes round: there are no more.
-			fAdditionalDescriptors.Unset();
-		}
-		fReadFromIcb = false;
-		fDescriptorIndex = 0;
-		descriptor = _CurrentDescriptor();
-	}
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -262,6 +239,27 @@ AllocationDescriptorList<Accessor>::_BlockCount(Descriptor& descriptor) const
 {
 	return ((off_t)fAccessor.GetLength(descriptor) + fVolume->BlockSize() - 1)
 		>> fVolume->BlockShift();
+}
+
+
+/*!	Tells whether the chain of continuations came back to a block it was at
+	before, or is too long. A block is remembered and compared with the ones after
+	it; the next one to remember is twice as far each time (Brent's algorithm).
+*/
+template<class Accessor>
+bool
+AllocationDescriptorList<Accessor>::_IsContinuationLoop()
+{
+	const off_t block = fAdditionalDescriptors.BlockNumber();
+	if (++fContinuations > kMaxContinuations
+		|| (fContinuations > 1 && block == fMarkedContinuation)) {
+		return true;
+	}
+	if (fContinuations == fNextMark) {
+		fMarkedContinuation = block;
+		fNextMark *= 2;
+	}
+	return false;
 }
 
 
@@ -285,6 +283,37 @@ AllocationDescriptorList<Accessor>::_AdditionalDescriptorsSize() const
 
 template<class Accessor>
 void
+AllocationDescriptorList<Accessor>::_WalkContinuationChain(Descriptor *descriptor)
+{
+	TRACE(("AllocationDescriptorList<>::_WalkContinuationChain: descriptor = %p\n",
+		descriptor));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The first descriptor in an extent can be another continuation. That
+	// would be stupid, but not technically illegal.
+	while (descriptor != NULL
+		&& fAccessor.GetType(*descriptor) == EXTENT_TYPE_CONTINUATION) {
+		// Load the new block, make sure we're not trying
+		// to read from the icb descriptors anymore, and
+		// reset the descriptor index.
+		if (fAdditionalDescriptors.SetTo(fAccessor, *descriptor) != B_OK
+			|| ((descriptor_tag*)fAdditionalDescriptors.Block())->id()
+				!= TAGID_ALLOCATION_EXTENT_DESCRIPTOR
+			|| _IsContinuationLoop()) {
+			// The chain is broken, or goes round: there are no more.
+			fAdditionalDescriptors.Unset();
+		}
+		fReadFromIcb = false;
+		fDescriptorIndex = 0;
+		descriptor = _CurrentDescriptor();
+	}
+	// SPDX-SnippetEnd
+}
+
+
+template<class Accessor>
+void
 AllocationDescriptorList<Accessor>::_Rewind()
 {
 	fDescriptorIndex = 0;
@@ -295,6 +324,7 @@ AllocationDescriptorList<Accessor>::_Rewind()
 	// SPDX-License-Identifier: MIT
 	fBlockIndex = 0;
 	fContinuations = 0;
+	fNextMark = 1;
 	_WalkContinuationChain(_CurrentDescriptor());
 	// SPDX-SnippetEnd
 }
