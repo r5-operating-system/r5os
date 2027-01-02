@@ -478,7 +478,17 @@ SMTPProtocol::HandleSendMessages(const BMessage& message, off_t totalBytes)
 			ShowError(error.String());
 
 			ResetProgress();
-			break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A message the server refuses must not keep the ones after it in
+			// the outbox: RSET makes the server forget it (RFC 5321, 4.1.1.5).
+			// Not after another error: the connection can be gone then, or
+			// stand in the middle of the message's text.
+			if ((status != B_ERROR && status != B_BAD_VALUE)
+				|| SendCommand("RSET" CRLF) != B_OK)
+				break;
+			// SPDX-SnippetEnd
 		}
 	}
 
