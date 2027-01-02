@@ -2498,7 +2498,14 @@ Desktop::ShowWindow(Window* window)
 	// we'll send a fake mouse moved message to the window, so that
 	// it knows the mouse is over it.
 
-	_SendFakeMouseMoved(window);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It would not be told apart from a mouse over nothing: a window that
+	// opens elsewhere must leave the pointer of the view under it alone.
+	if (WindowAt(fLastMousePosition) == window)
+		_SendFakeMouseMoved(window);
+	// SPDX-SnippetEnd
 }
 
 
