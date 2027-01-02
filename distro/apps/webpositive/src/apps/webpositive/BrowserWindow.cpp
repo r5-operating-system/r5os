@@ -955,6 +955,17 @@ BrowserWindow::MessageReceived(BMessage* message)
 			break;
 
 		case RELOAD:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// a page that never arrived: try its address again
+			if (BString(CurrentWebView()->MainFrameURL()).IsEmpty()) {
+				BString url = page_url(CurrentWebView());
+				if (!url.IsEmpty())
+					CurrentWebView()->LoadURL(url);
+				break;
+			}
+			// SPDX-SnippetEnd
 			CurrentWebView()->Reload();
 			break;
 
