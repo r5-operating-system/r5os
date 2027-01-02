@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Printing - no black bar over selected text (#6786)
+
+**Problem.** Select text, print it, and there was a black bar over it on paper. The text view that programs share painted the selection and the cursor on the page as on the screen.
+
+**What changed.** While a page is printed, the text view leaves both out. It asks `IsPrinting()`, which was there already.
+
+**Limits.** A program that paints its own selection is not changed. I did not see the cursor on a page; that part comes from reading the code.
+
+**Tested.** In QEMU with "Save as PDF" from StyledEdit, with all text selected. Before: a black rectangle as wide as the text. Now the text is readable, and it is still selected on the screen.
+
 ## 2027-01-02 - Boot - the log names processors that are not used (#80)
 
 **Problem.** R5 uses 64 processors at most. When a computer has more, the boot loader left the rest out without a word. With x2APIC on, the loader for UEFI didn't stop at 64 at all, and wrote past the end of its table.
