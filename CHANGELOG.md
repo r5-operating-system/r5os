@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - pkgman - info shows the version, license and website (#3472)
+
+**Problem.** `pkgman info` showed the name and the description of a package. Which version you have, and who made it, was not there.
+
+**What changed.** Below the description come the versions that are installed and available, each with its repository, and the vendor, packager, license, copyright and website.
+
+**Tested.** In QEMU: `pkgman info wget` shows 1.24.5-2 as installed and available, the license (GNU GPL v3) and the website. `pkgman info haiku` shows the installed version.
+
 ## 2027-01-02 - Profiler - readable function names for KCachegrind (#3543)
 
 **Problem.** `profile -v` writes files for KCachegrind. C++ functions were in there under the names that the compiler gives them, such as `_ZN12BApplication8_InitGUIEv`.
