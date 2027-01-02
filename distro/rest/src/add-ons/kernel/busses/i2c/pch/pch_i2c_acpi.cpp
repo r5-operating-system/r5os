@@ -294,6 +294,31 @@ uninit_device(void* device_cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The bus below has stopped the controller. Nobody else switches it off: one
+	that stays on keeps the processor out of its deepest state in S0ix.
+*/
+static status_t
+suspend_device(void* device_cookie, int32 /*state*/)
+{
+	pch_i2c_acpi_set_powerstate((pch_i2c_acpi_sim_info*)device_cookie, 0);
+		// a controller without _PS3 stays on
+	return B_OK;
+}
+
+
+static status_t
+resume_device(void* device_cookie)
+{
+	pch_i2c_acpi_set_powerstate((pch_i2c_acpi_sim_info*)device_cookie, 1);
+		// a controller without _PS0 is always on
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 register_device(device_node* parent)
 {
@@ -367,6 +392,12 @@ driver_module_info gPchI2cAcpiDevice = {
 	register_child_devices,
 	NULL,	// rescan
 	NULL,	// device removed
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	suspend_device,
+	resume_device
+	// SPDX-SnippetEnd
 };
 
 

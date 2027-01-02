@@ -13,7 +13,14 @@
 #include <PCI.h>
 #include <bus/PCI.h>
 #include <util/AreaKeeper.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep_gate.h>
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +66,11 @@ static device_manager_info *sDeviceManager;
 
 typedef struct pch_thermal_device_info {
 	device_node *node;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct pch_thermal_driver_info* driver;
+	// SPDX-SnippetEnd
 	pci_device_module_info *pci;
 	pci_device *pci_cookie;
 
@@ -70,6 +82,19 @@ typedef struct pch_thermal_device_info {
 	uint32	passiveTemp;
 } pch_thermal_device_info;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The driver's cookie. The device exists while a program has it open.
+struct pch_thermal_driver_info {
+	device_node*				node;
+	mutex						lock;
+	pch_thermal_device_info*	device;
+	R5SleepGate					sleep_gate;
+		// closed while the computer sleeps: the sensor has no power then
+};
+// SPDX-SnippetEnd
+
 
 status_t pch_thermal_control(void* _cookie, uint32 op, void* arg, size_t len);
 
@@ -80,12 +105,33 @@ status_t pch_thermal_control(void* _cookie, uint32 op, void* arg, size_t len);
 static void
 read_temperature(pch_thermal_device_info* device, pch_thermal_type& type)
 {
+	R5SleepGateLocker sleepLocker(device->driver->sleep_gate);
+
 	type.critical_temp = device->criticalTemp;
 	type.hot_temp = device->hotTemp;
 
 	uint16 temp = read16(device->registers + PCH_THERMAL_TEMP);
 	temp = (temp >> PCH_THERMAL_TEMP_TSR_SHIFT) & PCH_THERMAL_TEMP_TSR_MASK;
 	type.current_temp = (uint32)temp * 10 / 2 - 500;
+}
+
+
+/*!	Switches the sensor on, at the start and after a sleep. The firmware may
+	have done that, and may have locked it. The register is read again: a sensor
+	that the firmware had left off did not count as on here before.
+*/
+static status_t
+enable_sensor(pch_thermal_device_info* device)
+{
+	uint8 tsel = read8(device->registers + PCH_THERMAL_TSEL);
+	if ((tsel & PCH_THERMAL_TSEL_ETS) != 0)
+		return B_OK;
+	if ((tsel & PCH_THERMAL_TSEL_PLDB) != 0)
+		return B_DEVICE_NOT_FOUND;
+
+	write8(device->registers + PCH_THERMAL_TSEL, tsel | PCH_THERMAL_TSEL_ETS);
+	tsel = read8(device->registers + PCH_THERMAL_TSEL);
+	return (tsel & PCH_THERMAL_TSEL_ETS) != 0 ? B_OK : B_DEVICE_NOT_FOUND;
 }
 // SPDX-SnippetEnd
 
@@ -258,7 +304,19 @@ pch_thermal_register_device(device_node *node)
 static status_t
 pch_thermal_init_driver(device_node *node, void **_driverCookie)
 {
-	*_driverCookie = node;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pch_thermal_driver_info* driver
+		= new(std::nothrow) pch_thermal_driver_info;
+	if (driver == NULL)
+		return B_NO_MEMORY;
+	driver->node = node;
+	driver->device = NULL;
+	mutex_init(&driver->lock, "pch thermal");
+	driver->sleep_gate.Init("pch thermal awake");
+	*_driverCookie = driver;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -267,13 +325,52 @@ pch_thermal_init_driver(device_node *node, void **_driverCookie)
 static void
 pch_thermal_uninit_driver(void *driverCookie)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pch_thermal_driver_info* driver = (pch_thermal_driver_info*)driverCookie;
+	driver->sleep_gate.Uninit();
+	mutex_destroy(&driver->lock);
+	delete driver;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+pch_thermal_suspend(void* driverCookie, int32 /*state*/)
+{
+	((pch_thermal_driver_info*)driverCookie)->sleep_gate.Close();
+	return B_OK;
+}
+
+
+/*!	The sensor is off after S3. An error is no reason to call the wake a
+	failure: then there is no temperature.
+*/
+static status_t
+pch_thermal_resume(void* driverCookie)
+{
+	pch_thermal_driver_info* driver = (pch_thermal_driver_info*)driverCookie;
+	MutexLocker locker(driver->lock);
+	if (driver->device != NULL && enable_sensor(driver->device) != B_OK)
+		ERROR("the sensor did not come on after the sleep\n");
+	driver->sleep_gate.Open();
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
 pch_thermal_register_child_devices(void *_cookie)
 {
-	device_node *node = (device_node*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device_node* node = ((pch_thermal_driver_info*)_cookie)->node;
+	// SPDX-SnippetEnd
 	char name[B_DEV_NAME_LENGTH];
 
 	int id = sDeviceManager->create_id(PCH_THERMAL_PATHID_GENERATOR);
@@ -296,7 +393,12 @@ pch_thermal_register_child_devices(void *_cookie)
 static status_t
 pch_thermal_init_device(void *_cookie, void **cookie)
 {
-	device_node *node = (device_node *)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pch_thermal_driver_info* driver = (pch_thermal_driver_info*)_cookie;
+	device_node* node = driver->node;
+	// SPDX-SnippetEnd
 	pch_thermal_device_info *device;
 	device_node *parent;
 	status_t status = B_NO_INIT;
@@ -335,26 +437,15 @@ pch_thermal_init_device(void *_cookie, void **cookie)
 		goto err;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = enable_sensor(device);
+	if (status != B_OK)
+		goto err;
+	// SPDX-SnippetEnd
+
 	{
-		bool enabled = false;
-		uint8 tsel = read8(device->registers + PCH_THERMAL_TSEL);
-		if ((tsel & PCH_THERMAL_TSEL_ETS) != 0)
-			enabled = true;
-		if (!enabled) {
-			if ((tsel & PCH_THERMAL_TSEL_PLDB) != 0) {
-				status = B_DEVICE_NOT_FOUND;
-				goto err;
-			}
-
-			write8(device->registers + PCH_THERMAL_TSEL,
-				tsel | PCH_THERMAL_TSEL_ETS);
-
-			if ((tsel & PCH_THERMAL_TSEL_ETS) == 0) {
-				status = B_DEVICE_NOT_FOUND;
-				goto err;
-			}
-		}
-
 		// read config temperatures
 		uint16 ctt = read16(device->registers + PCH_THERMAL_CTT);
 		ctt = (ctt >> PCH_THERMAL_CTT_CTRIP_SHIFT) & PCH_THERMAL_CTT_CTRIP_MASK;
@@ -367,6 +458,14 @@ pch_thermal_init_device(void *_cookie, void **cookie)
 	TRACE("pch_thermal_init_device %p\n", device);
 
 	mmioMapper.Detach();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->driver = driver;
+	mutex_lock(&driver->lock);
+	driver->device = device;
+	mutex_unlock(&driver->lock);
+	// SPDX-SnippetEnd
 	*cookie = device;
 	return B_OK;
 
@@ -381,6 +480,13 @@ pch_thermal_uninit_device(void *_cookie)
 {
 	pch_thermal_device_info *device = (pch_thermal_device_info *)_cookie;
 	TRACE("pch_thermal_uninit_device %p\n", device);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_lock(&device->driver->lock);
+	device->driver->device = NULL;
+	mutex_unlock(&device->driver->lock);
+	// SPDX-SnippetEnd
 	delete_area(device->registers_area);
 	free(device);
 }
@@ -407,6 +513,12 @@ driver_module_info pch_thermal_driver_module = {
 	pch_thermal_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pch_thermal_suspend,
+	pch_thermal_resume
+	// SPDX-SnippetEnd
 };
 
 

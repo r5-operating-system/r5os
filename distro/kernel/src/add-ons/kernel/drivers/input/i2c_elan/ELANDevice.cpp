@@ -145,6 +145,7 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		fLastReportTime(0),
+		fSetUpNeeded(0),
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 idumych
@@ -224,7 +225,16 @@ ELANDevice::Open(uint32 flags)
 	// SPDX-SnippetCopyrightText: 2026 idumych
 	// SPDX-License-Identifier: MIT
 	if (atomic_add(&fOpenCount, 1) == 0) {
-		status_t status = _Wake();
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = atomic_get_and_set(&fSetUpNeeded, 0) != 0
+			? _SetUpAfterSleep() : _Wake();
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		if (status != B_OK) {
 			ERROR("failed to wake touchpad: %s\n", strerror(status));
 			atomic_add(&fOpenCount, -1);
@@ -492,7 +502,18 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 	while (true) {
 		if (fRemoved)
 			return B_DEV_NOT_READY;
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (atomic_get_and_set(&fSetUpNeeded, 0) != 0)
+			_SetUpAfterSleep();
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		if (fPendingRelease) {
 			// Second half of an emulated tap click.
 			fPendingRelease = false;
@@ -916,5 +937,50 @@ ELANDevice::_AddSpan(touchpad_movement* movement) const
 		return;
 	movement->fingerSpanX = abs((int32)first->x - (int32)second->x);
 	movement->fingerSpanY = abs((int32)first->y - (int32)second->y);
+}
+
+
+//	#pragma mark - sleep
+
+
+//!	The bus still works here, and stops after this.
+void
+ELANDevice::Suspend()
+{
+	if (IsOpen() && _Sleep() != B_OK)
+		TRACE_ALWAYS("the touchpad did not take the sleep command\n");
+	if (fInputReady != NULL)
+		fInputReady->Suspend();
+}
+
+
+/*!	The touchpad itself has to wait: its reset takes a tenth of a second, and
+	the whole computer would wait for it. Who reads next sets it up, or who
+	opens it.
+*/
+void
+ELANDevice::Resume()
+{
+	if (fInputReady != NULL)
+		fInputReady->Resume();
+	atomic_set(&fSetUpNeeded, 1);
+}
+
+
+//!	It can have lost its power: from the reset on, as at the start.
+status_t
+ELANDevice::_SetUpAfterSleep()
+{
+	status_t status = B_ERROR;
+	for (int i = 0; i < ETP_RETRY_COUNT; i++) {
+		status = _Initialize();
+		if (status == B_OK)
+			break;
+		snooze(30000);
+	}
+	if (status == B_OK)
+		status = _Wake();
+	TRACE_ALWAYS("set up after the sleep: %s\n", strerror(status));
+	return status;
 }
 // SPDX-SnippetEnd

@@ -37,6 +37,11 @@ struct hid_driver_cookie {
 	i2c_device				i2c_cookie;
 	uint32					descriptorAddress;
 	HIDDevice*				hidDevice;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	acpi_handle				acpiHandle;		// NULL without one
+	// SPDX-SnippetEnd
 };
 
 struct device_cookie {
@@ -376,6 +381,24 @@ i2c_hid_register_device(device_node *node)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+switch_on(hid_driver_cookie* device)
+{
+	acpi_handle method;
+	if (device->acpiHandle == NULL
+		|| gACPI->get_handle(device->acpiHandle, "_PS0", &method) != B_OK) {
+		return;
+	}
+	status_t status = gACPI->evaluate_method(device->acpiHandle, "_PS0", NULL,
+		NULL);
+	TRACE_ALWAYS("ACPI _PS0: %s\n", strerror(status));
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 i2c_hid_init_driver(device_node *node, void **driverCookie)
 {
@@ -425,13 +448,8 @@ i2c_hid_init_driver(device_node *node, void **driverCookie)
 	// ACPI power for the device, before the first transfer.
 	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
 			&handlePointer, false) == B_OK) {
-		acpi_handle method;
-		if (gACPI->get_handle((acpi_handle)handlePointer, "_PS0", &method)
-				== B_OK) {
-			status_t status = gACPI->evaluate_method(
-				(acpi_handle)handlePointer, "_PS0", NULL, NULL);
-			TRACE_ALWAYS("ACPI _PS0: %s\n", strerror(status));
-		}
+		device->acpiHandle = (acpi_handle)handlePointer;
+		switch_on(device);
 	}
 	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
@@ -466,6 +484,28 @@ i2c_hid_uninit_driver(void *driverCookie)
 
 	free(device);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+i2c_hid_suspend(void* driverCookie, int32 /*state*/)
+{
+	((hid_driver_cookie*)driverCookie)->hidDevice->Suspend();
+	return B_OK;
+}
+
+
+static status_t
+i2c_hid_resume(void* driverCookie)
+{
+	hid_driver_cookie* device = (hid_driver_cookie*)driverCookie;
+	switch_on(device);
+	device->hidDevice->Resume();
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -558,8 +598,12 @@ driver_module_info i2c_hid_driver_module = {
 	.register_child_devices = i2c_hid_register_child_devices,
 	.rescan_child_devices = NULL,
 	.device_removed = NULL,
-	.suspend = NULL,
-	.resume = NULL,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	.suspend = i2c_hid_suspend,
+	.resume = i2c_hid_resume,
+	// SPDX-SnippetEnd
 };
 
 

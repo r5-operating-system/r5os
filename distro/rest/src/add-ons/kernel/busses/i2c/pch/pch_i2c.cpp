@@ -154,6 +154,11 @@ exec_command(i2c_bus_cookie cookie, i2c_op op, i2c_addr slaveAddress,
 	size_t dataLength)
 {
 	pch_i2c_sim_info* bus = (pch_i2c_sim_info*)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	R5SleepGateLocker sleepLocker(bus->sleep_gate);
+	// SPDX-SnippetEnd
 
 	if (atomic_test_and_set(&bus->busy, 1, 0) != 0)
 		return B_BUSY;
@@ -395,6 +400,7 @@ init_bus(device_node* node, void** bus_cookie)
 	// SPDX-License-Identifier: MIT
 	bus->r5.registers = bus->registers;
 	pch_i2c_controller_init(&bus->r5);
+	bus->sleep_gate.Init("pch_i2c awake");
 	// SPDX-SnippetEnd
 
 	// init bus
@@ -430,15 +436,9 @@ init_bus(device_node* node, void** bus_cookie)
 			goto err;
 		}
 
-		write32(bus->registers + PCH_SUP_RESETS, 0);
-		write32(bus->registers + PCH_SUP_RESETS, PCH_SUP_RESETS_FUNC | PCH_SUP_RESETS_IDMA);
-
-		// The function must know the address of its own registers.
+		bus->r5.privateRegisters = true;
+		pch_i2c_lpss_start(&bus->r5);
 		if (bus->r5.lpss) {
-			write32(bus->registers + PCH_SUP_REMAP_ADDR_LO,
-				(uint32)bus->r5.lpssBase);
-			write32(bus->registers + PCH_SUP_REMAP_ADDR_HI,
-				(uint32)((uint64)bus->r5.lpssBase >> 32));
 			TRACE_ALWAYS("LPSS out of reset, remap 0x%" B_PRIxPHYSADDR "\n",
 				bus->r5.lpssBase);
 		}
@@ -467,6 +467,11 @@ init_bus(device_node* node, void** bus_cookie)
 	return status;
 
 err:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bus->sleep_gate.Uninit();
+	// SPDX-SnippetEnd
 	if (bus->registersArea >= 0)
 		delete_area(bus->registersArea);
 	return status;
@@ -484,10 +489,41 @@ uninit_bus(void* bus_cookie)
 	// SPDX-License-Identifier: MIT
 	remove_io_interrupt_handler(bus->irq, pch_i2c_handle_interrupt,
 		&bus->r5);
+	bus->sleep_gate.Uninit();
 	// SPDX-SnippetEnd
 	if (bus->registersArea >= 0)
 		delete_area(bus->registersArea);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	What is on the bus sleeps already. A transfer of somebody else ends first,
+	the next one waits until the controller is back.
+*/
+static status_t
+suspend_bus(void* bus_cookie, int32 /*state*/)
+{
+	pch_i2c_sim_info* bus = (pch_i2c_sim_info*)bus_cookie;
+	bus->sleep_gate.Close();
+	pch_i2c_sleep(&bus->r5);
+	return B_OK;
+}
+
+
+/*!	The PCI or ACPI node above has switched the controller on. When it does not
+	come back, transfers end in an error, as with one that was never there.
+*/
+static status_t
+resume_bus(void* bus_cookie)
+{
+	pch_i2c_sim_info* bus = (pch_i2c_sim_info*)bus_cookie;
+	status_t status = pch_i2c_wake(&bus->r5);
+	bus->sleep_gate.Open();
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -516,6 +552,12 @@ static i2c_sim_interface sPchI2cDeviceModule = {
 		NULL,	// register child devices
 		NULL,	// rescan
 		NULL, 	// device removed
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		suspend_bus,
+		resume_bus
+		// SPDX-SnippetEnd
 	},
 
 	set_sim,

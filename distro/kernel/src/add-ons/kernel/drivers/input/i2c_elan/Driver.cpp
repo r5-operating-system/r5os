@@ -376,6 +376,26 @@ i2c_elan_uninit_driver(void *driverCookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+i2c_elan_suspend(void* driverCookie, int32 /*state*/)
+{
+	((elan_driver_cookie*)driverCookie)->elanDevice->Suspend();
+	return B_OK;
+}
+
+
+static status_t
+i2c_elan_resume(void* driverCookie)
+{
+	((elan_driver_cookie*)driverCookie)->elanDevice->Resume();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 i2c_elan_register_child_devices(void *cookie)
 {
@@ -454,6 +474,12 @@ driver_module_info i2c_elan_driver_module = {
 	i2c_elan_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	i2c_elan_suspend,
+	i2c_elan_resume
+	// SPDX-SnippetEnd
 };
 
 

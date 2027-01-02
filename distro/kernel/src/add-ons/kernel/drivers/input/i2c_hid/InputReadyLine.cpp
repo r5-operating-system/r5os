@@ -209,6 +209,11 @@ InputReadyLine::InputReadyLine()
 	fStateMask(PADCFG0_GPIORXSTATE),
 	fActiveLow(true)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fSavedCount = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -303,7 +308,8 @@ InputReadyLine::Init(acpi_module_info* acpi, acpi_handle device)
 	phys_addr_t pageAddress = address & ~(phys_addr_t)(B_PAGE_SIZE - 1);
 	void* registers;
 	fArea = map_physical_memory("i2c_hid input ready", pageAddress,
-		B_PAGE_SIZE, B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA, &registers);
+		B_PAGE_SIZE, B_ANY_KERNEL_ADDRESS,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &registers);
 	if (fArea < 0)
 		return fArea;
 
@@ -348,7 +354,7 @@ map_register(phys_addr_t address, const char* name,
 	phys_addr_t pageAddress = address & ~(phys_addr_t)(B_PAGE_SIZE - 1);
 	void* page;
 	area_id area = map_physical_memory(name, pageAddress, B_PAGE_SIZE,
-		B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA, &page);
+		B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &page);
 	if (area >= 0)
 		*_register = (volatile uint32*)((addr_t)page + (address - pageAddress));
 	return area;
@@ -453,3 +459,43 @@ InputReadyLine::IsAsserted() const
 	bool high = (*fPadConfig & fStateMask) != 0;
 	return high != fActiveLow;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The firmware sets the pads up at the start, and it may do that differently,
+	or not at all, on the way back from S3. Both registers of an Intel pad are
+	kept: what it does, and its resistor. On AMD this is not done yet.
+*/
+void
+InputReadyLine::Suspend()
+{
+	fSavedCount = 0;
+	if (fPadConfig == NULL || fStateMask != PADCFG0_GPIORXSTATE)
+		return;
+	for (uint32 i = 0; i < B_COUNT_OF(fSaved); i++)
+		fSaved[i] = fPadConfig[i];
+	fSavedCount = B_COUNT_OF(fSaved);
+}
+
+
+//!	Writes only what changed: a pad that works is left alone.
+void
+InputReadyLine::Resume()
+{
+	for (uint32 i = 0; i < fSavedCount; i++) {
+		// the level of the line is not a setting
+		const uint32 state = i == 0 ? PADCFG0_GPIORXSTATE : 0;
+		const uint32 found = fPadConfig[i];
+		if (((found ^ fSaved[i]) & ~state) == 0)
+			continue;
+		fPadConfig[i] = fSaved[i];
+		const bool isBack = ((fPadConfig[i] ^ fSaved[i]) & ~state) == 0;
+		TRACE_ALWAYS("the pad lost its settings in the sleep: 0x%08" B_PRIx32
+			", not 0x%08" B_PRIx32 ", %s\n", found, fSaved[i],
+			isBack ? "set again" : "and it stays so");
+	}
+	fSavedCount = 0;
+}
+// SPDX-SnippetEnd

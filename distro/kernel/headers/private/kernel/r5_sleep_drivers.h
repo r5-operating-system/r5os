@@ -23,6 +23,7 @@
 // The nodes that stand for a piece of hardware, or a piece of a virtual one
 static const char* const kR5SleepDeviceNodes[] = {
 	"bus_managers/acpi/driver_v1",
+	"bus_managers/i2c/device/driver_v1",
 	"bus_managers/pci/driver_v1",
 	"bus_managers/usb/device/driver_v1",
 	"bus_managers/virtio/device/v1"

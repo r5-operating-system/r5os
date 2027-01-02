@@ -13,6 +13,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Sleep - the touchpad, special keys and temperature sensor of an Intel laptop sleep and wake (#4669)
+
+**Problem.** On the Intel test laptop three drivers still refused the sleep, once Intel's own graphics driver could do it: the I2C controller of the touchpad (`pch_i2c`), the special keys (`acpi_thinkpad`) and the temperature of the chipset (`pch_thermal`). The touchpad driver (`i2c_hid`) could not sleep either, and the check did not notice: it did not count a device on an I2C bus as hardware. The touchpad would have stayed silent after the wake.
+
+**What changed.**
+
+- All five drivers have a suspend and a resume hook, `i2c_elan` too. What each one does is in `docs/POWER.md`, section 6.
+- The check counts a device on an I2C bus. A driver on it without hooks keeps the computer awake, with its name. That now goes for the speaker amplifier `cs35l41` on I2C as well.
+- A touchpad or touch screen is set up by the first program that reads it, so a slow one does not hold the whole computer.
+- An I2C controller that is found through ACPI, as on AMD, is switched off for the sleep (`_PS3`) and on after it.
+
+**Two bugs found on the way.**
+
+- `pch_thermal` looked at an old value after it switched the sensor on. A sensor that the firmware had left off always failed.
+- `i2c_hid` packed a report that it sends into the buffer for input reports. Another thread can be reading into that, and a large report did not fit.
+
+**The firmware's memory and power resources (#5940).** Nothing was open for this laptop: both were built in December, and its firmware is newer than 2012, which Linux leaves alone too.
+
+**Limits.** Sleep stays off by default, and R5 from a USB disk does not sleep (#5941). There is no recording of what Linux writes to the I2C controller and the touchpad around a sleep. The order comes from the registers R5 writes at its own start and from the HID over I2C specification. `docs/design/SLEEP-INTEL-CARD.md` says what to record when the touchpad does not come back. A touchpad on I2C does not wake the computer. On AMD the settings of the pad for the ready line are not kept.
+
+**Tested.** On a host: the new `scripts/test-i2c-sleep.sh` runs the real code of the controller on played registers, and of the touchpad on a played device (also one that refuses, needs a reset, or is dead). `scripts/test-sleep-order.sh` has the tree of such a laptop. Both pass. The changed drivers compile with the cross compiler. **Not tested:** no build, not in QEMU, not on a computer.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.

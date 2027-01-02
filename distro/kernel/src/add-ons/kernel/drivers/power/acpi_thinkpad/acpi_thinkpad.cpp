@@ -108,6 +108,8 @@ struct acpi_thinkpad_device {
 	R5KeyboardLight				light;
 	bool						has_light;
 	bool						has_microphone_light;
+	int32						microphone_light;
+		// the value it was last set to, -1 when it never was
 };
 
 
@@ -160,6 +162,23 @@ read_keyboard_light(acpi_thinkpad_device* device)
 	if (evaluate(device, "MLCG", 1, 0, 0, &value) != B_OK)
 		return;
 	device->light.Set(value & KEYBOARD_LIGHT_LEVEL_MASK);
+}
+
+
+/*!	Let the two keys through (a firmware without a mask sends them all), then
+	turn the event interface on. At the start, and again after a sleep.
+*/
+static void
+turn_on_events(acpi_thinkpad_device* device)
+{
+	evaluate(device, "MHKM", 2,
+		HKEY_EVENT_MICROPHONE_MUTE - HKEY_EVENT_FIRST_KEY + 1, 1, NULL);
+	if (device->has_light) {
+		evaluate(device, "MHKM", 2,
+			HKEY_EVENT_KEYBOARD_LIGHT - HKEY_EVENT_FIRST_KEY + 1, 1, NULL);
+	}
+	if (evaluate(device, "MHKC", 1, 1, 0, NULL) != B_OK)
+		ERROR("can't turn the hot key events on\n");
 }
 
 
@@ -292,8 +311,10 @@ acpi_thinkpad_write(void* _cookie, off_t position, const void* buffer,
 	} else
 		memcpy(&on, buffer, sizeof(on));
 
-	status_t status = evaluate(cookie->device, "MMTS", 1,
-		on != 0 ? MICROPHONE_LIGHT_ON : MICROPHONE_LIGHT_OFF, 0, NULL);
+	const int32 value = on != 0 ? MICROPHONE_LIGHT_ON : MICROPHONE_LIGHT_OFF;
+	status_t status = evaluate(cookie->device, "MMTS", 1, value, 0, NULL);
+	if (status == B_OK)
+		atomic_set(&cookie->device->microphone_light, value);
 	*_length = status == B_OK ? sizeof(on) : 0;
 	return status;
 }
@@ -368,6 +389,7 @@ acpi_thinkpad_init_driver(device_node* node, void** _driverCookie)
 		return B_NO_MEMORY;
 
 	device->node = node;
+	device->microphone_light = -1;
 	status_t status = device->keys.Init("acpi_thinkpad keys");
 	if (status != B_OK) {
 		delete device;
@@ -405,16 +427,7 @@ acpi_thinkpad_init_driver(device_node* node, void** _driverCookie)
 		return status;
 	}
 
-	// Let the two keys through (a firmware without a mask sends them all),
-	// then turn the event interface on.
-	evaluate(device, "MHKM", 2,
-		HKEY_EVENT_MICROPHONE_MUTE - HKEY_EVENT_FIRST_KEY + 1, 1, NULL);
-	if (device->has_light) {
-		evaluate(device, "MHKM", 2,
-			HKEY_EVENT_KEYBOARD_LIGHT - HKEY_EVENT_FIRST_KEY + 1, 1, NULL);
-	}
-	if (evaluate(device, "MHKC", 1, 1, 0, NULL) != B_OK)
-		ERROR("can't turn the hot key events on\n");
+	turn_on_events(device);
 
 	*_driverCookie = device;
 	return B_OK;
@@ -431,6 +444,31 @@ acpi_thinkpad_uninit_driver(void* driverCookie)
 	device->keys.Uninit();
 	device->light.Uninit();
 	delete device;
+}
+
+
+static status_t
+acpi_thinkpad_suspend(void* /*driverCookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+/*!	The firmware can have forgotten which keys to report, and both lights. The
+	embedded controller that its methods talk to is on the LPC bus, and answers
+	from the first moment. An error here is not a failed wake.
+*/
+static status_t
+acpi_thinkpad_resume(void* driverCookie)
+{
+	acpi_thinkpad_device* device = (acpi_thinkpad_device*)driverCookie;
+	turn_on_events(device);
+	if (device->has_light)
+		read_keyboard_light(device);
+	const int32 light = atomic_get(&device->microphone_light);
+	if (light >= 0)
+		evaluate(device, "MMTS", 1, light, 0, NULL);
+	return B_OK;
 }
 
 
@@ -487,6 +525,8 @@ static driver_module_info sACPIThinkPadDriverModule = {
 	acpi_thinkpad_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
+	acpi_thinkpad_suspend,
+	acpi_thinkpad_resume
 };
 
 

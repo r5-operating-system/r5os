@@ -45,7 +45,7 @@ If the screen freezes in step 2 or 3: wait one minute, hold the power button for
 | `sleep: AMD PMC: 1630 at ..., version ..., idle mask ...` | at `0xfdd10000`, version `0x404800`, a mask that is not 0 or `0xffffffff` (Linux: `0x80020e95`) | not there |
 | `sleep: AMD PMC: log at ..., blocks ...` | an address below 4 GB (Linux: `0xcaed7a80`), blocks `0x73f` | not there |
 | `sleep: counters of the firmware: ...` | not there | processor MSR `0x632`, chipset at `0xfe00193c`, 9580 per second |
-| `sleep: cannot sleep: ...` | one line for each: the USB disk, the graphics card, and drivers such as `ccp_rng` and `rtsx` | the USB disk, the graphics card, and drivers such as `acpi_thinkpad`, `pch_i2c` and `pch_thermal` |
+| `sleep: cannot sleep: ...` | one line for each: the USB disk, the graphics card, and drivers such as `ccp_rng` and `rtsx` | the USB disk, and the graphics card only with R5's old Intel driver (`acpi_thinkpad`, `pch_i2c` and `pch_thermal` can sleep since 2 Jan 2027) |
 
 `AMD PMC: nothing at ...` or `not used any more until the next start` means that the values are wrong for that computer: stop there, and compare with `docs/design/SLEEP-S0IX-DIFF.md`, section 3.
 

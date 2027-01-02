@@ -79,6 +79,7 @@ pch_i2c_controller_init(pch_i2c_controller* controller)
 {
 	B_INITIALIZE_SPINLOCK(&controller->lock);
 	controller->completion.Init(controller, "pch_i2c transfer");
+	controller->asleep = false;
 	controller->active = false;
 }
 
@@ -162,6 +163,75 @@ pch_i2c_setup(pch_i2c_controller* controller)
 	pch_i2c_write(controller, PCH_IC_TX_TL, controller->txDepth / 2);
 	pch_i2c_write(controller, PCH_IC_RX_TL, 0);
 	pch_i2c_write(controller, PCH_IC_CON, controller->masterConfig);
+}
+
+
+// #pragma mark - sleep
+
+
+/*!	Takes an LPSS function out of its reset and tells it the address of its
+	own registers.
+*/
+void
+pch_i2c_lpss_start(pch_i2c_controller* controller)
+{
+	pch_i2c_write(controller, PCH_SUP_RESETS, 0);
+	pch_i2c_write(controller, PCH_SUP_RESETS,
+		PCH_SUP_RESETS_FUNC | PCH_SUP_RESETS_IDMA);
+
+	if (controller->lpss) {
+		pch_i2c_write(controller, PCH_SUP_REMAP_ADDR_LO,
+			(uint32)controller->lpssBase);
+		pch_i2c_write(controller, PCH_SUP_REMAP_ADDR_HI,
+			(uint32)((uint64)controller->lpssBase >> 32));
+	}
+}
+
+
+/*!	Stops the controller before the computer sleeps. The caller has seen to it
+	that no transfer runs and none begins.
+*/
+void
+pch_i2c_sleep(pch_i2c_controller* controller)
+{
+	pch_i2c_disable(controller);
+
+	// Another device on the same interrupt can be awake longer, or wake
+	// earlier: the handler does not look at registers that are off.
+	InterruptsSpinLocker locker(controller->lock);
+	controller->asleep = true;
+	pch_i2c_write(controller, PCH_IC_INTR_MASK, 0);
+	pch_i2c_read(controller, PCH_IC_CLR_INTR);
+	if (controller->privateRegisters)
+		pch_i2c_write(controller, PCH_SUP_RESETS, 0);
+}
+
+
+/*!	Sets the controller up as it was before pch_i2c_sleep(), from what
+	pch_i2c_configure() chose: the registers can be empty after S3. Also right
+	when the computer did not sleep after all.
+*/
+status_t
+pch_i2c_wake(pch_i2c_controller* controller)
+{
+	// The reset first: the other registers do not answer before it.
+	if (controller->privateRegisters)
+		pch_i2c_lpss_start(controller);
+
+	uint32 version = pch_i2c_read(controller, PCH_IC_COMP_VERSION);
+	if (version != controller->version) {
+		PCH_I2C_LOG("the controller did not come back (version 0x%08" B_PRIx32
+			", not 0x%08" B_PRIx32 ")\n", version, controller->version);
+		return B_DEVICE_NOT_FOUND;
+	}
+
+	pch_i2c_setup(controller);
+	pch_i2c_write(controller, PCH_IC_INTR_MASK, 0);
+	pch_i2c_read(controller, PCH_IC_CLR_INTR);
+
+	InterruptsSpinLocker locker(controller->lock);
+	controller->asleep = false;
+	return B_OK;
 }
 
 
@@ -321,6 +391,8 @@ pch_i2c_handle_interrupt(void* data)
 {
 	pch_i2c_controller* controller = (pch_i2c_controller*)data;
 	SpinLocker locker(controller->lock);
+	if (controller->asleep)
+		return B_UNHANDLED_INTERRUPT;
 
 	uint32 enable = pch_i2c_read(controller, PCH_IC_ENABLE);
 	uint32 raw = pch_i2c_read(controller, PCH_IC_RAW_INTR_STAT);
