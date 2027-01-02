@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Save as PDF - the right letters for every font (#6438)
+
+**Problem.** Save a page as PDF with a font that only has bold letters, and the PDF had other letters than the screen. A page names the family first and the style after it. When the family had no style like the one before, the PDF writer kept the old font.
+
+**What changed.** The writer takes the first style of the family in that case, as the screen does. The style of the page comes right after it.
+
+**Limits.** Found while testing an OpenType font for #6438, but it is not about OpenType: any font without a regular style had it. A font in your own folder is not found yet; that is #6784.
+
+**Tested.** In QEMU with Frank Ruehl CLM Bold, a font in OpenType (CFF) format, in StyledEdit. Before, the PDF had Manrope Bold. Now the PDF has the same letters as the screen.
+
 ## 2027-01-02 - What's new: build 10139
 
 - **What changed:** What's new has a section for build 10139: mail rules (#6731), folders that open while you drag (#6743), the side buttons of the mouse (#6758), mail links (#6774) and the cookie manager (#6750) in WebPositive, and playlists with a missing file (#6756). `distro/BUILD` is 10139.
