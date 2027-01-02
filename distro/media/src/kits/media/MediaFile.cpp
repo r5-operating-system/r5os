@@ -534,6 +534,14 @@ BMediaFile::_InitReader(BDataIO* source, const BUrl* url, int32 flags)
 	if (fErr != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From here on it is deleted with this object, also when the extractor
+	// does not know it.
+	fSource = source;
+	// SPDX-SnippetEnd
+
 	fExtractor = new(std::nothrow) MediaExtractor(source, flags);
 
 	if (fExtractor == NULL)
