@@ -33,7 +33,12 @@
 // SPDX-SnippetEnd
 
 
-#define TRACE_MMC_DISK
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// This wrote a line in the system log for every read and write.
+//#define TRACE_MMC_DISK
+// SPDX-SnippetEnd
 #ifdef TRACE_MMC_DISK
 #	define TRACE(x...) dprintf("\33[33mmmc_disk:\33[0m " x)
 #else
