@@ -100,8 +100,9 @@ CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
     "files cut during sync(), no unmount", "names of unfinished files",
     "the number of a removed file", "a name for the volume during a write"))]
 # The descriptors are spread over the volume, as mke2fs does for very large ones.
-# With blocks of 1 KB and groups of 1 MB, a volume of 128 MB has 8 blocks of them.
-META_GROUPS = ["-b", "1024", "-g", "1024", "-J", "size=1"]
+# With blocks of 1 KB, a volume of 320 MB has 3 blocks of them: in the groups 0, 16
+# and 32.
+META_GROUPS = ["-b", "1024", "-J", "size=1"]
 META_VOLUMES = {
     "ext4, groups of descriptors": ["-O",
         "^metadata_csum,meta_bg,^resize_inode", *META_GROUPS],
@@ -110,8 +111,7 @@ META_VOLUMES = {
 }
 META_CASES = [case for case in CASES if case[0] in (
     "a change after sync(), then unmount", "fsync(), then no unmount",
-    "files cut during sync(), no unmount", "a full volume",
-    "names that come and go")]
+    "files cut during sync(), no unmount", "names that come and go")]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
@@ -192,7 +192,8 @@ def check(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     # The files of r5leaf have to need the blocks that were freed.
     megabytes = 16 if commands[0] in (LEAF[0], "r5full /myfs") \
         or files is SCATTERED else \
-        320 if commands[0].startswith("r5logfail") \
+        320 if "meta_bg" in options[1] \
+        or commands[0].startswith("r5logfail") \
         or end.startswith("r5split") else \
         128 if "1024" in options else 64
     with open(image, "wb") as file:

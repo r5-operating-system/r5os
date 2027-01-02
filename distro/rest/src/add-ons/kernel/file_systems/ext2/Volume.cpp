@@ -652,7 +652,7 @@ Volume::_GroupDescriptorBlock(uint32 blockIndex)
 	}
 
 	const uint32 group = blockIndex * fGroupsPerBlock;
-	return fFirstDataBlock + (fsblock_t)group * fBlocksPerGroup
+	return fFirstDataBlock + (fsblock_t)group * BlocksPerGroup()
 		+ (HasSuperBlockCopy(group) ? 1 : 0);
 }
 // SPDX-SnippetEnd
