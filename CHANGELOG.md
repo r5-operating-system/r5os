@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Kernel - shared memory cannot shrink under another program (#6802)
+
+**Problem.** A program could make a shared memory area smaller while another program still had it open. The pages were freed, and the next time the other program touched them it crashed. The graphics review of 2 January found this in `vm_resize_area()`; the kernel's own areas were already protected.
+
+**What changed.** `resize_area()` gives `B_NOT_ALLOWED` when another program maps the same memory, or when a forked child still reads it. Growing is allowed as before, and so is shrinking memory that one program has for itself.
+
+**Tested.** Built and run in QEMU (AMD64). A test program shares an area with a second program and shrinks it. Before the change the shrink worked and the second program crashed. Now it gets "Operation not allowed", the second program reads its memory without trouble, growing still works, and an area that is not shared still shrinks.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
