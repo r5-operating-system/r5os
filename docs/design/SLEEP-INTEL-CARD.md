@@ -48,6 +48,7 @@ In the syslog:
 | `sleep: cannot sleep: ...` | that driver or device still refuses |
 | `i2c_hid: ...: switched on after the sleep: No error` | the touchpad came back without a reset |
 | `i2c_hid: ...: reset after the sleep: ...` | it needed a reset; the text after it says whether that worked |
+| `i2c_hid: ...: failed to fetch HID report: ...` | a read failed. After five of these lines it stays quiet until a read works. The set-up is tried five times, in about 15 seconds |
 | `pch_i2c: the controller did not come back ...` | the controller has no power, or is still in reset |
 | `input ready: the pad lost its settings in the sleep: ...` | the firmware changed the pad, and R5 put it back (or could not) |
 | `sleep: S0ix: rested ...` | how deep S0ix was |
