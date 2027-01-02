@@ -25,7 +25,12 @@
 #include "sdhci.h"
 
 
-#define TRACE_SDHCI
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Off: it writes lines for every command and every interrupt (#3730).
+//#define TRACE_SDHCI
+// SPDX-SnippetEnd
 #ifdef TRACE_SDHCI
 #	define TRACE(x...) dprintf("\33[33msdhci:\33[0m " x)
 #else
@@ -43,6 +48,17 @@ device_manager_info* gDeviceManager;
 device_module_info* gMMCBusController;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long to wait for a card. Without a limit, a card that is taken out or is
+// broken keeps its caller waiting forever.
+static const bigtime_t kCommandTimeout = 10000000;
+static const bigtime_t kEraseTimeout = 300000000;
+	// erasing a large card takes long
+// SPDX-SnippetEnd
+
+
 static int32
 sdhci_generic_interrupt(void* data)
 {
@@ -57,6 +73,15 @@ SdhciBus::SdhciBus(struct registers* registers, uint8_t irq, bool poll)
 	fIrq(irq),
 	fCardType(CARD_TYPE_UNKNOWN)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCommandResult = 0;
+	fScanSemaphore = -1;
+	fWorkerThread = -1;
+	fCardGone = false;
+	B_INITIALIZE_SPINLOCK(&fResultLock);
+	// SPDX-SnippetEnd
 	if (irq == 0 || irq == 0xff) {
 		ERROR("IRQ not assigned\n");
 		fStatus = B_BAD_DATA;
@@ -134,6 +159,13 @@ SdhciBus::SdhciBus(struct registers* registers, uint8_t irq, bool poll)
 	// Finally, configure some useful interrupts
 	EnableInterrupts(SDHCI_INT_CMD_CMP | SDHCI_INT_CARD_REM
 		| SDHCI_INT_TRANS_CMP | SDHCI_INT_DATA_TIMEOUT | SDHCI_INT_COMMAND_TIMEOUT);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The other errors too: a command or a transfer that fails with one of
+	// these may never get its "complete" interrupt.
+	EnableInterrupts(SDHCI_INT_CMD_ERROR_MASK | SDHCI_INT_DATA_ERROR_MASK);
+	// SPDX-SnippetEnd
 
 	// We want to see the other bits in the status register, but not have an
 	// interrupt trigger on them (we get a "command complete" interrupt on
@@ -151,6 +183,15 @@ SdhciBus::SdhciBus(struct registers* registers, uint8_t irq, bool poll)
 
 SdhciBus::~SdhciBus()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The poller uses the registers: it has to be gone before them.
+	fStatus = B_SHUTTING_DOWN;
+	if (fWorkerThread >= 0)
+		wait_for_thread(fWorkerThread, NULL);
+	// SPDX-SnippetEnd
+
 	TerminateBus();
 
 	if (fIrq != 0)
@@ -158,12 +199,6 @@ SdhciBus::~SdhciBus()
 
 	area_id regs_area = area_for(fRegisters);
 	delete_area(regs_area);
-
-	fStatus = B_SHUTTING_DOWN;
-
-	status_t result;
-	if (fWorkerThread != 0)
-		wait_for_thread(fWorkerThread, &result);
 }
 
 
@@ -192,6 +227,20 @@ status_t
 SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 {
 	TRACE("ExecuteCommand(%d, %x)\n", command, argument);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once a card is gone everything fails until the scan starts again, also
+	// when the next card is in already: what waited was for the old one.
+	if (fCardGone) {
+		if (command != GO_IDLE_STATE
+			|| !fRegisters->present_state.IsCardInserted()) {
+			return B_DEV_NO_MEDIA;
+		}
+		fCardGone = false;
+	}
+	// SPDX-SnippetEnd
 
 	// First of all clear the result
 	fCommandResult = 0;
@@ -232,6 +281,11 @@ SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 			break;
 		case SELECT_DESELECT_CARD:
 		case SD_ERASE:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case SD_STOP_TRANSMISSION:
+		// SPDX-SnippetEnd
 			replyType = Command::kR1bType;
 			break;
 		case ALL_SEND_CID:
@@ -307,24 +361,38 @@ SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 		|| (replyType == (Command::kR1Type | Command::kDataPresent)))
 		fRegisters->transfer_mode = transferMode;
 
-	fRegisters->command.SendCommand(command, replyType);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Erasing may take longer than the controller waits for a card, so that
+	// limit is off for an erase (the thread has a limit of its own).
+	if (command == SD_ERASE)
+		fRegisters->interrupt_status_enable &= ~SDHCI_INT_DATA_TIMEOUT;
+	else
+		EnableInterrupts(SDHCI_INT_DATA_TIMEOUT);
+
+	if (command == SD_STOP_TRANSMISSION) {
+		fRegisters->command.SendCommand(command,
+			replyType | Command::kAbortCommand);
+	} else
+		fRegisters->command.SendCommand(command, replyType);
+	// SPDX-SnippetEnd
 
 	// Wait for command response to be available ("command complete" interrupt)
 	TRACE("Wait for command complete...");
-	do {
-		status_t result = waiter.Wait(B_RELATIVE_TIMEOUT, 1000000);
-		if (result == B_TIMED_OUT) {
-			TRACE("Command complete interrupt did not trigger for a while, status %x\n",
-				fRegisters->interrupt_status);
-		} else if (result != B_OK)
-			panic("sdhci: Failed to wait for command complete: %s", strerror(result));
-
-		fInterruptNotifier.Add(&waiter);
-		TRACE("Command status: %x\n", fCommandResult);
-		TRACE("real status = %x command line busy: %d\n",
-			fRegisters->interrupt_status,
-			fRegisters->present_state.CommandInhibit());
-	} while (fCommandResult == 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not for a "transfer complete": that can be a late one of the last command.
+	status_t status = _WaitForResult(waiter, SDHCI_INT_CMD_MASK,
+		kCommandTimeout);
+	if (status != B_OK) {
+		ERROR("No answer to command %d: %s, status %" B_PRIx32 "\n", command,
+			strerror(status), (uint32)fRegisters->interrupt_status);
+		fRegisters->software_reset.ResetCommandAndDataLines();
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("Command response available\n");
 
@@ -341,6 +409,12 @@ SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 			fRegisters->software_reset.ResetCommandAndDataLines();
 			return B_TIMED_OUT;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After any error the lines have to be reset before the next command.
+		fRegisters->software_reset.ResetCommandAndDataLines();
+		// SPDX-SnippetEnd
 		if (fCommandResult & SDHCI_INT_COMMAND_CRC) {
 			ERROR("CRC error\n");
 			return B_BAD_VALUE;
@@ -379,17 +453,52 @@ SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 		// R1b commands may use the data line so we must wait for the
 		// "transfer complete" interrupt here.
 		TRACE("Waiting for data line...\n");
-		fInterruptNotifier.Add(&waiter);
-		while (fRegisters->present_state.DataInhibit()) {
-			status_t result = waiter.Wait();
-			if (result != B_OK)
-				panic("sdhci: Failed to wait for data line release: %s", strerror(result));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The entry is still added to the notifier here. Adding it twice
+		// damages the list of waiters.
+		const bigtime_t end = system_time()
+			+ (command == SD_ERASE ? kEraseTimeout : kCommandTimeout);
+		while ((fCommandResult & SDHCI_INT_TRANSFER_MASK) == 0) {
+			if (fCardGone || system_time() > end) {
+				ERROR("Card stays busy after command %d\n", command);
+				fRegisters->software_reset.ResetCommandAndDataLines();
+				return fCardGone ? B_DEV_NO_MEDIA : B_TIMED_OUT;
+			}
+			status = waiter.Wait(B_RELATIVE_TIMEOUT, 100000);
 			fInterruptNotifier.Add(&waiter);
+			// A controller may not send the interrupt for this. The line has
+			// been free for long enough then that none comes any more: a late
+			// one would end the next transfer too early.
+			if (status == B_TIMED_OUT
+				&& (fCommandResult & SDHCI_INT_TRANSFER_MASK) == 0
+				&& !fRegisters->present_state.DataInhibit()) {
+				break;
+			}
 		}
+		// SPDX-SnippetEnd
 		TRACE("Dataline is released.\n");
 	}
 
-	ERROR("Command execution %d complete\n", command);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (replyType == Command::kR1bType
+		&& (fCommandResult & SDHCI_INT_DATA_ERROR_MASK) != 0
+		&& (fCommandResult & SDHCI_INT_TRANS_CMP) == 0) {
+		ERROR("Command %d failed, status %" B_PRIx32 "\n", command,
+			fCommandResult);
+		fRegisters->software_reset.ResetCommandAndDataLines();
+		return B_IO_ERROR;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	TRACE("Command execution %d complete\n", command);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -447,10 +556,20 @@ SdhciBus::SetClock(int kilohertz, bool allowAuto)
 	fRegisters->clock_control.EnableInternal();
 
 	// wait until internal clock is stabilized
-	while (!(fRegisters->clock_control.InternalStable()));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!_WaitForClock())
+		return;
+	// SPDX-SnippetEnd
 
 	fRegisters->clock_control.EnablePLL();
-	while (!(fRegisters->clock_control.InternalStable()));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!_WaitForClock())
+		return;
+	// SPDX-SnippetEnd
 
 	// Finally, route the clock to the SD card
 	fRegisters->clock_control.EnableSD();
@@ -460,14 +579,16 @@ SdhciBus::SetClock(int kilohertz, bool allowAuto)
 status_t
 SdhciBus::DoIO(uint8_t command, IOOperation* operation, bool offsetAsSectors)
 {
-	bool isWrite = operation->IsWrite();
-
 	static const uint32 kBlockSize = 512;
 	off_t offset = operation->Offset();
 	generic_size_t length = operation->Length();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	TRACE("%s %" B_PRIuGENADDR " bytes at %" B_PRIdOFF "\n",
-		isWrite ? "Write" : "Read", length, offset);
+		operation->IsWrite() ? "Write" : "Read", length, offset);
+	// SPDX-SnippetEnd
 
 	// Check that the IO scheduler did its job in following our DMA restrictions
 	// We can start a read only at a sector boundary
@@ -536,28 +657,39 @@ SdhciBus::DoIO(uint8_t command, IOOperation* operation, bool offsetAsSectors)
 		uint32_t response;
 		result = ExecuteCommand(command,
 			offset / (offsetAsSectors ? kBlockSize : 1), &response);
-		if (result != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (result != B_OK) {
+			if (result != B_BUSY)
+				_StopTransfer();
 			break;
+		}
+		// SPDX-SnippetEnd
 
 		// Step 10: Wait for DMA transfer to complete
 		// In theory we could go on and send other commands as long as they
 		// don't need the DAT lines, but it's overcomplicating things.
 		TRACE("Wait for transfer complete...");
-		while ((fCommandResult & SDHCI_INT_TRANSFER_MASK) == 0) {
-			status_t result = waiter.Wait(B_RELATIVE_TIMEOUT, 1000000);
-			if (result == B_TIMED_OUT) {
-				TRACE("Transfer complete interrupt did not trigger for a while, status %x\n",
-					fRegisters->interrupt_status);
-			} else if (result != B_OK)
-				panic("sdhci: Failed to wait for end of DMA transfer: %s", strerror(result));
-			fInterruptNotifier.Add(&waiter);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		result = _WaitForResult(waiter, SDHCI_INT_TRANSFER_MASK,
+			kCommandTimeout);
+		const uint32 errors = fCommandResult & SDHCI_INT_DATA_ERROR_MASK;
+		// A timeout together with "transfer complete" is no error.
+		if (result == B_OK && errors != 0
+			&& (errors != SDHCI_INT_DATA_TIMEOUT
+				|| (fCommandResult & SDHCI_INT_TRANS_CMP) == 0)) {
+			result = errors == SDHCI_INT_DATA_TIMEOUT ? B_TIMED_OUT : B_IO_ERROR;
 		}
-
-		if (fCommandResult & SDHCI_INT_DATA_TIMEOUT) {
-			TRACE_ALWAYS("Request timed out!\n");
-			fRegisters->software_reset.ResetDataLine();
-			return B_TIMED_OUT;
+		if (result != B_OK) {
+			ERROR("Transfer failed: %s, status %" B_PRIx32 "\n",
+				strerror(result), fCommandResult);
+			_StopTransfer();
+			return result;
 		}
+		// SPDX-SnippetEnd
 
 		TRACE("transfer complete OK.\n");
 
@@ -575,13 +707,17 @@ SdhciBus::SetScanSemaphore(sem_id sem)
 {
 	fScanSemaphore = sem;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// We can now enable the card insertion interrupt for next time a card
+	// is inserted. Before the scan starts: its commands set the same register.
+	EnableInterrupts(SDHCI_INT_CARD_INS);
+
 	// If there is already a card in, start a scan immediately
 	if (fRegisters->present_state.IsCardInserted())
 		release_sem(fScanSemaphore);
-
-	// We can now enable the card insertion interrupt for next time a card
-	// is inserted
-	EnableInterrupts(SDHCI_INT_CARD_INS);
+	// SPDX-SnippetEnd
 }
 
 
@@ -707,16 +843,33 @@ SdhciBus::HandleInterrupt()
 
 	TRACE("interrupt function called %x\n", intmask);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Cleared before the slot is looked at: a change after that look gives an
+	// interrupt of its own.
+	fRegisters->interrupt_status
+		= intmask & (SDHCI_INT_CARD_REM | SDHCI_INT_CARD_INS);
+	// SPDX-SnippetEnd
+
 	// handling card presence interrupts
 	if ((intmask & SDHCI_INT_CARD_REM) != 0) {
 		// We can get spurious interrupts as the card is inserted or removed,
 		// so check the actual state before acting
-		if (!fRegisters->present_state.IsCardInserted())
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!fRegisters->present_state.IsCardInserted()) {
 			fRegisters->power_control.PowerOff();
-		else
+			// Who waits for the card stops waiting, and the scan takes the
+			// disk of this card away.
+			fCardGone = true;
+			fInterruptNotifier.NotifyAll();
+			release_sem_etc(fScanSemaphore, 1, B_DO_NOT_RESCHEDULE);
+		} else
 			TRACE("Card removed interrupt, but card is inserted\n");
+		// SPDX-SnippetEnd
 
-		fRegisters->interrupt_status = SDHCI_INT_CARD_REM;
 		TRACE("Card removal interrupt handled\n");
 	}
 
@@ -730,28 +883,15 @@ SdhciBus::HandleInterrupt()
 		} else
 			TRACE("Card insertion interrupt, but card is removed\n");
 
-		fRegisters->interrupt_status = SDHCI_INT_CARD_INS;
 		TRACE("Card presence interrupt handled\n");
 	}
 
-	// handling command interrupt
-	if (intmask & SDHCI_INT_CMD_MASK) {
-		fCommandResult |= intmask;
-			// Save the status before clearing so the thread can handle it
-
-		fRegisters->interrupt_status = (intmask & SDHCI_INT_CMD_MASK);
-
-		// Notify the thread
-		fInterruptNotifier.NotifyAll();
-		TRACE("Command complete interrupt handled\n");
-	}
-
-	if (intmask & SDHCI_INT_TRANSFER_MASK) {
-		fCommandResult |= intmask;
-		fRegisters->interrupt_status = (intmask & SDHCI_INT_TRANSFER_MASK);
-		fInterruptNotifier.NotifyAll();
-		TRACE("Transfer complete interrupt handled\n");
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// handling command and transfer interrupts
+	_HandleResult();
+	// SPDX-SnippetEnd
 
 	// handling bus power interrupt
 	if (intmask & SDHCI_INT_BUS_POWER) {
@@ -761,10 +901,19 @@ SdhciBus::HandleInterrupt()
 
 	// Check that all interrupts have been cleared (we check all the ones we
 	// enabled, so that should always be the case)
-	intmask = fRegisters->interrupt_status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Clear what is left, or a line goes to the log for every interrupt. What
+	// is handled above may have come in again and is for the next round.
+	intmask = fRegisters->interrupt_status & ~(SDHCI_INT_CMD_MASK
+		| SDHCI_INT_TRANSFER_MASK | SDHCI_INT_CARD_INS | SDHCI_INT_CARD_REM
+		| SDHCI_INT_BUS_POWER | SDHCI_INT_ERROR);
 	if (intmask != 0) {
-		ERROR("Remaining interrupts at end of handler: %x\n", intmask);
+		TRACE("Remaining interrupts at end of handler: %x\n", intmask);
+		fRegisters->interrupt_status = intmask;
 	}
+	// SPDX-SnippetEnd
 
 	return B_HANDLED_INTERRUPT;
 }
@@ -775,21 +924,105 @@ SdhciBus::_WorkerThread(void* cookie) {
 	SdhciBus* bus = (SdhciBus*)cookie;
 	while (bus->fStatus != B_SHUTTING_DOWN) {
 		uint32_t intmask = bus->fRegisters->interrupt_status;
-		if (intmask & SDHCI_INT_CMD_CMP) {
-			bus->fCommandResult = intmask;
-			bus->fRegisters->interrupt_status = (intmask & SDHCI_INT_CMD_MASK);
-			bus->fInterruptNotifier.NotifyAll();
-		}
-		if (intmask & SDHCI_INT_TRANS_CMP) {
-			bus->fCommandResult = intmask;
-			bus->fRegisters->interrupt_status = SDHCI_INT_TRANS_CMP;
-			bus->fInterruptNotifier.NotifyAll();
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (intmask != 0 && intmask != 0xffffffff)
+			bus->_HandleResult();
+		// SPDX-SnippetEnd
 		snooze(100);
 	}
 	TRACE("poller thread terminating");
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Keeps the result of a command or transfer and wakes who waits for it. The
+	interrupt handler and the poller both call this, so reading, clearing and
+	keeping it is one step: an old "transfer complete" that is kept late would
+	end the next transfer while it still runs.
+*/
+void
+SdhciBus::_HandleResult()
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&fResultLock);
+
+	const uint32 status = fRegisters->interrupt_status;
+	const uint32 handled = status
+		& (SDHCI_INT_CMD_MASK | SDHCI_INT_TRANSFER_MASK);
+	if (handled != 0) {
+		// Cleared first: the thread may send the next command as soon as it
+		// sees the result, and that one's status must stay.
+		fRegisters->interrupt_status = handled;
+		fCommandResult |= status & (handled | SDHCI_INT_ERROR);
+	}
+
+	release_spinlock(&fResultLock);
+	restore_interrupts(state);
+
+	if (handled != 0)
+		fInterruptNotifier.NotifyAll();
+}
+
+
+/*!	After a transfer that failed: the controller lets go of the lines, and the
+	card is told to stop. Without that it may wait for data, and refuse every
+	transfer that comes next.
+*/
+void
+SdhciBus::_StopTransfer()
+{
+	if (!fRegisters->software_reset.ResetCommandAndDataLines())
+		ERROR("The controller does not stop the transfer\n");
+
+	uint32_t response;
+	if (!fCardGone)
+		ExecuteCommand(SD_STOP_TRANSMISSION, 0, &response);
+			// fails when the card had stopped already, which is fine
+}
+
+
+/*!	Waits until the interrupt handler has seen one of the bits in \a mask.
+	The \a waiter has to be added to fInterruptNotifier before the command is
+	sent, and it is still added when this returns.
+*/
+status_t
+SdhciBus::_WaitForResult(ConditionVariableEntry& waiter, uint32 mask,
+	bigtime_t timeout)
+{
+	const bigtime_t end = system_time() + timeout;
+	while ((fCommandResult & mask) == 0) {
+		if (fCardGone)
+			return B_DEV_NO_MEDIA;
+		if (system_time() > end)
+			return B_TIMED_OUT;
+
+		waiter.Wait(B_RELATIVE_TIMEOUT, 1000000);
+		fInterruptNotifier.Add(&waiter);
+	}
+	return B_OK;
+}
+
+
+/*!	Waits until the internal clock runs. The interrupt handler calls this too,
+	so it may not sleep.
+*/
+bool
+SdhciBus::_WaitForClock()
+{
+	for (int32 i = 0; i < 15000; i++) {
+		if (fRegisters->clock_control.InternalStable())
+			return true;
+		spin(10);
+	}
+	ERROR("The clock does not start\n");
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -

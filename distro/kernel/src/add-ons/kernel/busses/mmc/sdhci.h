@@ -43,11 +43,26 @@ class SdhciBus {
 			bool				PowerOn();
 			void				PowerOff();
 			void				RecoverError();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_WaitForResult(ConditionVariableEntry& waiter,
+									uint32 mask, bigtime_t timeout);
+			bool				_WaitForClock();
+			void				_HandleResult();
+			void				_StopTransfer();
+			// SPDX-SnippetEnd
 	static	status_t			_WorkerThread(void*);
 
 	private:
 			struct registers*	fRegisters;
-			uint32				fCommandResult;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			vuint32				fCommandResult;
+			volatile bool		fCardGone;
+			spinlock			fResultLock;
+			// SPDX-SnippetEnd
 			uint8				fIrq;
 			ConditionVariable	fInterruptNotifier;
 			sem_id				fScanSemaphore;
@@ -104,6 +119,11 @@ class Command {
 			fBits = (command << 8) | type;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		static const uint8_t kAbortCommand = 0xc0;
+		// SPDX-SnippetEnd
 		static const uint8_t kDataPresent = 0x20;
 		static const uint8_t kCheckIndex = 0x10;
 		static const uint8_t kCRCEnable = 0x8;
@@ -237,20 +257,41 @@ class SoftwareReset {
 			return i < 10;
 		}
 
-		void ResetCommandAndDataLines() {
-			fBits |= 6;
-			while(fBits & 6);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool ResetCommandAndDataLines() {
+			return _Reset(6);
 		}
+		// SPDX-SnippetEnd
 
 		void ResetCommandLine() {
-			fBits |= 2;
-			while(fBits & 2);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_Reset(2);
+			// SPDX-SnippetEnd
 		}
 
 		void ResetDataLine() {
-			fBits |= 4;
-			while(fBits & 4);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_Reset(4);
+			// SPDX-SnippetEnd
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool _Reset(uint8_t lines) {
+			fBits |= lines;
+			// wait up to 100ms
+			for (int i = 0; (fBits & lines) != 0 && i < 1000; i++)
+				snooze(100);
+			return (fBits & lines) == 0;
+		}
+		// SPDX-SnippetEnd
 
 	private:
 		volatile uint8_t fBits;
@@ -289,7 +330,13 @@ class SoftwareReset {
 		| SDHCI_INT_COMMAND_CRC | SDHCI_INT_COMMAND_END_BIT | SDHCI_INT_COMMAND_INDEX)
 
 #define SDHCI_INT_CMD_MASK 			(SDHCI_INT_CMD_CMP | SDHCI_INT_CMD_ERROR_MASK)
-#define SDHCI_INT_TRANSFER_MASK 	(SDHCI_INT_TRANS_CMP | SDHCI_INT_DATA_TIMEOUT)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define SDHCI_INT_DATA_ERROR_MASK	(SDHCI_INT_DATA_TIMEOUT \
+		| SDHCI_INT_DATA_CRC | SDHCI_INT_DATA_END | SDHCI_INT_AUTO_CMD_ERROR)
+#define SDHCI_INT_TRANSFER_MASK 	(SDHCI_INT_TRANS_CMP | SDHCI_INT_DATA_ERROR_MASK)
+// SPDX-SnippetEnd
 
 #define SDHCI_INT_ERROR_MASK		(SDHCI_INT_VENDOR_ERRORS | SDHCI_INT_TUNING_ERROR \
 	| SDHCI_INT_ADMA_ERROR | SDHCI_INT_AUTO_CMD_ERROR | SDHCI_INT_BUS_POWER | SDHCI_INT_DATA_END \
