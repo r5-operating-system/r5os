@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - ShowImage - says what is wrong with a picture (#3504)
+
+**Problem.** A damaged picture gave "General system error". Stepping to a damaged picture in a folder gave no message at all: the window did not know which file the answer was about.
+
+**What changed.** The message names the file and says that it is damaged, or not a picture ShowImage knows. Other errors, such as a missing permission, keep the text of the system.
+
+**Tested.** In QEMU: a file with random bytes opened directly, and the arrow to a damaged PNG next to a good one. Both give the message, and the good picture stays.
+
 ## 2027-01-02 - Debugger - the command line version ends properly (#1046)
 
 **Problem.** `Debugger -c` froze when the program you debug came to its end. Enter brought no prompt back: the debugger crashed, because its line editor was already gone. It also crashed in a plain `quit`, letting go of threads after the program's files were cleaned up, and Ctrl+D left it waiting forever.
