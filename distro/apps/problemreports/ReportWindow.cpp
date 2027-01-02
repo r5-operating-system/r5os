@@ -65,6 +65,8 @@ ReportWindow::ReportWindow(const Report& report, BRect parent)
 	fView->MakeEditable(false);
 	const float unit = be_plain_font->Size() / 12;
 	fView->SetInsets(12 * unit, 10 * unit, 12 * unit, 10 * unit);
+	// without this the longest line of the report is the least width
+	fView->SetExplicitMinSize(BSize(300 * unit, 120 * unit));
 
 	fWithoutNames = new BCheckBox("names",
 		B_TRANSLATE("Leave out names of people, folders and networks"),

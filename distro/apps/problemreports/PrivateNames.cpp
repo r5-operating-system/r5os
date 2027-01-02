@@ -144,6 +144,8 @@ match_disk(const char* text)
 PrivateNames::PrivateNames()
 {
 	AddFolder("/boot/home/");
+	// where somebody built a program, from its debug information
+	AddFolder("/home/");
 }
 
 
