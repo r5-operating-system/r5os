@@ -722,6 +722,38 @@ kgetc(void)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5: like kgetc(), but gives up after \a timeout microseconds and returns -1
+	then.
+*/
+int
+kgetc_timeout(bigtime_t timeout)
+{
+	const bigtime_t end = system_time() + timeout;
+
+	while (system_time() < end) {
+		int c = arch_debug_serial_try_getchar();
+		if (c < 0 && sBlueScreenOutput)
+			c = blue_screen_try_getchar();
+		for (uint32 i = 0; c < 0 && i < kMaxDebuggerModules; i++) {
+			if (sDebuggerModules[i] != NULL
+				&& sDebuggerModules[i]->debugger_getchar != NULL) {
+				c = sDebuggerModules[i]->debugger_getchar();
+			}
+		}
+		if (c >= 0)
+			return c;
+
+		arch_debug_snooze(5000);
+	}
+
+	return -1;
+}
+// SPDX-SnippetEnd
+
+
 int
 kgets(char* buffer, int length)
 {

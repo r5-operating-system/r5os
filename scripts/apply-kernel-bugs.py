@@ -200,6 +200,9 @@ def install_kernel_sources() -> None:
         # garbage when the options are missing or binary
         "src/system/boot/platform/efi/network.cpp",
         "src/system/kernel/debug/debug.cpp",
+        # R5: on-screen boot output goes on without a PS/2 keyboard (#377)
+        "headers/private/kernel/debug.h",
+        "src/system/kernel/debug/blue_screen.cpp",
         # the debugger's text on a screen in HDR (docs/design/HDR.md)
         "headers/private/kernel/frame_buffer_console.h",
         "src/system/kernel/debug/frame_buffer_console.cpp",
