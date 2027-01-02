@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Menus - an open menu no longer uses the processor
+
+**Problem.** An open menu with keyboard shortcuts in it, such as the one you get with a right click on the desktop, laid itself out and drew itself again about 20 times a second, for as long as it was open. On a laptop the processor went up by 20 percent.
+
+**What changed.** The R5 menu style draws a shortcut in a slightly smaller font. It set that font with `BMenu::SetFont()`, which also throws the layout away, so every draw asked for the next one. It now sets the font of the view only. Tracker's "Copy to" menu had the same fault for the folders in italics, from Haiku; `IconMenuItem.cpp` is now in `distro/desktop`, first unchanged and then with that one line.
+
+**Tested.** In QEMU, with the menu of the desktop open: the thread of that menu in Tracker used 6.7 milliseconds in 4 seconds, which is 0.2 percent of one processor core. Haiku's `top` measured it. The owner saw the 20 percent on a laptop; the repair has not been on that laptop yet.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.
