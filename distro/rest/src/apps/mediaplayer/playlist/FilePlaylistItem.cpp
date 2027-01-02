@@ -36,6 +36,11 @@ FilePlaylistItem::FilePlaylistItem(const FilePlaylistItem& other)
 	fImageRefs(other.fImageRefs),
 	fImageNamesInTrash(other.fImageNamesInTrash)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLostPaths = other.fLostPaths;
+	// SPDX-SnippetEnd
 }
 
 
@@ -46,9 +51,16 @@ FilePlaylistItem::FilePlaylistItem(const BMessage* archive)
 	if (archive != NULL) {
 		int32 i = 0;
 		while (archive->FindString(kPathKey, i, &path) == B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (get_ref_for_path(path, &ref) == B_OK) {
 				fRefs.push_back(ref);
+			} else {
+				// on a disk that is not mounted, for instance
+				fLostPaths.push_back(path);
 			}
+			// SPDX-SnippetEnd
 			i++;
 		}
 	}
@@ -94,13 +106,26 @@ FilePlaylistItem::Archive(BMessage* into, bool deep) const
 		return ret;
 	for (vector<entry_ref>::size_type i = 0; i < fRefs.size(); i++) {
 		BPath path(&fRefs[i]);
-		ret = path.InitCheck();
-		if (ret != B_OK)
-			return ret;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// one file that is gone must not stop the others
+		if (path.InitCheck() != B_OK)
+			continue;
+		// SPDX-SnippetEnd
 		ret = into->AddString(kPathKey, path.Path());
 		if (ret != B_OK)
 			return ret;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (vector<BString>::size_type i = 0; i < fLostPaths.size(); i++) {
+		ret = into->AddString(kPathKey, fLostPaths[i]);
+		if (ret != B_OK)
+			return ret;
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -150,6 +175,15 @@ FilePlaylistItem::GetAttribute(const Attribute& attribute,
 	BString& string) const
 {
 	if (attribute == ATTR_STRING_NAME) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fRefs[0].name == NULL && !fLostPaths.empty()) {
+			string = fLostPaths[0];
+			string.Remove(0, string.FindLast('/') + 1);
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
 		if (fRefs[0].name == NULL)
 			return B_NAME_NOT_FOUND;
 		string = fRefs[0].name;

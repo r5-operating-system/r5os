@@ -87,6 +87,12 @@ private:
 	// always fImageRefs.size() == fImageNamesInTrash.size()
 			vector<entry_ref>	fImageRefs;
 			vector<BString>		fImageNamesInTrash;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// what the playlist has of files that are not there now
+			vector<BString>		fLostPaths;
+// SPDX-SnippetEnd
 };
 
 #endif // FILE_PLAYLIST_ITEM_H
