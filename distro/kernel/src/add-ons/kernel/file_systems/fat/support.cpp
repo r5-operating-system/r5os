@@ -1565,11 +1565,18 @@ mode_bits(const vnode* bsdNode, mode_t* mode)
 	// In FAT, there is no place to store an executable flag on disk. FreeBSD makes all FAT files
 	// executable, but Tracker will complain if, for example, a text file is executable.
 	// To avoid that, only list files without extensions as executable.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This looked at the extension only when the short name was not full, so every file with a
+	// long name ("DSCF~001JPG") was a program to Tracker (#2965). A short name without an
+	// extension, like README, still is not executable.
 	if (bsdNode->v_type == VDIR
-		|| (bsdNode->v_type == VREG
-			&& !(fatNode->de_Name[7] == ' ' && memcmp(&fatNode->de_Name[8], "  ", 3) != 0))) {
+		|| (bsdNode->v_type == VREG && fatNode->de_Name[7] != ' '
+			&& memcmp(&fatNode->de_Name[8], "   ", 3) == 0)) {
 		*mode |= S_IXUSR | S_IXGRP | S_IXOTH;
 	}
+	// SPDX-SnippetEnd
 
 	*mode &= (bsdNode->v_type == VDIR) ? fatVolume->pm_dirmask : fatVolume->pm_mask;
 

@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Tracker - pictures on a USB stick show their thumbnail (#2965)
+
+**Problem.** Files on a disk that keeps no file types, such as a FAT or NTFS stick, all showed as "Generic file". Pictures had no thumbnail. On FAT, each file with a long name was even shown as an application. This is Haiku ticket 18025.
+
+**What changed.**
+
+- On these disks Tracker takes the kind from the name of the file, and makes thumbnails for pictures.
+- The FAT driver marks only files without an extension as executable. It looked at the extension only when the short name had a space left.
+
+**Limits.** After you give a file another extension, the new kind shows when you open the folder again. Thumbnails were tried on FAT, not on NTFS.
+
+**Tested.** Built and run in QEMU (AMD64). On a FAT card a text file shows as "Text file", and a PNG with a short and one with a long name both show their thumbnail. A folder with 1500 text files opens at once.
+
 ## 2027-01-02 - SD cards - a card that does not answer no longer blocks (#3542)
 
 **Problem.** The driver for SD card readers waited without a limit for the card, added the same waiter twice to a list, and ignored several errors of the controller. A bad card, or one that was pulled out, could stop the computer or keep a program waiting for ever. These are Haiku tickets 19449 and 19869, and 19081 for one of the panics.

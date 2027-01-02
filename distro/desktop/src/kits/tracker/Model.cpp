@@ -702,6 +702,31 @@ Model::ResetLocalizedName()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The type of a file on a disk that cannot keep one, such as a FAT or NTFS
+// stick, from its name (#2965). Reading every file would make a folder slow;
+// SniffMimeIfNeeded() still does that for a file that is opened.
+static bool
+guess_type_from_name(const entry_ref& ref, BString& _type)
+{
+	BVolume volume(ref.device);
+	if (volume.InitCheck() != B_OK || volume.KnowsMime())
+		return false;
+
+	BMimeType type;
+	if (BMimeType::GuessMimeType(ref.name, &type) != B_OK
+		|| type.Type() == NULL) {
+		return false;
+	}
+
+	_type = type.Type();
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 void
 Model::FinishSettingUpType()
 {
@@ -831,6 +856,15 @@ Model::FinishSettingUpType()
 			break;
 
 		default:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fMimeType.Length() <= 0 && fBaseType == kPlainNode
+				&& guess_type_from_name(fEntryRef, fMimeType)
+				&& ShouldGenerateThumbnail(fMimeType)) {
+				fIconFrom = kNode;
+			}
+			// SPDX-SnippetEnd
 			if (fMimeType.Length() <= 0)
 				fMimeType = B_FILE_MIMETYPE;
 			break;
