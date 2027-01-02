@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Profiler - readable function names for KCachegrind (#3543)
+
+**Problem.** `profile -v` writes files for KCachegrind. C++ functions were in there under the names that the compiler gives them, such as `_ZN12BApplication8_InitGUIEv`.
+
+**What changed.** The files have the readable names, as the normal output of `profile` already had.
+
+**Tested.** In QEMU: `profile -f -v` on `mimeset` gives a file with 45 lines with a readable C++ name and none with the other kind. I did not open the file in KCachegrind.
+
 ## 2027-01-02 - WebPositive - a mail link opens Mail (#3613)
 
 **Problem.** The web engine took a link to `someone@example.com` for the web site example.com and went there.
