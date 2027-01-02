@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Printing - no black bar over selected text (#6786)
+
+**Problem.** Select text, print it, and there was a black bar over it on paper. The text view that programs share painted the selection and the cursor on the page as on the screen.
+
+**What changed.** While a page is printed, the text view leaves both out. It asks `IsPrinting()`, which was there already.
+
+**Limits.** A program that paints its own selection is not changed. I did not see the cursor on a page; that part comes from reading the code.
+
+**Tested.** In QEMU with "Save as PDF" from StyledEdit, with all text selected. Before: a black rectangle as wide as the text. Now the text is readable, and it is still selected on the screen.
+
 ## 2027-01-02 - Save as PDF - the right letters for every font (#6438)
 
 **Problem.** Save a page as PDF with a font that only has bold letters, and the PDF had other letters than the screen. A page names the family first and the style after it. When the family had no style like the one before, the PDF writer kept the old font.
