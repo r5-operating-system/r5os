@@ -105,6 +105,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	friend class BMidiStore;
+	friend class BMidiSynth;
 // SPDX-SnippetEnd
 
 	virtual void _ReservedMidi1();
@@ -116,6 +117,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	void _WaitForThread();
+	void _ReleaseConsumer();
 // SPDX-SnippetEnd
 
 	BMidiLocalProducer* fProducer;

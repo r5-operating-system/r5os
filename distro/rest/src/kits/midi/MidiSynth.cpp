@@ -35,6 +35,13 @@ BMidiSynth::BMidiSynth()
 
 BMidiSynth::~BMidiSynth()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A note that still comes in would use the synthesizer after it is gone.
+	_ReleaseConsumer();
+	// SPDX-SnippetEnd
+
 	be_synth->fClientCount--;
 	if (be_synth->fClientCount == 0) {
 		delete be_synth;

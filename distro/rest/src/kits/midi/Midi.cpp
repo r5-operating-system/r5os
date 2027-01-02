@@ -61,7 +61,11 @@ BMidi::~BMidi()
 	// SPDX-SnippetEnd
 
 	fProducer->Release();
-	fConsumer->Release();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ReleaseConsumer();
+	// SPDX-SnippetEnd
 
 	delete fConnections;
 }
@@ -267,6 +271,21 @@ BMidi::_WaitForThread()
 	while (wait_for_thread(fRunThread, &result) == B_INTERRUPTED)
 		;
 	fRunThread = -1;
+}
+
+
+/*!	After this no event comes in any more. A subclass that frees what its
+	hooks use has to call this first.
+*/
+void
+BMidi::_ReleaseConsumer()
+{
+	if (fConsumer == NULL)
+		return;
+
+	// waits for the thread that delivers the events
+	fConsumer->Release();
+	fConsumer = NULL;
 }
 // SPDX-SnippetEnd
 
