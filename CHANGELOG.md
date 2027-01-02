@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Interface Kit - a list lets go of the rows it loses (#2127)
+
+**Problem.** Lists with columns kept pointing at rows that were gone. Removing a row left the rows below it selected, and clearing a list kept the focus on a deleted row. DriveSetup does the first: it removes the disk while one of its partitions is selected, and then asks the list for the selection.
+
+**What changed.**
+
+- A row that leaves the list takes the rows below it out of the selection, and out of everything else the list remembers.
+- Clearing a list forgets the focus too.
+- DriveSetup clears its list in one go, which also frees the partition rows it used to leave behind.
+
+**Limits.** The list code is linked into each program. A program from a package gets this when it is built again.
+
+**Tested.** In QEMU with a test program and guarded memory, before and after. Before, the selected partition stayed selected and its parent was the deleted disk, and the focus stayed after clearing. Now both are empty. I did not delete a real partition.
+
 ## 2027-01-02 - Packages - closing the problems window is safe (#2486)
 
 **Problem.** The window that asks what to do about a package problem went away when you closed it, while the program behind it still used it. That ends in a crash.
