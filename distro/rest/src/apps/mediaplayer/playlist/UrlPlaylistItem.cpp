@@ -179,11 +179,18 @@ UrlPlaylistItem::_CreateTrackSupplier() const
 		return NULL;
 
 	BMediaFile* mediaFile = new(std::nothrow) BMediaFile(fUrl);
-	if (mediaFile == NULL || supplier->AddMediaFile(mediaFile) != B_OK) {
-		delete mediaFile;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (mediaFile == NULL) {
 		delete supplier;
 		return NULL;
 	}
+
+	// The supplier keeps the reason, for the message to the user.
+	if (supplier->AddMediaFile(mediaFile) != B_OK)
+		delete mediaFile;
+	// SPDX-SnippetEnd
 
 	return supplier;
 }
