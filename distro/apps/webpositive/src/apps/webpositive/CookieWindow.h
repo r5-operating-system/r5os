@@ -23,8 +23,11 @@ class BString;
 
 class CookieWindow : public BWindow {
 public:
-								CookieWindow(BRect frame,
-									BPrivate::Network::BNetworkCookieJar& jar);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+								CookieWindow(BRect frame);
+// SPDX-SnippetEnd
 	virtual	void				MessageReceived(BMessage* message);
 	virtual void				Show();
 	virtual	bool				QuitRequested();
@@ -40,7 +43,11 @@ private:
 	BColumnListView*			fCookies;
 	BStringView*				fHeaderView;
 
-	BPrivate::Network::BNetworkCookieJar&	fCookieJar;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPrivate::Network::BNetworkCookieJar	fCookieJar;
+// SPDX-SnippetEnd
 };
 
 

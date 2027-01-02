@@ -344,6 +344,23 @@ if [ IsPackageAvailable haikuwebkit_devel ] {
 }
 
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# SQLite, which WebKit uses (WebPositive reads its cookies)
+if [ IsPackageAvailable sqlite ] {
+	ExtractBuildFeatureArchives sqlite :
+		file: base sqlite
+			library: lib/libsqlite3.so.0
+		;
+
+	EnableBuildFeatures sqlite ;
+} else {
+	unavailableBuildFeatures += sqlite ;
+}
+# SPDX-SnippetEnd
+
+
 # libpng
 if [ IsPackageAvailable libpng16_devel ] {
 	ExtractBuildFeatureArchives libpng :

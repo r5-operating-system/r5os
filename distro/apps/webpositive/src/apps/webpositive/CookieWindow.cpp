@@ -19,6 +19,12 @@
 #include <ScrollView.h>
 #include <StringView.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CookieStore.h"
+// SPDX-SnippetEnd
+
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Cookie Manager"
@@ -104,13 +110,15 @@ public:
 };
 
 
-CookieWindow::CookieWindow(BRect frame,
-	BPrivate::Network::BNetworkCookieJar& jar)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+CookieWindow::CookieWindow(BRect frame)
+// SPDX-SnippetEnd
 	:
 	BWindow(frame, B_TRANSLATE("Cookie manager"), B_TITLED_WINDOW,
 		B_NORMAL_WINDOW_FEEL,
-		B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS | B_NOT_ZOOMABLE),
-	fCookieJar(jar)
+		B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS | B_NOT_ZOOMABLE)
 {
 	BGroupLayout* root = new BGroupLayout(B_HORIZONTAL, 0.0);
 	SetLayout(root);
@@ -210,6 +218,13 @@ CookieWindow::QuitRequested()
 void
 CookieWindow::_BuildDomainList()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCookieJar = BPrivate::Network::BNetworkCookieJar();
+	CookieStore().GetCookies(fCookieJar);
+
+	// SPDX-SnippetEnd
 	// Empty the domain list (TODO should we do this when hiding instead?)
 	for (int i = fDomains->FullListCountItems() - 1; i >= 1; i--) {
 		delete fDomains->FullListItemAt(i);
@@ -392,6 +407,11 @@ CookieWindow::_DeleteCookies()
 
 		// delete this cookie
 		BPrivate::Network::BNetworkCookie& cookie = row->Cookie();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		CookieStore().RemoveCookie(cookie);
+		// SPDX-SnippetEnd
 		cookie.SetExpirationDate(0);
 		fCookieJar.AddCookie(cookie);
 	}
@@ -406,6 +426,11 @@ CookieWindow::_DeleteCookies()
 				break;
 
 			BPrivate::Network::BNetworkCookie& cookie = row->Cookie();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			CookieStore().RemoveCookie(cookie);
+			// SPDX-SnippetEnd
 			cookie.SetExpirationDate(0);
 			fCookieJar.AddCookie(cookie);
 			fCookies->RemoveRow(row);
