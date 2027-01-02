@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Interface Kit - a menu field can go away when used (#348)
+
+**Problem.** A program that replaces a menu field as soon as you choose something in it could stop forever. The field waited for its own helper thread, and that thread waited for the window the field held.
+
+**What changed.** The helper thread looks again every 20 ms whether the field is still in the window, and stops when it is not.
+
+**Tested.** In QEMU with a small program that deletes and makes its menu field at every choice. Before, it hung at the first choice. Now it goes on, twice in a row.
+
 ## 2027-01-02 - WebPositive - the side buttons of the mouse go back and forward (#3052)
 
 **Problem.** Many mice have two buttons on the side for the previous and the next page. WebPositive did nothing with them.
