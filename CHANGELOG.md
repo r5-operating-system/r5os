@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - R5Book - Alt+SysRq+D opens the kernel debugger (#2904)
+
+**Problem.** The keys Alt+SysRq+D stop the system and open the kernel debugger, which is how you look at a computer that hangs. That was written down nowhere.
+
+**What changed.** The page Debug flags of the R5Book has a line for it, with the setting that turns the keys off (`emergency_keys`).
+
+**Tested.** The text comes from the keyboard drivers and `debug.cpp`: both the USB and the PS/2 driver pass the key on, and the setting is on by default. The keys were used in QEMU before, for the PS/2 tests in November.
+
 ## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#219)
 
 **Problem.** Event sounds and games use the Game Kit. Deleting a sound that played, or had just ended, took away what its thread was still using. A file that could not be opened crashed the program that asked for its volume.
