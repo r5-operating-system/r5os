@@ -805,6 +805,13 @@ TermView::SetTermFont(const BFont *font)
 	}
 
 	fFontWidth = halfWidth;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A font without these characters has no width, and the width divides.
+	if (fFontWidth < 1)
+		fFontWidth = max_c(1, (int)(fHalfFont.Size() / 2));
+	// SPDX-SnippetEnd
 
 	font_height hh;
 	fHalfFont.GetHeight(&hh);
