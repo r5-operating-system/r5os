@@ -215,6 +215,13 @@ ShowImageView::ShowImageView(const char* name, uint32 flags)
 	fDefaultCursor(NULL),
 	fGrabCursor(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNoBackground = false;
+	fBoundariesMarks = false;
+	// SPDX-SnippetEnd
+
 	ShowImageSettings* settings = my_app->Settings();
 	if (settings->Lock()) {
 		fStretchToBounds = settings->GetBool("StretchToBounds",
