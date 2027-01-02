@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026-2027 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps problemreports ;
+
+UsePrivateHeaders app interface shared ;
+
+Application ProblemReports :
+	MainWindow.cpp
+	PrivateNames.cpp
+	ProblemReportsApp.cpp
+	ReportFormat.cpp
+	ReportStore.cpp
+	ReportWindow.cpp
+	SaveReport.cpp
+	: be bnetapi $(TARGET_NETWORK_LIBS) shared tracker libr5ui.so libr5icons.so libr5storage.so
+		localestub [ TargetLibstdc++ ]
+	: ProblemReports.rdef
+;
+
+DoCatalogs ProblemReports :
+	x-vnd.R5-ProblemReports
+	:
+	MainWindow.cpp
+	ProblemReportsApp.cpp
+	ReportStore.cpp
+	ReportWindow.cpp
+	;

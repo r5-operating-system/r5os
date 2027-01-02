@@ -1,0 +1,9 @@
+1	english	x-vnd.Haiku-debug_server	125829966
+Your other apps keep running. R5 saves a report, so you can see what went wrong.	Crash window		Your other apps keep running. R5 saves a report, so you can see what went wrong.
+Debug	Crash window		Debug
+Show report	Crash window		Show report
+%app% stopped working	Crash window		%app% stopped working
+Close	Crash window		Close
+Open again	Crash window		Open again
+Write core file	Crash window		Write core file
+Your other apps keep running.	Crash window		Your other apps keep running.

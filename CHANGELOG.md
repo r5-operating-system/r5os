@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Problem Reports - see why an app stopped (build 10141)
+
+**Problem.** When an app stopped, a window said "Oh no!" with a list of choices for programmers, and a report landed on the Desktop only if you asked for one. Nothing showed them together, or said what to do with them.
+
+**What changed.**
+
+- **The window after a crash** says which app stopped, and has the buttons Show report, Close and Open again. Debug and Write core file are two small links in it. R5 saves a report by itself; that can be turned off.
+- **Problem Reports** is a new app that lists the reports with what happened, where and in which build. Reports go away after 30 days, or what you choose.
+- **A report** shows names of people, folders, networks and addresses replaced, in yellow. "Report a problem..." copies it and opens a new issue for R5 in the browser. R5 sends nothing.
+- **The text debugger on the whole screen stays** for a crash of `app_server`, `input_server` or `registrar`. `debug_server` first tries, for three seconds at most, to save a short report.
+- **After a kernel panic** the next start makes a report from the log that the kernel kept, when the memory still had it.
+
+**Limits.** A name that a program writes in the log itself can stay in a report, so read it before you share it. A program of the system gets a short report, with the stack and the log. After the power was off there is no report of a panic. The Dutch, German and French texts were not read by a native speaker. The first version has no checks of disks or drivers.
+
+**Tested.** In QEMU, with a program that stops on purpose: the window comes, Open again starts it and the list counts two times, Show report opens the report with the folder names replaced, and Report a problem opens R5's page for a new issue in WebPositive, which asks to sign in first. A program of the system and `app_server` each left a short report, and the text debugger on the whole screen still came. Not tried: a report after a kernel panic on a real computer, and the 30 days.
+
 ## 2027-01-02 - Screenshot - the right picture with a screen on the left
 
 **Problem.** With a screen to the left of the main one, or above it, the Screenshot window showed parts of both screens through each other, and choosing one screen showed the other or a garbled picture.
