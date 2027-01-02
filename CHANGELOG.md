@@ -13,6 +13,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - one message when nothing can be reached (#6778)
+
+**Problem.** Start WebPositive without a network and every tab that it opens showed an error window of its own. Reload did nothing on a page that had never arrived.
+
+**What changed.**
+
+- While one message is open, the other tabs do not add theirs. They keep their address.
+- Reload tries the address of such a page again.
+- The message names the address that did not open.
+
+**Tested.** In QEMU: three addresses on a server that doesn't answer give one message, and each tab shows its own address. After the server came up, Reload in the second tab shows the page.
+
 ## 2027-01-02 - ShowImage - says what is wrong with a picture (#3504)
 
 **Problem.** A damaged picture gave "General system error". Stepping to a damaged picture in a folder gave no message at all: the window did not know which file the answer was about.
