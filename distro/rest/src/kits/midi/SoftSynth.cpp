@@ -17,8 +17,6 @@
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
-#include <Node.h>
-#include <NodeInfo.h>
 #include <Path.h>
 #include <PathFinder.h>
 
@@ -43,6 +41,22 @@ struct ReverbSettings {
 		 {0.99, 0.3, 1.0, 1.0},  //  B_REVERB_CAVERN
 		 {1.03, 0.6, 1.0, 1.0}   //  B_REVERB_DUNGEON
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The file type is not enough: a file that was just copied has none yet. */
+static bool
+is_sound_font(const BEntry& entry)
+{
+	BFile file(&entry, B_READ_ONLY);
+	char header[12];
+	return file.InitCheck() == B_OK
+		&& file.ReadAt(0, header, sizeof(header)) == (ssize_t)sizeof(header)
+		&& memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "sfbk", 4) == 0;
+}
+// SPDX-SnippetEnd
 
 
 BSoftSynth::BSoftSynth()
@@ -140,18 +154,16 @@ BSoftSynth::SetDefaultInstrumentsFile()
 		if (directory.InitCheck() != B_OK)
 			continue;
 		while (directory.GetNextEntry(&entry) == B_OK) {
-			BNode node(&entry);
-			BNodeInfo nodeInfo(&node);
-			char mimeType[B_MIME_TYPE_LENGTH];
-			// TODO: For some reason the mimetype check fails.
-			// maybe because the file hasn't yet been sniffed and recognized?
-			if (nodeInfo.GetType(mimeType) == B_OK
-				/*&& !strcmp(mimeType, "audio/x-soundfont")*/) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (is_sound_font(entry)) {
 				BPath fullPath = paths.StringAt(i).String();
 				fullPath.Append(entry.Name());
 				if (SetInstrumentsFile(fullPath.Path()) == B_OK)
 					return B_OK;
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 
