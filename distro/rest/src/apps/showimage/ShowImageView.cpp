@@ -584,6 +584,25 @@ ShowImageView::FrameResized(float width, float height)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ShowImageView::ScrollTo(BPoint where)
+{
+	BView::ScrollTo(where);
+
+	// The frame of the background belongs to the edge of the view, and must not
+	// move along with the picture.
+	BRegion background(Bounds());
+	if (fBitmap != NULL)
+		background.Exclude(_AlignBitmap());
+	if (background.CountRects() > 0)
+		Invalidate(&background);
+}
+// SPDX-SnippetEnd
+
+
 float
 ShowImageView::_FitToBoundsZoom() const
 {

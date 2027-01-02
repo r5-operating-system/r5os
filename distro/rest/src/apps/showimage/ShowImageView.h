@@ -36,6 +36,11 @@ public:
 
 	virtual	void				AttachedToWindow();
 	virtual void				FrameResized(float width, float height);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	virtual	void				ScrollTo(BPoint where);
+	// SPDX-SnippetEnd
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MouseDown(BPoint point);
 	virtual	void				MouseMoved(BPoint point, uint32 state,
