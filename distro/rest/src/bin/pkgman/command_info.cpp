@@ -14,6 +14,11 @@
 #include <stdlib.h>
 
 #include <package/solver/SolverPackage.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <package/solver/SolverRepository.h>
+// SPDX-SnippetEnd
 
 #include "Command.h"
 #include "PackageManager.h"
@@ -43,13 +48,60 @@ static const char* const kLongUsage =
 	"    -s, --show field\n"
 	"        List a specific metadata field from the given <package>.\n"
 	"        The available fields are:\n"
-	"        * header: package name and description (this is the default)\n"
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	"        * header: name, description, versions, license and website\n"
+	"          of the package (this is the default)\n"
+	// SPDX-SnippetEnd
 	"        * provides: entities provided by the given package\n"
 	"        * requires: runtime dependencies of the given package\n"
 	"    -v, --versions\n"
 	"        Show version details for the provided/required entities.\n"
 	"        Otherwise only their names are printed.\n"
 	;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+print_list(const char* label, const BStringList& list)
+{
+	if (!list.IsEmpty())
+		printf("%s%s\n", label, list.Join(", ").String());
+}
+
+
+/*!	Prints what is known about \a package, and which versions of it are
+	installed and available.
+*/
+static void
+print_details(const BSolverPackage* package,
+	const BObjectList<BSolverPackage>& packages)
+{
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		const BSolverPackage* other = packages.ItemAt(i);
+		if (other->Name() != package->Name())
+			continue;
+
+		const BSolverRepository* repository = other->Repository();
+		printf("%s%s (%s)\n",
+			repository->IsInstalled() ? "Installed: " : "Available: ",
+			other->Version().ToString().String(),
+			repository->Name().String());
+	}
+
+	const BPackageInfo& info = package->Info();
+	if (!info.Vendor().IsEmpty())
+		printf("Vendor:    %s\n", info.Vendor().String());
+	if (!info.Packager().IsEmpty())
+		printf("Packager:  %s\n", info.Packager().String());
+	print_list("License:   ", info.LicenseList());
+	print_list("Copyright: ", info.CopyrightList());
+	print_list("Website:   ", info.URLList());
+}
+// SPDX-SnippetEnd
 
 
 DEFINE_COMMAND(InfoCommand, "info", kShortUsage, kLongUsage,
@@ -150,6 +202,11 @@ InfoCommand::Execute(int argc, const char* const* argv)
 		text.ReplaceFirst("%summary%", package->Info().Summary());
 		text.ReplaceFirst("%description%", package->Info().Description());
 		printf("%s\n", text.String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		print_details(package, packages);
+		// SPDX-SnippetEnd
 		return 0;
 	}
 
