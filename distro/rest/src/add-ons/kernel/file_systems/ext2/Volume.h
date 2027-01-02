@@ -97,6 +97,11 @@ public:
 								{ return (fSuperBlock.IncompatibleFeatures()
 									& EXT2_INCOMPATIBLE_FEATURE_META_GROUP)
 									!= 0; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				HasSuperBlockCopy(uint32 group) const;
+			// SPDX-SnippetEnd
 			bool				HasMetaGroupChecksumFeature() const
 								{ return (fSuperBlock.ReadOnlyFeatures()
 									& EXT4_READ_ONLY_FEATURE_METADATA_CSUM)
@@ -170,7 +175,11 @@ private:
 									ext2_super_block& superBlock);
 	static	uint32				_UnsupportedReadOnlyFeatures(
 									ext2_super_block& superBlock);
-			uint32				_GroupDescriptorBlock(uint32 blockIndex);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fsblock_t			_GroupDescriptorBlock(uint32 blockIndex);
+			// SPDX-SnippetEnd
 			uint16				_GroupCheckSum(ext2_block_group *group,
 									int32 index);
 			void				_SuperBlockChecksumSeed();

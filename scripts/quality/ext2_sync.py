@@ -99,6 +99,19 @@ CHECKSUM_CASES = [*GROUP_CASES, *(case for case in CASES if case[0] in (
     "a change after sync(), then unmount", "fsync(), then no unmount",
     "files cut during sync(), no unmount", "names of unfinished files",
     "the number of a removed file", "a name for the volume during a write"))]
+# The descriptors are spread over the volume, as mke2fs does for very large ones.
+# With blocks of 1 KB and groups of 1 MB, a volume of 128 MB has 8 blocks of them.
+META_GROUPS = ["-b", "1024", "-g", "1024", "-J", "size=1"]
+META_VOLUMES = {
+    "ext4, groups of descriptors": ["-O",
+        "^metadata_csum,meta_bg,^resize_inode", *META_GROUPS],
+    "ext4, groups of descriptors, all checksums": ["-O",
+        "meta_bg,^resize_inode,^orphan_file", *META_GROUPS],
+}
+META_CASES = [case for case in CASES if case[0] in (
+    "a change after sync(), then unmount", "fsync(), then no unmount",
+    "files cut during sync(), no unmount", "a full volume",
+    "names that come and go")]
 # only for SMALL_BLOCKS
 SMALL_CASES = [
     ("an error while the log is written", ["r5logfail /myfs/a /myfs/b"],
@@ -234,6 +247,8 @@ def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
     volumes.append(("ext4, checksums of groups", GROUP_CHECKSUMS, GROUP_CASES))
     volumes += [(kind, options, CHECKSUM_CASES)
         for kind, options in CHECKSUMS.items()]
+    volumes += [(kind, options, META_CASES)
+        for kind, options in META_VOLUMES.items()]
     for volume, (kind, options, cases) in enumerate(volumes):
         for number, case in enumerate(cases):
             label = f"ext2, sync: {kind}: {case[0]}"

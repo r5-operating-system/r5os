@@ -85,7 +85,6 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			bool		_HasSuperBlockCopy();
 			uint32		_NumDescriptorBlocks();
 			void		_GetMetadata(block_range* ranges);
 			void		_FindUninitRanges();
@@ -549,38 +548,6 @@ AllocationBlockGroup::_InitGroup(Transaction& transaction)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Whether the group starts with a copy of the super block, and of the group
-	descriptors.
-*/
-bool
-AllocationBlockGroup::_HasSuperBlockCopy()
-{
-	if (fBlockGroup == 0)
-		return true;
-
-	const ext2_super_block& superBlock = fVolume->SuperBlock();
-	if ((superBlock.CompatibleFeatures() & EXT2_FEATURE_SPARSESUPER2) != 0) {
-		return fBlockGroup == superBlock.BackupGroup(0)
-			|| fBlockGroup == superBlock.BackupGroup(1);
-	}
-	if ((superBlock.ReadOnlyFeatures()
-			& EXT2_READ_ONLY_FEATURE_SPARSE_SUPER) == 0) {
-		return true;
-	}
-
-	// Only group 1 and the powers of 3, 5 and 7 have one.
-	const uint32 kBases[] = { 3, 5, 7 };
-	for (int32 i = 0; i < 3; i++) {
-		uint32 rest = fBlockGroup;
-		while (rest % kBases[i] == 0)
-			rest /= kBases[i];
-		if (rest == 1)
-			return true;
-	}
-	return false;
-}
-
-
 /*!	The number of blocks with group descriptors at the start of the group, those
 	reserved for more of them included.
 */
@@ -598,10 +565,11 @@ AllocationBlockGroup::_NumDescriptorBlocks()
 			const uint32 index = fBlockGroup % perBlock;
 			return index <= 1 || index == perBlock - 1 ? 1 : 0;
 		}
-		return _HasSuperBlockCopy() ? superBlock.FirstMetaBlockGroup() : 0;
+		return fVolume->HasSuperBlockCopy(fBlockGroup)
+			? superBlock.FirstMetaBlockGroup() : 0;
 	}
 
-	if (!_HasSuperBlockCopy())
+	if (!fVolume->HasSuperBlockCopy(fBlockGroup))
 		return 0;
 	return (fVolume->NumGroups() + perBlock - 1) / perBlock
 		+ superBlock.ReservedGDTBlocks();
@@ -618,7 +586,8 @@ AllocationBlockGroup::GetMetadataBlocks(fsblock_t* starts, uint32* lengths)
 	const uint32 inodesPerBlock = fVolume->BlockSize() / fVolume->InodeSize();
 
 	starts[0] = fStart;
-	lengths[0] = (_HasSuperBlockCopy() ? 1 : 0) + _NumDescriptorBlocks();
+	lengths[0] = (fVolume->HasSuperBlockCopy(fBlockGroup) ? 1 : 0)
+		+ _NumDescriptorBlocks();
 	starts[1] = fBitmapBlock;
 	lengths[1] = 1;
 	starts[2] = fGroupDescriptor->InodeBitmap(has64bits);

@@ -563,8 +563,12 @@ Volume::_UnsupportedIncompatibleFeatures(ext2_super_block& superBlock)
 		| EXT2_INCOMPATIBLE_FEATURE_EXTENTS
 		| EXT2_INCOMPATIBLE_FEATURE_FLEX_GROUP
 		| EXT2_INCOMPATIBLE_FEATURE_64BIT
-		| EXT2_INCOMPATIBLE_FEATURE_CSUM_SEED;
-		/*| EXT2_INCOMPATIBLE_FEATURE_META_GROUP*/;
+		| EXT2_INCOMPATIBLE_FEATURE_CSUM_SEED
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		| EXT2_INCOMPATIBLE_FEATURE_META_GROUP;
+		// SPDX-SnippetEnd
 	uint32 unsupported = superBlock.IncompatibleFeatures()
 		& ~supportedIncompatible;
 
@@ -601,17 +605,57 @@ Volume::_UnsupportedReadOnlyFeatures(ext2_super_block& superBlock)
 }
 
 
-uint32
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the group starts with a copy of the super block, and of the group
+	descriptors.
+*/
+bool
+Volume::HasSuperBlockCopy(uint32 group) const
+{
+	if (group == 0)
+		return true;
+
+	if ((fSuperBlock.CompatibleFeatures() & EXT2_FEATURE_SPARSESUPER2) != 0) {
+		return group == fSuperBlock.BackupGroup(0)
+			|| group == fSuperBlock.BackupGroup(1);
+	}
+	if ((fSuperBlock.ReadOnlyFeatures()
+			& EXT2_READ_ONLY_FEATURE_SPARSE_SUPER) == 0) {
+		return true;
+	}
+
+	// Only group 1 and the powers of 3, 5 and 7 have one.
+	const uint32 kBases[] = { 3, 5, 7 };
+	for (int32 i = 0; i < 3; i++) {
+		uint32 rest = group;
+		while (rest % kBases[i] == 0)
+			rest /= kBases[i];
+		if (rest == 1)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	With the meta block group feature, a block with descriptors is at the start
+	of the first group it describes, after the copy of the super block if that
+	group has one.
+*/
+fsblock_t
 Volume::_GroupDescriptorBlock(uint32 blockIndex)
 {
-	if ((fSuperBlock.IncompatibleFeatures()
-			& EXT2_INCOMPATIBLE_FEATURE_META_GROUP) == 0
-		|| blockIndex < fSuperBlock.FirstMetaBlockGroup())
-		return fFirstDataBlock + blockIndex + 1;
+	if (!HasMetaGroupFeature()
+		|| blockIndex < fSuperBlock.FirstMetaBlockGroup()) {
+		return (fsblock_t)fFirstDataBlock + blockIndex + 1;
+	}
 
-	panic("meta block");
-	return 0;
+	const uint32 group = blockIndex * fGroupsPerBlock;
+	return fFirstDataBlock + (fsblock_t)group * fBlocksPerGroup
+		+ (HasSuperBlockCopy(group) ? 1 : 0);
 }
+// SPDX-SnippetEnd
 
 
 uint16
