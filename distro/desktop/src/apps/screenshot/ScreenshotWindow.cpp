@@ -619,6 +619,8 @@ ScreenshotWindow::_MakeShot()
 		}
 		BRect frame = screen.Frame();
 		if (frame.IsValid()) {
+			const BRect desktop = Utility::DesktopFrame();
+			frame.OffsetBy(-desktop.left, -desktop.top);
 			return fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder,
 				kShowSelectedArea, frame);
 		}
