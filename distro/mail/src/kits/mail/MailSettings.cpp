@@ -938,6 +938,12 @@ BMailAccountSettings::Save()
 	status_t status = _CreateAccountFilePath();
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a new account can have another ID now
+	settings.ReplaceInt32("id", fAccountID);
+	// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1025,6 +1031,16 @@ BMailAccountSettings::_CreateAccountFilePath()
 
 	if (fAccountFile.InitCheck() == B_OK)
 		return B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The ID is the time. Two accounts that were made in the same second got the
+	// same one, and the mail daemon then only knew the last of them.
+	BMailAccounts accounts;
+	while (accounts.AccountByID(fAccountID) != NULL)
+		fAccountID++;
+	// SPDX-SnippetEnd
 
 	BString fileName = fAccountName;
 	if (fileName == "")
