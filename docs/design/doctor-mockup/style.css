@@ -19,11 +19,6 @@ b.h{font-size:19px;line-height:26px}
 .btn.def{border-color:#5b6671}
 .btn.acc{background:#0084ff;border-color:#0070db;color:#fff;font-weight:700}
 .btn.off{color:#b4b6b9;border-color:#cfd2d5}
-.side{position:absolute;left:12px;top:11px;width:201px;height:545px;background:#fff;border:1px solid #c9ced4;overflow:hidden}
-.side .r{height:36px;display:flex;align-items:center;padding:0 14px 0 12px;gap:9px;font-weight:700}
-.side .r img{width:22px;height:22px}.side .r span{flex:1}.side .r small{font-weight:400;color:#6e7378}
-.side .s{height:36px;padding:9px 0 0 43px;background:#d7ecff;color:#3e454c}
-.side .sel{background:#0084ff;color:#fff;font-weight:700;margin:1px 5px;height:34px;padding:8px 0 0 38px;border-radius:3px;box-shadow:0 0 0 6px #d7ecff;position:relative}
 .row{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-bottom:1px solid #e6e9ec}
 .row img{width:32px;height:32px}.row div{flex:1;line-height:17px}.row .t{color:#6e7378;text-align:right;flex:none}
 .row.on{background:#0084ff;color:#fff}.row.on .g,.row.on .t{color:#e3f1ff}
