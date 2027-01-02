@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Screen - the lowest brightness is no longer a black screen (#3939)
+
+**Problem.** On some laptops, and with Intel's own driver, the lowest brightness turns the light of the screen off. You then cannot see how to turn it up again. This is Haiku ticket 20301.
+
+**What changed.** The lowest brightness is 1 percent.
+
+**Limits.** Not run on a laptop: QEMU has no screen light.
+
+**Tested.** Built for AMD64. Read in Intel's driver that level 0 turns the light off.
+
 ## 2027-01-02 - Kernel - all tracing options build again (#2712)
 
 **Problem.** Several of the kernel's tracing options, which developers switch on to find a fault, no longer compiled. This is Haiku ticket 17364. Ticket 18904 is about the same.
