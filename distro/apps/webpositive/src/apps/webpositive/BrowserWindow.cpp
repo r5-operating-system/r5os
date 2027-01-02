@@ -268,13 +268,65 @@ public:
 		return fURLInputSelectionEnd;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void SetRequestedURL(const BString& url)
+	{
+		fRequestedURL = url;
+	}
+
+	const BString& RequestedURL() const
+	{
+		return fRequestedURL;
+	}
+	// SPDX-SnippetEnd
+
 private:
 	BView*		fFocusedView;
 	BBitmap*	fPageIcon;
 	BString		fURLInputContents;
 	int32		fURLInputSelectionStart;
 	int32		fURLInputSelectionEnd;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BString		fRequestedURL;
+	// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Remembers what \a view loads, for when the page never arrives.
+static void
+set_requested_url(BWebView* view, const BString& url)
+{
+	PageUserData* userData = static_cast<PageUserData*>(view->GetUserData());
+	if (userData == NULL) {
+		userData = new(std::nothrow) PageUserData(NULL);
+		if (userData == NULL)
+			return;
+		view->SetUserData(userData);
+	}
+	userData->SetRequestedURL(url);
+}
+
+
+/*!	The address of the page in \a view, or the one it tried to load when it
+	has no page yet.
+*/
+static BString
+page_url(BWebView* view)
+{
+	BString url(view->MainFrameURL());
+	PageUserData* userData = static_cast<PageUserData*>(view->GetUserData());
+	if (url.Length() == 0 && userData != NULL)
+		url = userData->RequestedURL();
+	return url;
+}
+// SPDX-SnippetEnd
 
 
 class CloseButton : public BButton {
@@ -1340,7 +1392,11 @@ BrowserWindow::Archive(BMessage* archive, bool deep) const
 		}
 
 		if (status == B_OK)
-			status = archive->AddString("tab", view->MainFrameURL());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = archive->AddString("tab", page_url(view));
+			// SPDX-SnippetEnd
 	}
 
 	return status;
@@ -1469,7 +1525,11 @@ BrowserWindow::SetCurrentWebView(BWebView* webView)
 			if (userData->URLInputContents().Length())
 				fURLInputGroup->SetText(userData->URLInputContents());
 			else
-				fURLInputGroup->SetText(webView->MainFrameURL());
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				fURLInputGroup->SetText(page_url(webView));
+				// SPDX-SnippetEnd
 			if (userData->URLInputSelectionStart() >= 0) {
 				fURLInputGroup->TextView()->Select(
 					userData->URLInputSelectionStart(),
@@ -1477,7 +1537,11 @@ BrowserWindow::SetCurrentWebView(BWebView* webView)
 			}
 		} else {
 			fURLInputGroup->SetPageIcon(NULL);
-			fURLInputGroup->SetText(webView->MainFrameURL());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fURLInputGroup->SetText(page_url(webView));
+			// SPDX-SnippetEnd
 		}
 
 		fURLInputGroup->LockURLInput(state);
@@ -1635,12 +1699,23 @@ BrowserWindow::LoadNegotiating(const BString& url, BWebView* view)
 		if (userData != NULL && userData->URLInputContents().Length() == 0)
 			userData->SetURLInputContents(url);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		set_requested_url(view, url);
+		// SPDX-SnippetEnd
+
 		BString status(B_TRANSLATE("Requesting %url"));
 		status.ReplaceFirst("%url", url);
 		view->WebPage()->SetStatusMessage(status);
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	set_requested_url(view, url);
+	// SPDX-SnippetEnd
 	fURLInputGroup->SetText(url.String());
 
 	BString status(B_TRANSLATE("Requesting %url"));
@@ -1760,6 +1835,18 @@ BrowserWindow::MainDocumentError(const BString& failingURL,
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The tab keeps the address, so that it can be tried again, also after
+	// WebPositive was closed.
+	if (BString(view->MainFrameURL()).Length() == 0) {
+		set_requested_url(view, failingURL);
+		fTabManager->SetTabLabel(fTabManager->TabForView(view), failingURL);
+		fURLInputGroup->SetText(failingURL);
+	}
+	// SPDX-SnippetEnd
+
 	BWebWindow::MainDocumentError(failingURL, localizedDescription, view);
 
 	// TODO: Remove the failing URL from the BrowsingHistory!
@@ -1779,7 +1866,7 @@ BrowserWindow::TitleChanged(const BString& title, BWebView* view)
 	// A page without a title has its address on the tab (#6417)
 	BString label(title);
 	if (label.Length() == 0)
-		label = view->MainFrameURL();
+		label = page_url(view);
 	if (label.Length() == 0)
 		label = B_TRANSLATE("New tab");
 	fTabManager->SetTabLabel(tabIndex, label);
@@ -1996,7 +2083,11 @@ BrowserWindow::_UpdateTitle(const BString& title)
 	else {
 		BWebView* webView = CurrentWebView();
 		if (webView != NULL) {
-			BString url = webView->MainFrameURL();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BString url = page_url(webView);
+			// SPDX-SnippetEnd
 			int32 leafPos = url.FindLast('/');
 			url.Remove(0, leafPos + 1);
 			windowTitle = url;
