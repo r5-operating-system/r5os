@@ -615,6 +615,12 @@ PluginManager::CreateStreamer(Streamer** streamer, BUrl url, BDataIO** source)
 		return ret;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t error = B_MEDIA_NO_HANDLER;
+	// SPDX-SnippetEnd
+
 	// try each reader by calling it's Sniff function...
 	for (int32 i = 0; i < count; i++) {
 		entry_ref ref = refs[i];
@@ -642,18 +648,31 @@ PluginManager::CreateStreamer(Streamer** streamer, BUrl url, BDataIO** source)
 		plugin->fRefCount++;
 
 		BDataIO* streamSource = NULL;
-		if ((*streamer)->Sniff(url, &streamSource) == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ret = (*streamer)->Sniff(url, &streamSource);
+		if (ret == B_OK) {
 			TRACE("PluginManager::CreateStreamer: Sniff success\n");
 			*source = streamSource;
 			return B_OK;
 		}
+
+		// This one knows the address, and why there is nothing to play.
+		if (ret != B_ERROR && ret != B_UNSUPPORTED)
+			error = ret;
+		// SPDX-SnippetEnd
 
 		DestroyStreamer(*streamer);
 		*streamer = NULL;
 	}
 
 	TRACE("PluginManager::CreateStreamer leave\n");
-	return B_MEDIA_NO_HANDLER;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return error;
+	// SPDX-SnippetEnd
 }
 
 

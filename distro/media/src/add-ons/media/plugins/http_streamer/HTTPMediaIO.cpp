@@ -31,11 +31,21 @@ public:
 		{
 			fInputAdapter = fAdapterIO->BuildInputAdapter();
 			fInitSem = create_sem(0, "http_streamer init sem");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fInitDone = false;
+			fHasData = false;
+			// SPDX-SnippetEnd
 		}
 
 		virtual ~FileListener()
 		{
-			_ReleaseInit();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			delete_sem(fInitSem);
+			// SPDX-SnippetEnd
 		}
 
 		bool ConnectionSuccessful() const
@@ -77,6 +87,11 @@ public:
 
 		ssize_t Write(const void* data, size_t size)
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fHasData = true;
+			// SPDX-SnippetEnd
 			_ReleaseInit();
 
 			return fInputAdapter->Write(data, size);
@@ -92,14 +107,28 @@ public:
 			return fRunning;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool HasData() const
+		{
+			return fHasData;
+		}
+		// SPDX-SnippetEnd
+
 private:
 		void _ReleaseInit()
 		{
-			if (fInitSem != -1) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The semaphore stays: a fast answer can be here before Open()
+			// starts to wait for it.
+			if (!fInitDone) {
+				fInitDone = true;
 				release_sem(fInitSem);
-				delete_sem(fInitSem);
-				fInitSem = -1;
 			}
+			// SPDX-SnippetEnd
 		}
 
 		BUrlRequest*	fRequest;
@@ -107,7 +136,41 @@ private:
 		BInputAdapter*	fInputAdapter;
 		sem_id			fInitSem;
 		bool			fRunning;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool			fInitDone;
+		bool			fHasData;
+		// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Why a request that has ended brought no data. */
+static status_t
+request_error(const BUrlRequest* request)
+{
+	const BHttpRequest* httpRequest
+		= dynamic_cast<const BHttpRequest*>(request);
+	if (httpRequest != NULL) {
+		const BHttpResult& result
+			= static_cast<const BHttpResult&>(httpRequest->Result());
+		const int32 code = result.StatusCode();
+		if (code == B_HTTP_STATUS_NOT_FOUND || code == B_HTTP_STATUS_GONE)
+			return B_ENTRY_NOT_FOUND;
+		if (code == B_HTTP_STATUS_UNAUTHORIZED
+			|| code == B_HTTP_STATUS_FORBIDDEN) {
+			return B_PERMISSION_DENIED;
+		}
+		if (code >= B_HTTP_STATUS__CLIENT_ERROR_BASE)
+			return B_RESOURCE_UNAVAILABLE;
+	}
+
+	return request->Status();
+}
+// SPDX-SnippetEnd
 
 
 HTTPMediaIO::HTTPMediaIO(BUrl url)
@@ -134,6 +197,11 @@ HTTPMediaIO::~HTTPMediaIO()
 
 		delete fReq;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete fListener;
+	// SPDX-SnippetEnd
 }
 
 
@@ -183,6 +251,16 @@ HTTPMediaIO::Open()
 	status_t ret = fListener->LockOnInit(HTTP_TIMEOUT);
 	if (ret != B_OK)
 		return ret;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fListener->HasData()) {
+		ret = request_error(fReq);
+		if (ret != B_OK)
+			return ret;
+	}
+	// SPDX-SnippetEnd
 
 	return BAdapterIO::Open();
 }

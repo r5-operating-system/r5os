@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MediaPlayer - says why a web address does not open (#3321)
+
+**Problem.** A web address that does not exist gave a message about a missing decoder. An address that leads to something other than media left the connection open. This is Haiku ticket 18911.
+
+**What changed.** The Media Kit passes on the real error, such as "No such file or directory" for a page that is not there, and MediaPlayer shows it. An address that holds no media is closed again.
+
+**Tested.** Built and run in QEMU (AMD64). An address that does not exist gives "No such file or directory". A text file of 1 MB gives the message that there is no decoder for it, and MediaPlayer stays usable. A video of ten minutes plays from a web address in the same session.
+
 ## 2027-01-02 - Kernel - start messages on the screen no longer wait for a key (#377)
 
 **Problem.** With "Enable on screen debug output" on, the start stopped after every page until somebody pressed a key. A USB keyboard does not work that early, so a computer without another keyboard never got past the first page. This is Haiku ticket 5087.

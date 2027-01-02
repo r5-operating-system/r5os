@@ -53,6 +53,9 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			int32				_CountPictures() const;
+
+			status_t			fInitStatus;
+									// why there is no media file
 // SPDX-SnippetEnd
 
 			vector<BMediaFile*>	fMediaFiles;
