@@ -1844,7 +1844,7 @@ BrowserWindow::MainDocumentError(const BString& failingURL,
 	// Without a network, all tabs fail at once. One message is enough: the
 	// other tabs stay where they are and keep their address.
 	static BMessenger sErrorAlert;
-	if (sErrorAlert.IsValid()) {
+	if (failingURL.IStartsWith("http") && sErrorAlert.IsValid()) {
 		if (BString(view->MainFrameURL()).Length() == 0) {
 			set_requested_url(view, failingURL);
 			int32 tab = fTabManager->TabForView(view);
