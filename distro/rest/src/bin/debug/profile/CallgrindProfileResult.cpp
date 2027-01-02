@@ -6,6 +6,11 @@
 
 #include "CallgrindProfileResult.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <cxxabi.h>
+// SPDX-SnippetEnd
 #include <errno.h>
 #include <sys/stat.h>
 
@@ -324,10 +329,18 @@ CallgrindProfileResult::_PrintFunction(FILE* out,
 	if (function.outputIndex == 0) {
 		// need to print the function name
 		function.outputIndex = fNextFunctionOutputIndex++;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// like in BasicProfileResult
+		const char* name = image->GetImage()->Symbols()[functionIndex]->Name();
+		int status;
+		char* readableName = abi::__cxa_demangle(name, NULL, NULL, &status);
 		fprintf(out,
 			"%sfn=(%" B_PRId32 ") %s\n", called ? "c" : "",
-			function.outputIndex,
-			image->GetImage()->Symbols()[functionIndex]->Name());
+			function.outputIndex, readableName != NULL ? readableName : name);
+		free(readableName);
+		// SPDX-SnippetEnd
 	} else {
 		// function is already known
 		fprintf(out,
