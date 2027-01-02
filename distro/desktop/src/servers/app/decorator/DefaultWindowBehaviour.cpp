@@ -883,6 +883,17 @@ DefaultWindowBehaviour::MouseDown(BMessage* message, BPoint where,
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After a resize no state is active until the mouse moves. A second resize
+	// from the same place needs the one that knows which border is near.
+	if (!fState.IsSet() && _IsWindowModifier(fLastModifiers)
+		&& (buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
+		_NextState(new (std::nothrow) ManageWindowState(*this, where));
+	}
+	// SPDX-SnippetEnd
+
 	// if a state is active, let it do the job
 	if (fState.IsSet()) {
 		bool unhandled = false;
