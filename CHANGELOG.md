@@ -13,6 +13,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
+
+**Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.
+
+**What changed.** The regular image has HaikuPorts' package `timgmsoundfont` (TimGM6mb, 5.3 MB). The synthesizer looks for that file by itself.
+
+**Licence.** The package says "Public Domain", but Debian and MuseScore give GPL version 2 for the same sounds. R5 follows GPL-2.0-only, in License info, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`. The owner approved it with that licence.
+
+**Limits.** The minimum image does not have it.
+
+**Tested.** In QEMU, in the full image, with a recording of the sound card: opening a MIDI file played its notes, and the recorded pitches are those of the file. Not tested on a real computer.
+
 ## 2027-01-02 - R5Book - Alt+SysRq+D opens the kernel debugger (#2904)
 
 **Problem.** The keys Alt+SysRq+D stop the system and open the kernel debugger, which is how you look at a computer that hangs. That was written down nowhere.
