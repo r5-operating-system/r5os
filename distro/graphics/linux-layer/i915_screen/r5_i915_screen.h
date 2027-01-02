@@ -272,8 +272,24 @@ outb(u8 value, u16 port)
 #define VGA_SEQ_D		0x3c5
 #define VGA_SR01_SCREEN_OFF	0x20
 
-/* The sound driver finds the card by itself, and Haiku has no order between two
- * drivers. */
+/* #pragma mark - sound (r5_i915_sound.c) */
+
+/*	Only i915's part for sound is used. The others, for protected films, have nobody
+	to talk to, and i915 goes on without them. */
+struct device;
+struct component_ops;
+int r5_i915_sound_add(struct device* device, const struct component_ops* part);
+void r5_i915_sound_remove(struct device* device, const struct component_ops* part);
+#undef component_add_typed
+#define component_add_typed(device, operations, type) \
+	((type) == I915_COMPONENT_AUDIO ? r5_i915_sound_add(device, operations) : -ENODEV)
+#undef component_del
+#define component_del(device, operations)	r5_i915_sound_remove(device, operations)
+
+/*	IntelScreen.cpp tells the sound driver when the card sleeps, and Haiku has no order
+	between two drivers. What this gives is only compared with NULL. */
+#undef device_link_add
+#define device_link_add(user, supplier, flags)	((void)(user), (void*)(supplier))
 #define device_link_remove(user, supplier)	((void)(user), (void)(supplier))
 
 

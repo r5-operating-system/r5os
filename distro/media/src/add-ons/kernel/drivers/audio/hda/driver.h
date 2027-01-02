@@ -35,6 +35,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "r5_hda_commands.h"
+#include "r5_hda_display.h"
+#include "r5_hda_screens.h"
 #include "r5_hda_settings.h"
 // SPDX-SnippetEnd
 
@@ -144,6 +146,15 @@ struct hda_controller {
 		// the first buffer after a wake gets a line in the syslog
 	uint32			silences;
 		// lines about commands without an answer since the last reset
+	// under open_lock:
+	int32			users;
+		// open devices: the speakers' one and the screens
+	bool			sleeping;
+		// it may not be set up now
+	bool			codec_off;
+		// the speakers' device was closed while a screen was open
+	uint32			used_descriptors;
+		// by screens; counted from the first one for playing
 // SPDX-SnippetEnd
 
 	uint8 Read8(uint32 reg)
@@ -245,6 +256,7 @@ struct hda_stream {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	uint16		format;				/* as the hardware wants it */
+	sem_id		ready_sem;			/* of a screen; 0: the controller's */
 	// SPDX-SnippetEnd
 
 	int32		incorrect_position_count;
@@ -346,7 +358,35 @@ struct hda_audio_group {
 	hda_association		associations[MAX_ASSOCIATIONS];
 
 	hda_multi*		multi;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const hda_screen_offer*	offer;
+		// of a screen, which has no widgets; otherwise NULL
+	// SPDX-SnippetEnd
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The parts of a codec that sends to screens (r5_hda_display.cpp). It has no
+	audio groups.
+*/
+struct hda_screens_codec {
+	uint32			group_node;
+	bool			known;
+		// the rest was read
+	bool			found_vendor_node;
+	uint32			vendor_node;
+	uint32			pin_count;
+	hda_screen_pin	pins[kMaxScreenPins];
+	uint32			converter_count;
+	uint32			converters[kMaxScreenConverters];
+	uint32			formats[kMaxScreenConverters];
+	uint32			rates[kMaxScreenConverters];
+	uint32			used_converters;
+};
+// SPDX-SnippetEnd
 
 /*!	This structure describes a single codec module in the
 	HDA compliant device. This is a discrete component, which
@@ -383,6 +423,8 @@ struct hda_codec {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	hda_settings	settings;
+	hda_screens_codec*	screens;
+		// NULL: it plays through audio_groups
 	// SPDX-SnippetEnd
 
 	struct hda_controller* controller;
@@ -439,6 +481,10 @@ void hda_codec_delete(hda_codec* codec);
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void hda_codec_check_jacks(hda_codec* codec);
+//! For a codec that sends to screens, when no graphics card tells about them.
+status_t hda_codec_use_as_output(hda_codec* codec);
+status_t hda_get_stream_support(hda_codec* codec, uint32 nodeID,
+	uint32* formats, uint32* rates);
 // SPDX-SnippetEnd
 
 /* hda_multi_audio.c */
@@ -447,6 +493,8 @@ void get_settings_from_file();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t multi_audio_group_control(hda_audio_group* audioGroup, uint32 op,
+	void* arg, size_t length);
 status_t hda_group_suspend(hda_audio_group* audioGroup);
 void hda_group_resume(hda_audio_group* audioGroup);
 // SPDX-SnippetEnd
@@ -458,6 +506,14 @@ void hda_hw_uninit(hda_controller* controller);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// For each open device; the caller holds open_lock. The first sets the
+// controller up, the last stops it.
+status_t hda_hw_use(hda_controller* controller);
+void hda_hw_unuse(hda_controller* controller);
+// The device for the speakers, in between.
+status_t hda_hw_open_output(hda_controller* controller);
+void hda_hw_close_output(hda_controller* controller);
+void hda_hw_free_output(hda_controller* controller);
 status_t hda_hw_sleep_hook(void* cookie, bool resume);
 // SPDX-SnippetEnd
 status_t hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses,
@@ -472,5 +528,12 @@ status_t hda_stream_setup_buffers(hda_audio_group* audioGroup,
 	hda_stream* stream, const char* desc);
 status_t hda_stream_start(hda_controller* controller, hda_stream* stream);
 status_t hda_stream_stop(hda_controller* controller, hda_stream* stream);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void hda_stream_free_buffers(hda_stream* stream);
+//! Resets the stream and tells the controller about its buffers.
+status_t hda_stream_prepare(hda_stream* stream);
+// SPDX-SnippetEnd
 
 #endif	/* _HDA_H_ */

@@ -70,6 +70,31 @@ int r5_i915_resume(struct r5_core_card* card);
 /* its screens, for r5_drm_screen.h */
 struct drm_device* r5_i915_screen_device(struct r5_core_card* card);
 
+/*	Sound over HDMI and DisplayPort (r5_i915_sound.c). The outputs are numbered from 0;
+	0 of them: i915 has no part for sound on this card. Nothing else below may be called
+	then, and none of it while the card sleeps, except r5_i915_sound_get(). */
+int r5_i915_sound_outputs(void);
+
+struct r5_i915_sound {
+	int			connected;		/* a screen is plugged in */
+	int			on;				/* it has a picture, and takes sound */
+	uint32_t	changes;		/* how often "on" was set or cleared */
+	uint32_t	bytes;			/* of "eld"; 0 when it is not on */
+	uint8_t		eld[128];
+};
+void r5_i915_sound_get(unsigned int output, struct r5_i915_sound* _sound);
+/*	Called when an output changed. i915 can hold its locks then, so it must not wait.
+	After NULL nobody is in it. */
+void r5_i915_sound_tell(void (*hook)(void* cookie), void* cookie);
+/*	Calls that hook: a screen was plugged in or out. */
+void r5_i915_sound_look(void);
+/*	The card's sound part stays on between 1 and 0; counted. */
+void r5_i915_sound_power(int on);
+/*	While it is on, the codec in the card reports itself to the sound controller. */
+void r5_i915_sound_wake_codec(int on);
+/*	The samples per second that come next; R5_CORE_*. */
+int r5_i915_sound_set_rate(unsigned int output, unsigned int rate);
+
 #ifdef R5_SCREEN_TEST
 struct r5_drm_screen;
 struct r5_screen_test;

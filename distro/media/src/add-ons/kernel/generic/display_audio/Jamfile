@@ -1,0 +1,10 @@
+SubDir HAIKU_TOP src add-ons kernel generic display_audio ;
+
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+UsePrivateKernelHeaders ;
+
+KernelAddon display_audio :
+	display_audio.cpp
+;

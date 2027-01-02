@@ -135,6 +135,14 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/hda/device.cpp",
     "src/add-ons/kernel/drivers/audio/hda/r5_hda_settings.h",
     "src/add-ons/kernel/drivers/audio/hda/r5_hda_commands.h",
+    "src/add-ons/kernel/drivers/audio/hda/Jamfile",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_display.cpp",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_display.h",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_eld.h",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_screens.h",
+    "headers/os/drivers/DisplayAudio.h",
+    "src/add-ons/kernel/generic/display_audio/Jamfile",
+    "src/add-ons/kernel/generic/display_audio/display_audio.cpp",
     "headers/os/drivers/AudioAmp.h",
     "src/add-ons/kernel/generic/audio_amp/Jamfile",
     "src/add-ons/kernel/generic/audio_amp/audio_amp.cpp",
@@ -321,8 +329,9 @@ def insert_after(path: pathlib.Path, anchor: str, line: str, tag: str) -> None:
 
 
 def hook_audio_amp(haiku: pathlib.Path) -> None:
-    """Build the speaker amplifier module and the CS35L41 driver (MIT,
-    R5-only; docs/AUDIO-AMP.md). The package lines are in the native
+    """Build the speaker amplifier module, the CS35L41 driver (MIT, R5-only;
+    docs/AUDIO-AMP.md) and the module between a graphics card and HD Audio
+    (docs/HDMI-AUDIO.md). The package lines are in the native
     distro/desktop/build/jam/packages/Haiku."""
     generic = haiku / "src/add-ons/kernel/generic/Jamfile"
     audio = haiku / "src/add-ons/kernel/drivers/audio/Jamfile"
@@ -331,14 +340,20 @@ def hook_audio_amp(haiku: pathlib.Path) -> None:
         "SubInclude HAIKU_TOP src add-ons kernel generic dpc ;\n",
         "SubInclude HAIKU_TOP src add-ons kernel generic audio_amp ;\n",
         "audio_amp jam")
+    insert_after(generic,
+        "SubInclude HAIKU_TOP src add-ons kernel generic audio_amp ;\n",
+        "SubInclude HAIKU_TOP src add-ons kernel generic display_audio ;\n",
+        "display_audio jam")
     insert_after(audio,
         "SubInclude HAIKU_TOP src add-ons kernel drivers audio hda ;\n",
         "SubInclude HAIKU_TOP src add-ons kernel drivers audio cs35l41 ;\n",
         "cs35l41 jam")
     for path, line in (
         (generic, "generic audio_amp ;"),
+        (generic, "generic display_audio ;"),
         (audio, "audio cs35l41 ;"),
         (package, "\taudio_amp\n"),
+        (package, "\tdisplay_audio\n"),
         (package, "\tcs35l41@x86_64\n"),
     ):
         if path.read_text(encoding="utf-8").count(line) != 1:

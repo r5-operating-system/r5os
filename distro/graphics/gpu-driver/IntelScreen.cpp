@@ -17,12 +17,14 @@
 #include <intel_maker_screen.h>
 
 #include "Driver.h"
+#include "IntelSound.h"
 #include "r5_i915.h"
 #include "Screen.h"
 #include "r5_screen_calls.h"
 
 
 static r5_i915_host sHost;
+static gpu_driver_card sCard;
 
 
 static status_t
@@ -64,6 +66,7 @@ intel_take(gpu_driver_card* _card)
 		_card->bus = info.bus;
 		_card->slot = info.device;
 		_card->function = info.function;
+		sCard = *_card;
 	}
 	put_module(B_PCI_MODULE_NAME);
 	return status;
@@ -88,6 +91,8 @@ intel_start(bool video, bool screen, r5_core_card** _core)
 		return R5_CORE_NO_MEMORY;
 	sHost.video = video ? 1 : 0;
 	int answer = r5_i915_start(&sHost, _core);
+	if (answer == R5_CORE_OK)
+		intel_sound_start(sCard);
 	if (answer != R5_CORE_NOT_SUPPORTED)
 		return answer;
 	// It has not touched the card, so intel_extreme can have it, now and in the next
@@ -99,6 +104,22 @@ intel_start(bool video, bool screen, r5_core_card** _core)
 	}
 	delete_sem(begun);
 	return R5_CORE_FAILED;
+}
+
+
+static void
+intel_stop(r5_core_card* core)
+{
+	intel_sound_stop();
+	r5_i915_stop(core);
+}
+
+
+static void
+intel_rest(r5_core_card* core)
+{
+	intel_sound_sleep();
+	r5_i915_rest(core);
 }
 
 
@@ -114,7 +135,20 @@ intel_draws(r5_core_card* core)
 static int
 intel_sleep(r5_core_card* core, bool idle)
 {
-	return r5_i915_suspend(core, idle ? 0 : 1);
+	intel_sound_sleep();
+	int answer = r5_i915_suspend(core, idle ? 0 : 1);
+	if (answer != R5_CORE_OK)
+		intel_sound_wake();
+	return answer;
+}
+
+
+static int
+intel_wake(r5_core_card* core)
+{
+	int answer = r5_i915_resume(core);
+	intel_sound_wake();
+	return answer;
 }
 
 
@@ -130,14 +164,14 @@ const gpu_driver_maker kMaker = {
 	intel_take,
 	intel_give_back,
 	intel_start,
-	r5_i915_stop,
-	r5_i915_rest,
+	intel_stop,
+	intel_rest,
 	&kScreen,
 	R5_SCREEN_NODE_INTEL,
 	r5_i915_screen_device,
 	intel_draws,
 	intel_sleep,
-	r5_i915_resume,
+	intel_wake,
 	NULL,
 	"intel_extreme",
 #ifdef R5_SCREEN_TEST

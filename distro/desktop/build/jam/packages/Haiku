@@ -96,6 +96,7 @@ AddFilesToPackage add-ons kernel file_systems
 AddFilesToPackage add-ons kernel generic :
 	ata_adapter
 	audio_amp
+	display_audio
 	bios@x86,x86_64
 	dma
 	dpc

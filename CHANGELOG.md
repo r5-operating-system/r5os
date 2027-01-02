@@ -13,6 +13,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Sound - a screen on HDMI or DisplayPort can play sound, on Intel (#4665, #6461)
+
+**Problem.** A screen with speakers stayed silent. Intel's own graphics driver offers its part for sound, but nothing in R5 asked for it, and R5's HD Audio driver did not do the steps that HDMI needs.
+
+**What changed.**
+
+- Each screen that takes sound is an output of its own in Media, with the screen's name, while it is plugged in. "HD Audio" stays the default. Both can play at the same time.
+- A small kernel module, `generic/display_audio`, connects a graphics driver and the HD Audio driver. It knows no maker, so AMD's driver can use it later. `i915` uses it now.
+- The HD Audio driver sends Intel's codec what it needs at each start: format, channel order, infoframe and stream, in the order of Intel's manual. A cable that comes out while it plays stops the sound and frees the program that waits.
+- Two streams that started at the same moment could turn off each other's interrupt. A codec that was found before the setup failed stayed in memory. Both are fixed.
+- The syslog says what the codec showed and which pin, converter and stream a screen got (`docs/HDMI-AUDIO.md`).
+
+**Limits.** Stereo, at 44.1 or 48 kHz. No sound yet for a screen on a dock or a DisplayPort hub (#6796), and none on AMD. An update of the HD Audio driver counts from the next start.
+
+**Tested.** On a PC, without hardware: `scripts/test-hda-screens.sh` (what a screen says about its sound, channel order, infoframe, screens that come and go while they play, and the module with several threads) and `CORE=i915_screen scripts/test-linux-i915.sh` with a made-up card. The drivers compile and link for R5. Nobody has heard it on a real screen yet, and no image was started with it.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.

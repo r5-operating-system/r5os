@@ -364,7 +364,13 @@ stream_handle_interrupt(hda_controller* controller, hda_stream* stream,
 	}
 	// SPDX-SnippetEnd
 
-	release_sem_etc(controller->buffer_ready_sem, 1, B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	release_sem_etc(stream->ready_sem != 0
+		? stream->ready_sem : controller->buffer_ready_sem, 1,
+		B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
 
 	return true;
 }
@@ -882,6 +888,29 @@ init_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 //	#pragma mark - public stream functions
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! The stream is stopped. (Was twice in Haiku.)
+void
+hda_stream_free_buffers(hda_stream* stream)
+{
+	if (stream->buffer_area >= 0) {
+		hda_dma_delete_area(stream->controller, stream->buffer_area,
+			stream->physical_buffers[0]);
+		stream->buffer_area = B_ERROR;
+	}
+
+	if (stream->buffer_descriptors_area >= 0) {
+		hda_dma_delete_area(stream->controller,
+			stream->buffer_descriptors_area,
+			stream->physical_buffer_descriptors);
+		stream->buffer_descriptors_area = B_ERROR;
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 hda_stream_delete(hda_stream* stream)
 {
@@ -905,16 +934,7 @@ hda_stream_delete(hda_stream* stream)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The stream was stopped and the controller reset (hda_hw_uninit()).
-	if (stream->buffer_area >= 0) {
-		hda_dma_delete_area(stream->controller, stream->buffer_area,
-			stream->physical_buffers[0]);
-	}
-
-	if (stream->buffer_descriptors_area >= 0) {
-		hda_dma_delete_area(stream->controller,
-			stream->buffer_descriptors_area,
-			stream->physical_buffer_descriptors);
-	}
+	hda_stream_free_buffers(stream);
 	// SPDX-SnippetEnd
 
 	free(stream);
@@ -999,6 +1019,23 @@ hda_stream_new(hda_audio_group* audioGroup, int type)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The register is for all streams, and two of them can start at the same time.
+	(Was without a lock in Haiku, which has one device for each controller.)
+*/
+static void
+route_interrupt(hda_controller* controller, hda_stream* stream, bool on)
+{
+	InterruptsSpinLocker locker(controller->interrupt_lock);
+	const uint32 bit = 1u << (stream->offset / HDAC_STREAM_SIZE);
+	const uint32 control = controller->Read32(HDAC_INTR_CONTROL);
+	controller->Write32(HDAC_INTR_CONTROL, on ? control | bit : control & ~bit);
+}
+// SPDX-SnippetEnd
+
+
 /*!	Starts a stream's DMA engine, and enables generating and receiving
 	interrupts for this stream.
 */
@@ -1020,8 +1057,11 @@ hda_stream_start(hda_controller* controller, hda_stream* stream)
 		| STATUS_FIFO_ERROR | STATUS_DESCRIPTOR_ERROR);
 	// SPDX-SnippetEnd
 
-	controller->Write32(HDAC_INTR_CONTROL, controller->Read32(HDAC_INTR_CONTROL)
-		| (1 << (stream->offset / HDAC_STREAM_SIZE)));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	route_interrupt(controller, stream, true);
+	// SPDX-SnippetEnd
 	stream->Write8(HDAC_STREAM_CONTROL0, stream->Read8(HDAC_STREAM_CONTROL0)
 		| CONTROL0_BUFFER_COMPLETED_INTR | CONTROL0_FIFO_ERROR_INTR
 		| CONTROL0_DESCRIPTOR_ERROR_INTR | CONTROL0_RUN);
@@ -1046,8 +1086,11 @@ hda_stream_stop(hda_controller* controller, hda_stream* stream)
 	stream->Write8(HDAC_STREAM_CONTROL0, stream->Read8(HDAC_STREAM_CONTROL0)
 		& ~(CONTROL0_BUFFER_COMPLETED_INTR | CONTROL0_FIFO_ERROR_INTR
 			| CONTROL0_DESCRIPTOR_ERROR_INTR | CONTROL0_RUN));
-	controller->Write32(HDAC_INTR_CONTROL, controller->Read32(HDAC_INTR_CONTROL)
-		& ~(1 << (stream->offset / HDAC_STREAM_SIZE)));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	route_interrupt(controller, stream, false);
+	// SPDX-SnippetEnd
 
 	if (!wait_for_bits<8>(stream, HDAC_STREAM_CONTROL0, CONTROL0_RUN, false)) {
 		dprintf("hda: unable to stop stream\n");
@@ -1113,6 +1156,16 @@ program_stream(hda_stream* stream)
 		stream->controller->Read32(HDAC_DMA_POSITION_BASE_LOWER)
 		| DMA_POSITION_ENABLED);
 }
+
+
+status_t
+hda_stream_prepare(hda_stream* stream)
+{
+	status_t status = hda_stream_reset(stream);
+	if (status == B_OK)
+		program_stream(stream);
+	return status;
+}
 // SPDX-SnippetEnd
 
 
@@ -1120,25 +1173,20 @@ status_t
 hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	const char* desc)
 {
-	hda_stream_reset(stream);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The one of a screen has a place in the controller only while it plays.
+	if (audioGroup->offer == NULL)
+		hda_stream_reset(stream);
+	// SPDX-SnippetEnd
 
 	// Clear previously allocated memory
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The reset above stopped the stream: its addresses can go.
-	if (stream->buffer_area >= 0) {
-		hda_dma_delete_area(stream->controller, stream->buffer_area,
-			stream->physical_buffers[0]);
-		stream->buffer_area = B_ERROR;
-	}
-
-	if (stream->buffer_descriptors_area >= 0) {
-		hda_dma_delete_area(stream->controller,
-			stream->buffer_descriptors_area,
-			stream->physical_buffer_descriptors);
-		stream->buffer_descriptors_area = B_ERROR;
-	}
+	hda_stream_free_buffers(stream);
 	// SPDX-SnippetEnd
 
 	// Find out stream format and sample rate
@@ -1296,6 +1344,8 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	stream->format = format;
+	if (audioGroup->offer != NULL)
+		return B_OK;
 	program_stream(stream);
 	// SPDX-SnippetEnd
 
@@ -1455,7 +1505,8 @@ hda_send_verbs(hda_codec* codec, corb_t* verbs, uint32* responses, uint32 count)
 {
 	hda_controller* controller = codec->controller;
 	MutexLocker locker(controller->verb_lock);
-	for (uint32 i = 0; i < count; i++)
+	// (one for screens gets everything again at each start)
+	for (uint32 i = 0; i < count && codec->screens == NULL; i++)
 		codec->settings.Note(verbs[i]);
 
 	// (what was set is sent at the wake)
@@ -1565,6 +1616,57 @@ enable_controller(hda_controller* controller, uint32 quirks)
 	uint16 codecs = controller->Read16(HDAC_STATE_STATUS);
 	controller->Write16(HDAC_STATE_STATUS, codecs);
 	return codecs;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+delete_codecs(hda_controller* controller)
+{
+	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
+		if (controller->codecs[index] != NULL) {
+			hda_codec_delete(controller->codecs[index]);
+			controller->codecs[index] = NULL;
+		}
+	}
+	controller->active_codec = NULL;
+}
+
+
+static bool
+has_screens_codec(hda_controller* controller)
+{
+	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
+		if (controller->codecs[index] != NULL
+			&& controller->codecs[index]->screens != NULL) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	The codec of a graphics card that says nothing about its screens, on a
+	controller without another codec, is used for what it is worth: one output
+	for all of them.
+*/
+static void
+use_screens_codec(hda_controller* controller)
+{
+	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
+		if (controller->codecs[index] != NULL
+			&& controller->codecs[index]->num_audio_groups > 0) {
+			return;
+		}
+	}
+	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
+		hda_codec* codec = controller->codecs[index];
+		if (codec != NULL && codec->screens != NULL)
+			hda_codec_use_as_output(codec);
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1755,6 +1857,12 @@ hda_hw_init(hda_controller* controller)
 			hda_codec_new(controller, index);
 	}
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!hda_display_has_card(controller))
+		use_screens_codec(controller);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	// The device plays through one codec. Take the first one with analog
@@ -1800,8 +1908,12 @@ hda_hw_init(hda_controller* controller)
 		goto corb_rirb_failed;
 	}
 
-	if (controller->active_codec != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (controller->active_codec != NULL || has_screens_codec(controller))
 		return B_OK;
+	// SPDX-SnippetEnd
 
 	dprintf("hda: no active codec\n");
 	status = ENODEV;
@@ -1816,6 +1928,7 @@ corb_rirb_failed:
 	// Stop the CORB and RIRB DMA before their memory goes (it was left
 	// allocated here before).
 	reset_controller(controller);
+	delete_codecs(controller);
 	if (controller->corb_rirb_pos_area > 0) {
 		hda_dma_delete_area(controller, controller->corb_rirb_pos_area,
 			controller->corb_rirb_pos_dma);
@@ -1864,7 +1977,8 @@ hda_hw_stop(hda_controller* controller)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Power off the audio functions
-	power_off_codec(controller->active_codec);
+	if (controller->active_codec != NULL)
+		power_off_codec(controller->active_codec);
 	// SPDX-SnippetEnd
 }
 
@@ -1921,18 +2035,11 @@ hda_hw_uninit(hda_controller* controller)
 		controller->regs = NULL;
 	}
 
-	// Now delete all codecs
-	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (controller->codecs[index] != NULL) {
-			hda_codec_delete(controller->codecs[index]);
-			controller->codecs[index] = NULL;
-		}
-		// SPDX-SnippetEnd
-	}
-	controller->active_codec = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete_codecs(controller);
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -1945,6 +2052,102 @@ hda_hw_uninit(hda_controller* controller)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+//	#pragma mark - open devices
+
+
+static status_t restore_codec(hda_codec* codec);
+
+
+status_t
+hda_hw_use(hda_controller* controller)
+{
+	if (controller->users == 0) {
+		if (controller->sleeping)
+			return B_DEV_NOT_READY;
+		controller->codec_off = false;
+		controller->used_descriptors = 0;
+		const int32 card = hda_display_hold(controller);
+		status_t status = hda_hw_init(controller);
+		hda_display_release(card);
+		if (status != B_OK)
+			return status;
+	}
+	controller->users++;
+	return B_OK;
+}
+
+
+void
+hda_hw_unuse(hda_controller* controller)
+{
+	if (--controller->users == 0)
+		hda_hw_uninit(controller);
+}
+
+
+status_t
+hda_hw_open_output(hda_controller* controller)
+{
+	status_t status = hda_hw_use(controller);
+	if (status != B_OK)
+		return status;
+
+	if (controller->active_codec == NULL) {
+		// Its screens have devices of their own.
+		status = ENODEV;
+	} else if (atomic_get(&controller->power) != HDA_AWAKE) {
+		status = B_DEV_NOT_READY;
+	} else if (controller->codec_off) {
+		MutexLocker locker(controller->verb_lock);
+		status = restore_codec(controller->active_codec);
+		locker.Unlock();
+		if (status == B_OK) {
+			hda_codec_check_jacks(controller->active_codec);
+			controller->codec_off = false;
+		}
+	}
+	if (status != B_OK) {
+		hda_hw_unuse(controller);
+		return status;
+	}
+
+	while (acquire_sem_etc(controller->buffer_ready_sem, 1, B_RELATIVE_TIMEOUT,
+			0) == B_OK) {
+	}
+	return B_OK;
+}
+
+
+void
+hda_hw_close_output(hda_controller* controller)
+{
+	hda_audio_group* audioGroup = controller->active_codec->audio_groups[0];
+	hda_stream* streams[]
+		= { audioGroup->playback_stream, audioGroup->record_stream };
+	for (hda_stream* stream : streams) {
+		if (stream != NULL && stream->running)
+			hda_stream_stop(controller, stream);
+	}
+	power_off_codec(controller->active_codec);
+	controller->codec_off = true;
+}
+
+
+void
+hda_hw_free_output(hda_controller* controller)
+{
+	if (controller->users > 1) {
+		// The controller goes on for a screen.
+		hda_audio_group* audioGroup = controller->active_codec->audio_groups[0];
+		if (audioGroup->playback_stream != NULL)
+			hda_stream_free_buffers(audioGroup->playback_stream);
+		if (audioGroup->record_stream != NULL)
+			hda_stream_free_buffers(audioGroup->record_stream);
+	}
+	hda_hw_unuse(controller);
+}
+
+
 //	#pragma mark - sleep
 
 
@@ -2042,7 +2245,7 @@ hda_hw_resume(hda_controller* controller)
 		MutexLocker locker(controller->verb_lock);
 		for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
 			hda_codec* codec = controller->codecs[i];
-			if (codec == NULL)
+			if (codec == NULL || codec->screens != NULL)
 				continue;
 			status_t codecStatus = (codecs & (1 << i)) != 0
 				? restore_codec(codec) : B_DEV_NOT_READY;
@@ -2055,18 +2258,21 @@ hda_hw_resume(hda_controller* controller)
 		if (status != B_OK)
 			return status;
 
-		hda_audio_group* audioGroup = active->audio_groups[0];
-		hda_stream* streams[]
-			= { audioGroup->playback_stream, audioGroup->record_stream };
-		for (hda_stream* stream : streams) {
-			if (stream != NULL && stream->buffer_descriptors_area >= 0)
-				program_stream(stream);
+		if (active != NULL) {
+			hda_audio_group* audioGroup = active->audio_groups[0];
+			hda_stream* streams[]
+				= { audioGroup->playback_stream, audioGroup->record_stream };
+			for (hda_stream* stream : streams) {
+				if (stream != NULL && stream->buffer_descriptors_area >= 0)
+					program_stream(stream);
+			}
 		}
 		atomic_set(&controller->power, HDA_AWAKE);
 	}
 
 	// Headphones can have been plugged in or out.
-	hda_codec_check_jacks(active);
+	if (active != NULL)
+		hda_codec_check_jacks(active);
 	return B_OK;
 }
 
@@ -2084,11 +2290,16 @@ hda_hw_suspend(hda_controller* controller)
 		}
 	}
 
-	hda_stream* playback = active->audio_groups[0]->playback_stream;
-	controller->was_playing = playback != NULL && playback->running;
-	status_t status = hda_group_suspend(active->audio_groups[0]);
-	if (status != B_OK)
-		return status;
+	hda_display_suspend(controller);
+
+	status_t status = B_OK;
+	if (active != NULL) {
+		hda_stream* playback = active->audio_groups[0]->playback_stream;
+		controller->was_playing = playback != NULL && playback->running;
+		status = hda_group_suspend(active->audio_groups[0]);
+		if (status != B_OK)
+			return status;
+	}
 
 	for (uint32 i = 0; i < HDA_MAX_CODECS; i++) {
 		if (controller->codecs[i] != NULL)
@@ -2107,6 +2318,17 @@ hda_hw_suspend(hda_controller* controller)
 }
 
 
+//! With the codec of a graphics card on, if that is awake.
+static status_t
+wake_controller(hda_controller* controller)
+{
+	const int32 card = hda_display_hold(controller);
+	status_t status = hda_hw_resume(controller);
+	hda_display_release(card);
+	return status;
+}
+
+
 /*!	The sleep hook of a controller. One that is not open has no registers and
 	is set up when it is opened. No program is in a call of the driver now,
 	except one that waits in buffer_exchange().
@@ -2116,26 +2338,31 @@ hda_hw_sleep_hook(void* cookie, bool resume)
 {
 	hda_controller* controller = (hda_controller*)cookie;
 	MutexLocker locker(controller->open_lock);
-	if (controller->regs == NULL || controller->active_codec == NULL)
+	controller->sleeping = !resume;
+	if (resume)
+		hda_display_look();
+	if (controller->users == 0)
 		return B_OK;
 
 	status_t status = resume
-		? hda_hw_resume(controller) : hda_hw_suspend(controller);
+		? wake_controller(controller) : hda_hw_suspend(controller);
 	if (!resume && status == B_OK)
 		return B_OK;
+	controller->sleeping = false;
 
 	status_t wakeStatus = status;
 	if (!resume) {
 		dprintf("hda: does not go to sleep: %s\n", strerror(status));
 		wakeStatus = atomic_get(&controller->power) == HDA_AWAKE
-			? B_OK : hda_hw_resume(controller);
+			? B_OK : wake_controller(controller);
 	}
 	if (wakeStatus != B_OK)
 		atomic_set(&controller->power, HDA_ASLEEP);
 	// Not before the streams have stopped: a buffer that is ready until then
 	// would write the line before the sleep, and none after it.
 	controller->report_playing = controller->was_playing;
-	hda_group_resume(controller->active_codec->audio_groups[0]);
+	if (controller->active_codec != NULL)
+		hda_group_resume(controller->active_codec->audio_groups[0]);
 	return status;
 }
 // SPDX-SnippetEnd
