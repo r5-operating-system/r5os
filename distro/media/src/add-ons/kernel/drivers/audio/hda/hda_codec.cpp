@@ -424,7 +424,11 @@ hda_get_pm_support(hda_codec* codec, uint32 nodeID, uint32* pm)
 }
 
 
-static status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+// SPDX-SnippetEnd
 hda_get_stream_support(hda_codec* codec, uint32 nodeID, uint32* formats,
 	uint32* rates)
 {
@@ -1355,6 +1359,12 @@ hda_codec_switch_handler(hda_codec* codec)
 		codec->unsol_response_read %= MAX_CODEC_UNSOL_RESPONSES;
 
 		bool disable = response & 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (codec->num_audio_groups == 0)
+			continue;
+		// SPDX-SnippetEnd
 		hda_audio_group* audioGroup = codec->audio_groups[0];
 		hda_audio_group_check_sense(audioGroup, disable);
 	}
@@ -1618,9 +1628,24 @@ hda_codec_delete(hda_codec* codec)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	codec->settings.Free();
+	free(codec->screens);
 	// SPDX-SnippetEnd
 	free(codec);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+hda_codec_use_as_output(hda_codec* codec)
+{
+	const uint32 node = codec->screens->group_node;
+	free(codec->screens);
+	codec->screens = NULL;
+	return hda_codec_new_audio_group(codec, node);
+}
+// SPDX-SnippetEnd
 
 
 hda_codec*
@@ -1723,6 +1748,19 @@ hda_codec_new(hda_controller* controller, uint32 codecAddress)
 				codec->subsystem_id = functionResponse.subsystem;
 				hda_codec_get_quirks(codec);
 			}
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (codec->screens == NULL && hda_display_is_codec(codec)) {
+				codec->screens = (hda_screens_codec*)calloc(1,
+					sizeof(hda_screens_codec));
+				if (codec->screens == NULL)
+					goto err;
+				codec->screens->group_node = nodeID;
+				continue;
+			}
+			// SPDX-SnippetEnd
 
 			status_t status = hda_codec_new_audio_group(codec, nodeID);
 			if (status != B_OK) {

@@ -558,12 +558,28 @@ r5_drm_screen_keep(struct r5_drm_screen* screen, int keep)
 
 
 static atomic_t sChanges;
+static DEFINE_MUTEX(sChangeLock);
+static void (*sChangeHook)(void);
 
 
 static void
 screens_changed(struct drm_device* device)
 {
 	atomic_inc(&sChanges);
+	mutex_lock(&sChangeLock);
+	if (sChangeHook != NULL)
+		sChangeHook();
+	mutex_unlock(&sChangeLock);
+}
+
+
+void
+r5_drm_screen_tell(void (*hook)(void))
+{
+	lx_task_enter_wait();
+	mutex_lock(&sChangeLock);
+	sChangeHook = hook;
+	mutex_unlock(&sChangeLock);
 }
 
 

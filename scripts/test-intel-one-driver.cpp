@@ -77,6 +77,12 @@ namespace screens {
 extern const gpu_driver_maker kMaker;
 #include "../distro/graphics/gpu-driver/Tested.cpp"
 #include "../distro/graphics/gpu-driver/IntelScreen.cpp"
+
+// (sound is not asked about here)
+void intel_sound_start(const gpu_driver_card&) {}
+void intel_sound_stop() {}
+void intel_sound_sleep() {}
+void intel_sound_wake() {}
 }
 
 #undef open

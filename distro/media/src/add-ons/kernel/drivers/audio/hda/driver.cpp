@@ -16,6 +16,14 @@
 
 
 int32 api_version = B_CUR_DRIVER_API_VERSION;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// An update is for the next start: the thread that looks for screens cannot be
+// stopped while the kernel replaces the driver.
+extern "C" int32 r5_driver_stays;
+int32 r5_driver_stays = 1;
+// SPDX-SnippetEnd
 
 hda_controller gCards[MAX_CARDS];
 uint32 gNumCards;
@@ -134,6 +142,11 @@ init_driver(void)
 		return ENODEV;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	hda_display_init();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -141,6 +154,11 @@ init_driver(void)
 extern "C" void
 uninit_driver(void)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	hda_display_uninit();
+	// SPDX-SnippetEnd
 	for (uint32 i = 0; i < gNumCards; i++) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -165,11 +183,20 @@ uninit_driver(void)
 extern "C" const char**
 publish_devices(void)
 {
-	static const char* devs[MAX_CARDS + 1];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static const char* devs[MAX_CARDS + 16 + 1];
+	// SPDX-SnippetEnd
 	uint32 i;
 
 	for (i = 0; i < gNumCards; i++)
 		devs[i] = gCards[i].devfs_path;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	i += hda_display_publish(devs + i, B_COUNT_OF(devs) - 1 - i);
+	// SPDX-SnippetEnd
 
 	devs[i] = NULL;
 
@@ -180,5 +207,12 @@ publish_devices(void)
 extern "C" device_hooks*
 find_device(const char* name)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device_hooks* hooks = hda_display_find_device(name);
+	if (hooks != NULL)
+		return hooks;
+	// SPDX-SnippetEnd
 	return &gDriverHooks;
 }

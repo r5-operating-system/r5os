@@ -13,6 +13,11 @@
 #include <string.h>
 
 #include "driver.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_hda_eld.h"
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -238,6 +243,10 @@ get_description(hda_audio_group* audioGroup, multi_description* data)
 	 */
 	bool analog = hda_group_has_analog_output(audioGroup);
 	strcpy(data->friendly_name, analog ? "HD Audio" : "HDMI");
+	if (audioGroup->offer != NULL) {
+		strlcpy(data->friendly_name, audioGroup->offer->name,
+			sizeof(data->friendly_name));
+	}
 	static int32 sNamed = 0;
 	if (sNamed < 8) {
 		sNamed++;
@@ -286,6 +295,15 @@ get_description(hda_audio_group* audioGroup, multi_description* data)
 		data->input_rates = 0;
 		data->input_formats = 0;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (audioGroup->offer != NULL) {
+		data->output_rates = audioGroup->offer->rates;
+		data->output_formats = audioGroup->offer->formats;
+	}
+	// SPDX-SnippetEnd
 
 	// force existance of 48kHz if variable rates are not supported
 	if (data->output_rates == 0)
@@ -380,6 +398,19 @@ set_global_format(hda_audio_group* audioGroup, multi_format_info* data)
 		|| (data->output.rate & audioGroup->supported_rates) == 0)
 		return B_BAD_VALUE;
 #endif
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A screen gets nothing that it did not ask for. The caller reads back what
+	// it became.
+	if (audioGroup->offer != NULL) {
+		data->output.format = r5_hda_choose(audioGroup->offer->formats,
+			data->output.format);
+		data->output.rate = r5_hda_choose(audioGroup->offer->rates,
+			data->output.rate);
+	}
+	// SPDX-SnippetEnd
 
 	if (audioGroup->playback_stream != NULL) {
 		audioGroup->playback_stream->sample_format = data->output.format;
@@ -1133,6 +1164,21 @@ get_buffers(hda_audio_group* audioGroup, multi_buffer_list* data)
 				audioGroup->record_stream->sample_rate);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each device has two channels each way, and a length that fits them.
+	const int32 kMaxFrames = 65536;
+	if (data->return_playback_channels != 2)
+		data->return_playback_channels = 2;
+	if (data->return_record_channels != 2)
+		data->return_record_channels = 2;
+	if (data->return_playback_buffer_size > (uint32)kMaxFrames)
+		data->return_playback_buffer_size = kMaxFrames;
+	if (data->return_record_buffer_size > (uint32)kMaxFrames)
+		data->return_record_buffer_size = kMaxFrames;
+	// SPDX-SnippetEnd
+
 	/* ... from here on, we can assume again that a reasonable request is
 	   being made */
 
@@ -1412,6 +1458,18 @@ buffer_force_stop(hda_audio_group* audioGroup)
 
 #define cookie_type hda_audio_group
 #include "../generic/multi.c"
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+multi_audio_group_control(hda_audio_group* audioGroup, uint32 op, void* arg,
+	size_t length)
+{
+	return multi_audio_control_generic(audioGroup, op, arg, length);
+}
+// SPDX-SnippetEnd
 
 
 status_t

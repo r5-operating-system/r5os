@@ -121,6 +121,7 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 | `intel_display_trace.h` | Empty marks in the place of a GPL header |
 | `r5_i915_wires.c` | The slow two wires to a screen (I2C) by hand, when the card's own part for it fails. Written from the I2C rules, because Linux's file is GPL |
 | `r5_i915_left_out.c` | "Not there" for protected films (HDCP), panels on DSI, the sound of Valleyview and `intel_acpi.c`. A computer with a panel on DSI is refused before the screen is touched |
+| `r5_i915_sound.c` | The other side of i915's part for sound over HDMI and DisplayPort: i915 thinks that a sound driver is bound to it. `gpu-driver/IntelSound.cpp` passes the calls on (`docs/HDMI-AUDIO.md`) |
 
 `CORE=i915_screen scripts/test-linux-i915.sh` runs it on this PC with a made-up built-in panel (`scripts/linux-layer-test/intel_card_screen.c`). The panel answers over DisplayPort's thin wires, and a thread reads the picture through the card's table 60 times a second. The test looks at the corners of the picture and at the light behind it. The card says it when i915 lets the panel or itself keep a copy of the picture: R5 turns that off (`always_read_the_picture()`), because nobody tells i915 when the processor renders. It costs some battery. How a real cable is trained and how long a real panel takes is not seen there.
 

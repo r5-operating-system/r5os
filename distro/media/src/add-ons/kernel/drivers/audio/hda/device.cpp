@@ -37,8 +37,8 @@ hda_open(const char* name, uint32 flags, void** cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	MutexLocker locker(controller->open_lock);
+	status_t status = hda_hw_open_output(controller);
 	// SPDX-SnippetEnd
-	status_t status = hda_hw_init(controller);
 	if (status != B_OK) {
 		atomic_set(&controller->opened, 0);
 		return status;
@@ -88,9 +88,8 @@ hda_close(void* cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	MutexLocker locker(controller->open_lock);
+	hda_hw_close_output(controller);
 	// SPDX-SnippetEnd
-	hda_hw_stop(controller);
-	atomic_set(&controller->opened, 0);
 
 	return B_OK;
 }
@@ -104,8 +103,10 @@ hda_free(void* cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	MutexLocker locker(controller->open_lock);
+	hda_hw_free_output(controller);
+	// Not before: the next one may not get what is given back here.
+	atomic_set(&controller->opened, 0);
 	// SPDX-SnippetEnd
-	hda_hw_uninit(controller);
 
 	return B_OK;
 }
