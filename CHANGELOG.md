@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Translators - the system's own stay with user add-ons off (#2847)
+
+**Problem.** Start R5 with "Disable user add-ons" and programs could not open pictures anymore. The option also skipped the translators of R5 itself.
+
+**What changed.**
+
+- "Disable user add-ons" skips only the translators in your own folders. Safe mode uses only the ones of the system.
+- A list of folders that a program gives itself is read right. The last letter of the last folder was lost.
+
+**Limits.** I read the two start options in the code and did not start R5 with them.
+
+**Tested.** Compiled and in an image. In QEMU, pictures are still read and written by the translators in a normal start.
+
 ## 2027-01-02 - Mail - one refused message does not hold up the others (#2863)
 
 **Problem.** When the mail server refused a message, for instance for a wrong address, Mail stopped sending. Everything that waited behind it stayed in the queue, at every next try too.
