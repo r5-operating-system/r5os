@@ -3739,6 +3739,18 @@ Desktop::WriteWindowInfo(int32 serverToken, BPrivate::LinkSender& sender)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The token is there before the window is: its Init() may still be running
+	// in the application's thread, or may have failed.
+	if (window->Window() == NULL) {
+		sender.StartMessage(B_ENTRY_NOT_FOUND);
+		sender.Flush();
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	window_info info;
 	window->GetInfo(info);
 // SPDX-SnippetBegin
