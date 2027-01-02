@@ -58,6 +58,11 @@ All rights reserved.
 #include <CheckBox.h>
 #include <ControlLook.h>
 #include <Cursor.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DateTimeFormat.h>
+// SPDX-SnippetEnd
 #include <Debug.h>
 #include <Directory.h>
 #include <File.h>
@@ -579,14 +584,15 @@ FindWindow::GetDefaultName(BString& name)
 {
 	fBackground->GetDefaultName(name);
 
-	time_t timeValue = time(0);
-	char namebuf[B_FILE_NAME_LENGTH];
-
-	tm timeData;
-	localtime_r(&timeValue, &timeData);
-
-	strftime(namebuf, 32, " - %b %d, %I:%M:%S %p", &timeData);
-	name << namebuf;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The date and the time as the person has them set in Locale (#3172).
+	BString when;
+	if (BDateTimeFormat().Format(when, time(NULL), B_MEDIUM_DATE_FORMAT,
+			B_MEDIUM_TIME_FORMAT) == B_OK)
+		name << " - " << when;
+	// SPDX-SnippetEnd
 
 	MakeValidFilename(name);
 }
