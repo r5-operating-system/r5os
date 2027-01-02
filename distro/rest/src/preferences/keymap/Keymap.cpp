@@ -426,27 +426,36 @@ Keymap::_SetChars(int32 offset, const char* bytes, int32 numBytes)
 		return false;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what comes after the old characters of this key
+	const int32 rest = offset + 1 + oldNumBytes;
+	const int32 restSize = static_cast<int32>(fCharsSize) - rest;
+	if (restSize < 0)
+		return false;
+
+	// SPDX-SnippetEnd
 	int32 diff = numBytes - oldNumBytes;
 	if (diff != 0) {
-		fCharsSize += diff;
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (diff > 0) {
 			// make space for the new data
-			char* chars = new(std::nothrow) char[fCharsSize];
-			if (chars != NULL) {
-				memcpy(chars, fChars, offset + oldNumBytes + 1);
-				memcpy(&chars[offset + 1 + numBytes],
-					&fChars[offset + 1 + oldNumBytes],
-					fCharsSize - 2 - offset - diff);
-				delete[] fChars;
-				fChars = chars;
-			} else
+			char* chars = new(std::nothrow) char[fCharsSize + diff];
+			if (chars == NULL)
 				return false;
-		} else if (diff < 0) {
+			memcpy(chars, fChars, rest);
+			memcpy(chars + rest + diff, fChars + rest, restSize);
+			delete[] fChars;
+			fChars = chars;
+		} else {
 			// shrink table
-			memmove(&fChars[offset + numBytes], &fChars[offset + oldNumBytes],
-				fCharsSize - offset - 2 - diff);
+			memmove(fChars + rest + diff, fChars + rest, restSize);
 		}
+		fCharsSize += diff;
+		// SPDX-SnippetEnd
 
 		// update offsets
 		int32* data = fKeys.control_map;
