@@ -208,6 +208,7 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fFront(NULL),
 	fScreenID(-1),
 	fDumpThread(-1),
+	fPictures(true),
 	fQuitSem(-1),
 	fHardware(false),
 	fIndex(0),
@@ -261,6 +262,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fFront(NULL),
 	fScreenID(-1),
 	fDumpThread(-1),
+	fPictures(true),
 	fQuitSem(-1),
 	fHardware(true),
 	fIndex(index),
@@ -980,7 +982,7 @@ R5OutputHWInterface::_DumpThread(void* data)
 	while (acquire_sem_etc(self->fQuitSem, 1, B_RELATIVE_TIMEOUT, 500000)
 			== B_TIMED_OUT) {
 		self->_Poll();
-		if (system_time() < next)
+		if (!self->fPictures || system_time() < next)
 			continue;
 		self->_Dump();
 		if (++dumps >= 3)

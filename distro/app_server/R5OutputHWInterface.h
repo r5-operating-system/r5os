@@ -78,6 +78,8 @@ public:
 	virtual	bool				IsDoubleBuffered() const;
 
 			void				SetScreenID(int32 id) { fScreenID = id; }
+			// #3003: the screen of a computer without one, no test output
+			void				SetNoPictures() { fPictures = false; }
 
 	// Round 10: a display head of the accelerant of the main interface.
 								R5OutputHWInterface(HWInterface* main,
@@ -121,6 +123,7 @@ private:
 			char				fName[48];
 			int32				fScreenID;
 			thread_id			fDumpThread;
+			bool				fPictures;
 			sem_id				fQuitSem;
 			bool				fHardware;
 			uint32				fIndex;

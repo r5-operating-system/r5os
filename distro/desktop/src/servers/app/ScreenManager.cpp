@@ -231,6 +231,26 @@ ScreenManager::_ScanDrivers()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// A driver that comes late gets a few more tries. A computer without any
+	// graphics output then gets a screen in memory, so that the programs start
+	// and it can be used over the network (#3003).
+	for (int32 i = 0; fScreenList.CountItems() == 0 && i < 4; i++) {
+		snooze(500000);
+		_AddHWInterface(new AccelerantHWInterface());
+	}
+	if (fScreenList.CountItems() == 0) {
+		R5OutputHWInterface* memory = new(nothrow) R5OutputHWInterface(1280,
+			800, "No screen");
+		if (memory != NULL) {
+			memory->SetNoPictures();
+			memory->SetScreenID(0);
+			_AddHWInterface(memory);
+		}
+		syslog(LOG_INFO, "app_server: no graphics output, the desktop is only "
+			"in memory\n");
+		return;
+	}
+
 	// More than one screen (docs/DISPLAY-CORE.md, step 4), on unless the
 	// radeon_hd settings say multi_screen false. The test output is a screen
 	// in memory, for a run without a second monitor.
