@@ -262,6 +262,14 @@ Controller::SetTo(const PlaylistItemRef& item)
 		return B_OK;
 	}
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It could not be opened before, so there is nothing to go on with. Try
+	// again, and tell the window how it went.
+	if (fItem == item && item.IsSet() && !item->HasTrackSupplier())
+		fItem.Unset();
+	// SPDX-SnippetEnd
 	if (fItem == item) {
 		if (InitCheck() == B_OK) {
 			if (fAutoplay) {

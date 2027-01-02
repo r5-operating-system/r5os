@@ -40,6 +40,11 @@ MediaFileTrackSupplier::MediaFileTrackSupplier()
 	:
 	TrackSupplier()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInitStatus = B_ERROR;
+	// SPDX-SnippetEnd
 }
 
 
@@ -64,8 +69,12 @@ MediaFileTrackSupplier::~MediaFileTrackSupplier()
 status_t
 MediaFileTrackSupplier::InitCheck()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fMediaFiles.empty())
-		return B_ERROR;
+		return fInitStatus;
+	// SPDX-SnippetEnd
 
 	return fMediaFiles[0]->InitCheck();
 }
@@ -208,8 +217,16 @@ MediaFileTrackSupplier::AddSubTitles(SubTitles* subTitles)
 status_t
 MediaFileTrackSupplier::AddMediaFile(BMediaFile* mediaFile)
 {
-	if (mediaFile->InitCheck() != B_OK)
-		return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInitStatus = mediaFile->InitCheck();
+	if (fInitStatus != B_OK)
+		return fInitStatus;
+
+	// Until there is a track that can be played.
+	fInitStatus = B_MEDIA_NO_HANDLER;
+	// SPDX-SnippetEnd
 	int trackCount = mediaFile->CountTracks();
 	if (trackCount <= 0)
 		return B_ERROR;
