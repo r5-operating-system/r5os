@@ -268,7 +268,14 @@ DecorManager::PreviewDecorator(BString path, Window* window)
 		// Reset other window to current decorator - only one can preview
 		Window* oldPreviewWindow = fPreviewWindow;
 		fPreviewWindow = NULL;
-		oldPreviewWindow->ReloadDecor();
+		// One that is being closed, or is on the desktop of somebody else, is
+		// not in these lists, which the caller has locked.
+		Window* other = window != NULL
+			? window->Desktop()->AllWindows().FirstWindow() : NULL;
+		while (other != NULL && other != oldPreviewWindow)
+			other = other->NextWindow(kAllWindowList);
+		if (other != NULL)
+			other->ReloadDecor();
 	}
 
 	if (window == NULL)
@@ -468,10 +475,19 @@ DecorManager::_Acquire(const BString& path, status_t& error)
 	if (path == "Default")
 		return &fDefaultDecor;
 
+	// One file can be written in many ways, and each would stay loaded.
+	BPath realPath;
+	BEntry entry(path.String(), true);
+	if (entry.GetPath(&realPath) != B_OK) {
+		error = B_ENTRY_NOT_FOUND;
+		return NULL;
+	}
 	for (int32 i = 0; i < fLoaded.CountItems(); i++) {
 		LoadedDecor* loaded = fLoaded.ItemAt(i);
-		if (loaded->path == path)
+		if (loaded->path == realPath.Path()
+			&& r5_add_on_path_is_trusted(path.String())) {
 			return loaded->decor;
+		}
 	}
 
 	DecorAddOn* decor = _LoadDecor(path, error);
@@ -487,7 +503,7 @@ DecorManager::_Acquire(const BString& path, status_t& error)
 		error = B_NO_MEMORY;
 		return NULL;
 	}
-	loaded->path = path;
+	loaded->path = realPath.Path();
 	loaded->decor = decor;
 	return decor;
 }
