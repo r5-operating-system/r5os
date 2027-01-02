@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Workspaces - dragging a window past the edge is safe (#6824)
+
+**Problem.** When you dragged a small window in Workspaces past the edge of the picture, app_server used the number -1 for the workspace. With a second screen on the left or above, the small windows were also in the wrong place.
+
+**What changed.** Outside the picture the window stays where it is. The place of the first screen is taken into account.
+
+**Tested.** Built and run in QEMU (AMD64). Dragging a small window out of the picture and back moves it only inside the picture, also to another workspace. With a second screen on the left, the small windows are in the same place as the real ones.
+
 ## 2027-01-02 - Interface Kit - BWindowStack gives the right answers (#2226)
 
 **Problem.** A program that stacks windows with `BWindowStack` got wrong answers after one mistake, such as removing a window that is not in the stack. Each later call then read the answer of the one before. A test program got a count of 5908 and hung, and by leaving its answers unread it stopped the whole desktop. This is Haiku ticket 16004.
