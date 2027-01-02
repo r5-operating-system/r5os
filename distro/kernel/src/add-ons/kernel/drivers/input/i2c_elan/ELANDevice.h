@@ -11,6 +11,11 @@
 #include <i2c.h>
 #include <keyboard_mouse_driver.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WakeSetUp.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 idumych
 // SPDX-License-Identifier: MIT
 #include <lock.h>
@@ -67,6 +72,10 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void				_AddSpan(touchpad_movement* movement) const;
+
+			// The computer goes to sleep, and is awake again.
+			void				Suspend();
+			void				Resume();
 			// SPDX-SnippetEnd
 
 private:
@@ -77,6 +86,15 @@ private:
 			status_t			_QueryDevice();
 			status_t			_Wake();
 			status_t			_Sleep();
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_SetUpAfterSleep();
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 
 			status_t			_ReadReport(touchpad_movement* movement,
 									bigtime_t timeout);
@@ -135,6 +153,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bigtime_t			fLastReportTime;
+			WakeSetUp			fWakeSetUp;
 			// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin

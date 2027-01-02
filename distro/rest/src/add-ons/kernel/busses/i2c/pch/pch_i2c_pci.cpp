@@ -284,6 +284,25 @@ register_child_devices(void* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	ACPI first, then the PCI power state, then the access to memory: at the
+	start, and after a sleep.
+*/
+static void
+switch_on(pch_i2c_pci_sim_info* bus)
+{
+	pch_i2c_pci_power_up(bus->pci, bus->device, bus->info.r5.acpiHandle);
+
+	uint16 command = bus->pci->read_pci_config(bus->device, PCI_command, 2);
+	command |= PCI_command_master | PCI_command_memory;
+	bus->pci->write_pci_config(bus->device, PCI_command, 2, command);
+	pch_i2c_pci_enable_mwi(bus->pci, bus->device);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_device(device_node* node, void** device_cookie)
 {
@@ -339,7 +358,7 @@ init_device(device_node* node, void** device_cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The input clock and pad times of this family, the ACPI device of the
-	// function, and the power-up: ACPI first, then the PCI power state.
+	// function, and the power-up.
 	bus->info.r5.lpss = pch_i2c_lpss_clock(pciInfo->device_id,
 		&bus->info.r5.clock);
 	bus->info.r5.lpssBase = bus->info.base_addr;
@@ -348,17 +367,7 @@ init_device(device_node* node, void** device_cookie)
 		" Hz\n", pciInfo->device_id, pciInfo->bus, pciInfo->device,
 		pciInfo->function, bus->info.r5.acpiHandle != NULL ? "found" : "none",
 		bus->info.r5.clock.clockHz);
-	pch_i2c_pci_power_up(pci, device, bus->info.r5.acpiHandle);
-	// SPDX-SnippetEnd
-
-	// enable bus master and memory
-	uint16 pcicmd = pci->read_pci_config(device, PCI_command, 2);
-	pcicmd |= PCI_command_master | PCI_command_memory;
-	pci->write_pci_config(device, PCI_command, 2, pcicmd);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	pch_i2c_pci_enable_mwi(pci, device);
+	switch_on(bus);
 	// SPDX-SnippetEnd
 
 	// try MSI-X
@@ -416,6 +425,28 @@ uninit_device(void* device_cookie)
 	}
 	free(bus);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The bus below has stopped the controller. In S0ix the PCI bus manager puts
+	the function into D3hot, in S3 the firmware does.
+*/
+static status_t
+suspend_device(void* /*device_cookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+resume_device(void* device_cookie)
+{
+	switch_on((pch_i2c_pci_sim_info*)device_cookie);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -485,6 +516,9 @@ supports_device(device_node* parent)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info gPchI2cPciDevice = {
 	{
 		PCH_I2C_PCI_DEVICE_MODULE_NAME,
@@ -499,5 +533,8 @@ driver_module_info gPchI2cPciDevice = {
 	register_child_devices,
 	NULL,	// rescan
 	NULL,	// device removed
+	suspend_device,
+	resume_device
 };
+// SPDX-SnippetEnd
 

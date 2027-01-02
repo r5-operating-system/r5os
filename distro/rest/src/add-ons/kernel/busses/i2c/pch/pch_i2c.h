@@ -12,6 +12,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "pch_i2c_r5.h"
+
+#include <r5_sleep_gate.h>
 // SPDX-SnippetEnd
 
 extern "C" {
@@ -140,6 +142,8 @@ typedef struct {
 	// SPDX-License-Identifier: MIT
 	// Timings and the transfer engine (pch_i2c_r5.h).
 	pch_i2c_controller r5;
+	// Closed while the computer sleeps: transfers wait in front of it.
+	R5SleepGate sleep_gate;
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Akakor
