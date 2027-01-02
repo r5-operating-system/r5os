@@ -248,7 +248,11 @@ BrowserApp::ReadyToRun()
 	BWebPage::SetDownloadListener(BMessenger(fDownloadWindow));
 
 	fConsoleWindow = new ConsoleWindow(consoleWindowFrame);
-	fCookieWindow = new CookieWindow(cookieWindowFrame, fContext->GetCookieJar());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCookieWindow = new CookieWindow(cookieWindowFrame);
+	// SPDX-SnippetEnd
 
 	fInitialized = true;
 
