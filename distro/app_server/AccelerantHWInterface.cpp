@@ -1276,6 +1276,12 @@ AccelerantHWInterface::SetBrightness(float brightness)
 	float current;
 	if (!fAccGetBrightness || fAccGetBrightness(&current) != B_OK)
 		return B_UNSUPPORTED;
+
+	// The lowest brightness still gives light (#3939). A driver may switch the
+	// light off at 0, and then nobody can find the way back up.
+	static const float kLowestBrightness = 0.01f;
+	if (brightness < kLowestBrightness)
+		brightness = kLowestBrightness;
 	if (current == brightness)
 		return B_OK;
 
