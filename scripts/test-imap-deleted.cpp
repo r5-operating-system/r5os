@@ -67,6 +67,8 @@ public:
 			gDisk.Remove(ref.directory, ref.name);
 		return ruleAction;
 	}
+	status_t MarkMessageAsRead(const entry_ref&, read_flags)
+		{ return B_OK; }
 
 	HostSettings			settings;
 	BMailFilterAction		ruleAction = B_NO_MAIL_ACTION;
