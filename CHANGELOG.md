@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - the side buttons of the mouse go back and forward (#3052)
+
+**Problem.** Many mice have two buttons on the side for the previous and the next page. WebPositive did nothing with them.
+
+**What changed.** The fourth button goes back, the fifth goes forward.
+
+**Limits.** Not tried with a real mouse.
+
+**Tested.** In QEMU with a mouse that has these buttons: back goes to the first page, forward to the second.
+
 ## 2027-01-02 - Shortcuts - Alt and the plus key work again (#2677)
 
 **Problem.** On a US keyboard the plus sign is Shift and the equals key. A shortcut with a plus, such as "Zoom in", did not react to Alt, Shift and that key, because R5 sends the character without Shift while Alt is down.
