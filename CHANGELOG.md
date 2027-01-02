@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Applications - a script gets an answer about a hidden window (#2346)
+
+**Problem.** A script that asked an application about a window that was never shown waited for ever. The message went round inside the application.
+
+**What changed.** The application answers at once that this is not possible.
+
+**Tested.** In QEMU with a test program that has a hidden window: three questions got no answer within 3 seconds before. Now each gets its answer in less than a millisecond.
+
 ## 2027-01-02 - pkgman - one bad repository no longer stops the rest (#2898)
 
 **Problem.** When one repository could not be reached, `pkgman refresh` and everything that refreshes first stopped there. The other repositories were not looked at.
