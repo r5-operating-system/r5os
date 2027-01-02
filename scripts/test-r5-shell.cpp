@@ -2643,10 +2643,30 @@ test_lost()
 
 
 /* Around sleep: the core gets its jobs done first, and is then left alone. */
+static status_t gSleptInside;
+
+
+/* The computer wants to sleep while the core reads a sensor. */
+static void
+sensors_and_sleep(r5_core_card*, r5_gpu_sensors*)
+{
+	gSleptInside = gCard->Sleep();
+}
+
+
 static void
 test_sleep()
 {
 	gHostWait = NULL;
+
+	gCoreOps.read_sensors = sensors_and_sleep;
+	r5_gpu_sensors reading = make<r5_gpu_sensors>();
+	CHECK("not while a sensor is read", gCard->SensorControl(R5_GPU_GET_SENSORS,
+		&reading, sizeof(reading)) == B_OK && gSleptInside == B_BUSY);
+	gCoreOps.read_sensors = NULL;
+	CHECK("then it can", gCard->Sleep() == B_OK);
+	gCard->WakeUp();
+
 	R5Shell::File* file = simple_file(3);
 	uint64 first, second;
 	CHECK("jobs", simple_submit(file, 0, 0, 7, &first) == B_OK

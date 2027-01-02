@@ -19,6 +19,15 @@ namespace BGraphicsKit {
 typedef const char* const extension_name;
 
 
+/*! NULL when InitCheck() says that there is no device. */
+template<typename Private>
+static inline SharedDevice*
+device_of(const Private* data)
+{
+	return data != NULL ? data->device : NULL;
+}
+
+
 BGPUDevice::BGPUDevice()
 	:
 	fPrivate(new(std::nothrow) Private)
@@ -64,58 +73,67 @@ BGPUDevice::InitCheck() const
 const char*
 BGPUDevice::Name() const
 {
-	return fPrivate->device->fProperties.deviceName;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->fProperties.deviceName : NULL;
 }
 
 
 bool
 BGPUDevice::IsSoftware() const
 {
-	return fPrivate->device->fProperties.deviceType
-		== VK_PHYSICAL_DEVICE_TYPE_CPU;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL
+		&& device->fProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
 }
 
 
 VkInstance
 BGPUDevice::Instance() const
 {
-	return fPrivate->device->fInstance;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->fInstance : VK_NULL_HANDLE;
 }
 
 
 VkPhysicalDevice
 BGPUDevice::PhysicalDevice() const
 {
-	return fPrivate->device->fPhysicalDevice;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->fPhysicalDevice : VK_NULL_HANDLE;
 }
 
 
 VkDevice
 BGPUDevice::Device() const
 {
-	return fPrivate->device->fDevice;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->fDevice : VK_NULL_HANDLE;
 }
 
 
 PFN_vkVoidFunction
 BGPUDevice::GetProcAddress(const char* name) const
 {
-	return fPrivate->device->GetProcAddress(name);
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->GetProcAddress(name) : NULL;
 }
 
 
 const VkPhysicalDeviceFeatures2*
 BGPUDevice::Features() const
 {
-	const VkPhysicalDeviceFeatures2* features = &fPrivate->device->fFeatures;
-	return features;
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? &device->fFeatures : NULL;
 }
 
 
 bool
 BGPUDevice::HasExtension(const char* name) const
 {
-	const std::vector<const char*>& extensions = fPrivate->device->fExtensions;
+	SharedDevice* device = device_of(fPrivate);
+	if (device == NULL)
+		return false;
+	const std::vector<const char*>& extensions = device->fExtensions;
 	for (size_t i = 0; i < extensions.size(); i++) {
 		if (strcmp(extensions[i], name) == 0)
 			return true;
@@ -127,30 +145,34 @@ BGPUDevice::HasExtension(const char* name) const
 extension_name*
 BGPUDevice::Extensions(int32* _count) const
 {
-	*_count = fPrivate->device->fExtensions.size();
-	return fPrivate->device->fExtensions.data();
+	SharedDevice* device = device_of(fPrivate);
+	*_count = device != NULL ? device->fExtensions.size() : 0;
+	return device != NULL ? device->fExtensions.data() : NULL;
 }
 
 
 extension_name*
 BGPUDevice::InstanceExtensions(int32* _count) const
 {
-	*_count = fPrivate->device->fInstanceExtensions.size();
-	return fPrivate->device->fInstanceExtensions.data();
+	SharedDevice* device = device_of(fPrivate);
+	*_count = device != NULL ? device->fInstanceExtensions.size() : 0;
+	return device != NULL ? device->fInstanceExtensions.data() : NULL;
 }
 
 
 const gpu_queue*
 BGPUDevice::Queue(gpu_queue_type type) const
 {
-	return fPrivate->device->Queue(type);
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL ? device->Queue(type) : NULL;
 }
 
 
 bool
 BGPUDevice::LockQueue(gpu_queue_type type)
 {
-	BLocker* lock = fPrivate->device->QueueLock(type);
+	SharedDevice* device = device_of(fPrivate);
+	BLocker* lock = device != NULL ? device->QueueLock(type) : NULL;
 	return lock != NULL && lock->Lock();
 }
 
@@ -158,7 +180,8 @@ BGPUDevice::LockQueue(gpu_queue_type type)
 void
 BGPUDevice::UnlockQueue(gpu_queue_type type)
 {
-	BLocker* lock = fPrivate->device->QueueLock(type);
+	SharedDevice* device = device_of(fPrivate);
+	BLocker* lock = device != NULL ? device->QueueLock(type) : NULL;
 	if (lock != NULL)
 		lock->Unlock();
 }
@@ -167,28 +190,34 @@ BGPUDevice::UnlockQueue(gpu_queue_type type)
 bool
 BGPUDevice::LockAllQueues()
 {
-	return fPrivate->device->LockAllQueues();
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL && device->LockAllQueues();
 }
 
 
 void
 BGPUDevice::UnlockAllQueues()
 {
-	fPrivate->device->UnlockAllQueues();
+	SharedDevice* device = device_of(fPrivate);
+	if (device != NULL)
+		device->UnlockAllQueues();
 }
 
 
 void
 BGPUDevice::SetLost()
 {
-	fPrivate->device->SetLost();
+	SharedDevice* device = device_of(fPrivate);
+	if (device != NULL)
+		device->SetLost();
 }
 
 
 bool
 BGPUDevice::IsForViews() const
 {
-	return fPrivate->device->IsForViews();
+	SharedDevice* device = device_of(fPrivate);
+	return device != NULL && device->IsForViews();
 }
 
 

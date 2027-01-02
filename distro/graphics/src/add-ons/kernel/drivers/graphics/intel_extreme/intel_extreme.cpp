@@ -33,6 +33,11 @@
 #include <util/AutoLock.h>
 // SPDX-SnippetEnd
 #include <util/kernel_cpp.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <team.h>
+// SPDX-SnippetEnd
 
 #include <vesa_info.h>
 
@@ -1023,6 +1028,7 @@ remember_memory(intel_info& info, addr_t base)
 		return B_NO_MEMORY;
 	}
 	memory->base = base;
+	memory->team = team_get_current_team_id();
 
 	MutexLocker _(info.memory_lock);
 	memory->next = info.memory;
@@ -1085,6 +1091,31 @@ intel_free_memory(intel_info &info, addr_t base)
 	return status;
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	INTEL_FREE_GRAPHICS_MEMORY: a program may free what it allocated, and root
+	what any program did. The aperture also has memory of others, such as that of the
+	driver for rendering, which is not in the list.
+*/
+status_t
+intel_free_team_memory(intel_info& info, addr_t base)
+{
+	{
+		MutexLocker _(info.memory_lock);
+		const intel_aperture_memory* memory = info.memory;
+		while (memory != NULL && memory->base != base)
+			memory = memory->next;
+		if (memory == NULL)
+			return B_BAD_VALUE;
+		if (memory->team != team_get_current_team_id() && geteuid() != 0)
+			return B_NOT_ALLOWED;
+	}
+	return intel_free_memory(info, base);
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

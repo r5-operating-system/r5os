@@ -57,6 +57,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fLost(false),
 	fInside(0),
 	fRests(false),
+	fSensing(0),
 	fAsleep(0),
 	fAsleepSince(0),
 	fSlept(0),
@@ -365,20 +366,34 @@ Card::_SensorControl(uint32 op, void* buffer, size_t length)
 {
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
-	if (atomic_get(&fAsleep) != 0)
+	// Sleep() waits for those that are in the core
+	_Lock();
+	const bool rests = fRests;
+	if (!rests)
+		fSensing++;
+	_Unlock();
+	if (rests)
 		return B_BUSY;
 	status_t status = _Enter();
-	if (status != B_OK)
-		return status;
-	switch (op) {
-		case R5_GPU_GET_SENSORS:
-			return _Sensors(buffer, length);
-		case R5_GPU_GET_ACTIVITY:
-			return _Activity(buffer, length);
-		case R5_GPU_GET_CLIENTS:
-			return _Clients(buffer, length);
+	if (status == B_OK) {
+		switch (op) {
+			case R5_GPU_GET_SENSORS:
+				status = _Sensors(buffer, length);
+				break;
+			case R5_GPU_GET_ACTIVITY:
+				status = _Activity(buffer, length);
+				break;
+			case R5_GPU_GET_CLIENTS:
+				status = _Clients(buffer, length);
+				break;
+			default:
+				status = B_NOT_ALLOWED;
+		}
 	}
-	return B_NOT_ALLOWED;
+	_Lock();
+	fSensing--;
+	_Unlock();
+	return status;
 }
 
 
@@ -467,7 +482,7 @@ Card::Sleep()
 	while (true) {
 		Retire();
 		_Lock();
-		bool runs = false;
+		bool runs = fSensing > 0;
 		for (uint32 i = 0; i < kMaxJobs; i++)
 			runs = runs || (fJobs[i].live && fJobs[i].written);
 		const bool lost = fLost;
@@ -480,7 +495,7 @@ Card::Sleep()
 			return B_OK;
 		if (lost || system_time() > end) {
 			dprintf("%s: no sleep, %s\n", fSettings.driver, lost
-				? "the card is off" : "a job still runs");
+				? "the card is off" : "a job or a sensor call still runs");
 			WakeUp();
 			return lost ? B_ERROR : B_BUSY;
 		}

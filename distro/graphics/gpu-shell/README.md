@@ -72,7 +72,7 @@ The same calls get the same answers, except here:
 
 **A picture for the screen** (`SCANOUT_BO`) comes from the core, when the core has the screen (`scanout()` in `r5_core.h`). The shell checks that app_server asks, counts the buffer like every other and gives it an address. `amd_gpu` and `intel_gpu_screen` have it. `intel_gpu` leaves the screen to `intel_extreme`, so it answers `B_NOT_SUPPORTED`.
 
-`Card::Sleep()` waits until the core has no job left, and `WakeUp()` goes on with those that wait. In between the core is not called; a sensor is then "busy".
+`Card::Sleep()` waits until the core has no job left and nobody reads a sensor, and `WakeUp()` goes on with those that wait. In between the core is not called; a sensor is then "busy".
 
 Left out for now: the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
 

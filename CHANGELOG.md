@@ -13,6 +13,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Graphics - small repairs after a review (#6805)
+
+**Problem.** A review of the graphics code found some small faults. All were found by reading.
+
+**What changed.**
+
+- `intel_extreme` looks at every call whether the buffer is large enough and belongs to the program, as `radeon_hd` does. Before, a program could let the driver write to an address in the kernel.
+- A program can only give back graphics memory of `intel_extreme` that it asked for itself. Root can give back that of every program, and nobody can give back what the driver for rendering has.
+- A program that uses a `BGPUDevice` without a device gets `NULL`, `false` or 0 from it, and does not crash. `InitCheck()` says why there is no device.
+- `BVulkanView` waits for its thread again when a signal interrupts that.
+- The computer does not go to sleep while the driver of the card maker reads a sensor. Before, it could begin in the middle of it.
+- app_server looks up the window of a program in one place, not in seven. No functional change.
+
+**Left as it is.** Three lines over 100 columns in `r5_gpu_core.cpp`, because no card uses that file any more, and the long functions.
+
+**One test repaired.** A part of `scripts/test-linux-layer.sh` counted on a thread that starts within 10 ms. On a busy PC it could start later, and then the test stood still. It waits for that thread now. The layer did not change.
+
+**Tested.** `scripts/test-r5-shell.cpp` has a new part for the sensors, and `scripts/test-intel-share.cpp` one for the memory and the buffers of `intel_extreme`. The host tests, the test of the layer and a compile of the drivers, app_server and the Graphics Kit pass. Not run in an image or on a card.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.

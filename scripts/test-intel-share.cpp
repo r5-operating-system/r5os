@@ -486,8 +486,30 @@ left_memory()
 		intel_free_graphics_memory gone = {};
 		gone.magic = INTEL_PRIVATE_DATA_MAGIC;
 		gone.buffer_base = memory.buffer_base;
+		// of another program, of nobody, at a kernel address, and too short
+		gHostTeam = 2;
+		CHECK(gDeviceHooks.control(cookie, INTEL_FREE_GRAPHICS_MEMORY, &gone,
+			sizeof(gone)) == B_NOT_ALLOWED);
+		gHostTeam = 1;
+		gone.buffer_base += B_PAGE_SIZE;
+		CHECK(gDeviceHooks.control(cookie, INTEL_FREE_GRAPHICS_MEMORY, &gone,
+			sizeof(gone)) == B_BAD_VALUE);
+		gone.buffer_base -= B_PAGE_SIZE;
+		CHECK(gDeviceHooks.control(cookie, INTEL_GET_PRIVATE_DATA,
+			(void*)((addr_t)1 << 63), sizeof(intel_get_private_data))
+			== B_BAD_ADDRESS);
+		CHECK(gDeviceHooks.control(cookie, INTEL_FREE_GRAPHICS_MEMORY, &gone,
+			sizeof(gone) - 1) == B_BAD_ADDRESS);
+		CHECK(gModel.memory.size() == before + 3);
+		// root may, also what another program left
+		if (start == 2) {
+			gHostTeam = 2;
+			gHostUser = 0;
+		}
 		CHECK(gDeviceHooks.control(cookie, INTEL_FREE_GRAPHICS_MEMORY, &gone,
 			sizeof(gone)) == B_OK);
+		gHostTeam = 1;
+		gHostUser = 1000;
 		CHECK(gModel.memory.size() == before + 2);
 		close_screen(cookie);
 		CHECK(gModel.memory.empty());
