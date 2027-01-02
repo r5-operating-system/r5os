@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Screenshot - the right picture with a screen on the left
+
+**Problem.** With a screen to the left of the main one, or above it, the Screenshot window showed parts of both screens through each other, and choosing one screen showed the other or a garbled picture.
+
+**What changed.**
+
+- Screenshot took a picture of the whole desktop with negative coordinates: a screen on the left begins at a negative place. The code that crops the picture or shows it starts at (0, 0). The picture now starts there as well, and the places of the screens, the active window and the pointer are moved with it.
+- "Select area" opens over every screen, not over the main one only.
+- When the picture can't be taken, the pointer comes back.
+
+`ScreenshotApp.cpp`, `SelectAreaView.cpp` and `Utility` come from Haiku; the first commit has them unchanged.
+
+**Tested.** In QEMU, with a second screen of 1920x1080 to the left of the main one: All screens, Screen 1, Screen 2, Active window and Selected area each show the right picture, also after going back and forth. With one screen the window is as before. The fault was there in the same test before the change. Not tried on a computer with two real screens.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.
