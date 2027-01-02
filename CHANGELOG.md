@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Mail - one refused message does not hold up the others (#2863)
+
+**Problem.** When the mail server refused a message, for instance for a wrong address, Mail stopped sending. Everything that waited behind it stayed in the queue, at every next try too.
+
+**What changed.** Mail goes on with the next message. It still shows an error for the one that was refused, and keeps that one.
+
+**Limits.** When the connection itself breaks, sending still stops.
+
+**Tested.** In QEMU with a small mail server that refuses one address: with two messages waiting, the first is refused, the second arrives, and the window with the error opens.
+
 ## 2027-01-02 - Mail - a saved message opens in Mail (#3022)
 
 **Problem.** A message that you saved as a file, or got from another mail program, opened as plain text. R5 did not see that it is an e-mail.
