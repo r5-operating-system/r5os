@@ -22,6 +22,11 @@
 #	include <openssl/err.h>
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+// SPDX-SnippetEnd
 #include <pthread.h>
 
 #include <Certificate.h>
@@ -732,6 +737,18 @@ BSecureSocket::_SetupConnect(const char* host)
 		result = SSL_connect(fPrivate->fSSL);
 		if (result >= 0)
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A socket that waits gives this when its time-out is over. Trying
+		// again would go on for as long as the server says nothing.
+		if (errno == B_WOULD_BLOCK
+			&& (fcntl(fSocket, F_GETFL) & O_NONBLOCK) == 0) {
+			BSocket::Disconnect();
+			return B_TIMED_OUT;
+		}
+		// SPDX-SnippetEnd
 
 		retry = BIO_should_retry(SSL_get_rbio(fPrivate->fSSL));
 	} while (retry != 0);
