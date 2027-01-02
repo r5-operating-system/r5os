@@ -7138,11 +7138,21 @@ vm_resize_area(area_id areaID, size_t newSize, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	// R5: a team may not shrink a cache that a kernel area also maps, such
-	// as the clone of a GPU buffer: shrinking frees pages the kernel and
-	// the GPU still use. Growing frees nothing and stays allowed.
-	if (!kernel && anyKernelArea && newSize < oldSize)
-		return B_NOT_ALLOWED;
+	// R5: a team may not shrink a cache that the kernel or another team also
+	// maps, such as the clone of a GPU buffer: shrinking frees pages that are
+	// still in use there, and the next access would fault. Growing frees
+	// nothing and stays allowed.
+	// A cache on top of this one means the same: a forked child still reads
+	// the pages.
+	if (!kernel && newSize < oldSize) {
+		if (!cache->consumers.IsEmpty())
+			return B_NOT_ALLOWED;
+		for (VMArea* current = cache->areas.First(); current != NULL;
+				current = cache->areas.GetNext(current)) {
+			if (current->address_space != area->address_space)
+				return B_NOT_ALLOWED;
+		}
+	}
 	// SPDX-SnippetEnd
 
 	// Okay, looks good so far, so let's do it
