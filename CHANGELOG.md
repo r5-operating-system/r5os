@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MIDI - a sound font you copy is found (#2767)
+
+**Problem.** A sound font in the folder `synth` was only used when the system already knew its file type. A file that was just copied has none yet, so MidiPlayer stayed silent.
+
+**What changed.** The Midi Kit looks inside the file, and skips files that are not a sound font.
+
+**Limits.** The list in the Media settings of Haiku is not changed.
+
+**Tested.** In QEMU: a sound font without a file type, next to a text file, in `~/config/non-packaged/data/synth`. MidiPlayer plays with it.
+
 ## 2027-01-02 - Game Kit - a sound can be deleted while it plays (#3085)
 
 **Problem.** Event sounds and games use the Game Kit. Deleting a sound that played, or had just ended, took away what its thread was still using. A file that could not be opened crashed the program that asked for its volume.
