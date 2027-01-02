@@ -102,8 +102,11 @@ public:
 
 	uint8						*AllocationDescriptors()
 									{ return _AbstractEntry()->AllocationDescriptors(); }
-	uint32						AllocationDescriptorsSize()
-									{ return _AbstractEntry()->AllocationDescriptorsLength(); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32						AllocationDescriptorsSize();
+	// SPDX-SnippetEnd
 
 	status_t					FindBlock(uint32 logicalBlock, off_t &block,
 									bool &recorded);
@@ -158,7 +161,6 @@ private:
 	CachedBlock					fData;
 	status_t					fInitStatus;
 	ino_t						fId;
-	SinglyLinkedList<DirectoryIterator>		fIteratorList;
 	uint16						fPartition;
 	FileEntry<file_icb_entry> 				fFileEntry;
 	FileEntry<extended_file_icb_entry>		fExtendedEntry;
