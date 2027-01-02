@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Kernel - start messages on the screen no longer wait for a key (#377)
+
+**Problem.** With "Enable on screen debug output" on, the start stopped after every page until somebody pressed a key. A USB keyboard does not work that early, so a computer without another keyboard never got past the first page. This is Haiku ticket 5087.
+
+**What changed.** The first page waits 15 seconds for a key, the next ones 3, and then the start goes on by itself. After a key was pressed a page stays for a minute. The keys still work where the keyboard does: a key for the next page, S to skip the output, P to turn the pages off.
+
+**Limits.** The kernel debugger itself still waits for a key, as it should.
+
+**Tested.** Built and run in QEMU (AMD64). Started with `debug_screen true` and without pressing a key. Every page goes on by itself and the start reaches the desktop.
+
 ## 2027-01-02 - Mouse pointer - keeps its shape when a notification opens (#2763)
 
 **Problem.** With the pointer over text, it turned from a text cursor back into a hand as soon as a window opened anywhere on the screen, such as a notification. This is Haiku ticket 17495.
