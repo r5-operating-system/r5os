@@ -117,6 +117,8 @@ ICONS = [
 	("notifications", "distro/rest/src/preferences/notifications/Notifications.rdef",
 		"vector_icon", None),
 	("printers", "distro/rest/src/preferences/printers/Printers.rdef", "vector_icon", None),
+	("problemreports", "distro/apps/problemreports/ProblemReports.rdef",
+		"vector_icon", "the ladybug (debug_server)"),
 	("quickpreview", "distro/apps/quickpreview/QuickPreview.rdef", "vector_icon", None),
 	("remotedesktop", "distro/rest/src/apps/remotedesktop/RemoteDesktop.rdef",
 		"vector_icon", None),

@@ -1,0 +1,187 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-ProblemReports\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Main window"
+msgid "Always"
+msgstr ""
+
+msgctxt "Main window"
+msgid "{0, plural, one{stopped once} other{stopped # times}}"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Save as…"
+msgstr ""
+
+msgctxt "Reports"
+msgid "The computer stopped and started again."
+msgstr ""
+
+msgctxt "System name"
+msgid "Problem Reports"
+msgstr ""
+
+msgctxt "Main window"
+msgid "{0, plural, one{# day} other{# days}}"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Keep reports for"
+msgstr ""
+
+msgctxt "Report window"
+msgid "The report can't be saved."
+msgstr ""
+
+msgctxt "Main window"
+msgid "R5 version"
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "OK"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Report a problem…"
+msgstr ""
+
+msgctxt "Main window"
+msgid "The report can't be saved."
+msgstr ""
+
+msgctxt "Report window"
+msgid "Leave out names of people, folders and networks"
+msgstr ""
+
+msgctxt "Report window"
+msgid "Copy"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Delete"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Where"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Report"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Show report"
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "License"
+msgstr ""
+
+msgctxt "Report window"
+msgid "The yellow parts were replaced. Nothing is sent: you decide who gets the report."
+msgstr ""
+
+msgctxt "Reports"
+msgid "It ran into a check that failed."
+msgstr ""
+
+msgctxt "Main window"
+msgid "The report can't be deleted."
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "The browser can't be opened. The report is on the clipboard."
+msgstr ""
+
+msgctxt "Reports"
+msgid "%version%, build %build%"
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "Copyright"
+msgstr ""
+
+msgctxt "Main window"
+msgid "What happened"
+msgstr ""
+
+msgctxt "Reports"
+msgid "It divided a number by zero."
+msgstr ""
+
+msgctxt "Main window"
+msgid "The report can't be read."
+msgstr ""
+
+msgctxt "Reports"
+msgid "It ran out of memory."
+msgstr ""
+
+msgctxt "Report window"
+msgid "Report a problem…"
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "MIT. Other systems may use and change it."
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "The report can't be read."
+msgstr ""
+
+msgctxt "Problem Reports"
+msgid "© 2026 R5 Operating System Contributors"
+msgstr ""
+
+msgctxt "Reports"
+msgid "It used memory that was not its own."
+msgstr ""
+
+msgctxt "Main window"
+msgid "This setting can't be saved."
+msgstr ""
+
+msgctxt "Main window"
+msgid "No reports"
+msgstr ""
+
+msgctxt "Reports"
+msgid "It ran into an error."
+msgstr ""
+
+msgctxt "Main window"
+msgid "first: %date%"
+msgstr ""
+
+msgctxt "Main window"
+msgid "Not known"
+msgstr ""
+
+#. The day and time a report was saved, and how large it is
+msgctxt "Main window"
+msgid "%date%, %size%"
+msgstr ""
+
+msgctxt "Report window"
+msgid "Report: %app%"
+msgstr ""
+
+msgctxt "Main window"
+msgid "When an app stops working, its report appears here."
+msgstr ""
+
+msgctxt "Report window"
+msgid "Save as…"
+msgstr ""
+
+msgctxt "Reports"
+msgid "It ran into code that the processor can't run."
+msgstr ""
+
+msgctxt "Main window"
+msgid "Save a report when an app stops working"
+msgstr ""
+
+msgctxt "Report window"
+msgid "This report can't be read."
+msgstr ""

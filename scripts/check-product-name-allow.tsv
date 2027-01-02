@@ -23,7 +23,6 @@ distro/rest/src/apps/aboutsystem/AboutContent.cpp	Haiku	the credits, and that R5
 distro/rest/src/apps/aboutsystem/AboutContent.cpp	BeOS	the credits
 distro/desktop/src/apps/deskbar/DeskbarMenu.cpp	About Haiku	only in an official Haiku build, never in R5
 distro/rest/src/apps/firstbootprompt/BootPromptWindow.cpp	Quit Haiku	only in an official Haiku build, never in R5
-distro/rest/src/servers/debug/DebugWindow.cpp	Haiku	the key of 32 translations; the program writes R5 before it shows
 distro/rest/src/apps/icon-o-matic/IconEditorApp.cpp	Haiku	the name of the file type (owner, 24 Dec 2026)
 distro/rest/src/add-ons/print/drivers/*	for Haiku	version text of a printer driver, next to its copyright (owner, 24 Dec 2026)
 distro/rest/src/add-ons/print/drivers/*	for BeOS 5	version text of a printer driver, next to its copyright (owner, 24 Dec 2026)

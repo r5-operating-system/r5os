@@ -13,6 +13,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Problem Reports - see why an app stopped (build 10141)
+
+**Problem.** When an app stopped, a window said "Oh no!" with a list of choices for programmers, and a report landed on the Desktop only if you asked for one. Nothing showed them together, or said what to do with them.
+
+**What changed.**
+
+- **The window after a crash** says which app stopped, and has the buttons Show report, Close and Open again. Debug and Write core file are two small links in it. R5 saves a report by itself; that can be turned off.
+- **Problem Reports** is a new app that lists the reports with what happened, where and in which build. Reports go away after 30 days, or what you choose.
+- **A report** shows names of people, folders, networks and addresses replaced, in yellow. "Report a problem..." copies it and opens a new issue for R5 in the browser. R5 sends nothing.
+- **The text debugger on the whole screen stays** for a crash of `app_server`, `input_server` or `registrar`. `debug_server` first tries, for three seconds at most, to save a short report.
+- **After a kernel panic** the next start makes a report from the log that the kernel kept, when the memory still had it.
+
+**Limits.** A name that a program writes in the log itself can stay in a report, so read it before you share it. A program of the system gets a short report, with the stack and the log. After the power was off there is no report of a panic. The Dutch, German and French texts were not read by a native speaker. The first version has no checks of disks or drivers.
+
+**Tested.** In QEMU, with a program that stops on purpose: the window comes, Open again starts it and the list counts two times, Show report opens the report with the folder names replaced, and Report a problem opens R5's page for a new issue in WebPositive, which asks to sign in first. A program of the system and `app_server` each left a short report, and the text debugger on the whole screen still came. Not tried: a report after a kernel panic on a real computer, and the 30 days.
+
+## 2027-01-02 - Screenshot - the right picture with a screen on the left
+
+**Problem.** With a screen to the left of the main one, or above it, the Screenshot window showed parts of both screens through each other, and choosing one screen showed the other or a garbled picture.
+
+**What changed.**
+
+- Screenshot took a picture of the whole desktop with negative coordinates: a screen on the left begins at a negative place. The code that crops the picture or shows it starts at (0, 0). The picture now starts there as well, and the places of the screens, the active window and the pointer are moved with it.
+- "Select area" opens over every screen, not over the main one only.
+- When the picture can't be taken, the pointer comes back.
+
+`ScreenshotApp.cpp`, `SelectAreaView.cpp` and `Utility` come from Haiku; the first commit has them unchanged.
+
+**Tested.** In QEMU, with a second screen of 1920x1080 to the left of the main one: All screens, Screen 1, Screen 2, Active window and Selected area each show the right picture, also after going back and forth. With one screen the window is as before. The fault was there in the same test before the change. Not tried on a computer with two real screens.
+
+## 2027-01-02 - Menus - an open menu no longer uses the processor
+
+**Problem.** An open menu with keyboard shortcuts in it, such as the one you get with a right click on the desktop, laid itself out and drew itself again about 20 times a second, for as long as it was open. On a laptop the processor went up by 20 percent.
+
+**What changed.** The R5 menu style draws a shortcut in a slightly smaller font. It set that font with `BMenu::SetFont()`, which also throws the layout away, so every draw asked for the next one. It now sets the font of the view only. Tracker's "Copy to" menu had the same fault for the folders in italics, from Haiku; `IconMenuItem.cpp` is now in `distro/desktop`, first unchanged and then with that one line.
+
+**Tested.** In QEMU, with the menu of the desktop open: the thread of that menu in Tracker used 6.7 milliseconds in 4 seconds, which is 0.2 percent of one processor core. Haiku's `top` measured it. The owner saw the 20 percent on a laptop; the repair has not been on that laptop yet.
+
 ## 2027-01-02 - MIDI - music plays without installing sounds first (build 10140)
 
 **Problem.** MidiPlayer opened a MIDI file and stayed silent: the image had no sound font, so the software synthesizer had no instruments.

@@ -156,6 +156,9 @@ python3 "$ROOT/scripts/apply-appsolutely.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
+# Problem Reports (docs/design/problem-reports-mockup/README.md);
+# debug_server builds its ReportFormat.cpp as well.
+python3 "$ROOT/scripts/apply-problemreports.py" "$ROOT/haiku"
 # A zip as a folder: the Archive Kit, archivefs (docs/design/TRACKER-2027.md,
 # 3a); after apply-smb.py and apply-writan.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"

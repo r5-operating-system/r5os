@@ -143,7 +143,9 @@ r5_draw_item_symbols(BMenu* menu, BRect frame, const BRect& padding,
 		font.SetSize(MenuPrivate(menu).R5ShortcutFontSize());
 		font_height height;
 		font.GetHeight(&height);
-		menu->SetFont(&font, B_FONT_SIZE);
+		// not BMenu::SetFont(): that invalidates the layout, and the menu would
+		// draw itself again and again while it is open
+		menu->BView::SetFont(&font, B_FONT_SIZE);
 		menu->SetHighColor(selected
 			? MenuPrivate::R5Blend(background, text, 0.85f)
 			: MenuPrivate::R5Blend(background, text, 0.6f));

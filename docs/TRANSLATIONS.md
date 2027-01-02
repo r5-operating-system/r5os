@@ -24,6 +24,8 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
+| `apps/problemreports` | Problem Reports | `x-vnd.R5-ProblemReports` |
+| `servers/debug` | the window after an app stopped (Haiku's program, R5's window; nl, de and fr only) | `x-vnd.Haiku-debug_server` |
 | `apps/doubles` | Doubles, the sliding number game | `x-vnd.R5-Doubles` |
 | `apps/patience` | Patience, the card game | `x-vnd.R5-Patience` |
 | `apps/memory` | Memory, find the pairs | `x-vnd.R5-Memory` |
