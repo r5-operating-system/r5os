@@ -2105,7 +2105,14 @@ agg_line_join_mode_for(join_mode mode)
 {
 	switch (mode) {
 		case B_MITER_JOIN:
-			return agg::miter_join;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Past the miter limit a plain bevel, as in SVG and PDF, and as
+			// SkiaPainter does it (#2981). agg::miter_join leaves a long
+			// point there that is cut off at the limit.
+			return agg::miter_join_revert;
+			// SPDX-SnippetEnd
 		case B_ROUND_JOIN:
 			return agg::round_join;
 		case B_BEVEL_JOIN:
@@ -2113,7 +2120,11 @@ agg_line_join_mode_for(join_mode mode)
 		case B_SQUARE_JOIN: // ??
 			return agg::bevel_join;
 	}
-	return agg::miter_join;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return agg::miter_join_revert;
+	// SPDX-SnippetEnd
 }
 
 
