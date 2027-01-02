@@ -45,6 +45,11 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <MessengerPrivate.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Notification.h>
 // SPDX-SnippetEnd
 #include <Server.h>
@@ -68,6 +73,7 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include <Path.h>
 #include <r5_trusted_add_on.h>
 #include <syslog.h>
+#include <system_info.h>
 // SPDX-SnippetEnd
 
 #include "AppManager.h"
@@ -171,6 +177,15 @@ ServerApp::ServerApp(status_t& error)
 			B_REQUEST_QUIT) != B_OK) {
 		TRACE("ServerApp: Can't find the registrar.");
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The registrar only knows teams with a BApplication.
+	BMessenger target(this, this);
+	BMessenger::Private messengerPrivate(target);
+	__start_watching_system(-1, B_WATCH_SYSTEM_TEAM_DELETION,
+		messengerPrivate.Port(), messengerPrivate.Token());
+	// SPDX-SnippetEnd
 }
 
 
@@ -1396,6 +1411,25 @@ ServerApp::MessageReceived(BMessage* msg)
 			}
 			break;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_SYSTEM_OBJECT_UPDATE:
+		{
+			team_id team = msg->GetInt32("team", -1);
+			if (msg->GetInt32("opcode", 0) != B_TEAM_DELETED || team < 0
+				|| !gAppManager->HasTeam(team)) {
+				break;
+			}
+			// Anyone can send this message. The kernel sends it after the
+			// team is gone.
+			team_info info;
+			if (get_team_info(team, &info) != B_OK)
+				gAppManager->UnregisterTeam(team);
+			break;
+		}
+		// SPDX-SnippetEnd
 
 		default:
 			BApplication::MessageReceived(msg);

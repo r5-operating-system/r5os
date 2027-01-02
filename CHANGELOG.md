@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Sound - what a crashed program leaves is cleaned up (#1974)
+
+**Problem.** When a program without a window stopped in the middle of playing, its sound nodes stayed in the media server until the next restart.
+
+**What changed.** The media server now hears from the kernel that a program is gone, and cleans up.
+
+**Tested.** In QEMU: three test programs play sound and are killed. Before, 7 nodes were left. Now it is back to the 4 that were there at the start.
+
 ## 2027-01-02 - Mail - every new account gets its own number (#3177)
 
 **Problem.** A mail account is known by a number, and that number was the time in seconds. Two accounts made in the same second got the same one, and then only one of them was used.
