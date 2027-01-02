@@ -1187,11 +1187,35 @@ BMenuField::_thread_entry(void* arg)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Locks the looper, but not with a wait that has no end. The destructor waits
+	for the thread that calls this while it holds that lock. The view has no
+	looper any more then, which ends this loop.
+*/
+static bool
+lock_looper(BView* view)
+{
+	status_t status;
+	do {
+		status = view->LockLooperWithTimeout(20000);
+	} while (status == B_TIMED_OUT);
+
+	return status == B_OK;
+}
+// SPDX-SnippetEnd
+
+
 int32
 BMenuField::_MenuTask()
 {
-	if (!LockLooper())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!lock_looper(this))
 		return 0;
+	// SPDX-SnippetEnd
 
 	Invalidate();
 	UnlockLooper();
@@ -1199,18 +1223,26 @@ BMenuField::_MenuTask()
 	bool tracking;
 	do {
 		snooze(20000);
-		if (!LockLooper())
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (!lock_looper(this))
 			return 0;
+		// SPDX-SnippetEnd
 
 		tracking = fMenuBar->fTracking;
 
 		UnlockLooper();
 	} while (tracking);
 
-	if (LockLooper()) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (lock_looper(this)) {
 		Invalidate();
 		UnlockLooper();
 	}
+	// SPDX-SnippetEnd
 
 	return 0;
 }
