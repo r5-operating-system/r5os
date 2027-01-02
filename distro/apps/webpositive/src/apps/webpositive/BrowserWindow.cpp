@@ -330,10 +330,11 @@ page_url(BWebView* view)
 
 /*!	Hands a mail address or a phone number to the program for it, like Aomi.
 	The web engine takes "mailto:someone@example.com" for a web site on
-	example.com, so it must not get to see it.
+	example.com: when \a view is given, it stops loading that and keeps its
+	page.
 */
 static bool
-open_in_other_program(const BString& url)
+open_in_other_program(const BString& url, BWebView* view)
 {
 	const char* type = NULL;
 	if (url.IStartsWith("mailto:"))
@@ -342,6 +343,10 @@ open_in_other_program(const BString& url)
 		type = "application/x-vnd.Be.URL.tel";
 	if (type == NULL)
 		return false;
+
+	// before the launch, which takes longer than the web site
+	if (view != NULL)
+		view->StopLoading();
 
 	const char* argv[] = { url.String(), NULL };
 	be_roster->Launch(type, 1, argv);
@@ -1699,7 +1704,7 @@ BrowserWindow::NewWindowRequested(const BString& url, bool primaryAction)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (open_in_other_program(url))
+	if (open_in_other_program(url, NULL))
 		return;
 	// SPDX-SnippetEnd
 
@@ -1750,11 +1755,8 @@ BrowserWindow::LoadNegotiating(const BString& url, BWebView* view)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (open_in_other_program(url)) {
-		// the page with the link stays
-		view->StopLoading();
+	if (open_in_other_program(url, view))
 		return;
-	}
 	// SPDX-SnippetEnd
 
 	if (view != CurrentWebView()) {
