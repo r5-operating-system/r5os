@@ -112,11 +112,14 @@ StackingEventHandler::HandleMessage(SATWindow* sender,
 				return false;
 
 			Window* window = desktop->WindowForClientLooperPort(port);
-			if (!window) {
-				reply.StartMessage(B_BAD_VALUE);
-				reply.Flush();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// BWindowStack::RemoveWindow() does not wait for an answer: one
+			// sent here would be taken for the answer to its next question.
+			if (!window)
 				break;
-			}
+			// SPDX-SnippetEnd
 			SATWindow* candidate = stackAndTile->GetSATWindow(window);
 			if (!candidate)
 				return false;
