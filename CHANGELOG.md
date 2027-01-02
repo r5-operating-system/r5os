@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Services - a later setting of a variable counts (#2709)
+
+**Problem.** A service can set an environment variable that a script of the system sets too, such as `PATH`. The program then got the variable twice and used the first one, so the setting of the service did nothing. This is Haiku ticket 17360.
+
+**What changed.** `launch_daemon` replaces the earlier value. The values of the scripts come first, then those of the service itself.
+
+**Tested.** Built and run in QEMU (AMD64). A test service runs `SetupEnvironment` and sets its own `PATH` and one new variable. Its program sees `PATH` once, with the value of the service, the new variable with its space, and the language settings from the script.
+
 ## 2027-01-02 - Kernel - a different interrupt number no longer stops the start (#3256)
 
 **Problem.** The kernel works out the interrupt of a PCI device from ACPI. When the firmware had noted another number for it, the kernel stopped with "calculated irq routing doesn't match bios". UEFI firmware may leave any number there. This is Haiku ticket 18754.
