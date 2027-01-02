@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Drawing - sharp corners in lines keep to their limit (#2981)
+
+**Problem.** A line with pointed corners has a limit for how far a corner may stick out. Past that limit SVG, PDF and the newer renderer in R5 cut the corner off. The older one, which renders into bitmaps, shortened the point instead, so the same picture looked different. This is Haiku ticket 18078.
+
+**What changed.** The older renderer cuts the corner off as well.
+
+**Limits.** A program that counted on the shortened point sees a flat corner there now.
+
+**Tested.** Built and run in QEMU (AMD64). A test program draws one sharp corner with five limits. Before, the corner reached 4, 9, 19, 49 and 53 pixels past the point. Now it is cut off for the first four, and with the last, which is wide enough, it reaches the full 53.
+
 ## 2027-01-02 - Kernel - all tracing options build again (#2712)
 
 **Problem.** Several of the kernel's tracing options, which developers switch on to find a fault, no longer compiled. This is Haiku ticket 17364. Ticket 18904 is about the same.
