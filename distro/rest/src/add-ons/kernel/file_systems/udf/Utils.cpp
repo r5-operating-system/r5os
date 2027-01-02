@@ -102,9 +102,7 @@ decode_time(timestamp &timestamp, struct timespec &timespec)
 	// SPDX-License-Identifier: MIT
 	// These come from the disk.
 	if (timestamp.month() < 1 || timestamp.month() > 12 || timestamp.day() < 1
-		|| timestamp.day() > 31 || timestamp.centisecond() > 99
-		|| timestamp.hundred_microsecond() > 99
-		|| timestamp.microsecond() > 99) {
+		|| timestamp.day() > 31) {
 		return B_BAD_VALUE;
 	}
 	// SPDX-SnippetEnd
@@ -154,9 +152,15 @@ decode_time(timestamp &timestamp, struct timespec &timespec)
 	result = (result + minute) * SECSPERMIN + second;
 
 	timespec.tv_sec = result;
-	timespec.tv_nsec = 1000 * (timestamp.microsecond()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	timespec.tv_nsec = 1000LL * (timestamp.microsecond()
 		+ timestamp.hundred_microsecond() * 100
 		+ timestamp.centisecond() * 10000);
+	if (timespec.tv_nsec < 0 || timespec.tv_nsec >= 1000000000)
+		timespec.tv_nsec = 0;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
