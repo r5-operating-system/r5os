@@ -150,6 +150,7 @@ SECTIONS = {
     "NTFS file system (ntfs-3g)": ["NTFS"],
     "GNU coreutils": ["GNU coreutils"],
     "ntfsresize (installer)": ["NTFS"],
+    "TimGM6mb (sounds for MIDI music)": ["TimGM6mb"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
     "Intel's graphics driver from Linux (intel_gpu, intel_gpu_screen)": ["Intel graphics driver"],
     "AMD's driver from Linux (amd_gpu)": ["AMD graphics driver"],

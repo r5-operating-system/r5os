@@ -375,6 +375,12 @@ The teapot of VulkanTeapot: Martin Newell's patches as redistributed by freeglut
 License: MIT
 Source: https://freeglut.sourceforge.net
 
+# TimGM6mb
+The instruments R5 plays MIDI music with. Copyright 2004 Tim Brechbill, 2010 David Bolton. Packaged for Haiku by Pete Goodeve. The package itself says "Public Domain"; MuseScore and Debian, which ship the same sounds, give GPL version 2, and R5 follows that.
+
+License: GPL-2.0-only
+Source: https://musescore.org/en/handbook/3/soundfonts-and-sfz-files
+
 # VirtualBox Guest Additions
 Guest software for VirtualBox: Oracle VirtualBox 7.2.22. The licence and the source are in /boot/system/non-packaged/data/licenses/virtualbox.
 

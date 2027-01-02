@@ -70,6 +70,9 @@ switch $(HAIKU_BUILD_PROFILE) {
 			# distro/ntfsresize: the installer's "Install next to Windows"
 			# runs it as a separate program.
 			ntfsresize
+			# TimGM6mb (GPL-2.0-only), the instruments of the software
+			# synthesizer; without it MIDI files are silent.
+			timgmsoundfont
 			# Firmware for all AMD and Intel graphics cards, from
 			# distro/gpu-firmware; the makers' drivers read it.
 			r5_amd_gpu_firmware

@@ -1037,6 +1037,7 @@ static const struct {
 	{ "Apache-2.0", "Apache v2" },
 	{ "BSD-2-Clause", "BSD (2-clause)" },
 	{ "BSD-3-Clause", "BSD (3-clause)" },
+	{ "GPL-2.0-only", "GNU GPL v2" },
 	{ "GPL-2.0-or-later", "GNU GPL v2" },
 	{ "GPL-3.0-only", "GNU GPL v3" },
 	{ "GPL-3.0-or-later", "GNU GPL v3" },
