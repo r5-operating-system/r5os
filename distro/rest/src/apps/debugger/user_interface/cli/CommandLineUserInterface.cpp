@@ -100,14 +100,14 @@ CommandLineUserInterface::CommandLineUserInterface()
 	fContext(new CliContext()),
 	fCommands(20),
 	fShowSemaphore(-1),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fInputLoopDoneSemaphore(-1),
-	// SPDX-SnippetEnd
 	fShown(false),
 	fTerminating(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fInputLoopDoneSemaphore = -1;
+	// SPDX-SnippetEnd
 }
 
 
