@@ -4178,7 +4178,17 @@ dosfs_readdir(fs_volume* volume, fs_vnode* vnode, void* cookie, struct dirent* b
 				mbnambuf_init(&longName);
 			} else {
 				// yes, use the long file name that was assembled from the previous winentry/ies
-				mbnambuf_flush(&longName, dirBuf);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (mbnambuf_flush(&longName, dirBuf) == NULL) {
+					// It takes more bytes in UTF-8 than a name can have here. The
+					// file also has a short name, and can be opened with that.
+					dos2unixfn(fatEntry->deName, reinterpret_cast<u_char*>(dirBuf->d_name),
+						fatEntry->deLowerCase, fatVolume);
+					dirBuf->d_reclen = GENERIC_DIRSIZ(dirBuf);
+				}
+				// SPDX-SnippetEnd
 			}
 			chkSum = -1;
 
