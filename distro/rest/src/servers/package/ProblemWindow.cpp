@@ -156,10 +156,16 @@ ProblemWindow::Go(BSolver* solver, const SolverPackageSet& packagesAddedByUser,
 	fCancelButton->SetEnabled(true);
 	fRetryButton->SetEnabled(false);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (IsHidden()) {
 		CenterOnScreen();
-		Show();
+		// The caller may have hidden it once more.
+		while (IsHidden())
+			Show();
 	}
+	// SPDX-SnippetEnd
 
 	fAccepted = false;
 	fClientWaiting = true;
@@ -199,6 +205,12 @@ ProblemWindow::QuitRequested()
 	if (fClientWaiting) {
 		fClientWaiting = false;
 		release_sem(fDoneSemaphore);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Go() still uses the window, and so does the one who called it.
+		return false;
+		// SPDX-SnippetEnd
 	}
 	return true;
 }
@@ -221,7 +233,6 @@ ProblemWindow::MessageReceived(BMessage* message)
 
 	switch (message->what) {
 		case B_CANCEL:
-			Hide();
 			fClientWaiting = false;
 			release_sem(fDoneSemaphore);
 			break;
