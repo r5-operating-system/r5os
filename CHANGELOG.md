@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Terminal - does not freeze on a lot of odd output (#378)
+
+**Problem.** `cat /dev/urandom` froze Terminal for good. Some control codes ask Terminal a question, and it wrote the answer while holding everything else. When the program does not read, or a lot of text comes in, that write waits for room that only Terminal itself can make.
+
+While testing I found a second fault: `reset` made room for 8 tab stops instead of the width of the window, so later tabs used memory that is not Terminal's.
+
+**What changed.**
+
+- Answers go through a thread of their own. When more than 4 KB waits, new answers are dropped.
+- `reset` makes room for every column.
+- Very large numbers in control codes are cut off, and erasing stays inside the line.
+
+**Tested.** In QEMU, with guarded memory too: random data for half a minute, then a reset and three questions. Every answer is right. Before, Terminal froze within seconds; I looked at the waiting threads with the debugger.
+
 ## 2027-01-02 - Windows - resize twice without moving the mouse (#2716)
 
 **Problem.** You can resize a window by holding Ctrl and Alt and dragging with the right mouse button. Doing that a second time from the same spot did not know which border was near, so it resized in the wrong direction.
