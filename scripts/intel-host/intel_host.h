@@ -19,6 +19,7 @@
 #include <sched.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,6 +277,18 @@ static inline uint64 parse_expression(const char*) { return 0; }
 static inline int add_debugger_command(const char*, int (*)(int, char**), const char*) { return 0; }
 static inline int remove_debugger_command(const char*, int (*)(int, char**)) { return 0; }
 static inline status_t user_memset(void* to, char c, size_t n) { memset(to, c, n); return B_OK; }
+// which program calls; the model's own addresses are all those of a program
+inline team_id gHostTeam = 1;
+inline uid_t gHostUser = 1000;
+#define geteuid() gHostUser
+static inline team_id team_get_current_team_id() { return gHostTeam; }
+static inline bool
+is_user_address_range(const void* address, size_t size)
+{
+	return (addr_t)address < ((addr_t)1 << 47) && size < ((size_t)1 << 47);
+}
+
+
 static inline status_t user_memcpy(void* to, const void* from, size_t n) { memcpy(to, from, n); return B_OK; }
 
 

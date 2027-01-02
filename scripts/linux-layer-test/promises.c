@@ -208,6 +208,7 @@ static struct {
 	struct completion gate;
 	struct completion inside;
 	struct completion waited;
+	struct completion drains;
 	struct completion drained;
 	struct completion flushed;
 	int runs;
@@ -243,6 +244,7 @@ wait_for_item(void* data)
 static int
 drain_row(void* data)
 {
+	complete(&sRow.drains);
 	drain_workqueue(sRow.queue);
 	complete(&sRow.drained);
 	return 0;
@@ -420,6 +422,7 @@ test_work_wanted_sooner(void)
 		init_completion(&sRow.gate);
 		init_completion(&sRow.inside);
 		init_completion(&sRow.waited);
+		init_completion(&sRow.drains);
 		init_completion(&sRow.drained);
 		init_completion(&sRow.flushed);
 		sRow.runs = 0;
@@ -429,6 +432,9 @@ test_work_wanted_sooner(void)
 		CHECK(queue_delayed_work(sRow.queue, &sRow.item, 0));
 		tasks[0] = kthread_run(wait_for_item, NULL, "waits");
 		tasks[1] = drain ? kthread_run(drain_row, NULL, "drains") : NULL;
+		/* on a busy PC it can begin late, and then the item leaves its queue */
+		if (drain)
+			wait_for_completion(&sRow.drains);
 		msleep(10);
 		tasks[2] = NULL;
 		if (kind == FLUSH)

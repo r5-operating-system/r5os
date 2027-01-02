@@ -430,6 +430,7 @@ private:
 			bool				fLost;
 			int32				fInside;		// calls that may use the core
 			bool				fRests;		// no job goes to the core
+			uint32				fSensing;	// calls for sensors, under fLock
 			int32				fAsleep;	// nothing does
 			bigtime_t			fAsleepSince;
 			bigtime_t			fSlept;		// in all
