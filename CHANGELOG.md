@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - WebPositive - the wheel scrolls the tab you see (#3403)
+
+**Problem.** After changing tabs with the keyboard, the wheel still went to the tab you left, until the mouse moved.
+
+**What changed.** The wheel goes to the tab that is on screen.
+
+**Tested.** In QEMU with two long pages in two tabs: after Alt+1 and after Alt+2 the wheel scrolls the visible page, without moving the mouse. The page in the other tab stays where it was.
+
 ## 2027-01-02 - WebPositive - the side buttons of the mouse go back and forward (#3052)
 
 **Problem.** Many mice have two buttons on the side for the previous and the next page. WebPositive did nothing with them.
