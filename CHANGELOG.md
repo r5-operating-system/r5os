@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - asking about a window that is still opening is safe (#2536)
+
+**Problem.** A program that asks for the details of a window, as Deskbar and `get_window_info()` do, could reach app_server just before the window itself existed. app_server then used a window that was not there yet. This is Haiku ticket 16845.
+
+**What changed.** app_server answers "no such window" until the window is ready, and also when it could not be made.
+
+**Limits.** The crash did not happen in the test on the build before the change either, so the cause comes from reading the code.
+
+**Tested.** Built and run in QEMU (AMD64). A test program opens and closes windows for 20 seconds while other threads ask for window details, 28560 times. app_server kept running.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
