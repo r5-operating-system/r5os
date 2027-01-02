@@ -91,29 +91,6 @@ TabView::Draw(BRect updateRect)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-//!	The frame that Draw() hands to DrawContents().
-BRect
-TabView::ContentsFrame() const
-{
-	BRect frame(Frame());
-	frame.right++;
-	frame.bottom++;
-
-	int32 index = fContainerView->IndexOf(const_cast<TabView*>(this));
-	if (index == fContainerView->LastTabIndex())
-		frame.right -= 2;
-	frame.top += index == fContainerView->SelectedTabIndex() ? 3.0f : 6.0f;
-
-	float spacing = be_control_look->DefaultLabelSpacing();
-	frame.InsetBy(spacing, spacing / 2);
-	return frame;
-}
-// SPDX-SnippetEnd
-
-
 void
 TabView::DrawBackground(BView* owner, BRect frame, const BRect& updateRect)
 {
@@ -217,6 +194,29 @@ TabView::Frame() const
 {
 	return fLayoutItem->Frame();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The frame that Draw() hands to DrawContents().
+BRect
+TabView::ContentsFrame() const
+{
+	BRect frame(Frame());
+	frame.right++;
+	frame.bottom++;
+
+	int32 index = fContainerView->IndexOf(const_cast<TabView*>(this));
+	if (index == fContainerView->LastTabIndex())
+		frame.right -= 2;
+	frame.top += index == fContainerView->SelectedTabIndex() ? 3.0f : 6.0f;
+
+	float spacing = be_control_look->DefaultLabelSpacing();
+	frame.InsetBy(spacing, spacing / 2);
+	return frame;
+}
+// SPDX-SnippetEnd
 
 
 float
