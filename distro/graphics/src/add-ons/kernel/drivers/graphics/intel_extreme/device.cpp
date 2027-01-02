@@ -19,6 +19,11 @@
 #include <SupportDefs.h>
 #include <graphic_driver.h>
 #include <image.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 
 #include <stdlib.h>
 #include <string.h>
@@ -267,6 +272,21 @@ device_free(void* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the buffer of a call is as large as it has to be and is the program's.
+	user_memcpy() does not look where it writes.
+*/
+static bool
+is_users(void* buffer, size_t length, size_t needed)
+{
+	return buffer != NULL && length >= needed
+		&& is_user_address_range(buffer, length);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 {
@@ -275,6 +295,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 	switch (op) {
 		case B_GET_ACCELERANT_SIGNATURE:
 			TRACE("accelerant: %s\n", INTEL_ACCELERANT_NAME);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, 1))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_strlcpy((char*)buffer, INTEL_ACCELERANT_NAME,
 					bufferLength) < B_OK)
 				return B_BAD_ADDRESS;
@@ -284,6 +310,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 		case INTEL_GET_PRIVATE_DATA:
 		{
 			intel_get_private_data data;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, sizeof(intel_get_private_data)))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_memcpy(&data, buffer, sizeof(intel_get_private_data)) < B_OK)
 				return B_BAD_ADDRESS;
 
@@ -297,6 +329,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 
 		// needed for cloning
 		case INTEL_GET_DEVICE_NAME:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, 1))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_strlcpy((char* )buffer, gDeviceNames[info->id],
 					bufferLength) < B_OK)
 				return B_BAD_ADDRESS;
@@ -306,6 +344,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 		case INTEL_ALLOCATE_GRAPHICS_MEMORY:
 		{
 			intel_allocate_graphics_memory allocMemory;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, sizeof(intel_allocate_graphics_memory)))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_memcpy(&allocMemory, buffer,
 					sizeof(intel_allocate_graphics_memory)) < B_OK)
 				return B_BAD_ADDRESS;
@@ -334,12 +378,22 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 		case INTEL_FREE_GRAPHICS_MEMORY:
 		{
 			intel_free_graphics_memory freeMemory;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, sizeof(intel_free_graphics_memory)))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_memcpy(&freeMemory, buffer,
 					sizeof(intel_free_graphics_memory)) < B_OK)
 				return B_BAD_ADDRESS;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (freeMemory.magic == INTEL_PRIVATE_DATA_MAGIC)
-				return intel_free_memory(*info, freeMemory.buffer_base);
+				return intel_free_team_memory(*info, freeMemory.buffer_base);
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -347,6 +401,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 		case INTEL_SET_BRIGHTNESS_LEGACY:
 		{
 			intel_brightness_legacy brightnessLegacy;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!is_users(buffer, bufferLength, sizeof(intel_brightness_legacy)))
+				return B_BAD_ADDRESS;
+// SPDX-SnippetEnd
 			if (user_memcpy(&brightnessLegacy, buffer,
 					sizeof(brightnessLegacy)) < B_OK)
 				return B_BAD_ADDRESS;

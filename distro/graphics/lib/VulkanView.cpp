@@ -227,8 +227,10 @@ BVulkanView::Private::Stop()
 	Wake();
 
 	if (thread >= 0) {
+		// the thread uses this object, so nothing goes before it has ended
 		status_t result;
-		wait_for_thread(thread, &result);
+		while (wait_for_thread(thread, &result) == B_INTERRUPTED)
+			;
 	}
 
 	BAutolock _(fLock);

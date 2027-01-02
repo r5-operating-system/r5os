@@ -240,6 +240,26 @@ static const uint32 kMsgUpdateShowAllDraggers = '_adg';
 static const uint32 kMsgAppQuit = 'appQ';
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The window of this program with that token, or NULL. With the windows locked, so
+	that none goes away.
+*/
+static Window*
+find_window(Desktop* desktop, const ServerApp* app, int32 token)
+{
+	for (Window* window = desktop->AllWindows().FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->ServerWindow()->App() == app
+			&& window->ServerWindow()->ClientToken() == token)
+			return window;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
 ServerApp::ServerApp(Desktop* desktop, port_id clientReplyPort,
 		port_id clientLooperPort, team_id clientTeam,
 		int32 clientToken, const char* signature)
@@ -5057,15 +5077,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 						view = NULL;
 				} else {
 					// With all windows locked no window goes away.
-					for (Window* window = fDesktop->AllWindows().FirstWindow();
-							window != NULL;
-							window = window->NextWindow(kAllWindowList)) {
-						if (window->ServerWindow()->App() == this
-							&& window->ServerWindow()->ClientToken() == token) {
-							view = window->TopView();
-							break;
-						}
-					}
+					Window* window = find_window(fDesktop, this, token);
+					if (window != NULL)
+						view = window->TopView();
 				}
 				if (view == NULL || view->Window() == NULL)
 					status = B_BAD_VALUE;
@@ -5106,16 +5120,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
-				Window* found = NULL;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						found = window;
-						break;
-					}
-				}
+				Window* found = find_window(fDesktop, this, token);
 				if (found == NULL)
 					status = B_BAD_VALUE;
 				else if (memcmp(found->CornerRadii(), radii, sizeof(radii))
@@ -5175,16 +5180,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
-				Window* found = NULL;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						found = window;
-						break;
-					}
-				}
+				Window* found = find_window(fDesktop, this, token);
 				if (found == NULL)
 					status = B_BAD_VALUE;
 				else if (found->ShadowKind() != kind) {
@@ -5223,16 +5219,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
-				Window* found = NULL;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						found = window;
-						break;
-					}
-				}
+				Window* found = find_window(fDesktop, this, token);
 				if (found == NULL)
 					status = B_BAD_VALUE;
 				else if (found->SetEdgeLine(color, width)) {
@@ -5292,16 +5279,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
-				Window* found = NULL;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						found = window;
-						break;
-					}
-				}
+				Window* found = find_window(fDesktop, this, token);
 				if (found == NULL)
 					status = B_BAD_VALUE;
 				else if ((found->TabButton() != 0) == (what != 0))
@@ -5349,15 +5327,10 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = B_ERROR;
 			if (status == B_OK) {
 				status = B_BAD_VALUE;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						window->GetFrameRadii(radii);
-						status = B_OK;
-						break;
-					}
+				Window* window = find_window(fDesktop, this, token);
+				if (window != NULL) {
+					window->GetFrameRadii(radii);
+					status = B_OK;
 				}
 				fDesktop->UnlockSingleWindow();
 			}
@@ -5398,16 +5371,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
-				Window* found = NULL;
-				for (Window* window = fDesktop->AllWindows().FirstWindow();
-						window != NULL;
-						window = window->NextWindow(kAllWindowList)) {
-					if (window->ServerWindow()->App() == this
-						&& window->ServerWindow()->ClientToken() == token) {
-						found = window;
-						break;
-					}
-				}
+				Window* found = find_window(fDesktop, this, token);
 				if (found == NULL)
 					status = B_BAD_VALUE;
 				else
