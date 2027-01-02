@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Packages - closing the problems window is safe (#2486)
+
+**Problem.** The window that asks what to do about a package problem went away when you closed it, while the program behind it still used it. That ends in a crash.
+
+**What changed.**
+
+- Closing the window counts as Cancel, and the window stays until the program is done with it.
+- It also shows up again when a second problem follows a canceled one.
+
+**Limits.** The problem was found by reading the code. It was not provoked in an image.
+
+**Tested.** Compiled and in an image that starts normally in QEMU.
+
 ## 2027-01-02 - Sound - what a crashed program leaves is cleaned up (#1974)
 
 **Problem.** When a program without a window stopped in the middle of playing, its sound nodes stayed in the media server until the next restart.
