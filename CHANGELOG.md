@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Packages - mounting a package folder no longer stops a service (#2154)
+
+**Problem.** When somebody mounted a packagefs volume of their own, `package_daemon` crashed. It looks for the system or home folder a new volume belongs to, finds none for such a volume, and used the result anyway. This is Haiku ticket 15805.
+
+**What changed.** `package_daemon` leaves a volume alone that it does not manage.
+
+**Tested.** Built and run in QEMU (AMD64). `mount -t packagefs -p "type custom"` on a folder with one package. In the build before, `package_daemon` crashed. Now the folder is mounted and `package_daemon` runs on.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
