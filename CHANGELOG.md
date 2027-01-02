@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - app_server - a hanging program no longer delays the others (#4009)
+
+**Problem.** app_server collects some messages for programs and sends them a moment later, for example when the colors of the system change. One program that hangs could hold up these messages for all the others, and some came too late or not at all. This is Haiku ticket 20406.
+
+**What changed.** app_server waits a very short time for a program that does not take its messages, goes on with the others and tries again later. The list of waiting messages is sorted the right way, so the earliest one goes first, and no program in the list is skipped.
+
+**Tested.** Built and run in QEMU (AMD64). StyledEdit was stopped with `kill -STOP`, and the theme was switched between light and dark five times. All other programs followed within two seconds; StyledEdit kept the old colors. It was not measured whether the message queue of StyledEdit was full.
+
 ## 2027-01-02 - HDR - the switch is in Settings, Display by default
 
 **Problem.** HDR for the desktop could only be turned on after a line in a settings file.
