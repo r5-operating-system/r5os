@@ -13,6 +13,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Disks - asking for the geometry works for older programs (#3823)
+
+**Problem.** A program that asks a disk for its geometry without saying how large its buffer is got the answer "fine" and an empty buffer. Older programs and ports do that. This is Haiku ticket 20064.
+
+**What changed.** Without a length the driver fills in the fields that the structure always had. With a length it fills in what fits, as before.
+
+**Tested.** Built and run in QEMU (AMD64). A test program asks two disks with no length, the full length and 4 bytes. Before, the call without a length left the buffer untouched. Now it has the real values, and the part behind the old fields is left alone.
+
 ## 2027-01-02 - UDF - a damaged disc no longer stops the computer (#2395)
 
 **Problem.** The UDF driver trusted what a disc says about itself. A damaged disc could make it read outside its memory, go around in circles, or stop the computer in the kernel debugger. This is Haiku ticket 16429, "crash in calculate_crc".
