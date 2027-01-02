@@ -845,6 +845,15 @@ BrowserWindow::DispatchMessage(BMessage* message, BHandler* target)
 			// web view
 			return;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After a change of tabs with the keyboard the wheel still goes to the
+		// page that was there, until the mouse moves.
+		if (dynamic_cast<BWebView*>(target) != NULL)
+			target = CurrentWebView();
+		// SPDX-SnippetEnd
 	}
 
 	BWebWindow::DispatchMessage(message, target);
