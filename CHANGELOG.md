@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - ext4 - open volumes with spread descriptors (#5856)
+
+**Problem.** Linux can spread the group descriptors of an ext4 volume over the disk (`meta_bg`), which it does for very large volumes. R5 looked for them in one place.
+
+**What changed.**
+
+- R5 finds the descriptors where Linux puts them, for reading and for writing.
+- A volume with a damaged value in its super block is refused. One of those values could make the kernel read outside its memory.
+- The test of attribute memory compiles again.
+
+**Limits.** Not tried with a real disk of many terabytes.
+
+**Tested.** 118 tests outside R5 with the real ext4 code pass. Eight of them write to a volume with spread descriptors, after which `e2fsck` finds no fault. With a wrong place on purpose, those eight fail. Two try the damaged values. Reviewed separately.
+
 ## 2027-01-02 - ProcessController - no crash when a program stops in its menu (#3244)
 
 **Problem.** The menu of ProcessController shows the threads of a program in a submenu. When that program stopped while its submenu was open, the submenu was deleted under the mouse, and the Deskbar could go down with it.
