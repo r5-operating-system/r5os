@@ -163,7 +163,15 @@ preload_images(image_t **image, int32 *_count = NULL)
 		path[pathLen] = '\0';
 
 		// load the image
-		preload_image(path, &image[count++]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (preload_image(path, &image[count]) < 0) {
+			FATAL("%s: Cannot be preloaded, ignored\n", path);
+			continue;
+		}
+		count++;
+		// SPDX-SnippetEnd
 	}
 
 	KTRACE("rld: preload_images count: %d", count);
@@ -206,8 +214,16 @@ load_immediate_dependencies(image_t *image, bool preload)
 	}
 
 	memset(image->needed, 0, image->num_needed * sizeof(image_t *));
-	if (preload)
-		preload_images(image->needed);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (preload) {
+		int32 loadedCount = 0;
+		preload_images(image->needed, &loadedCount);
+		image->num_needed -= preloadedCount - loadedCount;
+		preloadedCount = loadedCount;
+	}
+	// SPDX-SnippetEnd
 	runpath = find_dt_runpath(image);
 	if (runpath == NULL)
 		rpath = find_dt_rpath(image);
