@@ -440,6 +440,22 @@ BMidiStore::Run()
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Stop() and a pause wait for the events that are already on their way,
+		// so do not send them long before their time.
+		if (!firstEvent && !resetTime) {
+			const int32 kAhead = 200;
+			int32 wait = (int32)(GetEventTime(event) + timeAdjust - B_NOW)
+				- kAhead;
+			if (wait > 0) {
+				snooze(min_c(wait, 100) * 1000);
+				continue;
+			}
+		}
+		// SPDX-SnippetEnd
+
 		if (firstEvent) {
 			fStartTime = B_NOW;
 			baseTime = fStartTime;
