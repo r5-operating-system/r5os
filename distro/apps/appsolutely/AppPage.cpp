@@ -1274,7 +1274,7 @@ AppPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 	for (size_t i = 0; i < fMoreNames.size(); i++) {
 		const StoreApp* app = fCatalog->Find(fMoreNames[i]);
 		if (app != NULL && StoreCatalog::Screenshot(app->package, 0) == coordinate)
-			fMoreCards[i]->SetPicture(fCatalog->Picture(coordinate));
+			fCatalog->SetCardPicture(fMoreCards[i], app->package);
 	}
 	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
 		if (_Coordinate(i) == coordinate) {
@@ -1445,8 +1445,7 @@ AppPage::_FillAbout(const StoreApp& app)
 		// app without screenshots has no picture's place (no empty box)
 		if (_HasPicture(*similar[i])) {
 			card->SetPictureArea(true);
-			card->SetPicture(fCatalog->Picture(
-				StoreCatalog::Screenshot(similar[i]->package, 0)));
+			fCatalog->SetCardPicture(card, similar[i]->package);
 		}
 		if (similar[i]->madeForR5) {
 			card->SetFaintTags(true);

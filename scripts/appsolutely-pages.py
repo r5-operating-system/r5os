@@ -22,6 +22,13 @@ The apps are those with the role "app" in distro/packages/packages.sha256; the
 script stops when distro/appsolutely/apps.json has another list. Version and
 size come from the package itself (--packages, checked against that sha256).
 
+The screenshots show what the program draws, without its tab, window frame or
+the desktop (docs/design/APPSOLUTELY.md, L10 and L27). "card" is the piece of
+the first one that the store shows on a card, in a list and in the banner:
+left, top, width and height in its pixels. With "whole" true the piece is shown
+whole, such as the board of a game; false fills the place from the piece's top.
+Without "card" the store takes the whole screenshot from its top.
+
 An icon is an .hvif or .rdef file of this repository, "r5-apps:<path>": such a
 file of the repository r5-apps, checked out at --apps DIR, or "archive:<name>":
 the icon a port keeps from its upstream archive, which this repository does not
@@ -131,6 +138,16 @@ def gzip_json(value):
 	return out.getvalue()
 
 
+def card_part(card, shot, name):
+	"""The fields for the piece of the first screenshot that cards show."""
+	left, top, width, height = (card[key] for key in ("left", "top", "width", "height"))
+	if (left < 0 or top < 0 or width < 1 or height < 1
+			or left + width > shot["width"] or top + height > shot["height"]):
+		raise SystemExit(f"{name}: the card's piece is outside the screenshot")
+	return {"partLeft": left, "partTop": top, "partWidth": width,
+		"partHeight": height, "partWhole": card["whole"]}
+
+
 def build(source, packages, icon_folder, apps_folder=None):
 	"""Return {relative path: bytes} for every output file."""
 	names = {app["name"] for app in source["apps"]}
@@ -175,10 +192,17 @@ def build(source, packages, icon_folder, apps_folder=None):
 			path = ROOT / shot
 			data = path.read_bytes()
 			width, height = png_size(data, path)
-			code = f"{repo['code']}-{name}-{index}"
+			# The name of the file, and not its place in the list: the store
+			# keeps a picture under its code, so a changed one needs another.
+			if re.fullmatch(re.escape(name) + r"-\d+", path.stem) is None:
+				raise SystemExit(f"{path}: a screenshot of {name} is called "
+					f"{name}-<number>.png")
+			code = f"{repo['code']}-{path.stem}"
 			files[f"__pkgscreenshot/{code}.png"] = data
 			shots.append({"code": code, "length": len(data), "height": height,
 				"width": width, "ordering": index})
+		if "card" in app:
+			shots[0].update(card_part(app["card"], shots[0], name))
 		version = {
 			"createTimestamp": released,
 			"modifyTimestamp": released,

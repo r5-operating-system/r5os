@@ -935,3 +935,59 @@ r5_screen_work_area(screen_id id, BRect* _area)
 		*_area = area;
 	return status;
 }
+
+
+void
+r5_draw_picture_whole(BView* view, const BBitmap* picture, BRect source, BRect frame)
+{
+	if (view == NULL || picture == NULL || !frame.IsValid())
+		return;
+	source = source & picture->Bounds();
+	if (!source.IsValid())
+		return;
+
+	float frameWidth = frame.Width() + 1;
+	float frameHeight = frame.Height() + 1;
+	float scale = std::min(frameWidth / (source.Width() + 1),
+		frameHeight / (source.Height() + 1));
+	float width = std::max(1.0f, std::min(frameWidth, roundf((source.Width() + 1) * scale)));
+	float height = std::max(1.0f, std::min(frameHeight, roundf((source.Height() + 1) * scale)));
+	BRect inside(0, 0, width - 1, height - 1);
+	inside.OffsetTo(frame.left + floorf((frameWidth - width) / 2),
+		frame.top + floorf((frameHeight - height) / 2));
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	// one row or column of the edge, stretched over what stays free beside it
+	BRect edge(source);
+	BRect free(inside);
+	if (inside.left > frame.left) {
+		edge.right = edge.left;
+		free.left = frame.left;
+		free.right = inside.left - 1;
+		view->DrawBitmap(picture, edge, free);
+	}
+	if (inside.right < frame.right) {
+		edge.left = edge.right = source.right;
+		free.left = inside.right + 1;
+		free.right = frame.right;
+		view->DrawBitmap(picture, edge, free);
+	}
+	edge = source;
+	free = BRect(frame.left, inside.top, frame.right, inside.bottom);
+	if (inside.top > frame.top) {
+		edge.bottom = edge.top;
+		free.top = frame.top;
+		free.bottom = inside.top - 1;
+		view->DrawBitmap(picture, edge, free);
+	}
+	if (inside.bottom < frame.bottom) {
+		edge.top = edge.bottom = source.bottom;
+		free.top = inside.bottom + 1;
+		free.bottom = frame.bottom;
+		view->DrawBitmap(picture, edge, free);
+	}
+	view->DrawBitmap(picture, source, inside, B_FILTER_BITMAP_BILINEAR);
+	view->PopState();
+}

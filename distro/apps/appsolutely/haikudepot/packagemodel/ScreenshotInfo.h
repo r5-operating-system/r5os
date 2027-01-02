@@ -7,6 +7,11 @@
 #define SCREENSHOT_INFO_H
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <Rect.h>
+// SPDX-SnippetEnd
 #include <Referenceable.h>
 #include <String.h>
 
@@ -39,6 +44,15 @@ public:
 									{ return fDataServer; }
 			void				SetDataServer(const BString& value)
 									{ fDataServer = value; }
+			// The piece of the picture that a card shows, in its pixels;
+			// not valid when the server names none. Whole: all of the
+			// piece, otherwise it fills the place from its top.
+			BRect				Part() const
+									{ return fPart; }
+			bool				PartWhole() const
+									{ return fPartWhole; }
+			void				SetPart(BRect part, bool whole)
+									{ fPart = part; fPartWhole = whole; }
 // SPDX-SnippetEnd
 
 private:
@@ -50,6 +64,8 @@ private:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			BString				fDataServer;
+			BRect				fPart;
+			bool				fPartWhole;
 // SPDX-SnippetEnd
 };
 

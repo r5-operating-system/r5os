@@ -147,7 +147,7 @@ app_card(Model* model, StoreCatalog* catalog, const StoreApp& app, bool withPict
 		// one height; decoded off the window's thread
 		// (StoreWindow::ScreenshotCached())
 		card->SetPictureArea(true);
-		card->SetPicture(catalog->Picture(StoreCatalog::Screenshot(app.package, 0)));
+		catalog->SetCardPicture(card, app.package);
 	}
 	// "Made for R5" faint on cards: gray text with a small gold dot (L23)
 	if (app.madeForR5) {
@@ -463,7 +463,8 @@ DiscoverPage::Rebuild()
 	// first is the app of the week; the others say their kind.
 	fBanner->MakeEmpty();
 	featured.insert(featured.end(), popular.begin(), popular.end());
-	// only apps with a screenshot: the banner's right half is its picture
+	// only apps with a screenshot: it gives the banner its picture and its
+	// background
 	featured.erase(std::remove_if(featured.begin(), featured.end(),
 		[this](const StoreApp* app) { return !has_screenshot(fCatalog, *app); }),
 		featured.end());
@@ -496,7 +497,7 @@ DiscoverPage::Rebuild()
 		const BBitmap* picture
 			= fCatalog->Picture(StoreCatalog::Screenshot(app->package, 0));
 		if (picture != NULL)
-			fBanner->SetPicture(app->name.String(), picture);
+			_SetBannerPicture(*app, picture);
 	}
 	if (fBanner->CountApps() > 0)
 		fContent->GroupLayout()->AddView(0, fBanner);
@@ -607,11 +608,21 @@ DiscoverPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 		const BBitmap* picture = fCatalog->Picture(coordinate);
 		if (picture == NULL)
 			continue;
-		fBanner->SetPicture(app->name.String(), picture);
+		_SetBannerPicture(*app, picture);
 		std::vector<BActionCard*>& cards = fCards[app->name];
 		for (size_t j = 0; j < cards.size(); j++)
-			cards[j]->SetPicture(picture);
+			fCatalog->SetCardPicture(cards[j], app->package);
 	}
+}
+
+
+void
+DiscoverPage::_SetBannerPicture(const StoreApp& app, const BBitmap* picture)
+{
+	// without a margin: the background of the banner is round the piece
+	bool whole = false;
+	BRect part = StoreCatalog::PicturePart(app.package, 0, picture, 0, &whole);
+	fBanner->SetPicture(app.name.String(), picture, part, whole);
 }
 
 
