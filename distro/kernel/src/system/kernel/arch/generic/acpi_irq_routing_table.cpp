@@ -593,13 +593,18 @@ ensure_all_functions_matched(pci_module_info* pci, uint8 bus,
 				if (biosIRQ != 0 && biosIRQ != 255) {
 					if (newEntry.bios_irq != 0 && newEntry.bios_irq != 255
 						&& newEntry.bios_irq != biosIRQ) {
-						// If the function was actually routed to that pin,
-						// the two bios irqs should match. If they don't
-						// that means we're not correct in our routing
-						// assumption.
-						panic("calculated irq routing doesn't match bios for "
-							"PCI %u:%u:%u", bus, device, function);
-						return B_ERROR;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// The number in the interrupt line register is the
+						// firmware's note for a PIC, and UEFI firmware may leave
+						// anything there (Haiku ticket 18754). The pin through
+						// the bridges is fixed by the PCI-to-PCI bridge
+						// specification, so go by that one.
+						dprintf("calculated irq routing doesn't match bios for "
+							"PCI %u:%u:%u: bios irq %u, parent's %u\n", bus,
+							device, function, biosIRQ, newEntry.bios_irq);
+						// SPDX-SnippetEnd
 					}
 
 					newEntry.bios_irq = biosIRQ;
