@@ -390,6 +390,15 @@ ImageCache::_NotifyListeners(CacheEntry* entry, QueueEntry* queueEntry)
 
 	if (queueEntry->status != B_OK)
 		notification.AddInt32("error", queueEntry->status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (entry == NULL) {
+		// the window wants to know which image it was
+		notification.AddRef("ref", &queueEntry->ref);
+		notification.AddInt32("page", queueEntry->page);
+	}
+	// SPDX-SnippetEnd
 
 	std::set<BMessenger>::iterator iterator = queueEntry->listeners.begin();
 	for (; iterator != queueEntry->listeners.end(); iterator++) {
