@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Interface Kit - BWindowStack gives the right answers (#2226)
+
+**Problem.** A program that stacks windows with `BWindowStack` got wrong answers after one mistake, such as removing a window that is not in the stack. Each later call then read the answer of the one before. A test program got a count of 5908 and hung, and by leaving its answers unread it stopped the whole desktop. This is Haiku ticket 16004.
+
+**What changed.** `BWindowStack` returns the error that the server gives, and the server no longer sends an answer that nobody waits for.
+
+**Limits.** A program that never reads its answers can still make app_server wait. That is an older weakness and not part of this change. `CountWindows()` of a window that has just left its stack gives -1, as before.
+
+**Tested.** Built and run in QEMU (AMD64). A test program makes right and wrong calls and repeats them 300 times. All counts are right, each wrong call gets an error, and the program ends. Stacking windows by hand and changing tabs works as before.
+
 ## 2027-01-02 - Tracker - a search is named in your own date and time format (#3172)
 
 **Problem.** A search in Tracker gets the date and time in its name, always as "Jan 02, 01:21:58 PM", whatever you chose in Locale. This is Haiku ticket 18543.
