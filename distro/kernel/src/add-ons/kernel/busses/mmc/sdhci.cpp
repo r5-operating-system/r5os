@@ -352,8 +352,19 @@ SdhciBus::ExecuteCommand(uint8_t command, uint32_t argument, uint32_t* response)
 		}
 	}
 
-	if (fRegisters->present_state.CommandInhibit())
-		panic("Command line busy at start of execute command\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A controller that is still busy with the last command gets a reset. If
+	// that does not help, this command fails; it is no reason to stop the
+	// computer (#3385).
+	if (fRegisters->present_state.CommandInhibit()) {
+		ERROR("Command line busy before command %d\n", command);
+		fRegisters->software_reset.ResetCommandLine();
+		if (fRegisters->present_state.CommandInhibit())
+			return B_BUSY;
+	}
+	// SPDX-SnippetEnd
 
 	fRegisters->argument = argument;
 
