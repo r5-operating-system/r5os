@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - ActivityMonitor - the real speed of the processor (#3927)
+
+**Problem.** The speed of a processor came out far too low when nobody had asked for it for a while: the calculation no longer fitted in 64 bits. At 4200 MHz it gives 1520 after three seconds of work and 47 after a minute. In a virtual machine where the counters stand still, it was 0.
+
+**What changed.**
+
+- The calculation fits, however long ago the last question was.
+- When the counters stand still, R5 gives the normal speed of the processor.
+
+**Limits.** QEMU on this computer does not pass on the two counters this is about, so the new code was not run with counters that move. That needs a real computer.
+
+**Tested.** The old and the new calculation side by side, with the numbers of 0.01 seconds up to 10 hours: the new one gives 4200 MHz every time. R5 with this change starts in QEMU, and `sysinfo` gives the same speed as before, at rest and after 15 seconds of work.
+
 ## 2027-01-02 - Boot - the log names processors that are not used (#80)
 
 **Problem.** R5 uses 64 processors at most. When a computer has more, the boot loader left the rest out without a word. With x2APIC on, the loader for UEFI didn't stop at 64 at all, and wrote past the end of its table.
