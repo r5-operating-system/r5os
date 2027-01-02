@@ -600,10 +600,13 @@ ensure_all_functions_matched(pci_module_info* pci, uint8 bus,
 						// firmware's note for a PIC, and UEFI firmware may leave
 						// anything there (Haiku ticket 18754). The pin through
 						// the bridges is fixed by the PCI-to-PCI bridge
-						// specification, so go by that one.
+						// specification, so go by that one. The firmware's number
+						// for the parent stays too: it says which ISA interrupts
+						// are free to use for PCI.
 						dprintf("calculated irq routing doesn't match bios for "
 							"PCI %u:%u:%u: bios irq %u, parent's %u\n", bus,
 							device, function, biosIRQ, newEntry.bios_irq);
+						biosIRQ = newEntry.bios_irq;
 						// SPDX-SnippetEnd
 					}
 
