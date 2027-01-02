@@ -13,6 +13,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Graphics - one program can no longer hold up the desktop (#6803)
+
+**Problem.** A review of the graphics code found four places without a limit for one program. All were found by reading.
+
+- The drivers of the card makers have places for 64 jobs. Programs whose jobs wait for something that never comes could take all of them, and then app_server waited up to 15 seconds for a place and could be refused.
+- Followed through to the compositor: the refusal (`B_BUSY`) reaches Mesa as an error of the submit. RADV and ANV both make a lost device of it, and Mesa keeps a lost device lost. So the compositor starts again once, and after a second time the desktop is rendered by the processor.
+- A program whose jobs hang the GPU again and again always got a new context. The count that Intel's driver keeps itself is set to zero, because R5's part should decide, and that did not count.
+- One program could take all 128 places for shared window images in app_server.
+- The driver kept a small record for every child that used a file of its parent, until that file closed.
+
+**What changed.**
+
+- app_server has 16 places for jobs that no program can take. Ring 0 has 64 for programs, and each other ring 16 of its own. One program may have 32 jobs waiting on a ring.
+- After three hangs, each within two minutes of the one before, a program gets no new context until two minutes have passed. app_server is left out, because it has its own steps after a hang.
+- One program can share 64 window images at the same time. A window above that is copied, as on a computer without zero-copy.
+- A child that has ended is forgotten when the next one comes.
+
+**Chosen.** The review suggested that the compositor treats "busy" as a late frame. That cannot work: Mesa refuses everything on that device afterwards. So the kernel keeps places free instead.
+
+**Limits.** Two programs with such waiting jobs can still keep other programs waiting for up to 15 seconds, but not the desktop. R5's own part for AMD in `radeon_hd` did not change: no card uses it any more.
+
+**Tested.** `scripts/test-r5-shell.cpp` has new parts for the places, the hangs and the children, and passes with the address and undefined sanitizers. The host tests and a compile of the drivers and app_server pass. `scripts/test-linux-layer.sh` stood still twice on a busy PC, in a part that counts on a thread that starts within 10 ms; #6805 repairs that test. Not run in an image or on a card.
+
 ## 2027-01-02 - Appsolutely - pictures without a tab, and a banner in the colours of the app
 
 **Problem.** The store was to show only what a program draws (L10, 20 Dec 2026), but 27 of the 30 pictures of R5's own apps had a tab, and most also a piece of the desktop. A card showed the top of the window: for a game that was the score and an empty strip of its board.

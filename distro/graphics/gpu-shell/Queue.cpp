@@ -93,9 +93,16 @@ Card::_RetireJobs()
 		if (sched > file->fFinished)
 			file->fFinished = sched;
 		file->fDirty = true;
-		if (state != R5_CORE_DONE && sched <= file->fOldContext)
+		if (state == R5_CORE_DONE)
+			continue;
+		// The later jobs of a context that hung have the same answer. So has one
+		// that ran when its file was closed, which is no hang.
+		const bool old = sched <= file->fOldContext;
+		if (state == R5_CORE_GUILTY && !(old ? file->fStale : file->fGuilty))
+			_CountHang(file->fTeam);
+		if (old)
 			file->fStale = true;
-		else if (state != R5_CORE_DONE)
+		else
 			_LoseFile(file, state == R5_CORE_GUILTY, "gpu");
 	}
 	if (!ended)

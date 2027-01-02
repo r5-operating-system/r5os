@@ -133,7 +133,7 @@ new_contexts(struct r5_core_file* file)
 	u32 i;
 
 	/*	i915 counts the mistakes of a file and gives it no context after three.
-		In R5 the shell decides that. */
+		In R5 the shell counts those of a program (kMaxHangs in Shell.h). */
 	atomic_set(&own->ban_score, 0);
 	for (i = 0; i < file->card->ringCount && status == 0; i++)
 		status = new_context(file, &fresh[i]);

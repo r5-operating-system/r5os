@@ -168,7 +168,7 @@ Card::_CheckJob(File* file, uint32 ring, const r5_gpu_ib* ibs, uint32 ibCount)
 
 
 /*!	A place for one more job, of those that this ring has. The only thing that
-	CS_SUBMIT waits for.
+	CS_SUBMIT waits for. The last places of ring 0 are only for app_server.
 */
 status_t
 Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
@@ -177,19 +177,21 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 	while (true) {
 		Job* job = NULL;
 		uint32 queued = 0;
+		uint32 teamQueued = 0;
 		for (uint32 i = 0; i < kMaxJobs; i++) {
 			if (!fJobs[i].live)
 				job = job != NULL ? job : &fJobs[i];
-			else if (!fJobs[i].written && fJobs[i].owner == file
-				&& fJobs[i].ring == ring)
-				queued++;
+			else if (!fJobs[i].written && fJobs[i].ring == ring) {
+				// it has an owner: a file that closes ends what waits
+				queued += fJobs[i].owner == file ? 1 : 0;
+				teamQueued += fJobs[i].owner->fTeam == file->fTeam ? 1 : 0;
+			}
 		}
-		uint32 others = 0;
-		for (uint32 i = 1; i < R5_GPU_RING_MAX; i++)
-			others += _RingUsable(i) ? 1 : 0;
-		if (job != NULL && queued < kMaxQueued
-			&& r5_ring_jobs(fJobs, kMaxJobs, ring)
-				< r5_ring_job_limit(ring, others, kMaxJobs)) {
+		uint32 limit = ring == 0 ? kProgramJobs : R5_RING_JOBS;
+		if (ring == 0 && file->fDesktop)
+			limit += kDesktopJobs;
+		if (job != NULL && queued < kMaxQueued && teamQueued < kMaxTeamQueued
+			&& r5_ring_jobs(fJobs, kMaxJobs, ring) < limit) {
 			*_job = job;
 			return B_OK;
 		}

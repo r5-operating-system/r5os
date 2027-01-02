@@ -349,6 +349,7 @@ Changed in step 3b (user, 13 Nov 2026): the refusal rules are cases of the host 
 | an import by a program that is not app_server | the machine: `r5-share-check` | `r5-share-check: import by a program that is not app_server refused: pass` |
 | the same number offered twice (needs the compositor on RADV) | the machine: `r5-share-check` | `r5-share-check: second import of the same number refused: pass` |
 | the exporter stopped before an import | the stick script: `r5-share-check count`, `r5-share-check hold &`, `kill` it, `r5-share-check count` | the two `r5-share-check: buffers <n>` lines show the same number |
+| more than 64 shared images of one program, with those not freed yet | app_server, once per window | `app_server: window <id> zero-copy off: limit`; the program keeps the copy path |
 | a size that lies, a semaphore of another team | app_server, once per window | `app_server: window <id> zero-copy off: size`, `... off: sem` |
 | a job that never finishes, with VulkanTeapot open | the stick: `gpu_hang_test 1` (M10) | `app_server: gpu compositor restarted after reset`; the teapot window shows its window background, then turns again |
 | Lavapipe | QEMU or VirtualBox | `app_server: window <id> zero-copy off: lavapipe` |
