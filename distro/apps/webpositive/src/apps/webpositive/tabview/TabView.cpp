@@ -83,16 +83,35 @@ TabView::Draw(BRect updateRect)
 
 	DrawBackground(fContainerView, frame, updateRect);
 
-	bool isFront = index == fContainerView->SelectedTabIndex();
-	if (isFront)
-		frame.top += 3.0f;
-	else
-		frame.top += 6.0f;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawContents(fContainerView, ContentsFrame(), updateRect);
+	// SPDX-SnippetEnd
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The frame that Draw() hands to DrawContents().
+BRect
+TabView::ContentsFrame() const
+{
+	BRect frame(Frame());
+	frame.right++;
+	frame.bottom++;
+
+	int32 index = fContainerView->IndexOf(const_cast<TabView*>(this));
+	if (index == fContainerView->LastTabIndex())
+		frame.right -= 2;
+	frame.top += index == fContainerView->SelectedTabIndex() ? 3.0f : 6.0f;
 
 	float spacing = be_control_look->DefaultLabelSpacing();
 	frame.InsetBy(spacing, spacing / 2);
-	DrawContents(fContainerView, frame, updateRect);
+	return frame;
 }
+// SPDX-SnippetEnd
 
 
 void

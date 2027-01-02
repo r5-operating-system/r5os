@@ -48,6 +48,11 @@ public:
 			const BString&		Label() const;
 
 			BRect				Frame() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BRect				ContentsFrame() const;
+			// SPDX-SnippetEnd
 
 private:
 			float				_LabelHeight() const;

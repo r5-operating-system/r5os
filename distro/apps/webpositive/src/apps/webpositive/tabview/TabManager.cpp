@@ -469,6 +469,11 @@ public:
 private:
 	void _DrawCloseButton(BView* owner, BRect& frame, const BRect& updateRect);
 	BRect _CloseRectFrame(BRect frame) const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BRect _CloseButtonRect(BRect frame) const;
+	// SPDX-SnippetEnd
 
 private:
 	BBitmap* fIcon;
@@ -563,7 +568,11 @@ WebTabView::MouseDown(BPoint where, uint32 buttons)
 		return;
 	}
 
-	BRect closeRect = _CloseRectFrame(Frame());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BRect closeRect = _CloseButtonRect(ContentsFrame());
+	// SPDX-SnippetEnd
 	if (!closeRect.Contains(where)) {
 		TabView::MouseDown(where, buttons);
 		return;
@@ -584,8 +593,12 @@ WebTabView::MouseUp(BPoint where)
 
 	fClicked = false;
 
-	if (_CloseRectFrame(Frame()).Contains(where))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_CloseButtonRect(ContentsFrame()).Contains(where))
 		fController->CloseTab(ContainerView()->IndexOf(this));
+	// SPDX-SnippetEnd
 }
 
 
@@ -593,7 +606,11 @@ void
 WebTabView::MouseMoved(BPoint where, uint32 transit,
 	const BMessage* dragMessage)
 {
-	BRect closeRect = _CloseRectFrame(Frame());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BRect closeRect = _CloseButtonRect(ContentsFrame());
+	// SPDX-SnippetEnd
 	bool overCloseRect = closeRect.Contains(where);
 
 	if (overCloseRect != fOverCloseRect) {
@@ -628,11 +645,30 @@ WebTabView::_CloseRectFrame(BRect frame) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The button as _DrawCloseButton() shows it: where a click closes the tab.
+BRect
+WebTabView::_CloseButtonRect(BRect frame) const
+{
+	BRect rect = _CloseRectFrame(frame);
+	rect.InsetBy(rect.Width() / 6, rect.Height() / 6);
+	return rect.InsetByCopy(-4, -4);
+}
+// SPDX-SnippetEnd
+
+
 void
 WebTabView::_DrawCloseButton(BView* owner, BRect& frame,
 	const BRect& updateRect)
 {
 	BRect closeRect = _CloseRectFrame(frame);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BRect closeButtonRect = _CloseButtonRect(frame);
+	// SPDX-SnippetEnd
 	frame.right = closeRect.left - be_control_look->DefaultLabelSpacing();
 
 	closeRect.InsetBy((closeRect.right - closeRect.left) / 6,
@@ -676,7 +712,11 @@ WebTabView::_DrawCloseButton(BView* owner, BRect& frame,
 
 	if (fOverCloseRect) {
 		// Draw the button frame
-		BRect buttonRect(closeRect.InsetByCopy(-4, -4));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		BRect buttonRect(closeButtonRect);
+		// SPDX-SnippetEnd
 		be_control_look->DrawButtonFrame(owner, buttonRect, updateRect, base, base,
 			flags | BControlLook::B_BLEND_FRAME);
 		be_control_look->DrawButtonBackground(owner, buttonRect, updateRect, base, flags);
