@@ -249,6 +249,8 @@ public:
 		uint32	charCode;
 		double	x;
 		double	y;
+		// the layout gave it room, or none, but there is nothing to see
+		bool	blank;
 	};
 
 	GlyphCollector()
@@ -270,7 +272,9 @@ public:
 		FontCacheEntry* entry, double x, double y, double advanceX,
 		double advanceY)
 	{
-		Glyph g = { charCode, x, y };
+		Glyph g = { charCode, x, y,
+			glyph->data_type == glyph_data_invalid
+				|| GlyphLayoutEngine::IsWhiteSpace(charCode) };
 		fGlyphs.push_back(g);
 		// AGGTextRenderer's glyph box, for underline and strikeout
 		const agg::rect_i& r = glyph->bounds;
@@ -512,6 +516,10 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 			if (fallback != nullptr) {
 				face = fallback;
 				id = fallbackId;
+			} else if (g.blank) {
+				// a tab is a space and a soft hyphen is nothing, as in
+				// FontCacheEntry::CreateGlyph(): not the missing glyph
+				continue;
 			}
 		}
 		if (runs.empty() || runs.back().typeface != face) {
