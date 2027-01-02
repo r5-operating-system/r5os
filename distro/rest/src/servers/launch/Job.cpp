@@ -372,12 +372,17 @@ Job::Launch()
 
 	if (Target() != NULL)
 		_AddStringList(environment, Target()->Environment());
-	_AddStringList(environment, Environment());
 
 	// Resolve source files
 	BStringList sourceFilesEnvironment;
 	GetSourceFilesEnvironment(sourceFilesEnvironment);
 	_AddStringList(environment, sourceFilesEnvironment);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What the job sets itself comes after its scripts, so that it counts.
+	_AddStringList(environment, Environment());
+	// SPDX-SnippetEnd
 
 	environment.push_back(NULL);
 

@@ -190,7 +190,15 @@ BaseJob::ResolveSourceFiles()
 	if (fSourceFiles.IsEmpty())
 		return;
 
-	GetSourceFilesEnvironment(fEnvironment);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The scripts first, so that what is set directly counts.
+	BStringList environment;
+	GetSourceFilesEnvironment(environment);
+	environment.Add(fEnvironment);
+	fEnvironment = environment;
+	// SPDX-SnippetEnd
 	fSourceFiles.MakeEmpty();
 }
 
