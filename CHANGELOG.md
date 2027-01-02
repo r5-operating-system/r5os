@@ -13,6 +13,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - hid_decode - can be built again (#3575)
+
+**Problem.** `hid_decode` shows what the description of a mouse, keyboard or joystick means. It could not be built: the files it needs had moved to another folder, and one of them asked for a part of the driver.
+
+**What changed.**
+
+- It takes the files from `hid_shared`.
+- The part of the driver is left out, as the file already does for the rest.
+
+**Limits.** The tool is not in the image. Build it with `jam hid_decode`.
+
+**Tested.** `jam hid_decode` builds it. In QEMU it reads the description of a mouse with three buttons: one report of 3 bytes with 6 items, the buttons 1, 2 and 3 among them.
+
 ## 2027-01-02 - WebPositive - one message when nothing can be reached (#6778)
 
 **Problem.** Start WebPositive without a network and every tab that it opens showed an error window of its own. Reload did nothing on a page that had never arrived.
