@@ -284,6 +284,15 @@ BaseJob::_ParseExportVariable(BStringList& environment, const BString& line)
 
 	BString value;
 	line.CopyInto(value, separator + 2, line.Length() - separator - 3);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "export -p" puts a backslash before these
+	for (int32 index = 0; (index = value.FindFirst('\\', index)) >= 0; index++) {
+		if (index + 1 < value.Length() && strchr("\"$`\\", value[index + 1]) != NULL)
+			value.Remove(index, 1);
+	}
+	// SPDX-SnippetEnd
 
 	variable << "=" << value;
 	environment.Add(variable);

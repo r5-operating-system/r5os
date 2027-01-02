@@ -7,6 +7,11 @@
 #include "Job.h"
 
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
 
 #include <Entry.h>
 #include <Looper.h>
@@ -628,7 +633,23 @@ Job::_AddStringList(std::vector<const char*>& array, const BStringList& list)
 {
 	int32 count = list.CountStrings();
 	for (int32 index = 0; index < count; index++) {
-		array.push_back(list.StringAt(index).String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// getenv() returns the first variable of a name, so a later one takes
+		// the place of an earlier one.
+		const char* variable = list.StringAt(index).String();
+		const size_t length = strcspn(variable, "=");
+		size_t place = 0;
+		while (place < array.size() && (strncmp(array[place], variable, length) != 0
+				|| array[place][length] != '=')) {
+			place++;
+		}
+		if (place < array.size())
+			array[place] = variable;
+		else
+			array.push_back(variable);
+		// SPDX-SnippetEnd
 	}
 }
 
