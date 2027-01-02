@@ -42,7 +42,7 @@ BMidi::BMidi()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fRunThread   = -1;
+	fRunThread = -1;
 	// SPDX-SnippetEnd
 
 	fProducer = new BMidiLocalProducer("MidiGlue(out)");
