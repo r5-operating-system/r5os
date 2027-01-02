@@ -1288,12 +1288,36 @@ ShowImageWindow::_UpdateStatusText(const BMessage* message)
 void
 ShowImageWindow::_LoadError(const entry_ref& ref, status_t status)
 {
-	locale_t locale = newlocale(LC_ALL_MASK, "", 0);
-	const char* errorMessage = strerror_l(status, locale);
-	freelocale(locale);
-	BAlert* alert = new BAlert(kApplicationName, errorMessage,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BString text(B_TRANSLATE("ShowImage can't open \"%file%\"."));
+	text.ReplaceFirst("%file%", ref.name);
+	text << "\n\n";
+
+	switch (status) {
+		case B_ERROR:
+		case B_NO_TRANSLATOR:
+		case B_ILLEGAL_DATA:
+		case B_TRANSLATION_BASE_ERROR:
+			// what the translators answer says nothing to a person
+			text << B_TRANSLATE("The file is damaged, or it isn't a picture "
+				"that ShowImage knows.");
+			break;
+
+		default:
+		{
+			locale_t locale = newlocale(LC_ALL_MASK, "", 0);
+			text << strerror_l(status, locale);
+			freelocale(locale);
+			break;
+		}
+	}
+
+	BAlert* alert = new BAlert(kApplicationName, text,
 		B_TRANSLATE_CONTEXT("OK", "Alerts"), NULL, NULL,
 		B_WIDTH_AS_USUAL, B_STOP_ALERT);
+	// SPDX-SnippetEnd
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 	alert->Go();
 }
