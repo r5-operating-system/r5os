@@ -18,9 +18,10 @@
 // SPDX-License-Identifier: MIT
 #include <r5_sleep_gate.h>
 #include <util/AutoLock.h>
-// SPDX-SnippetEnd
 
 #include <new>
+// SPDX-SnippetEnd
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -499,6 +500,9 @@ module_dependency module_dependencies[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info pch_thermal_driver_module = {
 	{
 		PCH_THERMAL_MODULE_NAME,
@@ -513,13 +517,10 @@ driver_module_info pch_thermal_driver_module = {
 	pch_thermal_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	pch_thermal_suspend,
 	pch_thermal_resume
-	// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info pch_thermal_device_module = {

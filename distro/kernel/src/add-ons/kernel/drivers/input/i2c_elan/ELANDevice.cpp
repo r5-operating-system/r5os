@@ -145,7 +145,6 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		fLastReportTime(0),
-		fSetUpNeeded(0),
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 idumych
@@ -156,6 +155,7 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 		fPositionY(0)
 {
 	_ResetContact();
+	fSetUpNeeded = 0;
 	mutex_init(&fReadLock, "elan report");
 	memset(fLastReport, 0, sizeof(fLastReport));
 	memset(&fHardwareSpecs, 0, sizeof(fHardwareSpecs));
@@ -223,18 +223,11 @@ ELANDevice::Open(uint32 flags)
 {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (atomic_add(&fOpenCount, 1) == 0) {
-		// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status_t status = atomic_get_and_set(&fSetUpNeeded, 0) != 0
 			? _SetUpAfterSleep() : _Wake();
-		// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 idumych
-		// SPDX-License-Identifier: MIT
 		if (status != B_OK) {
 			ERROR("failed to wake touchpad: %s\n", strerror(status));
 			atomic_add(&fOpenCount, -1);
@@ -457,6 +450,7 @@ ELANDevice::_QueryDevice()
 status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 ELANDevice::_Wake()
 {
@@ -502,18 +496,10 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 	while (true) {
 		if (fRemoved)
 			return B_DEV_NOT_READY;
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (atomic_get_and_set(&fSetUpNeeded, 0) != 0)
 			_SetUpAfterSleep();
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 idumych
-		// SPDX-License-Identifier: MIT
 		if (fPendingRelease) {
 			// Second half of an emulated tap click.
 			fPendingRelease = false;

@@ -584,6 +584,9 @@ std_ops(int32 op, ...)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info i2c_hid_driver_module = {
 	{
 		I2C_HID_DRIVER_NAME,
@@ -598,13 +601,10 @@ driver_module_info i2c_hid_driver_module = {
 	.register_child_devices = i2c_hid_register_child_devices,
 	.rescan_child_devices = NULL,
 	.device_removed = NULL,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	.suspend = i2c_hid_suspend,
 	.resume = i2c_hid_resume,
-	// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info i2c_hid_device_module = {

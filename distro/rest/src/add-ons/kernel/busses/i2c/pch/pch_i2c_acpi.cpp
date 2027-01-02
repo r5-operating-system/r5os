@@ -378,6 +378,9 @@ supports_device(device_node* parent)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info gPchI2cAcpiDevice = {
 	{
 		PCH_I2C_ACPI_DEVICE_MODULE_NAME,
@@ -392,12 +395,9 @@ driver_module_info gPchI2cAcpiDevice = {
 	register_child_devices,
 	NULL,	// rescan
 	NULL,	// device removed
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	suspend_device,
 	resume_device
-	// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 

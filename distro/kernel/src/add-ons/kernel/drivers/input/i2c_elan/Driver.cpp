@@ -460,6 +460,9 @@ std_ops(int32 op, ...)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info i2c_elan_driver_module = {
 	{
 		I2C_ELAN_DRIVER_NAME,
@@ -474,13 +477,10 @@ driver_module_info i2c_elan_driver_module = {
 	i2c_elan_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	i2c_elan_suspend,
 	i2c_elan_resume
-	// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info i2c_elan_device_module = {

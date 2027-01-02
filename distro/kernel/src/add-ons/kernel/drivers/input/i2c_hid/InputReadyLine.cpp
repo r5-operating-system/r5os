@@ -307,9 +307,13 @@ InputReadyLine::Init(acpi_module_info* acpi, acpi_handle device)
 	phys_addr_t address = (phys_addr_t)memory.base[community] + offset;
 	phys_addr_t pageAddress = address & ~(phys_addr_t)(B_PAGE_SIZE - 1);
 	void* registers;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fArea = map_physical_memory("i2c_hid input ready", pageAddress,
 		B_PAGE_SIZE, B_ANY_KERNEL_ADDRESS,
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &registers);
+	// SPDX-SnippetEnd
 	if (fArea < 0)
 		return fArea;
 

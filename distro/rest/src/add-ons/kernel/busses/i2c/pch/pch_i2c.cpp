@@ -537,6 +537,9 @@ module_dependency module_dependencies[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static i2c_sim_interface sPchI2cDeviceModule = {
 	{
 		{
@@ -552,12 +555,8 @@ static i2c_sim_interface sPchI2cDeviceModule = {
 		NULL,	// register child devices
 		NULL,	// rescan
 		NULL, 	// device removed
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		suspend_bus,
 		resume_bus
-		// SPDX-SnippetEnd
 	},
 
 	set_sim,
@@ -566,6 +565,7 @@ static i2c_sim_interface sPchI2cDeviceModule = {
 	acquire_bus,
 	release_bus,
 };
+// SPDX-SnippetEnd
 
 
 module_info* modules[] = {
