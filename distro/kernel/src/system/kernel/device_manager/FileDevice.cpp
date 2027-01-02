@@ -347,6 +347,11 @@ FileDevice::Control(void* _cookie, int32 op, void* buffer, size_t length)
 			geometry.removable = false;
 			geometry.read_only = false;
 			geometry.write_once = false;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			geometry.bytes_per_physical_sector = kBlockSize;
+			// SPDX-SnippetEnd
 
 			return set_ioctl_result(geometry, buffer, length);
 		}
