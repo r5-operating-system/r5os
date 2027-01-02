@@ -44,6 +44,16 @@
 #define _H(a) (a->Frame().Height())
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgSongFinished = 'sgfn';
+
+// The hook of a song gets an int32, and a pointer does not fit in that.
+static BMessenger sWindowMessenger;
+// SPDX-SnippetEnd
+
+
 static const char*
 settings_file_path()
 {
@@ -80,6 +90,12 @@ MidiPlayerWindow::MidiPlayerWindow()
 	fWindowY = -1;
 	fInputId = -1;
 	fInstrumentLoaded = false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sWindowMessenger = BMessenger(this);
+	// SPDX-SnippetEnd
 
 	be_synth->SetSamplingRate(44100);
 
@@ -152,6 +168,14 @@ MidiPlayerWindow::MessageReceived(BMessage* message)
 		case MSG_VOLUME:
 			OnVolume();
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case kMsgSongFinished:
+			StopHook();
+			break;
+		// SPDX-SnippetEnd
 
 		case B_SIMPLE_DATA:
 			OnDrop(message);
@@ -425,7 +449,11 @@ void
 MidiPlayerWindow::StartSynth()
 {
 	fMidiSynthFile.Start();
-	fMidiSynthFile.SetFileHook(_StopHook, (int32)(addr_t)this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fMidiSynthFile.SetFileHook(_StopHook, 0);
+	// SPDX-SnippetEnd
 	fIsPlaying = true;
 }
 
@@ -443,25 +471,34 @@ MidiPlayerWindow::StopSynth()
 void
 MidiPlayerWindow::_StopHook(int32 arg)
 {
-	((MidiPlayerWindow*)(addr_t)arg)->StopHook();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This is the thread of the song. It must not wait for the window, which
+	// can be waiting for this thread to end.
+	BMessage message(kMsgSongFinished);
+	sWindowMessenger.SendMessage(&message, (BHandler*)NULL, 1000000);
+	// SPDX-SnippetEnd
 }
 
 
 void
 MidiPlayerWindow::StopHook()
 {
-	if (Lock()) {
-		// we may be called from the synth's thread
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the next song can be playing already
+	if (!fMidiSynthFile.IsFinished())
+		return;
 
-		fIsPlaying = false;
+	fIsPlaying = false;
 
-		fScopeView->SetPlaying(false);
-		fScopeView->Invalidate();
-		fPlayButton->SetEnabled(true);
-		fPlayButton->SetLabel(B_TRANSLATE("Play"));
-
-		Unlock();
-	}
+	fScopeView->SetPlaying(false);
+	fScopeView->Invalidate();
+	fPlayButton->SetEnabled(true);
+	fPlayButton->SetLabel(B_TRANSLATE("Play"));
+	// SPDX-SnippetEnd
 }
 
 

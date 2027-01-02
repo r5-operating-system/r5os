@@ -13,6 +13,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - MIDI - stopping a song is safe and quick (#2579)
+
+**Problem.** Closing MidiPlayer while a song played could end in a crash, because the player was deleted while notes still came in. Stopping also took up to 8 seconds: the song was sent far ahead, and Stop waited for all of it.
+
+**What changed.**
+
+- The player waits for its own threads before it goes away, and lets no note in after that.
+- A song is sent at most 0.2 seconds ahead. Stop, pause and closing react at once.
+- Play in MidiPlayer starts the same song again.
+
+**Limits.** An R5 image has no MIDI sound font. Without one MidiPlayer stays silent.
+
+**Tested.** In QEMU with the `timgmsoundfont` package. Before: opening one song over another and quitting crashed within five tries, and with only part of this change quitting took 8 seconds each time. Now: no crash, and quitting takes less than a second, six times in a row. A test program that deletes a playing song runs clean with guarded memory. This also covers Haiku ticket 1886.
+
 ## 2027-01-02 - Packages - closing the problems window is safe (#2486)
 
 **Problem.** The window that asks what to do about a package problem went away when you closed it, while the program behind it still used it. That ends in a crash.
