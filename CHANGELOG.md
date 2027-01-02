@@ -13,6 +13,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - Disks - pulling out a stick while it is written is safe (#3168)
+
+**Problem.** Pulling out a card or a stick with FAT while a file was being written could stop the computer with "node wasn't used!". The kernel had already given up the data that could not be written. FAT then tried to write it once more, for a file that no longer existed. This is Haiku ticket 18531.
+
+**What changed.** Once the kernel gives up the data, a later attempt to write it fails at once.
+
+**Limits.** What was not written yet is lost, as it always is when you pull out a disk too early.
+
+**Tested.** Built and run in QEMU (AMD64). Before this change, pulling out an SD card while a 40 MB file was copied to it gave the panic. With it, four times in a row: the copy ends, and the next card shows up.
+
 ## 2027-01-02 - Kernel - all tracing options build again (#2712)
 
 **Problem.** Several of the kernel's tracing options, which developers switch on to find a fault, no longer compiled. This is Haiku ticket 17364. Ticket 18904 is about the same.
