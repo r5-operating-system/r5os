@@ -110,6 +110,7 @@ ReportWindow::ReportWindow(const Report& report, BRect parent)
 		.End()
 		.Add(bar);
 
+	SetDefaultButton(save);
 	_ShowText();
 	fView->MakeFocus(true);
 	ResizeTo(739 * unit, 559 * unit);
