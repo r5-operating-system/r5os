@@ -27,6 +27,14 @@ static const int32 kExitMessage = kWakeupMessage + 1;
 static const char* kName = "DMT is here for you, eventually...";
 static int32 kPriority = B_URGENT_DISPLAY_PRIORITY;
 static int32 kPortCapacity = 10;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A program whose port is full gets another try; the messages for the others
+// wait as long as one try takes.
+static const bigtime_t kSendTimeout = 20000;
+static const bigtime_t kRetryDelay = 100000;
+// SPDX-SnippetEnd
 
 
 //! Data attachment structure.
@@ -621,10 +629,13 @@ ScheduledMessage::SendMessageToPort(port_id port)
 		}
 	}
 
-	// We do not want to ever hold up the sender thread for too long, we
-	// set a 1 second sending delay, which should be more than enough for
-	// 99.992% of all cases.  Approximately.
-	error = sender.Flush(1000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// We do not want to ever hold up the sender thread for too long: when the
+	// port is full, _SendDelayedMessages() tries again later.
+	error = sender.Flush(kSendTimeout);
+	// SPDX-SnippetEnd
 
 	if (error == B_OK || error == B_BAD_PORT_ID)
 		fData->RemoveTarget(port);
@@ -865,7 +876,7 @@ DelayedMessageSender::_SendDelayedMessages()
 	// These are at the front. The time is one of the clock, not a time to wait,
 	// and it is also set when a later message waits behind them.
 	if (fMessages.CountItems() > 0 && fMessages.ItemAt(0)->ScheduledTime() <= time)
-		atomic_set64(&fScheduledWakeup, system_time() + DM_MINIMUM_DELAY);
+		atomic_set64(&fScheduledWakeup, system_time() + kRetryDelay);
 	// SPDX-SnippetEnd
 
 	fLock.Unlock();
