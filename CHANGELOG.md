@@ -13,6 +13,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2027-01-02 - What's new: build 10139
+
+- **What changed:** What's new has a section for build 10139: mail rules (#6731), the volume of each program (#6749), folders that open while you drag (#6743), the side buttons of the mouse (#6758) and mail links (#6774) in WebPositive, and playlists with a missing file (#6756). `distro/BUILD` is 10139.
+
 ## 2027-01-02 - pkgman - info shows the version, license and website (#3472)
 
 **Problem.** `pkgman info` showed the name and the description of a package. Which version you have, and who made it, was not there.
